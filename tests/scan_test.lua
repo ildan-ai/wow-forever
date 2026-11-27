@@ -1,0 +1,243 @@
+local ns = ...
+
+-- A fake of the WoW API surface Scan reads. `bags` maps bagID to a slot list
+-- where nil entries are empty slots.
+local function fakeApi(opts)
+    opts = opts or {}
+    local bags = opts.bags or {}
+    local api = {}
+
+    function api.GetContainerNumSlots(bagID)
+        local slots = bags[bagID]
+        return slots and slots.n or 0
+    end
+
+    function api.GetContainerItemInfo(bagID, slot)
+        local slots = bags[bagID]
+        return slots and slots[slot] or nil
+    end
+
+    function api.GetInboxNumItems()
+        return #(opts.mail or {})
+    end
+
+    function api.GetInboxItem(mailIndex, attachIndex)
+        local attachment = opts.mail[mailIndex][attachIndex]
+        if not attachment then return nil end
+        return attachment.name, attachment.itemID, nil, attachment.count
+    end
+
+    function api.GetInboxItemLink(mailIndex, attachIndex)
+        local attachment = opts.mail[mailIndex][attachIndex]
+        return attachment and attachment.link or nil
+    end
+
+    function api.GetInventoryItemID(_, slot)
+        local item = (opts.equipped or {})[slot]
+        return item and item.itemID or nil
+    end
+
+    function api.GetInventoryItemLink(_, slot)
+        local item = (opts.equipped or {})[slot]
+        return item and item.link or nil
+    end
+
+    api.UnitGUID = function() return "guid-rogue" end
+    api.UnitName = function() return "Mehl", "Oa" end
+    api.UnitClass = function() return "Rogue", "ROGUE" end
+    api.GetMoney = function() return opts.money or 0 end
+    api.time = function() return 500 end
+    api.maxAttachments = 16
+    return api
+end
+
+local function item(itemID, count, link)
+    return { itemID = itemID, stackCount = count, hyperlink = link }
+end
+
+local function backpack()
+    return { [0] = { n = 4, item(2320, 5, "[Linen Cloth]"), nil, item(2589, 1, "[Wool Cloth]") } }
+end
+
+local function savedRogue()
+    return {
+        version = 1,
+        characters = {
+            ["guid-rogue"] = {
+                name = "Mehl", class = "ROGUE", money = 0, lastSeen = 1,
+                bags = { [111] = 1 }, bank = { [222] = 3 }, mail = {}, equipped = {},
+                bagItems = { { itemID = 111, count = 1, link = "[Old Bag Item]" } },
+                bankItems = { { itemID = 222, count = 3, link = "[Old Bank Item]" } },
+                mailItems = {}, bankSeen = true, mailSeen = false,
+            },
+        },
+    }
+end
+
+local tests = {}
+
+function tests.ReadContainersSkipsEmptySlotsAndCountsSlots(ns, assert_eq)
+    local items, slots = ns.Scan.ReadContainers(fakeApi({ bags = backpack() }), 0, 4)
+    assert_eq(slots, 4, "slots summed across bags")
+    assert_eq(#items, 2, "empty slots skipped")
+    assert_eq(items[1].itemID, 2320, "slot order kept")
+    assert_eq(items[1].count, 5, "stack count read")
+    assert_eq(items[2].link, "[Wool Cloth]", "link read")
+end
+
+function tests.UpdateWithZeroBankSlotsKeepsSavedBank(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = backpack() }), { bank = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bank[222], 3, "saved bank counts kept")
+    assert_eq(#record.bankItems, 1, "saved bank items kept")
+end
+
+function tests.UpdateWithZeroBagSlotsKeepsSavedBags(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({}), { bags = true })
+    assert_eq(db.characters["guid-rogue"].bags[111], 1, "saved bags kept when not ready")
+end
+
+function tests.UpdateBankReadsCharacterBankTabs(ns, assert_eq)
+    local db = savedRogue()
+    local bags = { [6] = { n = 2, item(4306, 20, "[Silk Cloth]") }, [14] = { n = 1, item(4306, 5, "[Silk Cloth]") } }
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = bags }), { bank = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bank[4306], 25, "tabs 6 through 14 summed")
+    assert_eq(record.bank[222], nil, "old bank replaced by a real read")
+    assert_eq(record.bankSeen, true, "bank marked seen")
+    assert_eq(record.bankTabs[6].slots, 2, "tab 6 slot count saved")
+    assert_eq(record.bankTabs[14].slots, 1, "tab 14 slot count saved")
+    assert_eq(record.bankTabs[6].items[1].itemID, 4306, "tab 6 items saved per tab")
+end
+
+-- A character whose bank was already read once, with tab 7 saved.
+local function savedRogueWithTabs()
+    local db = savedRogue()
+    local record = db.characters["guid-rogue"]
+    record.bankTabs = {
+        [7] = { slots = 3, items = { { itemID = 222, count = 3, link = "[Old Bank Item]" } } },
+    }
+    return db
+end
+
+function tests.BankReadWithMissingTabKeepsSavedTab(ns, assert_eq)
+    local db = savedRogueWithTabs()
+    -- Tab 6 is ready, tab 7 is not loaded yet and reports 0 slots.
+    local bags = { [6] = { n = 2, item(4306, 20, "[Silk Cloth]") } }
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = bags }), { bank = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bankTabs[7].slots, 3, "zero-slot tab keeps its saved entry")
+    assert_eq(record.bankTabs[6].slots, 2, "ready tab replaces its entry")
+    assert_eq(record.bank[222], 3, "saved tab counts kept")
+    assert_eq(record.bank[4306], 20, "read tab counts added")
+    assert_eq(#record.bankItems, 2, "flat list holds both tabs")
+    assert_eq(record.bankItems[1].itemID, 4306, "tab 6 items first")
+    assert_eq(record.bankItems[2].itemID, 222, "tab 7 items second, in bagID order")
+end
+
+function tests.LaterBankReadReplacesAnEarlierTab(ns, assert_eq)
+    local db = savedRogueWithTabs()
+    local first = { [6] = { n = 2, item(4306, 20, "[Silk Cloth]") } }
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = first }), { bank = true })
+    -- Later visit: tab 7 is now loaded, while tab 6 reports 0 slots.
+    local later = { [7] = { n = 1, item(4306, 2, "[Silk Cloth]") } }
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = later }), { bank = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bankTabs[6].slots, 2, "zero-slot tab 6 kept from before")
+    assert_eq(record.bankTabs[7].slots, 1, "present tab 7 replaces its entry")
+    assert_eq(record.bank[4306], 22, "both tabs summed")
+    assert_eq(record.bank[222], nil, "replaced tab items dropped")
+    assert_eq(#record.bankItems, 2, "flat list rebuilt from tabs")
+    assert_eq(record.bankItems[2].itemID, 4306, "new tab 7 item present")
+end
+
+function tests.SurnameStoredFromUnitName(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    ns.Scan.UpdateCharacter(db, fakeApi({ money = 1234 }), { money = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.name, "Mehl", "first name")
+    assert_eq(record.surname, "Oa", "surname from the second return")
+    assert_eq(record.class, "ROGUE", "class file token")
+    assert_eq(record.money, 1234, "money read")
+    assert_eq(record.lastSeen, 500, "last seen stamped")
+end
+
+function tests.PartsNotListedAreLeftUntouched(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = backpack(), money = 99 }), { money = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.money, 99, "money updated")
+    assert_eq(record.bags[111], 1, "bags untouched")
+    assert_eq(record.bank[222], 3, "bank untouched")
+end
+
+function tests.ReadMailAndEquipped(ns, assert_eq)
+    local api = fakeApi({
+        mail = { { { itemID = 2320, count = 2, link = "[Linen Cloth]" } }, {} },
+        equipped = { [1] = { itemID = 7000, link = "[Cap]" }, [19] = { itemID = 7001, link = "[Tabard]" } },
+    })
+    local mail = ns.Scan.ReadMail(api)
+    assert_eq(#mail, 1, "one attachment")
+    assert_eq(mail[1].count, 2, "attachment count")
+    local equipped = ns.Scan.ReadEquipped(api)
+    assert_eq(#equipped, 2, "slots 1 through 19 read")
+    assert_eq(equipped[2].itemID, 7001, "last equipped slot read")
+end
+
+-- Stub just the client globals the scanner reads for the current character,
+-- run fn, then put the globals back so other tests see a clean world.
+local function withClient(fn)
+    local names = { "C_Container", "C_Timer", "UnitGUID", "UnitName", "UnitClass",
+        "GetMoney", "time", "GetInventoryItemID", "GetInventoryItemLink" }
+    local saved = {}
+    for _, name in ipairs(names) do
+        saved[name] = _G[name]
+    end
+    _G.C_Container = {
+        GetContainerNumSlots = function(bagID) return bagID == 0 and 2 or 0 end,
+        GetContainerItemInfo = function(bagID, slot)
+            if bagID == 0 and slot == 1 then
+                return { itemID = 2320, stackCount = 5, hyperlink = "[Linen Cloth]" }
+            end
+        end,
+    }
+    _G.C_Timer = { After = function(_, callback) callback() end }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.UnitName = function() return "Mehl", "Oa" end
+    _G.UnitClass = function() return "Rogue", "ROGUE" end
+    _G.GetMoney = function() return 0 end
+    _G.time = function() return 500 end
+    _G.GetInventoryItemID = function() return nil end
+    _G.GetInventoryItemLink = function() return nil end
+    local ok, err = pcall(fn)
+    for _, name in ipairs(names) do
+        _G[name] = saved[name]
+    end
+    assert(ok, err)
+end
+
+function tests.EnteringWorldReadsBags(ns, assert_eq)
+    withClient(function()
+        ns.db = { version = 1, characters = {} }
+        local found = false
+        for _, event in ipairs(ns.scanWiring.events) do
+            if event == "PLAYER_ENTERING_WORLD" then found = true end
+        end
+        assert_eq(found, true, "PLAYER_ENTERING_WORLD registered")
+        ns.scanWiring.scripts.OnEvent(nil, "PLAYER_ENTERING_WORLD")
+        assert_eq(ns.db.characters["guid-rogue"].bags[2320], 5, "bags read after a reload")
+    end)
+end
+
+function tests.RefreshCurrentReadsBags(ns, assert_eq)
+    withClient(function()
+        ns.db = { version = 1, characters = {} }
+        assert_eq(type(ns.Scan.RefreshCurrent), "function", "RefreshCurrent exists")
+        ns.Scan.RefreshCurrent()
+        assert_eq(ns.db.characters["guid-rogue"].bags[2320], 5, "bags read on demand")
+    end)
+end
+
+return tests

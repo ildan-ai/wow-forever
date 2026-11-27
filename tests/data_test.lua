@@ -1,0 +1,181 @@
+local function makeDB()
+    return {
+        version = 1,
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE", money = 150, lastSeen = 100,
+                bags = { [2320] = 10 },
+                bank = { [2320] = 5 },
+                mail = { [2320] = 1 },
+                equipped = { [2320] = 2 },
+                bagItems = { { itemID = 2320, count = 10, link = "[Linen Cloth]" } },
+                bankItems = { { itemID = 2320, count = 5, link = "[Linen Cloth]" } },
+                mailItems = { { itemID = 2320, count = 1, link = "[Linen Cloth]" } },
+                bankSeen = true,
+                mailSeen = true,
+            },
+            ["guid-mage"] = {
+                name = "Bella", class = "MAGE", money = 90, lastSeen = 90,
+                bags = { [2320] = 4 },
+                bank = { [2320] = 3 },
+                bagItems = { { itemID = 2320, count = 4, link = "[Linen Cloth]" } },
+                bankItems = { { itemID = 2320, count = 3, link = "[Linen Cloth]" } },
+            },
+            ["guid-paladin"] = {
+                name = "Ada", class = "PALADIN", money = 60, lastSeen = 80,
+                bags = { [2320] = 7 },
+                bagItems = { { itemID = 2320, count = 7, link = "[Linen Cloth]" } },
+            },
+            ["guid-priest"] = {
+                name = "Nyx", class = "PRIEST", money = 30, lastSeen = 70,
+                equipped = { [2320] = 1 },
+            },
+            ["guid-warrior"] = {
+                name = "Korr", class = "WARRIOR", money = 5, lastSeen = 60,
+            },
+        },
+    }
+end
+
+local function testCountItem(ns, assert_eq)
+    local Data = ns.Data
+    local rows, grandTotal = Data.CountItem(makeDB(), 2320)
+
+    assert_eq(#rows, 4, "only characters holding the item are listed")
+    assert_eq(grandTotal, 33, "grand total sums every character")
+
+    assert_eq(rows[1].guid, "guid-rogue", "highest total first")
+    assert_eq(rows[1].bags, 10, "bags count")
+    assert_eq(rows[1].bank, 5, "bank count")
+    assert_eq(rows[1].mail, 1, "mail count")
+    assert_eq(rows[1].equipped, 2, "equipped count")
+    assert_eq(rows[1].total, 18, "total is the slot sum")
+
+    assert_eq(rows[2].guid, "guid-paladin", "ties break by name: Ada")
+    assert_eq(rows[2].name, "Ada", "display name used for ordering")
+    assert_eq(rows[3].guid, "guid-mage", "ties break by name: Bella")
+    assert_eq(rows[3].total, 7, "tied totals")
+    assert_eq(rows[4].guid, "guid-priest", "lowest total last")
+end
+
+local function testSearch(ns, assert_eq)
+    local Data = ns.Data
+    local names = {
+        [2320] = "Linen Cloth",
+        [501] = "A.B. Cog",
+        [502] = "100% Wool",
+        [504] = "AxB Trap",
+    }
+    local db = {
+        version = 1,
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE", money = 0, lastSeen = 1,
+                bags = { [2320] = 1, [501] = 2 },
+                bank = { [502] = 1 },
+                mail = { [504] = 1, [999] = 1 },
+                bagItems = {
+                    { itemID = 2320, count = 1, link = "[Linen Cloth]" },
+                    { itemID = 501, count = 2, link = "[A.B. Cog]" },
+                },
+                bankItems = { { itemID = 502, count = 1, link = "[100% Wool]" } },
+                mailItems = {
+                    { itemID = 504, count = 1, link = "[AxB Trap]" },
+                    { itemID = 999, count = 1, link = "[Mystery Item]" },
+                },
+            },
+        },
+    }
+    local function nameOf(itemID, link)
+        return names[itemID]
+    end
+
+    local hits = Data.Search(db, "LINEN", nameOf)
+    assert_eq(#hits, 1, "search is case-insensitive")
+    assert_eq(hits[1].itemID, 2320, "matched item id")
+    assert_eq(hits[1].where, "bags", "slot reported in where")
+    assert_eq(hits[1].link, "[Linen Cloth]", "link passed through")
+    assert_eq(hits[1].name, "Sila", "character display name")
+    assert_eq(hits[1].count, 1, "count is the saved count for that place")
+
+    hits = Data.Search(db, "a.b", nameOf)
+    assert_eq(#hits, 1, "'a.b' matches literally, not as a Lua pattern")
+    assert_eq(hits[1].itemID, 501, "'a.b' matched A.B. Cog only")
+    assert_eq(hits[1].count, 2, "count comes from the saved bags total")
+
+    hits = Data.Search(db, "%", nameOf)
+    assert_eq(#hits, 1, "'%' is plain text and does not error as a pattern")
+    assert_eq(hits[1].itemID, 502, "'%' matched 100% Wool")
+    assert_eq(hits[1].where, "bank", "'%' hit came from bank")
+    assert_eq(hits[1].count, 1, "count comes from the saved bank total")
+
+    assert_eq(#Data.Search(db, "zzz", nameOf), 0, "no match yields empty list")
+    assert_eq(#Data.Search(db, "", nameOf), 0, "empty text yields empty list")
+end
+
+local function testDisplayName(ns, assert_eq)
+    local Data = ns.Data
+    assert_eq(Data.DisplayName({ name = "Bella", surname = "Stormglen" }),
+        "Bella Stormglen", "name plus surname when present")
+    assert_eq(Data.DisplayName({ name = "Bella", surname = nil }),
+        "Bella", "name only when surname is nil")
+    assert_eq(Data.DisplayName({ name = "Bella", surname = "" }),
+        "Bella", "empty surname treated as absent")
+end
+
+local function testEnsureDB(ns, assert_eq)
+    local Data = ns.Data
+    local rogue = { name = "Sila", class = "ROGUE", money = 150, lastSeen = 1 }
+    local db = { characters = { ["guid-rogue"] = rogue } }
+
+    local fixed = Data.EnsureDB(db)
+    assert_eq(fixed == db, true, "EnsureDB repairs in place")
+    assert_eq(fixed.characters["guid-rogue"].money, 150, "existing character kept")
+    assert_eq(fixed.version, 1, "version filled in")
+    assert_eq(type(fixed.characters["guid-rogue"].bags), "table", "missing bags repaired")
+    assert_eq(fixed.characters["guid-rogue"].bankSeen, false, "missing flags repaired")
+
+    local fresh = Data.EnsureDB(nil)
+    assert_eq(type(fresh), "table", "nil db becomes a table")
+    assert_eq(type(fresh.characters), "table", "characters table created")
+end
+
+local function testEnsureDBRepairsBankTabs(ns, assert_eq)
+    local Data = ns.Data
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE",
+                bankTabs = {
+                    [6] = { slots = 2, items = { { itemID = 4306, count = 20, link = "[Silk Cloth]" } } },
+                    ["junk"] = "not a tab",
+                },
+            },
+        },
+    }
+
+    local fixed = Data.EnsureDB(db)
+    local record = fixed.characters["guid-rogue"]
+    assert_eq(fixed == db, true, "EnsureDB repairs in place")
+    assert_eq(record.name, "Sila", "character not discarded")
+    assert_eq(record.bankTabs[6].slots, 2, "valid tab kept")
+    assert_eq(#record.bankTabs[6].items, 1, "tab items kept")
+    assert_eq(record.bankTabs["junk"], nil, "malformed tab dropped")
+    assert_eq(record.bank[4306], 20, "bank counts rebuilt from tabs")
+    assert_eq(#record.bankItems, 1, "bank items rebuilt from tabs")
+end
+
+local function testTotalMoney(ns, assert_eq)
+    local Data = ns.Data
+    assert_eq(Data.TotalMoney(makeDB()), 335, "money summed across characters")
+    assert_eq(Data.TotalMoney(nil), 0, "nil db yields zero")
+end
+
+return {
+    CountItem = testCountItem,
+    Search = testSearch,
+    DisplayName = testDisplayName,
+    EnsureDB = testEnsureDB,
+    EnsureDBRepairsBankTabs = testEnsureDBRepairsBankTabs,
+    TotalMoney = testTotalMoney,
+}

@@ -1,0 +1,311 @@
+local _, ns = ...
+
+local Data = ns.Data
+
+local Scan = {}
+ns.Scan = Scan
+
+local ADDON_NAME = "MehloBags"
+
+-- Bag IDs: backpack 0, bags 1-4, reagent bag 5; character bank tabs 6-14.
+-- Enum values are preferred when the client provides them, literals otherwise.
+local bagIndex = _G.Enum and _G.Enum.BagIndex or nil
+local FIRST_BAG = (bagIndex and bagIndex.Backpack) or 0
+local LAST_BAG = (bagIndex and bagIndex.ReagentBag) or 5
+local FIRST_BANK_TAB = (bagIndex and bagIndex.CharacterBankTab_1) or 6
+local LAST_BANK_TAB = (bagIndex and bagIndex.CharacterBankTab_9) or 14
+
+local DEFAULT_MAX_ATTACHMENTS = 16
+
+-- Read every non-empty slot of a bag range into a flat item list,
+-- together with the total number of slots seen.
+function Scan.ReadContainers(api, firstBag, lastBag)
+    local items = {}
+    local slots = 0
+    for bagID = firstBag, lastBag do
+        local numSlots = api.GetContainerNumSlots(bagID) or 0
+        slots = slots + numSlots
+        for slot = 1, numSlots do
+            local info = api.GetContainerItemInfo(bagID, slot)
+            if type(info) == "table" and type(info.itemID) == "number" then
+                items[#items + 1] = {
+                    itemID = info.itemID,
+                    count = type(info.stackCount) == "number" and info.stackCount or 1,
+                    link = info.hyperlink,
+                }
+            end
+        end
+    end
+    return items, slots
+end
+
+function Scan.ReadMail(api)
+    local items = {}
+    local numItems = api.GetInboxNumItems() or 0
+    local maxAttachments = api.maxAttachments or DEFAULT_MAX_ATTACHMENTS
+    for mailIndex = 1, numItems do
+        for attachIndex = 1, maxAttachments do
+            local _, itemID, _, count = api.GetInboxItem(mailIndex, attachIndex)
+            if itemID then
+                items[#items + 1] = {
+                    itemID = itemID,
+                    count = count or 1,
+                    link = api.GetInboxItemLink(mailIndex, attachIndex),
+                }
+            end
+        end
+    end
+    return items
+end
+
+function Scan.ReadEquipped(api)
+    local items = {}
+    local firstSlot = api.INVSLOT_FIRST_EQUIPPED or 1
+    local lastSlot = api.INVSLOT_LAST_EQUIPPED or 19
+    for slot = firstSlot, lastSlot do
+        local itemID = api.GetInventoryItemID("player", slot)
+        if itemID then
+            items[#items + 1] = {
+                itemID = itemID,
+                count = 1,
+                link = api.GetInventoryItemLink("player", slot),
+            }
+        end
+    end
+    return items
+end
+
+local function ensureRecord(db, guid)
+    if type(db) ~= "table" or type(guid) ~= "string" then
+        return nil
+    end
+    if type(db.characters) ~= "table" then
+        db.characters = {}
+    end
+    local record = db.characters[guid]
+    if type(record) ~= "table" then
+        record = {
+            money = 0,
+            lastSeen = 0,
+            bags = {},
+            bank = {},
+            mail = {},
+            equipped = {},
+            bagItems = {},
+            bankItems = {},
+            bankTabs = {},
+            mailItems = {},
+            bankSeen = false,
+            mailSeen = false,
+        }
+        db.characters[guid] = record
+    end
+    return record
+end
+
+-- A 0-slot read means the containers are not ready (unpurchased tab,
+-- closed bank, client still loading); the saved data must survive it.
+-- Bank reads go per tab: a tab reporting 0 slots keeps its previous
+-- entry (bank tabs cannot be un-purchased), a tab reporting slots
+-- replaces it, and the flat list and counts are rebuilt from the tabs.
+function Scan.UpdateCharacter(db, api, parts)
+    parts = parts or {}
+    local guid = api.UnitGUID("player")
+    local record = ensureRecord(db, guid)
+    if not record then
+        return nil
+    end
+    local name, surname = api.UnitName("player")
+    local _, classToken = api.UnitClass("player")
+    record.name = name
+    record.surname = surname
+    record.class = classToken
+    record.lastSeen = api.time()
+    if parts.money then
+        record.money = api.GetMoney() or 0
+    end
+    if parts.bags then
+        local items, slots = Scan.ReadContainers(api, FIRST_BAG, LAST_BAG)
+        if slots > 0 then
+            record.bags = Data.Summarize(items)
+            record.bagItems = items
+        end
+    end
+    if parts.bank then
+        local bankTabs = record.bankTabs
+        if type(bankTabs) ~= "table" then
+            bankTabs = {}
+            record.bankTabs = bankTabs
+        end
+        local ready = false
+        for bagID = FIRST_BANK_TAB, LAST_BANK_TAB do
+            local numSlots = api.GetContainerNumSlots(bagID) or 0
+            if numSlots > 0 then
+                ready = true
+                bankTabs[bagID] = {
+                    slots = numSlots,
+                    items = Scan.ReadContainers(api, bagID, bagID),
+                }
+            end
+        end
+        if ready then
+            record.bankItems = Data.BankItemsFromTabs(bankTabs)
+            record.bank = Data.Summarize(record.bankItems)
+            record.bankSeen = true
+        end
+    end
+    if parts.mail then
+        local items = Scan.ReadMail(api)
+        record.mail = Data.Summarize(items)
+        record.mailItems = items
+        record.mailSeen = true
+    end
+    if parts.equipped then
+        local items = Scan.ReadEquipped(api)
+        record.equipped = Data.Summarize(items)
+    end
+    return record
+end
+
+-- Parts read per event. Bags are read on BAG_UPDATE_DELAYED, and once
+-- shortly after PLAYER_ENTERING_WORLD, because a UI reload or a login does
+-- not always fire BAG_UPDATE_DELAYED (an early read would see 0 slots, which
+-- the all-zero guard keeps from wiping saved data).
+-- Bank parts only while the bank frame is open, mail parts only while the
+-- mailbox events say the inbox is readable.
+local EVENT_PARTS = {
+    PLAYER_LOGIN = { equipped = true, money = true },
+    BAG_UPDATE_DELAYED = { bags = true },
+    PLAYER_MONEY = { money = true },
+    PLAYER_EQUIPMENT_CHANGED = { equipped = true },
+    MAIL_SHOW = { mail = true },
+    MAIL_INBOX_UPDATE = { mail = true },
+}
+
+local REGISTERED_EVENTS = {
+    "ADDON_LOADED",
+    "PLAYER_LOGIN",
+    "PLAYER_ENTERING_WORLD",
+    "BAG_UPDATE_DELAYED",
+    "PLAYER_MONEY",
+    "PLAYER_EQUIPMENT_CHANGED",
+    "BANKFRAME_OPENED",
+    "BANKFRAME_CLOSED",
+    "MAIL_SHOW",
+    "MAIL_INBOX_UPDATE",
+}
+
+local bankOpen = false
+
+-- Globals are read lazily so loading this file never calls the client API,
+-- and so tests can run before any of these exist.
+local function buildApi()
+    local container = _G.C_Container or {}
+    return {
+        GetContainerNumSlots = container.GetContainerNumSlots,
+        GetContainerItemInfo = container.GetContainerItemInfo,
+        GetInboxNumItems = _G.GetInboxNumItems,
+        GetInboxItem = _G.GetInboxItem,
+        GetInboxItemLink = _G.GetInboxItemLink,
+        GetInventoryItemID = _G.GetInventoryItemID,
+        GetInventoryItemLink = _G.GetInventoryItemLink,
+        UnitGUID = _G.UnitGUID,
+        UnitName = _G.UnitName,
+        UnitClass = _G.UnitClass,
+        GetMoney = _G.GetMoney,
+        time = _G.time,
+        maxAttachments = _G.ATTACHMENTS_MAX_RECEIVE,
+        INVSLOT_FIRST_EQUIPPED = _G.INVSLOT_FIRST_EQUIPPED,
+        INVSLOT_LAST_EQUIPPED = _G.INVSLOT_LAST_EQUIPPED,
+    }
+end
+
+local function currentDB()
+    if not ns.db then
+        ns.db = Data.EnsureDB(_G.MehloBagsDB)
+        _G.MehloBagsDB = ns.db
+    end
+    return ns.db
+end
+
+-- Nudge the open window after new data lands; the addon may not be loaded
+-- (or may not have built its UI) yet, so the helper is checked first.
+local function refreshUI()
+    if ns.UI and ns.UI.RefreshIfShown then
+        ns.UI.RefreshIfShown()
+    end
+end
+
+-- BANKFRAME_OPENED fires before the bank containers are readable, so the
+-- read is deferred. Without C_Timer the BAG_UPDATE_DELAYED-while-open path
+-- still covers it.
+local function readBankAfterDelay()
+    local timer = _G.C_Timer
+    if not (timer and timer.After) then
+        return
+    end
+    timer.After(0.5, function()
+        if bankOpen then
+            Scan.UpdateCharacter(currentDB(), buildApi(), { bank = true })
+            refreshUI()
+        end
+    end)
+end
+
+local CURRENT_PARTS = { bags = true, equipped = true, money = true }
+
+-- Reads what the current character carries now. The window calls it on
+-- show, so it never shows bags older than the moment it opened.
+function Scan.RefreshCurrent()
+    Scan.UpdateCharacter(currentDB(), buildApi(), CURRENT_PARTS)
+end
+
+local function refreshCurrentSoon()
+    local function run()
+        Scan.RefreshCurrent()
+        refreshUI()
+    end
+    local timer = _G.C_Timer
+    if timer and timer.After then
+        timer.After(1, run)
+    else
+        run()
+    end
+end
+
+local function handleEvent(_, event, addonName)
+    if event == "ADDON_LOADED" then
+        if addonName == ADDON_NAME then
+            currentDB()
+        end
+        return
+    end
+    if event == "BANKFRAME_CLOSED" then
+        bankOpen = false
+        return
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        refreshCurrentSoon()
+        return
+    end
+    if event == "BANKFRAME_OPENED" then
+        bankOpen = true
+        readBankAfterDelay()
+        return
+    end
+    local parts = EVENT_PARTS[event]
+    if not parts then
+        return
+    end
+    if event == "BAG_UPDATE_DELAYED" and bankOpen then
+        parts = { bags = true, bank = true }
+    end
+    Scan.UpdateCharacter(currentDB(), buildApi(), parts)
+    refreshUI()
+end
+
+local frame = CreateFrame("Frame")
+for index = 1, #REGISTERED_EVENTS do
+    frame:RegisterEvent(REGISTERED_EVENTS[index])
+end
+frame:SetScript("OnEvent", handleEvent)

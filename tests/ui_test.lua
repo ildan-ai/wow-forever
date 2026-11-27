@@ -1,0 +1,123 @@
+-- Tests for MehloBags/UI.lua. The pure helpers run directly; the frame
+-- build is exercised once with a permissive fake frame, because the real
+-- build must be deferred until the first Toggle.
+local ns = ...
+local tests = {}
+
+-- Permissive fake frame: every field (a child like .Inset or a method) is the
+-- fake itself, and calling it returns the fake, so frame:Method() and
+-- frame.Child:Method() both work.
+local fakeFrame
+fakeFrame = setmetatable({}, {
+    __index = function() return fakeFrame end,
+    __call = function() return fakeFrame end,
+})
+
+-- Load UI.lua once, only if the runner has not loaded it yet, and only after
+-- stubbing every global the file touches at load time.
+local function ensureUI()
+    if ns.UI then
+        return
+    end
+    _G.CreateFrame = function() return fakeFrame end
+    _G.UISpecialFrames = {}
+    _G.SlashCmdList = {}
+    _G.UIParent = {}
+    local chunk = loadfile("MehloBags/UI.lua")
+    assert(chunk, "cannot load MehloBags/UI.lua")
+    chunk("MehloBags", ns)
+    assert(type(ns.UI) == "table", "UI.lua did not define ns.UI")
+end
+
+ensureUI()
+
+function tests.GridPositionLaysOutRowsOfEight(ns, assert_eq)
+    local x, y = ns.UI.GridPosition(1, 8, 37)
+    assert_eq(x, 0, "first button x")
+    assert_eq(y, 0, "first button y")
+    x, y = ns.UI.GridPosition(8, 8, 37)
+    assert_eq(x, 259, "eighth button x")
+    assert_eq(y, 0, "eighth button y")
+    x, y = ns.UI.GridPosition(9, 8, 37)
+    assert_eq(x, 0, "ninth button wraps to column 1")
+    assert_eq(y, -37, "ninth button wraps to row 2")
+end
+
+function tests.EmptyMessageChoosesBySeenFlags(ns, assert_eq)
+    local unseen = { bankSeen = false, mailSeen = false }
+    assert_eq(ns.UI.EmptyMessage("Bank", unseen),
+        "Visit the bank on this character to record it.", "unseen bank")
+    assert_eq(ns.UI.EmptyMessage("Mail", unseen),
+        "Open the mailbox on this character to record it.", "unseen mail")
+    local seen = { bankSeen = true, mailSeen = true }
+    assert_eq(ns.UI.EmptyMessage("Bank", seen), nil, "seen bank, no items")
+    assert_eq(ns.UI.EmptyMessage("Mail", seen), nil, "seen mail, no items")
+    assert_eq(ns.UI.EmptyMessage("Bags", unseen), nil, "bags never needs a message")
+end
+
+function tests.LastSeenTextCoversNowNeverAndStamps(ns, assert_eq)
+    assert_eq(ns.UI.LastSeenText(nil, true, nil), "now", "current character")
+    assert_eq(ns.UI.LastSeenText({ lastSeen = 0 }, false, nil), "never", "never seen")
+    local seenFormat, seenStamp
+    local function dateFn(format, stamp)
+        seenFormat = format
+        seenStamp = stamp
+        return "2026-11-27 09:30"
+    end
+    assert_eq(ns.UI.LastSeenText({ lastSeen = 1234567 }, false, dateFn),
+        "2026-11-27 09:30", "stamped")
+    assert_eq(seenFormat, "%Y-%m-%d %H:%M", "date format")
+    assert_eq(seenStamp, 1234567, "stamp forwarded")
+end
+
+function tests.RefreshIfShownDoesNothingBeforeFrameExists(ns, assert_eq)
+    -- Runs before the Toggle test, so the frame has never been built.
+    assert_eq(type(ns.UI.RefreshIfShown), "function", "helper exists on ns.UI")
+    ns.UI.RefreshIfShown()
+    assert_eq(_G.MehloBagsFrame, nil, "call stayed a no-op before the build")
+end
+
+function tests.ToggleDefersTheFrameBuild(ns, assert_eq)
+    assert_eq(_G.MehloBagsFrame, nil, "no frame at load time")
+    ns.UI.Toggle()
+    assert_eq(_G.MehloBagsFrame, fakeFrame, "first Toggle builds the frame")
+    assert_eq(_G.UISpecialFrames[1], "MehloBagsFrame", "frame is escapable")
+    assert_eq(_G.SLASH_MEHLOBAGS1, "/mbags", "slash command")
+    assert_eq(_G.SlashCmdList.MEHLOBAGS, ns.UI.Toggle, "slash handler")
+    assert_eq(_G.BINDING_HEADER_MEHLOBAGS, "Mehlo Bags", "binding header")
+    assert_eq(_G.BINDING_NAME_MEHLOBAGS_TOGGLE, "Toggle Mehlo Bags", "binding name")
+    assert_eq(_G.MehloBags_Toggle, ns.UI.Toggle, "binding global")
+    assert_eq(_G.MehloBags_OnCompartmentClick, _G.MehloBags_Toggle, "compartment global")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsItemButtons(ns, assert_eq)
+    local drawn = {}
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function(button) drawn[#drawn + 1] = button end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    ns.db = { version = 1, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = { [2581] = 33 }, bank = {}, mail = {}, equipped = {},
+        bagItems = { { itemID = 2581, count = 33, link = "[Heavy Linen Bandage]" } },
+        bankItems = {}, mailItems = {},
+    } } }
+    local ok, err = pcall(ns.UI.Refresh)
+    for name, value in pairs(saved) do _G[name] = value end
+    assert(ok, err)
+    assert_eq(#drawn, 1, "one item drawn")
+    assert_eq(drawn[1] ~= nil, true, "drawn onto a real button")
+end
+
+return tests
