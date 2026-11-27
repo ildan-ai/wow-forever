@@ -155,14 +155,14 @@ function Quests.Describe(api, questID)
     return info
 end
 
--- The grey line telling the player how the map binding works: it
--- points at the binding when one is set, and at the options screen
--- when it is not.
+-- The grey line telling the player how the map opens: it points at
+-- the binding when one is set, and at the minimap addon compartment
+-- menu when it is not.
 local function keyHintLine(bindingKey)
     if bindingKey then
         return { text = "Press " .. bindingKey .. " to show on map", r = 0.6, g = 0.6, b = 0.6 }
     end
-    return { text = "Set a key: Key Bindings > AddOns > Mehlo Quests", r = 0.6, g = 0.6, b = 0.6 }
+    return { text = "Map: minimap addon menu > Mehlo Quests", r = 0.6, g = 0.6, b = 0.6 }
 end
 
 -- The tooltip lines for one quest, colored per line. A quest outside
@@ -199,6 +199,21 @@ function Quests.TooltipLinesFor(api, questIDs, bindingKey)
     end
     if lines[1] then
         lines[#lines + 1] = keyHintLine(bindingKey)
+    end
+    return lines
+end
+
+-- The minimap compartment menu's tooltip lines: the addon's name as
+-- the title, then what a click does, or what to do when no quest item
+-- has been hovered yet. Pure, so tests can read it directly.
+function Quests.CompartmentLines(lastTitle)
+    local lines = {
+        { text = "Mehlo Quests", r = 1, g = 0.82, b = 0 },
+    }
+    if lastTitle then
+        lines[2] = { text = "Click: show " .. tostring(lastTitle) .. " on the map", r = 1, g = 1, b = 1 }
+    else
+        lines[2] = { text = "Hover a quest item in your bags, then click here.", r = 0.6, g = 0.6, b = 0.6 }
     end
     return lines
 end
@@ -270,6 +285,38 @@ local function questsIndex(api)
     return cachedIndex
 end
 
+-- The last quest whose item the player hovered: the tooltip post call
+-- remembers the first quest it showed, so the minimap addon compartment
+-- menu can open the map on it without a key binding. Declared before
+-- the frame wiring below, so the event handler can forget it when the
+-- quest leaves the log.
+local lastHovered = nil
+
+function Quests.RememberHovered(questID, title)
+    lastHovered = { questID = questID, title = title }
+end
+
+function Quests.LastHovered()
+    if not lastHovered then
+        return nil, nil
+    end
+    return lastHovered.questID, lastHovered.title
+end
+
+function Quests.ForgetHovered()
+    lastHovered = nil
+end
+
+-- The remembered quest only counts while it is still in the log: a
+-- quest that is no longer there cannot be opened, so the menu must
+-- treat it as if nothing was hovered.
+local function hoverGone(api, questID)
+    if type(api.GetLogIndexForQuestID) ~= "function" then
+        return false
+    end
+    return api.GetLogIndexForQuestID(questID) == nil
+end
+
 -- The addon's own frame: any quest log change just clears the index,
 -- and the next lookup rebuilds it from the fresh log.
 local QUEST_LOG_EVENTS = {
@@ -279,7 +326,14 @@ local QUEST_LOG_EVENTS = {
     "QUEST_TURNED_IN",
 }
 
-local function onQuestLogEvent()
+local function onQuestLogEvent(_, event, questID)
+    -- The remembered hover is only for a quest still in the log: when
+    -- that quest is turned in or abandoned, the menu entry for it goes
+    -- too. Every other event just drops the index as before.
+    if lastHovered and questID ~= nil and lastHovered.questID == questID
+        and (event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN") then
+        lastHovered = nil
+    end
     cachedIndex = nil
 end
 
@@ -337,6 +391,7 @@ local function onItemTooltip(tooltip, data)
         bindingKey = _G.GetBindingKey("MEHLOQUESTS_SHOWMAP")
     end
     local lines = Quests.TooltipLinesFor(api, questIDs, bindingKey)
+    Quests.RememberHovered(questIDs[1], Quests.Describe(api, questIDs[1]).title)
     tooltip:AddLine(" ")
     for _, line in ipairs(lines) do
         tooltip:AddLine(line.text, line.r, line.g, line.b)
@@ -366,6 +421,59 @@ function _G.MehloQuests_ShowHovered()
         print("Mehlo Quests: can't open the map in combat.")
     elseif result == "nowaypoint" then
         print("Mehlo Quests: no map point for this quest yet.")
+    end
+end
+
+-- Minimap addon compartment menu, named by the .toc metadata. The
+-- click is the no-key path to the map: it runs the same ShowOnMap
+-- steps as the key binding, on the last quest whose item was hovered.
+function _G.MehloQuests_OnCompartmentClick()
+    local questID = Quests.LastHovered()
+    if not questID then
+        print("Mehlo Quests: hover a quest item in your bags first.")
+        return
+    end
+    local api = buildApi()
+    if hoverGone(api, questID) then
+        -- The quest left the log since the hover; forget it and answer
+        -- exactly as if nothing was hovered.
+        Quests.ForgetHovered()
+        print("Mehlo Quests: hover a quest item in your bags first.")
+        return
+    end
+    local result = Quests.ShowOnMap(api, questID)
+    if result == "combat" then
+        print("Mehlo Quests: can't open the map in combat.")
+    elseif result == "nowaypoint" then
+        print("Mehlo Quests: no map point for this quest yet.")
+    end
+end
+
+function _G.MehloQuests_OnCompartmentEnter(addonName, button)
+    local tooltip = _G.GameTooltip
+    if not tooltip then
+        return
+    end
+    local questID, title = Quests.LastHovered()
+    if questID and hoverGone(buildApi(), questID) then
+        -- A remembered quest that left the log shows the hover hint,
+        -- like the click path.
+        Quests.ForgetHovered()
+        title = nil
+    end
+    local lines = Quests.CompartmentLines(title)
+    tooltip:SetOwner(button, "ANCHOR_LEFT")
+    tooltip:SetText(lines[1].text)
+    for lineIndex = 2, #lines do
+        local line = lines[lineIndex]
+        tooltip:AddLine(line.text, line.r, line.g, line.b)
+    end
+    tooltip:Show()
+end
+
+function _G.MehloQuests_OnCompartmentLeave()
+    if _G.GameTooltip then
+        _G.GameTooltip:Hide()
     end
 end
 
