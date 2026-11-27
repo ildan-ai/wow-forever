@@ -11,20 +11,64 @@ local Gear = ns.Gear
 
 -- The weakest equipped item among the candidate slots sets the bar: the
 -- lowest item level wins, and an empty candidate slot counts as nothing
--- equipped at all. Returns the slot compared against and its level.
+-- equipped at all. Returns the slot compared against and its level. When
+-- a candidate item is equipped but has no item level yet the bar is nil:
+-- "unknown".
 local function lowestSlot(record, slots)
     local bestSlot, bestLevel = nil, nil
+    local unknown = nil
     for index = 1, #slots do
         local slot = slots[index]
         local entry = type(record.slots) == "table" and record.slots[slot] or nil
-        local level = type(entry) == "table" and type(entry.itemLevel) == "number"
-            and entry.itemLevel or 0
+        local level
+        if type(entry) == "table" then
+            level = type(entry.itemLevel) == "number" and entry.itemLevel or nil
+            if level == nil then
+                unknown = true
+            end
+        else
+            level = 0
+        end
         if bestLevel == nil or level < bestLevel then
             bestSlot = slot
             bestLevel = level
         end
     end
+    if unknown then
+        return bestSlot, nil
+    end
     return bestSlot, bestLevel
+end
+
+-- For two-handers the bar is the highest item level worn in either hand,
+-- and when both hands are filled the verdict replaces both slots.
+local function twoHandSlot(record)
+    local s1, s2 = 16, 17
+    local e1 = type(record.slots) == "table" and record.slots[s1] or nil
+    local e2 = type(record.slots) == "table" and record.slots[s2] or nil
+    local l1, l1known
+    if type(e1) == "table" then
+        l1known = true
+        l1 = type(e1.itemLevel) == "number" and e1.itemLevel or nil
+    else
+        l1known = false
+        l1 = 0
+    end
+    local l2, l2known
+    if type(e2) == "table" then
+        l2known = true
+        l2 = type(e2.itemLevel) == "number" and e2.itemLevel or nil
+    else
+        l2known = false
+        l2 = 0
+    end
+    if (l1known and l1 == nil) or (l2known and l2 == nil) then
+        return s1, nil
+    end
+    if l2 > l1 then
+        return s2, l2
+    end
+    return s1, l1
 end
 
 -- The best PercentUpgrade in an upgrade list: 0.15 means 15% better.
@@ -66,10 +110,20 @@ end
 -- The item level answer, used without Pawn and for other characters'
 -- records: higher than the weakest equipped candidate is an upgrade,
 -- otherwise it is not. An empty slot makes any item level a win there.
-local function itemLevelVerdict(record, item, slots)
-    local slot, lowest = lowestSlot(record, slots)
+-- A candidate with no item level yet is "unknown". Two-hand weapons
+-- compare against the main hand and off hand together.
+local function itemLevelVerdict(record, item, slots, equipLoc)
+    local slot, lowest
+    if equipLoc == "INVTYPE_2HWEAPON" then
+        slot, lowest = twoHandSlot(record)
+    else
+        slot, lowest = lowestSlot(record, slots)
+    end
     if not slot then
         return { verdict = "unknown", source = "itemlevel", percent = nil, delta = nil, slot = nil }
+    end
+    if lowest == nil then
+        return { verdict = "unknown", source = "itemlevel", percent = nil, delta = nil, slot = slot }
     end
     local itemLevel = type(item.itemLevel) == "number" and item.itemLevel or 0
     local delta = itemLevel - lowest
@@ -111,16 +165,20 @@ local function pawnVerdict(api, record, item, slots)
         slot = pawnSlot(record, slots, upgradeInfo) }
 end
 
--- Pawn only judges the logged-in character. A record without a guid, or
--- a client that cannot name the current one, counts as the current
--- character, since that is who is in front of the screen.
+-- Pawn only judges the logged-in character. When the record has no guid,
+-- or the client cannot name the current one, or they do not match, the
+-- item level path answers instead of Pawn. Every value must be present
+-- and equal for Pawn to be used.
 local function isCurrentCharacter(api, record)
-    if type(record.guid) ~= "string" or type(api.UnitGUID) ~= "function" then
-        return true
+    if type(record.guid) ~= "string" then
+        return false
+    end
+    if type(api.UnitGUID) ~= "function" then
+        return false
     end
     local ok, guid = pcall(api.UnitGUID, "player")
     if not ok or type(guid) ~= "string" then
-        return true
+        return false
     end
     return guid == record.guid
 end
@@ -134,11 +192,11 @@ function Gear.Judge(api, record, item)
     record = type(record) == "table" and record or {}
     local slots = Gear.SlotFor(item.equipLoc) or {}
     if not isCurrentCharacter(api, record) then
-        return itemLevelVerdict(record, item, slots)
+        return itemLevelVerdict(record, item, slots, item.equipLoc)
     end
     local answer = pawnVerdict(api, record, item, slots)
     if answer then
         return answer
     end
-    return itemLevelVerdict(record, item, slots)
+    return itemLevelVerdict(record, item, slots, item.equipLoc)
 end

@@ -106,9 +106,10 @@ local function currentGuid(api)
 end
 
 -- Reads the character's identity and, when asked, every equipped slot.
--- The slot read replaces the saved slots only when at least one slot
--- answered: no link and no id anywhere means the gear was not readable
--- yet (the client is still loading), not a bare character.
+-- When at least one slot answered, the read slots are merged into the
+-- saved ones: readable slots update, slots that returned no item id
+-- keep their saved data. Zero filled slots means the client is still
+-- loading, and nothing is touched.
 function Scan.UpdateCharacter(db, api, parts)
     parts = parts or {}
     local record = ensureRecord(db, currentGuid(api))
@@ -142,7 +143,9 @@ function Scan.UpdateCharacter(db, api, parts)
     if parts.slots then
         local slots, filled = Scan.ReadSlots(api)
         if filled > 0 then
-            record.slots = slots
+            for slot, entry in pairs(slots) do
+                record.slots[slot] = entry
+            end
         end
     end
     return record

@@ -389,6 +389,89 @@ function tests.ScanEquipmentChangedUpdatesOneSlot(ns, assert_eq)
     end)
 end
 
+function tests.JudgeUnknownItemLevelEquipped(ns, assert_eq)
+    -- An equipped slot whose item level is not known yet yields unknown.
+    local record = savedRecord()
+    record.slots[1].itemLevel = nil
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
+    assert_eq(verdict.verdict, "unknown", "unknown equipped level")
+    assert_eq(verdict.source, "itemlevel", "item level source")
+    assert_eq(verdict.slot, 1, "the candidate slot with unknown level")
+    assert_eq(verdict.delta, nil, "no delta when unknown")
+end
+
+function tests.JudgeUnknownItemLevelCompetingSlot(ns, assert_eq)
+    -- A ring slot whose level is unknown makes the ring verdict unknown.
+    local record = savedRecord()
+    record.slots[11].itemLevel = nil
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Ring]", itemLevel = 22, equipLoc = "INVTYPE_FINGER" })
+    assert_eq(verdict.verdict, "unknown", "a ring with unknown competing slot")
+    assert_eq(verdict.source, "itemlevel", "item level source")
+end
+
+function tests.JudgeTwoHandAgainstBothHands(ns, assert_eq)
+    local record = savedRecord()
+    record.slots[16] = { itemID = 8000, link = "[Sword]", itemLevel = 15 }
+    record.slots[17] = { itemID = 8001, link = "[Dagger]", itemLevel = 20 }
+    -- Two-hander compares against the higher: 20.
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Greatsword]", itemLevel = 22, equipLoc = "INVTYPE_2HWEAPON" })
+    assert_eq(verdict.verdict, "upgrade", "above the higher off-hand")
+    assert_eq(verdict.source, "itemlevel", "item level source")
+    assert_eq(verdict.delta, 2, "delta against the higher level")
+
+    verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Weak Greatsword]", itemLevel = 18, equipLoc = "INVTYPE_2HWEAPON" })
+    assert_eq(verdict.verdict, "not", "below the higher off-hand")
+    assert_eq(verdict.delta, -2, "negative delta against the higher")
+end
+
+function tests.JudgeTwoHandAgainstMainHandOnly(ns, assert_eq)
+    local record = savedRecord()
+    record.slots[16] = { itemID = 8000, link = "[Sword]", itemLevel = 15 }
+    record.slots[17] = nil
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Greatsword]", itemLevel = 22, equipLoc = "INVTYPE_2HWEAPON" })
+    assert_eq(verdict.verdict, "upgrade", "above the main hand")
+    assert_eq(verdict.delta, 7, "delta against the main hand")
+    assert_eq(verdict.slot, 16, "compared against the main hand slot")
+end
+
+function tests.JudgePawnMissingGuidUsesItemLevel(ns, assert_eq)
+    -- A record without a guid falls back to item level even when Pawn
+    -- is available.
+    local api = judgeApi({
+        pawn = function() return true end,
+        itemData = function() return {} end,
+        isUpgrade = function() return { { PercentUpgrade = 0.5 } } end,
+    })
+    local record = savedRecord()
+    record.guid = nil
+    local verdict = Gear.Judge(api, record,
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
+    assert_eq(verdict.verdict, "upgrade", "item level judges without a guid")
+    assert_eq(verdict.source, "itemlevel", "item level used")
+    assert_eq(verdict.delta, 5, "delta from item levels")
+end
+
+function tests.ScanPartialReadKeepsUnreadableSlot(ns, assert_eq)
+    -- A full read that cannot read one slot keeps that slot's saved item.
+    local record = savedRecord()
+    local db = { version = 1, characters = { ["guid-rogue"] = record } }
+    -- Slot 1 is readable, slot 11 is not (no item id returned, but slot 11
+    -- has saved data). Slot 1 should update, slot 11 should stay.
+    local equipped = {
+        [1] = { itemID = 7777, link = "[New Helm]", level = 30 },
+    }
+    Scan.UpdateCharacter(db, fakeGlobals(equipped), { identity = true, slots = true })
+    local rec = db.characters["guid-rogue"]
+    assert_eq(rec.slots[1].itemID, 7777, "the readable slot updated")
+    assert_eq(rec.slots[11].itemID, 7300, "the unreadable slot kept its saved ring")
+    assert_eq(rec.slots[12].itemID, 7301, "other saved slots untouched")
+end
+
 function tests.ScanRequestsUncachedItemAndFillsOnLoad(ns, assert_eq)
     local equipped = {
         [1] = { itemID = 7000, link = "[Old Helm]", level = 10 },
