@@ -2,9 +2,9 @@ local ns = ...
 
 local Tooltip = ns.Tooltip
 if not Tooltip then
-    local chunk = loadfile("AltInventory/Tooltip.lua")
-    assert(chunk, "cannot load AltInventory/Tooltip.lua")
-    chunk("AltInventory", ns)
+    local chunk = loadfile("MehloBags/Tooltip.lua")
+    assert(chunk, "cannot load MehloBags/Tooltip.lua")
+    chunk("MehloBags", ns)
     Tooltip = ns.Tooltip
 end
 assert(type(Tooltip) == "table", "Tooltip.lua did not define ns.Tooltip")

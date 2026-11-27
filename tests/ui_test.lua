@@ -1,4 +1,4 @@
--- Tests for AltInventory/UI.lua. The pure helpers run directly; the frame
+-- Tests for MehloBags/UI.lua. The pure helpers run directly; the frame
 -- build is exercised once with a permissive fake frame, because the real
 -- build must be deferred until the first Toggle.
 local ns = ...
@@ -23,9 +23,9 @@ local function ensureUI()
     _G.UISpecialFrames = {}
     _G.SlashCmdList = {}
     _G.UIParent = {}
-    local chunk = loadfile("AltInventory/UI.lua")
-    assert(chunk, "cannot load AltInventory/UI.lua")
-    chunk("AltInventory", ns)
+    local chunk = loadfile("MehloBags/UI.lua")
+    assert(chunk, "cannot load MehloBags/UI.lua")
+    chunk("MehloBags", ns)
     assert(type(ns.UI) == "table", "UI.lua did not define ns.UI")
 end
 
@@ -74,20 +74,20 @@ function tests.RefreshIfShownDoesNothingBeforeFrameExists(ns, assert_eq)
     -- Runs before the Toggle test, so the frame has never been built.
     assert_eq(type(ns.UI.RefreshIfShown), "function", "helper exists on ns.UI")
     ns.UI.RefreshIfShown()
-    assert_eq(_G.AltInventoryFrame, nil, "call stayed a no-op before the build")
+    assert_eq(_G.MehloBagsFrame, nil, "call stayed a no-op before the build")
 end
 
 function tests.ToggleDefersTheFrameBuild(ns, assert_eq)
-    assert_eq(_G.AltInventoryFrame, nil, "no frame at load time")
+    assert_eq(_G.MehloBagsFrame, nil, "no frame at load time")
     ns.UI.Toggle()
-    assert_eq(_G.AltInventoryFrame, fakeFrame, "first Toggle builds the frame")
-    assert_eq(_G.UISpecialFrames[1], "AltInventoryFrame", "frame is escapable")
-    assert_eq(_G.SLASH_ALTINVENTORY1, "/ai", "slash command")
-    assert_eq(_G.SlashCmdList.ALTINVENTORY, ns.UI.Toggle, "slash handler")
-    assert_eq(_G.BINDING_HEADER_ALTINVENTORY, "AltInventory", "binding header")
-    assert_eq(_G.BINDING_NAME_ALTINVENTORY_TOGGLE, "Toggle AltInventory", "binding name")
-    assert_eq(_G.AltInventory_Toggle, ns.UI.Toggle, "binding global")
-    assert_eq(_G.AltInventory_OnCompartmentClick, _G.AltInventory_Toggle, "compartment global")
+    assert_eq(_G.MehloBagsFrame, fakeFrame, "first Toggle builds the frame")
+    assert_eq(_G.UISpecialFrames[1], "MehloBagsFrame", "frame is escapable")
+    assert_eq(_G.SLASH_MEHLOBAGS1, "/mbags", "slash command")
+    assert_eq(_G.SlashCmdList.MEHLOBAGS, ns.UI.Toggle, "slash handler")
+    assert_eq(_G.BINDING_HEADER_MEHLOBAGS, "Mehlo Bags", "binding header")
+    assert_eq(_G.BINDING_NAME_MEHLOBAGS_TOGGLE, "Toggle Mehlo Bags", "binding name")
+    assert_eq(_G.MehloBags_Toggle, ns.UI.Toggle, "binding global")
+    assert_eq(_G.MehloBags_OnCompartmentClick, _G.MehloBags_Toggle, "compartment global")
 end
 
 return tests

@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="MEHLOBAGS_TOGGLE" header="MEHLOBAGS" category="ADDONS">
+        MehloBags_Toggle()
+    </Binding>
+</Bindings>

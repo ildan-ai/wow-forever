@@ -9,12 +9,12 @@ local function assert_eq(actual, expected, message)
 end
 
 -- Load the addon files the way WoW does: each chunk receives
--- ("AltInventory", sharedNs) and hangs its API on the shared table.
+-- ("MehloBags", sharedNs) and hangs its API on the shared table.
 local function loadAddon()
     local ns = {}
-    local dataChunk = loadfile("AltInventory/Data.lua")
-    assert(dataChunk, "cannot load AltInventory/Data.lua")
-    dataChunk("AltInventory", ns)
+    local dataChunk = loadfile("MehloBags/Data.lua")
+    assert(dataChunk, "cannot load MehloBags/Data.lua")
+    dataChunk("MehloBags", ns)
     assert(type(ns.Data) == "table", "Data.lua did not define ns.Data")
 
     -- Stub the globals Scan.lua touches at load time so its event wiring
@@ -31,9 +31,9 @@ local function loadAddon()
         }
     end
     _G.Enum = nil
-    local scanChunk = loadfile("AltInventory/Scan.lua")
-    assert(scanChunk, "cannot load AltInventory/Scan.lua")
-    scanChunk("AltInventory", ns)
+    local scanChunk = loadfile("MehloBags/Scan.lua")
+    assert(scanChunk, "cannot load MehloBags/Scan.lua")
+    scanChunk("MehloBags", ns)
     assert(type(ns.Scan) == "table", "Scan.lua did not define ns.Scan")
     assert(#calls.events > 0, "Scan.lua registered no events")
     assert(calls.scripts.OnEvent, "Scan.lua did not set an OnEvent handler")

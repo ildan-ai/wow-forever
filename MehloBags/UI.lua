@@ -5,8 +5,8 @@ local Data = ns.Data
 local UI = {}
 ns.UI = UI
 
-local ADDON_NAME = "AltInventory"
-local FRAME_NAME = "AltInventoryFrame"
+local ADDON_NAME = "MehloBags"
+local FRAME_NAME = "MehloBagsFrame"
 
 local FRAME_WIDTH = 560
 local FRAME_HEIGHT = 520
@@ -330,7 +330,7 @@ local function buildFrame()
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
     frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
     frame:SetPoint("CENTER")
-    frame:SetTitle(ADDON_NAME)
+    frame:SetTitle("Mehlo Bags")
     optionalCall(ButtonFrameTemplate_HidePortrait, frame)
     frame:SetMovable(true)
     frame:EnableMouse(true)
@@ -406,7 +406,7 @@ local function buildFrame()
     lastSeenText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 44)
 
-    AltInventoryFrame = frame
+    MehloBagsFrame = frame
 end
 
 function UI.Toggle()
@@ -424,9 +424,9 @@ function UI.Toggle()
 end
 
 -- Slash command, key binding header and the addon compartment entry.
-SLASH_ALTINVENTORY1 = "/ai"
-SlashCmdList.ALTINVENTORY = UI.Toggle
-BINDING_HEADER_ALTINVENTORY = "AltInventory"
-BINDING_NAME_ALTINVENTORY_TOGGLE = "Toggle AltInventory"
-AltInventory_Toggle = UI.Toggle
-AltInventory_OnCompartmentClick = AltInventory_Toggle
+SLASH_MEHLOBAGS1 = "/mbags"
+SlashCmdList.MEHLOBAGS = UI.Toggle
+BINDING_HEADER_MEHLOBAGS = "Mehlo Bags"
+BINDING_NAME_MEHLOBAGS_TOGGLE = "Toggle Mehlo Bags"
+MehloBags_Toggle = UI.Toggle
+MehloBags_OnCompartmentClick = MehloBags_Toggle

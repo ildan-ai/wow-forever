@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Mehlo Bags
+## Notes: Every character's bags, bank, mail and gold, the mellow way.
+## Author: Mehl
+## SavedVariables: MehloBagsDB
+## Version: 0.1.0
+## AddonCompartmentFunc: MehloBags_OnCompartmentClick
+## IconTexture: Interface\Icons\INV_Misc_Bag_08
+
+Data.lua
+Scan.lua
+Tooltip.lua
+UI.lua

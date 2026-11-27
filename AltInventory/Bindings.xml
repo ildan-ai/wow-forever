@@ -1,5 +1,0 @@
-<Bindings>
-    <Binding name="ALTINVENTORY_TOGGLE" header="ALTINVENTORY" category="ADDONS">
-        AltInventory_Toggle()
-    </Binding>
-</Bindings>

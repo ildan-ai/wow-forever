@@ -5,7 +5,7 @@ local Data = ns.Data
 local Scan = {}
 ns.Scan = Scan
 
-local ADDON_NAME = "AltInventory"
+local ADDON_NAME = "MehloBags"
 
 -- Bag IDs: backpack 0, bags 1-4, reagent bag 5; character bank tabs 6-14.
 -- Enum values are preferred when the client provides them, literals otherwise.
@@ -219,8 +219,8 @@ end
 
 local function currentDB()
     if not ns.db then
-        ns.db = Data.EnsureDB(_G.AltInventoryDB)
-        _G.AltInventoryDB = ns.db
+        ns.db = Data.EnsureDB(_G.MehloBagsDB)
+        _G.MehloBagsDB = ns.db
     end
     return ns.db
 end
