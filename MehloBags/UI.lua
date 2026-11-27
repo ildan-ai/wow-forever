@@ -14,6 +14,14 @@ local PER_ROW = 8
 local BUTTON_SIZE = 37
 local TITLE_HEIGHT = 18
 local SECTION_GAP = 8
+-- Tabs hang below the frame's bottom edge like Blizzard's Character window
+-- tabs; each carries a small class icon left of its label.
+local TAB_ICON_SIZE = 14
+local TAB_ICON_GAP = 2
+local TAB_TEXT_INSET = 6
+-- Padding handed to PanelTemplates_TabResize: the shifted label insets
+-- (icon side plus the right inset) with slack for the outlined font.
+local TAB_RESIZE_PADDING = TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP + TAB_TEXT_INSET + 4
 
 local VIEWS = { "Bags", "Bank", "Mail", "all" }
 local VIEW_LABELS = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
@@ -90,6 +98,25 @@ function UI.LastSeenText(record, isCurrent, dateFn)
     return dateFn(LAST_SEEN_FORMAT, lastSeen)
 end
 
+-- Short tab caption: when every character shares the record's first name
+-- and the record has a surname, the surname alone keeps the tab narrow
+-- (many characters only differ by surname); otherwise the full display name.
+function UI.TabLabel(record, allRecords)
+    local surname = type(record) == "table" and record.surname or nil
+    if type(surname) ~= "string" or surname == "" then
+        return Data.DisplayName(record)
+    end
+    local firstName = record.name
+    local count = type(allRecords) == "table" and #allRecords or 0
+    for index = 1, count do
+        local other = allRecords[index]
+        if type(other) ~= "table" or other.name ~= firstName then
+            return Data.DisplayName(record)
+        end
+    end
+    return surname
+end
+
 -- Item name for Data.Search: prefer the client's cached name, fall back to
 -- the bracketed text in the link so search works before an item is cached.
 local function nameOf(itemID, link)
@@ -115,6 +142,7 @@ local accountMoneyFrame
 local lastSeenText
 local tabs = {}
 local tabGuids = {}
+local tabRecords = {}
 local itemButtons = {}
 -- All view: one title FontString and one small empty line per section.
 local sectionTitles = {}
@@ -314,11 +342,35 @@ local function ensureTabs(count)
     for index = #tabs + 1, count do
         local tab = CreateFrame("Button", FRAME_NAME .. "Tab" .. index, frame, "PanelTabButtonTemplate")
         local slot = index
+        -- Blizzard's Character window tabs hang below the frame's bottom
+        -- edge: the first tab sits on the frame's bottom left corner, the
+        -- rest chain off the previous tab.
         if slot == 1 then
-            tab:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 4)
+            tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2)
         else
-            tab:SetPoint("BOTTOMLEFT", tabs[slot - 1], "BOTTOMRIGHT", 0, 0)
+            tab:SetPoint("TOPLEFT", tabs[slot - 1], "TOPRIGHT", 1, 0)
         end
+        -- The label fontstring from the template; older clients name it
+        -- "<tabName>Text" instead of the Text parent key.
+        local text = tab.Text
+        if not text then
+            local name = tab:GetName()
+            if type(name) == "string" then
+                text = _G[name .. "Text"]
+            end
+        end
+        -- Class icon left of the label; the text slides right to clear it.
+        local icon = tab:CreateTexture(nil, "OVERLAY")
+        icon:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
+        if text then
+            icon:SetPoint("RIGHT", text, "LEFT", -TAB_ICON_GAP, 0)
+            text:ClearAllPoints()
+            text:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP, 0)
+            text:SetPoint("RIGHT", tab, "RIGHT", -TAB_TEXT_INSET, 0)
+        else
+            icon:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET, 0)
+        end
+        tab.icon = icon
         tab:SetScript("OnClick", function()
             local guid = tabGuids[slot]
             if guid then
@@ -327,6 +379,27 @@ local function ensureTabs(count)
                 UI.Refresh()
             end
         end)
+        -- Hovering a tab: the full display name in the class color and the
+        -- last seen stamp under it.
+        tab:SetScript("OnEnter", function()
+            local tooltip = _G.GameTooltip
+            local record = tabRecords[slot]
+            if not tooltip or not record then
+                return
+            end
+            local name = Data.DisplayName(record)
+            local color = C_ClassColor and C_ClassColor.GetClassColor
+                and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
+            if color and color.WrapTextInColorCode then
+                name = color:WrapTextInColorCode(name)
+            end
+            tooltip:SetOwner(tab, "ANCHOR_RIGHT")
+            tooltip:AddLine(name)
+            local isCurrent = tabGuids[slot] ~= nil and tabGuids[slot] == currentGuid()
+            tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+            tooltip:Show()
+        end)
+        tab:SetScript("OnLeave", itemOnLeave)
         tabs[index] = tab
     end
 end
@@ -360,20 +433,35 @@ local function refreshTabs()
         selectedGuid = selectedEntry.guid
     end
 
+    local records = {}
     for index, entry in ipairs(characters) do
-        local name = Data.DisplayName(entry.record)
-        local color = C_ClassColor.GetClassColor(entry.record.class or "UNKNOWN")
-        if color then
-            name = color:WrapTextInColorCode(name)
+        records[index] = entry.record
+    end
+    for index, entry in ipairs(characters) do
+        local tab = tabs[index]
+        -- Template font colors only: the selected tab brightens on its own,
+        -- the way Blizzard's tabs do.
+        tab:SetText(UI.TabLabel(entry.record, records))
+        local atlasName = GetClassAtlas
+            and GetClassAtlas(entry.record.class or "UNKNOWN") or nil
+        local icon = tab.icon
+        if icon then
+            if atlasName and icon.SetAtlas then
+                icon:SetAtlas(atlasName)
+                icon:Show()
+            else
+                icon:Hide()
+            end
         end
-        tabs[index]:SetText(name)
-        optionalCall(PanelTemplates_TabResize, tabs[index])
-        tabs[index]:Show()
+        optionalCall(PanelTemplates_TabResize, tab, TAB_RESIZE_PADDING)
+        tab:Show()
         tabGuids[index] = entry.guid
+        tabRecords[index] = entry.record
     end
     for index = #characters + 1, #tabs do
         tabs[index]:Hide()
         tabGuids[index] = nil
+        tabRecords[index] = nil
     end
 
     optionalCall(PanelTemplates_SetNumTabs, frame, #characters)
@@ -478,7 +566,8 @@ local function buildFrame()
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 
     -- The Inset holds everything below the title: view buttons and search on
-    -- a header row, the grid underneath, the footer between it and the tabs.
+    -- a header row, the grid underneath, the footer above the bottom edge,
+    -- where the character tabs hang outside the frame like Blizzard's.
     local inset = frame.Inset
 
     local previousViewButton
@@ -534,9 +623,11 @@ local function buildFrame()
     emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     emptyText:SetPoint("CENTER")
 
+    -- The footer sits clear of the frame's bottom edge, where the tab
+    -- anchors bite a couple of pixels into the frame.
     moneyFrame = CreateFrame("Frame", FRAME_NAME .. "Money", frame, "SmallMoneyFrameTemplate")
     moneyFrame:ClearAllPoints()
-    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 42)
+    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 50)
     accountLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     accountLabel:SetText("Account: ")
     accountLabel:SetPoint("BOTTOMLEFT", moneyFrame, "BOTTOMRIGHT", 10, 2)
@@ -545,7 +636,7 @@ local function buildFrame()
     accountMoneyFrame:SetPoint("BOTTOMLEFT", accountLabel, "BOTTOMRIGHT", 0, -2)
 
     lastSeenText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 44)
+    lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 52)
 
     MehloBagsFrame = frame
 end

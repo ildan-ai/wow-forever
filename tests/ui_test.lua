@@ -171,4 +171,33 @@ function tests.UIDrawsAllViewItems(ns, assert_eq)
     assert_eq(drawnInAll, 2, "one bag item and one bank item drawn")
 end
 
+-- The tab caption collapses to the surname when every character shares the
+-- first name; these read as pure functions and need no frame.
+function tests.TabLabelUsesSurnameWhenAllShareFirstName(ns, assert_eq)
+    local records = {
+        { name = "Char", surname = "Oak" },
+        { name = "Char", surname = "Elm" },
+    }
+    assert_eq(ns.UI.TabLabel(records[1], records), "Oak", "first record shows its surname")
+    assert_eq(ns.UI.TabLabel(records[2], records), "Elm", "second record shows its surname")
+end
+
+function tests.TabLabelUsesFullNameWhenFirstNamesDiffer(ns, assert_eq)
+    local records = {
+        { name = "Char", surname = "Oak" },
+        { name = "Rival", surname = "Elm" },
+    }
+    assert_eq(ns.UI.TabLabel(records[1], records), "Char Oak", "mixed first names keep the full name")
+    assert_eq(ns.UI.TabLabel(records[2], records), "Rival Elm", "the odd one out keeps the full name")
+end
+
+function tests.TabLabelUsesFullNameWhenSurnameIsEmpty(ns, assert_eq)
+    local records = {
+        { name = "Char", surname = "Oak" },
+        { name = "Char", surname = "" },
+    }
+    assert_eq(ns.UI.TabLabel(records[2], records), "Char", "empty surname falls back to the name")
+    assert_eq(ns.UI.TabLabel({ name = "Solo" }, { { name = "Solo" } }), "Solo", "missing surname falls back")
+end
+
 return tests
