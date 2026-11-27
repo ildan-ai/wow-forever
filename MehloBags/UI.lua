@@ -9,12 +9,37 @@ local ADDON_NAME = "MehloBags"
 local FRAME_NAME = "MehloBagsFrame"
 
 local FRAME_WIDTH = 560
-local FRAME_HEIGHT = 520
+-- 20px taller than the plain template: the character header line under
+-- the window title takes the Inset's top row.
+local FRAME_HEIGHT = 540
 local PER_ROW = 8
 local BUTTON_SIZE = 37
+local TITLE_HEIGHT = 18
+local SECTION_GAP = 8
+-- Tabs hang below the frame's bottom edge like Blizzard's Character window
+-- tabs; each carries a small class icon left of its label.
+local TAB_ICON_SIZE = 14
+local TAB_ICON_GAP = 2
+local TAB_TEXT_INSET = 6
+-- Padding handed to PanelTemplates_TabResize: the shifted label insets
+-- (icon side plus the right inset) with slack for the outlined font.
+local TAB_RESIZE_PADDING = TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP + TAB_TEXT_INSET + 4
+-- Gap chained between neighbouring tabs inside one tab row.
+local TAB_GAP = 1
+-- How far one tab row may run: the chain starts 11px inside the frame's
+-- left edge and stops the same distance short of the right edge.
+local TAB_ROW_MAX_WIDTH = FRAME_WIDTH - 22
 
-local VIEWS = { "Bags", "Bank", "Mail" }
+-- Header line under the window title: UI.HeaderText joins the known
+-- parts with spaces and the zone follows this separator.
+local HEADER_SEPARATOR = "  ·  "
+
+local VIEWS = { "Bags", "Bank", "Mail", "all" }
+local VIEW_LABELS = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
 local VIEW_LISTS = { Bags = "bagItems", Bank = "bankItems", Mail = "mailItems" }
+-- Sections stacked inside the All view, in display order.
+local ALL_SECTIONS = { "Bags", "Bank", "Mail" }
+local EMPTY_FALLBACK = "Empty"
 
 local BANK_MESSAGE = "Visit the bank on this character to record it."
 local MAIL_MESSAGE = "Open the mailbox on this character to record it."
@@ -43,6 +68,36 @@ function UI.EmptyMessage(view, record)
     return nil
 end
 
+-- Vertical layout for the All view's stacked sections. counts lists the item
+-- count per section; each section is a title band followed by its grid, or,
+-- for an empty section, one row of height for its empty line. Y offsets are
+-- negative downwards from the top, like GridPosition. Sections are separated
+-- by gap, with no trailing gap after the last one. Returns the per section
+-- { titleY, gridY, height } list plus the total height of all sections.
+function UI.SectionLayout(counts, perRow, size, titleHeight, gap)
+    perRow = perRow or PER_ROW
+    size = size or BUTTON_SIZE
+    titleHeight = titleHeight or TITLE_HEIGHT
+    gap = gap or SECTION_GAP
+    local sections = {}
+    local total = 0
+    for index = 1, #counts do
+        local count = counts[index] or 0
+        local rows = count > 0 and math.ceil(count / perRow) or 1
+        local height = titleHeight + rows * size
+        sections[index] = {
+            titleY = -total,
+            gridY = -(total + titleHeight),
+            height = height,
+        }
+        total = total + height
+        if index < #counts then
+            total = total + gap
+        end
+    end
+    return sections, total
+end
+
 function UI.LastSeenText(record, isCurrent, dateFn)
     if isCurrent then
         return "now"
@@ -52,6 +107,76 @@ function UI.LastSeenText(record, isCurrent, dateFn)
         return "never"
     end
     return dateFn(LAST_SEEN_FORMAT, lastSeen)
+end
+
+-- Short tab caption: when every character shares the record's first name
+-- and the record has a surname, the surname alone keeps the tab narrow
+-- (many characters only differ by surname); otherwise the full display name.
+function UI.TabLabel(record, allRecords)
+    local surname = type(record) == "table" and record.surname or nil
+    if type(surname) ~= "string" or surname == "" then
+        return Data.DisplayName(record)
+    end
+    local firstName = record.name
+    local count = type(allRecords) == "table" and #allRecords or 0
+    for index = 1, count do
+        local other = allRecords[index]
+        if type(other) ~= "table" or other.name ~= firstName then
+            return Data.DisplayName(record)
+        end
+    end
+    return surname
+end
+
+-- Row wrapping for the character tabs: widths lists each tab's width in
+-- order and maxWidth bounds how far one row may run. Returns, for each
+-- tab, its { row, x, width }: row starts at 1, x is the tab's left offset
+-- inside its row with gap chained between neighbours, and width is the
+-- tab's applied width, clamped down to maxWidth when the tab measured
+-- wider so callers can shrink it and let the label truncate inside. A
+-- tab wraps to the next row when it would end past maxWidth, and a
+-- single tab wider than maxWidth sits alone on its row.
+function UI.TabRows(widths, maxWidth, gap)
+    gap = gap or TAB_GAP
+    local placements = {}
+    local row, x = 1, 0
+    for index = 1, #widths do
+        local width = widths[index] or 0
+        local clamped = math.min(width, maxWidth)
+        if x > 0 and x + width > maxWidth then
+            row = row + 1
+            x = 0
+        end
+        placements[index] = { row = row, x = x, width = clamped }
+        x = x + clamped + gap
+    end
+    return placements
+end
+
+-- The line under the window title, the way Blizzard's Character window
+-- names who you are looking at: "Level <level> <race> <className>", then
+-- "  ·  <zone>" when a zone is stored. Missing parts are left out; with
+-- only the class known the stored class name stands alone, and with
+-- nothing known the line is empty.
+function UI.HeaderText(record)
+    if type(record) ~= "table" then
+        return ""
+    end
+    local parts = {}
+    if type(record.level) == "number" then
+        parts[#parts + 1] = "Level " .. record.level
+    end
+    if type(record.race) == "string" and record.race ~= "" then
+        parts[#parts + 1] = record.race
+    end
+    if type(record.className) == "string" and record.className ~= "" then
+        parts[#parts + 1] = record.className
+    end
+    local text = table.concat(parts, " ")
+    if text ~= "" and type(record.zone) == "string" and record.zone ~= "" then
+        text = text .. HEADER_SEPARATOR .. record.zone
+    end
+    return text
 end
 
 -- Item name for Data.Search: prefer the client's cached name, fall back to
@@ -67,6 +192,21 @@ local function nameOf(itemID, link)
     return nil
 end
 
+-- Numeric getter guard: real frames answer GetWidth/GetHeight with
+-- numbers, fake frames answer with themselves, so anything but a number
+-- means "no measurement" and callers keep their existing anchors.
+local function numericGetter(obj, method)
+    local getter = obj[method]
+    if type(getter) ~= "function" then
+        return nil
+    end
+    local value = getter(obj)
+    if type(value) == "number" then
+        return value
+    end
+    return nil
+end
+
 -- Widget handles; everything is built by buildFrame on the first Toggle, so
 -- loading this file never touches the client and tests can stub freely.
 local frame
@@ -77,15 +217,32 @@ local moneyFrame
 local accountLabel
 local accountMoneyFrame
 local lastSeenText
+local headerText
 local tabs = {}
 local tabGuids = {}
+local tabRecords = {}
 local itemButtons = {}
+-- All view: one title FontString and one small empty line per section.
+local sectionTitles = {}
+local sectionEmptyLines = {}
 
 local selectedGuid
 local selectedEntry
+-- Bags stays the default: it is always current, while bank and mail can be
+-- older, so the combined All view is one click away rather than the start.
 local selectedView = "Bags"
 local searchText = ""
 local refreshScheduled = false
+
+-- Current view key; the All view is the default and the buttons change it.
+function UI.SelectView(view)
+    selectedView = view
+    UI.Refresh()
+end
+
+function UI.SelectedView()
+    return selectedView
+end
 
 -- Template helpers exist only in the client; skip them under fake frames.
 local function optionalCall(fn, ...)
@@ -170,11 +327,34 @@ local function acquireItemButton(index)
     return button
 end
 
--- Rebuild the button pool from a list of { itemID, count, link } entries.
-local function showItemButtons(entries)
-    for index = 1, #entries do
-        local button = acquireItemButton(index)
-        local entry = entries[index]
+-- Hide and clear every pooled button from index on.
+local function hideItemButtonsFrom(index)
+    for slot = index, #itemButtons do
+        local button = itemButtons[slot]
+        button.itemID = nil
+        button.link = nil
+        button.tooltipLine = nil
+        button:Hide()
+    end
+end
+
+-- Blank the All view's section titles and empty lines; the flat grids own
+-- the whole scroll child.
+local function clearSections()
+    for index = 1, #sectionTitles do
+        sectionTitles[index]:SetText("")
+        sectionEmptyLines[index]:SetText("")
+    end
+end
+
+-- Draw entries into the shared pool starting at pool index startIndex; pool
+-- indexes keep growing across the All view's sections. offsetY shifts the
+-- whole grid downwards inside the scroll child and is negative, like
+-- GridPosition. Returns the next free pool index.
+local function drawItemButtons(entries, startIndex, offsetY)
+    for localIndex = 1, #entries do
+        local button = acquireItemButton(startIndex + localIndex)
+        local entry = entries[localIndex]
         local _, _, _, _, icon = C_Item.GetItemInfoInstant(entry.itemID)
         local _, link, quality = C_Item.GetItemInfo(entry.link or entry.itemID)
         SetItemButtonTexture(button, icon)
@@ -188,31 +368,88 @@ local function showItemButtons(entries)
         button.itemID = entry.itemID
         button.link = entry.link
         button.tooltipLine = entry.tooltipLine
-        local x, y = UI.GridPosition(index, PER_ROW, BUTTON_SIZE)
+        local x, y = UI.GridPosition(localIndex, PER_ROW, BUTTON_SIZE)
         button:ClearAllPoints()
-        button:SetPoint("TOPLEFT", grid, "TOPLEFT", x, y)
+        button:SetPoint("TOPLEFT", grid, "TOPLEFT", x, y + (offsetY or 0))
         button:Show()
     end
-    for index = #entries + 1, #itemButtons do
-        local button = itemButtons[index]
-        button.itemID = nil
-        button.link = nil
-        button.tooltipLine = nil
-        button:Hide()
-    end
+    return startIndex + #entries
+end
+
+-- Flat grid for one view or for search results.
+local function showItemButtons(entries)
+    clearSections()
+    hideItemButtonsFrom(drawItemButtons(entries, 0, 0) + 1)
     local rows = math.ceil(math.max(#entries, 1) / PER_ROW)
     grid:SetSize(PER_ROW * BUTTON_SIZE, rows * BUTTON_SIZE)
+end
+
+-- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
+-- scroll child, sharing one item button pool. Empty sections show their
+-- placeholder line instead of a grid.
+local function showAllSections(record)
+    local counts = {}
+    local items = {}
+    for index, view in ipairs(ALL_SECTIONS) do
+        items[index] = collectViewItems(record, view)
+        counts[index] = #items[index]
+    end
+    local layout, totalHeight = UI.SectionLayout(counts, PER_ROW, BUTTON_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    local nextIndex = 0
+    for index, view in ipairs(ALL_SECTIONS) do
+        local place = layout[index]
+        local title = sectionTitles[index]
+        title:SetText(view)
+        title:ClearAllPoints()
+        title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
+        local line = sectionEmptyLines[index]
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.gridY)
+        if counts[index] > 0 then
+            line:SetText("")
+            nextIndex = drawItemButtons(items[index], nextIndex, place.gridY)
+        else
+            line:SetText(UI.EmptyMessage(view, record) or EMPTY_FALLBACK)
+        end
+    end
+    hideItemButtonsFrom(nextIndex + 1)
+    grid:SetSize(PER_ROW * BUTTON_SIZE, totalHeight)
 end
 
 local function ensureTabs(count)
     for index = #tabs + 1, count do
         local tab = CreateFrame("Button", FRAME_NAME .. "Tab" .. index, frame, "PanelTabButtonTemplate")
         local slot = index
+        -- Blizzard's Character window tabs hang below the frame's bottom
+        -- edge: the first tab sits on the frame's bottom left corner, the
+        -- rest chain off the previous tab. refreshTabs re-anchors the
+        -- chain into rows once the real tab widths are known.
         if slot == 1 then
-            tab:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 4)
+            tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2)
         else
-            tab:SetPoint("BOTTOMLEFT", tabs[slot - 1], "BOTTOMRIGHT", 0, 0)
+            tab:SetPoint("TOPLEFT", tabs[slot - 1], "TOPRIGHT", 1, 0)
         end
+        -- The label fontstring from the template; older clients name it
+        -- "<tabName>Text" instead of the Text parent key.
+        local text = tab.Text
+        if not text then
+            local name = tab:GetName()
+            if type(name) == "string" then
+                text = _G[name .. "Text"]
+            end
+        end
+        -- Class icon left of the label; the text slides right to clear it.
+        local icon = tab:CreateTexture(nil, "OVERLAY")
+        icon:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
+        if text then
+            icon:SetPoint("RIGHT", text, "LEFT", -TAB_ICON_GAP, 0)
+            text:ClearAllPoints()
+            text:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP, 0)
+            text:SetPoint("RIGHT", tab, "RIGHT", -TAB_TEXT_INSET, 0)
+        else
+            icon:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET, 0)
+        end
+        tab.icon = icon
         tab:SetScript("OnClick", function()
             local guid = tabGuids[slot]
             if guid then
@@ -221,6 +458,27 @@ local function ensureTabs(count)
                 UI.Refresh()
             end
         end)
+        -- Hovering a tab: the full display name in the class color and the
+        -- last seen stamp under it.
+        tab:SetScript("OnEnter", function()
+            local tooltip = _G.GameTooltip
+            local record = tabRecords[slot]
+            if not tooltip or not record then
+                return
+            end
+            local name = Data.DisplayName(record)
+            local color = C_ClassColor and C_ClassColor.GetClassColor
+                and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
+            if color and color.WrapTextInColorCode then
+                name = color:WrapTextInColorCode(name)
+            end
+            tooltip:SetOwner(tab, "ANCHOR_RIGHT")
+            tooltip:AddLine(name)
+            local isCurrent = tabGuids[slot] ~= nil and tabGuids[slot] == currentGuid()
+            tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+            tooltip:Show()
+        end)
+        tab:SetScript("OnLeave", itemOnLeave)
         tabs[index] = tab
     end
 end
@@ -254,25 +512,104 @@ local function refreshTabs()
         selectedGuid = selectedEntry.guid
     end
 
+    local records = {}
     for index, entry in ipairs(characters) do
-        local name = Data.DisplayName(entry.record)
-        local color = C_ClassColor.GetClassColor(entry.record.class or "UNKNOWN")
-        if color then
-            name = color:WrapTextInColorCode(name)
+        records[index] = entry.record
+    end
+    for index, entry in ipairs(characters) do
+        local tab = tabs[index]
+        -- Template font colors only: the selected tab brightens on its own,
+        -- the way Blizzard's tabs do.
+        tab:SetText(UI.TabLabel(entry.record, records))
+        local atlasName = GetClassAtlas
+            and GetClassAtlas(entry.record.class or "UNKNOWN") or nil
+        local icon = tab.icon
+        if icon then
+            if atlasName and icon.SetAtlas then
+                icon:SetAtlas(atlasName)
+                icon:Show()
+            else
+                icon:Hide()
+            end
         end
-        tabs[index]:SetText(name)
-        optionalCall(PanelTemplates_TabResize, tabs[index])
-        tabs[index]:Show()
+        -- Arguments: tab, padding, absoluteSize, minWidth, maxWidth.
+        optionalCall(PanelTemplates_TabResize, tab, TAB_RESIZE_PADDING, nil, nil, TAB_ROW_MAX_WIDTH)
+        tab:Show()
         tabGuids[index] = entry.guid
+        tabRecords[index] = entry.record
+    end
+
+    -- Wrap the tab chain into rows: each tab's width is read after the
+    -- resize, every row starts at the frame's bottom left corner like
+    -- the first one does, and each further row hangs a tab height below
+    -- the previous one, so the chain never runs past the frame's right
+    -- edge no matter how many characters there are. A tab wider than the
+    -- row limit is clamped to it and its width applied, so the label
+    -- truncates inside the tab instead of running past the frame.
+    -- Without numeric sizes (fake frames) the anchors from ensureTabs
+    -- stand.
+    local widths = {}
+    local tabHeight
+    local measurable = true
+    for index = 1, #characters do
+        local tab = tabs[index]
+        local width = numericGetter(tab, "GetWidth")
+        if width then
+            widths[index] = width
+        else
+            measurable = false
+        end
+        if not tabHeight then
+            tabHeight = numericGetter(tab, "GetHeight")
+        end
+    end
+    if measurable and tabHeight then
+        local placements = UI.TabRows(widths, TAB_ROW_MAX_WIDTH, TAB_GAP)
+        local row
+        for index = 1, #characters do
+            local tab = tabs[index]
+            local place = placements[index]
+            if place.width ~= widths[index] then
+                tab:SetWidth(place.width)
+            end
+            tab:ClearAllPoints()
+            if place.row ~= row then
+                tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2 - (place.row - 1) * tabHeight)
+                row = place.row
+            else
+                tab:SetPoint("TOPLEFT", tabs[index - 1], "TOPRIGHT", TAB_GAP, 0)
+            end
+        end
     end
     for index = #characters + 1, #tabs do
         tabs[index]:Hide()
         tabGuids[index] = nil
+        tabRecords[index] = nil
     end
 
     optionalCall(PanelTemplates_SetNumTabs, frame, #characters)
     if selectedIndex then
         optionalCall(PanelTemplates_SetTab, frame, selectedIndex)
+    end
+end
+
+-- Title, header line and portrait name who the window is looking at,
+-- the way Blizzard's Character window does. Everything is guarded: the
+-- atlas lookup and the template's portrait texture can be missing.
+local function refreshHeader()
+    local record = selectedEntry and selectedEntry.record or nil
+    frame:SetTitle(Data.DisplayName(record))
+    headerText:SetText(UI.HeaderText(record))
+    local atlasName = record and GetClassAtlas
+        and GetClassAtlas(record.class or "UNKNOWN") or nil
+    local portrait = frame.PortraitContainer and frame.PortraitContainer.portrait or nil
+    if portrait then
+        if atlasName and portrait.SetAtlas then
+            portrait:SetAtlas(atlasName)
+            portrait:Show()
+        else
+            portrait:Hide()
+        end
     end
 end
 
@@ -304,7 +641,11 @@ local function refreshGrid()
 
     local record = selectedEntry and selectedEntry.record or nil
     emptyText:SetText(UI.EmptyMessage(selectedView, record) or "")
-    showItemButtons(collectViewItems(record, selectedView))
+    if selectedView == "all" then
+        showAllSections(record)
+    else
+        showItemButtons(collectViewItems(record, selectedView))
+    end
 end
 
 function UI.Refresh()
@@ -312,6 +653,7 @@ function UI.Refresh()
         return
     end
     refreshTabs()
+    refreshHeader()
     refreshFooter()
     refreshGrid()
 end
@@ -344,7 +686,9 @@ local function buildFrame()
     frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
     frame:SetPoint("CENTER")
     frame:SetTitle("Mehlo Bags")
-    optionalCall(ButtonFrameTemplate_HidePortrait, frame)
+    -- The portrait shows the selected character's class icon, set on
+    -- every refresh; every template piece is guarded where it is used.
+    optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
@@ -367,30 +711,37 @@ local function buildFrame()
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 
-    -- The Inset holds everything below the title: view buttons and search on
-    -- a header row, the grid underneath, the footer between it and the tabs.
+    -- The Inset holds everything below the title: the character header
+    -- line on its top row, then the view buttons and search, the grid
+    -- underneath, and the footer above the bottom edge, where the
+    -- character tabs hang outside the frame like Blizzard's.
     local inset = frame.Inset
+
+    -- The character header line takes the top of the Inset, under the
+    -- window title; the view buttons row starts below it.
+    headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    headerText:SetPoint("TOP", inset, "TOP", 0, -8)
 
     local previousViewButton
     for index, view in ipairs(VIEWS) do
-        local button = CreateFrame("Button", FRAME_NAME .. view, frame, "UIPanelButtonTemplate")
+        local label = VIEW_LABELS[view]
+        local button = CreateFrame("Button", FRAME_NAME .. label, frame, "UIPanelButtonTemplate")
         button:SetSize(70, 22)
-        button:SetText(view)
+        button:SetText(label)
         if index == 1 then
-            button:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -8)
+            button:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -28)
         else
             button:SetPoint("TOPLEFT", previousViewButton, "TOPRIGHT", 8, 0)
         end
         button:SetScript("OnClick", function()
-            selectedView = view
-            UI.Refresh()
+            UI.SelectView(view)
         end)
         previousViewButton = button
     end
 
     searchBox = CreateFrame("EditBox", FRAME_NAME .. "Search", frame, "SearchBoxTemplate")
     searchBox:SetSize(160, 22)
-    searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -8)
+    searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -28)
     searchBox:SetAutoFocus(false)
     searchBox:SetScript("OnTextChanged", function(self)
         if SearchBoxTemplate_OnTextChanged then
@@ -401,17 +752,34 @@ local function buildFrame()
     end)
 
     local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -36)
+    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -56)
     scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 30)
     grid = CreateFrame("Frame", FRAME_NAME .. "Grid", scroll)
     scroll:SetScrollChild(grid)
 
+    -- The All view's per section strings live on the scroll child itself:
+    -- a gold GameFontNormal title and a small highlight line for placeholders.
+    sectionTitles = {}
+    sectionEmptyLines = {}
+    for index = 1, #ALL_SECTIONS do
+        local title = grid:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetText(ALL_SECTIONS[index])
+        title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, 0)
+        sectionTitles[index] = title
+        local line = grid:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        line:SetText("")
+        line:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, 0)
+        sectionEmptyLines[index] = line
+    end
+
     emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     emptyText:SetPoint("CENTER")
 
+    -- The footer sits clear of the frame's bottom edge, where the tab
+    -- anchors bite a couple of pixels into the frame.
     moneyFrame = CreateFrame("Frame", FRAME_NAME .. "Money", frame, "SmallMoneyFrameTemplate")
     moneyFrame:ClearAllPoints()
-    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 42)
+    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 50)
     accountLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     accountLabel:SetText("Account: ")
     accountLabel:SetPoint("BOTTOMLEFT", moneyFrame, "BOTTOMRIGHT", 10, 2)
@@ -420,7 +788,7 @@ local function buildFrame()
     accountMoneyFrame:SetPoint("BOTTOMLEFT", accountLabel, "BOTTOMRIGHT", 0, -2)
 
     lastSeenText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 44)
+    lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 52)
 
     MehloBagsFrame = frame
 end

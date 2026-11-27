@@ -165,6 +165,44 @@ local function testEnsureDBRepairsBankTabs(ns, assert_eq)
     assert_eq(#record.bankItems, 1, "bank items rebuilt from tabs")
 end
 
+local function testEnsureDBKeepsIdentityFields(ns, assert_eq)
+    local Data = ns.Data
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE",
+                level = 70, race = "Scourge", className = "Rogue", zone = "Dalaran",
+            },
+            ["guid-mage"] = {
+                name = "Bella", class = "MAGE",
+                level = "junk", race = 42, className = true, zone = {},
+            },
+            ["guid-priest"] = {},
+        },
+    }
+
+    local fixed = Data.EnsureDB(db)
+    local rogue = fixed.characters["guid-rogue"]
+    assert_eq(rogue.name, "Sila", "character kept")
+    assert_eq(rogue.level, 70, "level kept")
+    assert_eq(rogue.race, "Scourge", "race kept")
+    assert_eq(rogue.className, "Rogue", "class name kept")
+    assert_eq(rogue.zone, "Dalaran", "zone kept")
+
+    local mage = fixed.characters["guid-mage"]
+    assert_eq(mage.level, nil, "non numeric level dropped")
+    assert_eq(mage.race, nil, "non string race dropped")
+    assert_eq(mage.className, nil, "non string class name dropped")
+    assert_eq(mage.zone, nil, "non string zone dropped")
+
+    local priest = fixed.characters["guid-priest"]
+    assert_eq(priest.name, "Unknown", "record without the new fields survives")
+    assert_eq(priest.level, nil, "missing level stays absent")
+    assert_eq(priest.race, nil, "missing race stays absent")
+    assert_eq(priest.className, nil, "missing class name stays absent")
+    assert_eq(priest.zone, nil, "missing zone stays absent")
+end
+
 local function testTotalMoney(ns, assert_eq)
     local Data = ns.Data
     assert_eq(Data.TotalMoney(makeDB()), 335, "money summed across characters")
@@ -177,5 +215,6 @@ return {
     DisplayName = testDisplayName,
     EnsureDB = testEnsureDB,
     EnsureDBRepairsBankTabs = testEnsureDBRepairsBankTabs,
+    EnsureDBKeepsIdentityFields = testEnsureDBKeepsIdentityFields,
     TotalMoney = testTotalMoney,
 }

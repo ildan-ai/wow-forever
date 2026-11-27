@@ -69,6 +69,20 @@ local function sanitizeRecord(record)
     if type(record.class) ~= "string" then
         record.class = "UNKNOWN"
     end
+    -- Header fields are optional: a record without them stays, and a
+    -- wrong typed value is dropped rather than saved.
+    if type(record.level) ~= "number" then
+        record.level = nil
+    end
+    if type(record.race) ~= "string" then
+        record.race = nil
+    end
+    if type(record.className) ~= "string" then
+        record.className = nil
+    end
+    if type(record.zone) ~= "string" then
+        record.zone = nil
+    end
     if type(record.money) ~= "number" then
         record.money = 0
     end

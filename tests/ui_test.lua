@@ -120,4 +120,160 @@ function tests.UIDrawsItemButtons(ns, assert_eq)
     assert_eq(drawn[1] ~= nil, true, "drawn onto a real button")
 end
 
+-- PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, maxWidth):
+-- the row limit is the maximum width, so no tab is stretched up to it.
+function tests.UIResizesTabsWithTheRowLimitAsMaximum(ns, assert_eq)
+    local calls = {}
+    local saved = { UnitGUID = _G.UnitGUID, MoneyFrame_Update = _G.MoneyFrame_Update,
+        PanelTemplates_TabResize = _G.PanelTemplates_TabResize }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.MoneyFrame_Update = function() end
+    _G.PanelTemplates_TabResize = function(...) calls[#calls + 1] = { ... } end
+    ns.db = { version = 1, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = {}, bank = {}, mail = {}, equipped = {},
+        bagItems = {}, bankItems = {}, mailItems = {},
+    } } }
+    local ok, err = pcall(ns.UI.Refresh)
+    for name, value in pairs(saved) do _G[name] = value end
+    assert(ok, err)
+    assert_eq(#calls > 0, true, "tabs were resized")
+    assert_eq(calls[1][4], nil, "no minimum width")
+    assert_eq(calls[1][5], 538, "the row limit is the maximum width")
+end
+
+function tests.SectionLayoutStacksThreeSections(ns, assert_eq)
+    -- counts { 9, 0, 3 }: two rows, one empty line, one row.
+    local sections, total = ns.UI.SectionLayout({ 9, 0, 3 }, 8, 37, 18, 8)
+    assert_eq(sections[1].titleY, 0, "first section title at the top")
+    assert_eq(sections[1].gridY, -18, "first section grid below its title")
+    assert_eq(sections[2].titleY, -100, "second section title after the first grid")
+    assert_eq(sections[2].gridY, -118, "second section grid below its title")
+    assert_eq(sections[3].titleY, -163, "empty section still costs one row")
+    assert_eq(sections[3].gridY, -181, "third section grid below its title")
+    assert_eq(total, 218, "total height of all three sections")
+end
+
+function tests.DefaultViewIsBags(ns, assert_eq)
+    assert_eq(ns.UI.SelectedView(), "Bags", "Bags is the default view key")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsAllViewItems(ns, assert_eq)
+    local drawn = {}
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function(button) drawn[#drawn + 1] = button end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    ns.db = { version = 1, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = { [2581] = 33 }, bank = { [2592] = 7 }, mail = {}, equipped = {},
+        bagItems = { { itemID = 2581, count = 33, link = "[Heavy Linen Bandage]" } },
+        bankItems = { { itemID = 2592, count = 7, link = "[Copper Ore]" } },
+        mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } } }
+    local ok, err = pcall(ns.UI.SelectView, "all")
+    local shown = ns.UI.SelectedView()
+    local drawnInAll = #drawn
+    ns.UI.SelectView("Bags")
+    for name, value in pairs(saved) do _G[name] = value end
+    assert(ok, err)
+    assert_eq(shown, "all", "All view is showing")
+    assert_eq(drawnInAll, 2, "one bag item and one bank item drawn")
+end
+
+-- The tab caption collapses to the surname when every character shares the
+-- first name; these read as pure functions and need no frame.
+function tests.TabLabelUsesSurnameWhenAllShareFirstName(ns, assert_eq)
+    local records = {
+        { name = "Char", surname = "Oak" },
+        { name = "Char", surname = "Elm" },
+    }
+    assert_eq(ns.UI.TabLabel(records[1], records), "Oak", "first record shows its surname")
+    assert_eq(ns.UI.TabLabel(records[2], records), "Elm", "second record shows its surname")
+end
+
+function tests.TabLabelUsesFullNameWhenFirstNamesDiffer(ns, assert_eq)
+    local records = {
+        { name = "Char", surname = "Oak" },
+        { name = "Rival", surname = "Elm" },
+    }
+    assert_eq(ns.UI.TabLabel(records[1], records), "Char Oak", "mixed first names keep the full name")
+    assert_eq(ns.UI.TabLabel(records[2], records), "Rival Elm", "the odd one out keeps the full name")
+end
+
+function tests.TabLabelUsesFullNameWhenSurnameIsEmpty(ns, assert_eq)
+    local records = {
+        { name = "Char", surname = "Oak" },
+        { name = "Char", surname = "" },
+    }
+    assert_eq(ns.UI.TabLabel(records[2], records), "Char", "empty surname falls back to the name")
+    assert_eq(ns.UI.TabLabel({ name = "Solo" }, { { name = "Solo" } }), "Solo", "missing surname falls back")
+end
+
+-- The header line under the window title: pure, needs no frame.
+function tests.HeaderTextJoinsEveryStoredField(ns, assert_eq)
+    local record = { level = 24, race = "Human", className = "Rogue", zone = "Stormwind City" }
+    assert_eq(ns.UI.HeaderText(record),
+        "Level 24 Human Rogue  ·  Stormwind City", "all fields, zone after the middle dot")
+end
+
+function tests.HeaderTextLeavesAnUnstoredZoneOut(ns, assert_eq)
+    local record = { level = 24, race = "Human", className = "Rogue" }
+    assert_eq(ns.UI.HeaderText(record), "Level 24 Human Rogue", "no zone, no separator")
+end
+
+function tests.HeaderTextLeavesAMissingLevelOut(ns, assert_eq)
+    local record = { race = "Human", className = "Rogue", zone = "Stormwind City" }
+    assert_eq(ns.UI.HeaderText(record), "Human Rogue  ·  Stormwind City", "level omitted")
+end
+
+function tests.HeaderTextWithNothingKnown(ns, assert_eq)
+    assert_eq(ns.UI.HeaderText({ className = "Rogue" }), "Rogue", "the stored class name stands alone")
+    assert_eq(ns.UI.HeaderText({}), "", "nothing stored, empty line")
+    assert_eq(ns.UI.HeaderText(nil), "", "no record, empty line")
+end
+
+-- Row wrapping for the character tabs: pure, needs no frame.
+function tests.TabRowsWrapsNineTabsIntoTwoRows(ns, assert_eq)
+    local widths = { 80, 80, 80, 80, 80, 80, 80, 80, 80 }
+    local rows = ns.UI.TabRows(widths, 538, 1)
+    assert_eq(#rows, 9, "one placement per tab")
+    assert_eq(rows[1].row, 1, "first tab opens row 1")
+    assert_eq(rows[1].x, 0, "first tab at the row's left edge")
+    assert_eq(rows[6].row, 1, "sixth tab still fits on row 1")
+    assert_eq(rows[6].x, 405, "sixth tab chained past the gap")
+    assert_eq(rows[7].row, 2, "seventh tab wraps to row 2")
+    assert_eq(rows[7].x, 0, "seventh tab opens row 2")
+    assert_eq(rows[8].row, 2, "eighth tab stays on row 2")
+    assert_eq(rows[8].x, 81, "eighth tab chained past the gap")
+    assert_eq(rows[9].row, 2, "ninth tab stays on row 2")
+    assert_eq(rows[9].x, 162, "ninth tab chained past the gap")
+end
+
+function tests.TabRowsSitsAnOversizedTabAlone(ns, assert_eq)
+    local rows = ns.UI.TabRows({ 600, 80 }, 538, 1)
+    assert_eq(rows[1].row, 1, "oversized tab keeps row 1")
+    assert_eq(rows[1].x, 0, "oversized tab starts its row")
+    assert_eq(rows[1].width, 538, "oversized tab clamped to the row limit")
+    assert_eq(rows[2].row, 2, "the next tab wraps below it")
+    assert_eq(rows[2].x, 0, "the next tab starts its own row")
+    assert_eq(rows[2].width, 80, "the next tab keeps its measured width")
+end
+
+function tests.TabRowsReturnsAnEmptyListForNoTabs(ns, assert_eq)
+    assert_eq(#ns.UI.TabRows({}, 538, 1), 0, "no tabs, no placements")
+end
+
 return tests
