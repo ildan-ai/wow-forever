@@ -157,10 +157,23 @@ local function itemOnLeave()
     end
 end
 
+-- The pool grows on demand; buttons past the current list are hidden, not freed.
+local function acquireItemButton(index)
+    local button = itemButtons[index]
+    if not button then
+        button = CreateFrame("ItemButton", nil, grid)
+        button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
+        button:SetScript("OnEnter", itemOnEnter)
+        button:SetScript("OnLeave", itemOnLeave)
+        itemButtons[index] = button
+    end
+    return button
+end
+
 -- Rebuild the button pool from a list of { itemID, count, link } entries.
 local function showItemButtons(entries)
     for index = 1, #entries do
-        local button = itemButtons[index]
+        local button = acquireItemButton(index)
         local entry = entries[index]
         local _, _, _, _, icon = C_Item.GetItemInfoInstant(entry.itemID)
         local _, link, quality = C_Item.GetItemInfo(entry.link or entry.itemID)

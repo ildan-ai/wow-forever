@@ -90,4 +90,34 @@ function tests.ToggleDefersTheFrameBuild(ns, assert_eq)
     assert_eq(_G.MehloBags_OnCompartmentClick, _G.MehloBags_Toggle, "compartment global")
 end
 
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsItemButtons(ns, assert_eq)
+    local drawn = {}
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function(button) drawn[#drawn + 1] = button end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    ns.db = { version = 1, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = { [2581] = 33 }, bank = {}, mail = {}, equipped = {},
+        bagItems = { { itemID = 2581, count = 33, link = "[Heavy Linen Bandage]" } },
+        bankItems = {}, mailItems = {},
+    } } }
+    local ok, err = pcall(ns.UI.Refresh)
+    for name, value in pairs(saved) do _G[name] = value end
+    assert(ok, err)
+    assert_eq(#drawn, 1, "one item drawn")
+    assert_eq(drawn[1] ~= nil, true, "drawn onto a real button")
+end
+
 return tests
