@@ -120,7 +120,7 @@ end
 -- snapshot does not store is left out. A service without a string name
 -- has no row, so callers can skip it.
 function UI.TrainerRowText(service)
-    if type(service) ~= "table" or type(service.name) ~= "string" then
+    if type(service) ~= "table" or type(service.name) ~= "string" or service.name == "" then
         return nil
     end
     local head = service.name

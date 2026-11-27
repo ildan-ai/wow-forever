@@ -104,6 +104,8 @@ function tests.TrainerRowTextNeedsAStringName(ns, assert_eq)
     assert_eq(SkillsUI.TrainerRowText({ level = 12, cost = 90 }), nil, "no name, no row")
     assert_eq(SkillsUI.TrainerRowText({ name = 42, subText = "Rank 1" }),
         nil, "numeric name, no row")
+    assert_eq(SkillsUI.TrainerRowText({ name = "", subText = "Rank 1" }),
+        nil, "empty name, no row")
 end
 
 -- Profession rows: pure, needs no frame.
