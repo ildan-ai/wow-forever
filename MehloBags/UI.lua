@@ -532,7 +532,8 @@ local function refreshTabs()
                 icon:Hide()
             end
         end
-        optionalCall(PanelTemplates_TabResize, tab, TAB_RESIZE_PADDING, nil, TAB_ROW_MAX_WIDTH)
+        -- Arguments: tab, padding, absoluteSize, minWidth, maxWidth.
+        optionalCall(PanelTemplates_TabResize, tab, TAB_RESIZE_PADDING, nil, nil, TAB_ROW_MAX_WIDTH)
         tab:Show()
         tabGuids[index] = entry.guid
         tabRecords[index] = entry.record

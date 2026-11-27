@@ -120,6 +120,28 @@ function tests.UIDrawsItemButtons(ns, assert_eq)
     assert_eq(drawn[1] ~= nil, true, "drawn onto a real button")
 end
 
+-- PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, maxWidth):
+-- the row limit is the maximum width, so no tab is stretched up to it.
+function tests.UIResizesTabsWithTheRowLimitAsMaximum(ns, assert_eq)
+    local calls = {}
+    local saved = { UnitGUID = _G.UnitGUID, MoneyFrame_Update = _G.MoneyFrame_Update,
+        PanelTemplates_TabResize = _G.PanelTemplates_TabResize }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.MoneyFrame_Update = function() end
+    _G.PanelTemplates_TabResize = function(...) calls[#calls + 1] = { ... } end
+    ns.db = { version = 1, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = {}, bank = {}, mail = {}, equipped = {},
+        bagItems = {}, bankItems = {}, mailItems = {},
+    } } }
+    local ok, err = pcall(ns.UI.Refresh)
+    for name, value in pairs(saved) do _G[name] = value end
+    assert(ok, err)
+    assert_eq(#calls > 0, true, "tabs were resized")
+    assert_eq(calls[1][4], nil, "no minimum width")
+    assert_eq(calls[1][5], 538, "the row limit is the maximum width")
+end
+
 function tests.SectionLayoutStacksThreeSections(ns, assert_eq)
     -- counts { 9, 0, 3 }: two rows, one empty line, one row.
     local sections, total = ns.UI.SectionLayout({ 9, 0, 3 }, 8, 37, 18, 8)
