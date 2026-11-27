@@ -2,7 +2,7 @@
 set -eu
 
 status=0
-for file in $(find MehloBags MehloQuests tests -name '*.lua' -print | sort); do
+for file in $(find MehloBags MehloGear MehloQuests tests -name '*.lua' -print | sort); do
     if ! luajit -bl "$file" > /dev/null; then
         echo "compile failed: $file"
         status=1

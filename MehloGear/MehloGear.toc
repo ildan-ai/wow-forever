@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Mehlo Gear
+## Notes: Every character's equipped gear with item levels, and a word on whether a drop is an upgrade.
+## Author: Mehl
+## SavedVariables: MehloGearDB
+## Version: 0.1.0
+## OptionalDeps: Pawn
+
+Data.lua
+Judge.lua
+Scan.lua
