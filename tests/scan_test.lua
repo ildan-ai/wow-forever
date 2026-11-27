@@ -45,6 +45,9 @@ local function fakeApi(opts)
     api.UnitGUID = function() return "guid-rogue" end
     api.UnitName = function() return "Mehl", "Oa" end
     api.UnitClass = function() return "Rogue", "ROGUE" end
+    api.UnitLevel = function() return opts.level end
+    api.UnitRace = function() return opts.race, opts.raceToken end
+    api.GetRealZoneText = function() return opts.zone end
     api.GetMoney = function() return opts.money or 0 end
     api.time = function() return 500 end
     api.maxAttachments = 16
@@ -164,6 +167,32 @@ function tests.SurnameStoredFromUnitName(ns, assert_eq)
     assert_eq(record.lastSeen, 500, "last seen stamped")
 end
 
+function tests.IdentityFieldsStoredFromUnitCalls(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    ns.Scan.UpdateCharacter(db, fakeApi({
+        level = 12, race = "Night Elf", raceToken = "NIGHTELF", zone = "Stormwind City",
+    }), { money = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.level, 12, "level from UnitLevel")
+    assert_eq(record.race, "Night Elf", "localized race from UnitRace")
+    assert_eq(record.className, "Rogue", "localized class name from UnitClass")
+    assert_eq(record.zone, "Stormwind City", "zone from GetRealZoneText")
+end
+
+function tests.MissingIdentityValuesStayNil(ns, assert_eq)
+    local db = savedRogue()
+    local record = db.characters["guid-rogue"]
+    record.level = 99
+    record.race = "Old Race"
+    record.zone = "Old Zone"
+    ns.Scan.UpdateCharacter(db, fakeApi({}), { money = true })
+    assert_eq(record.name, "Mehl", "name still stored")
+    assert_eq(record.class, "ROGUE", "class token still stored")
+    assert_eq(record.level, nil, "no level reported")
+    assert_eq(record.race, nil, "no race reported")
+    assert_eq(record.zone, nil, "no zone reported")
+end
+
 function tests.PartsNotListedAreLeftUntouched(ns, assert_eq)
     local db = savedRogue()
     ns.Scan.UpdateCharacter(db, fakeApi({ bags = backpack(), money = 99 }), { money = true })
@@ -190,6 +219,7 @@ end
 -- run fn, then put the globals back so other tests see a clean world.
 local function withClient(fn)
     local names = { "C_Container", "C_Timer", "UnitGUID", "UnitName", "UnitClass",
+        "UnitLevel", "UnitRace", "GetRealZoneText",
         "GetMoney", "time", "GetInventoryItemID", "GetInventoryItemLink" }
     local saved = {}
     for _, name in ipairs(names) do
@@ -207,6 +237,9 @@ local function withClient(fn)
     _G.UnitGUID = function() return "guid-rogue" end
     _G.UnitName = function() return "Mehl", "Oa" end
     _G.UnitClass = function() return "Rogue", "ROGUE" end
+    _G.UnitLevel = function() return 70 end
+    _G.UnitRace = function() return "Scourge", "SCOURGE" end
+    _G.GetRealZoneText = function() return "Dalaran" end
     _G.GetMoney = function() return 0 end
     _G.time = function() return 500 end
     _G.GetInventoryItemID = function() return nil end
@@ -237,6 +270,18 @@ function tests.RefreshCurrentReadsBags(ns, assert_eq)
         assert_eq(type(ns.Scan.RefreshCurrent), "function", "RefreshCurrent exists")
         ns.Scan.RefreshCurrent()
         assert_eq(ns.db.characters["guid-rogue"].bags[2320], 5, "bags read on demand")
+    end)
+end
+
+function tests.RefreshCurrentStoresIdentity(ns, assert_eq)
+    withClient(function()
+        ns.db = { version = 1, characters = {} }
+        ns.Scan.RefreshCurrent()
+        local record = ns.db.characters["guid-rogue"]
+        assert_eq(record.level, 70, "level read on demand")
+        assert_eq(record.race, "Scourge", "localized race read on demand")
+        assert_eq(record.className, "Rogue", "localized class name read on demand")
+        assert_eq(record.zone, "Dalaran", "zone read on demand")
     end)
 end
 

@@ -115,11 +115,17 @@ function Scan.UpdateCharacter(db, api, parts)
     if not record then
         return nil
     end
+    -- Who the character header shows: name, class, level, race and zone.
+    -- A call returning nothing leaves its field nil instead of stale.
     local name, surname = api.UnitName("player")
-    local _, classToken = api.UnitClass("player")
+    local className, classToken = api.UnitClass("player")
     record.name = name
     record.surname = surname
     record.class = classToken
+    record.className = className
+    record.level = api.UnitLevel("player")
+    record.race = api.UnitRace("player")
+    record.zone = api.GetRealZoneText()
     record.lastSeen = api.time()
     if parts.money then
         record.money = api.GetMoney() or 0
@@ -212,6 +218,9 @@ local function buildApi()
         UnitGUID = _G.UnitGUID,
         UnitName = _G.UnitName,
         UnitClass = _G.UnitClass,
+        UnitLevel = _G.UnitLevel,
+        UnitRace = _G.UnitRace,
+        GetRealZoneText = _G.GetRealZoneText,
         GetMoney = _G.GetMoney,
         time = _G.time,
         maxAttachments = _G.ATTACHMENTS_MAX_RECEIVE,
