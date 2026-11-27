@@ -12,6 +12,7 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 |---|---|
 | Mehlo Bags | Every character's bags, bank, mail and gold in one window, and tooltip counts across characters. Open with a key binding, `/mbags`, or the minimap addon menu. |
 | Mehlo Quests | Hovering a quest item in your bags shows which quest it is for, and a key binding opens the map on that quest's next point, arrow included. |
+| Mehlo Gear | Remembers every character's equipped gear with item levels, and says whether a drop is an upgrade, through Pawn when it is installed. |
 | Mehlo Skills | Every character's spells, the trainer's list from their last visit, and their professions with recipes, recorded while you play. |
 
 ## Develop
