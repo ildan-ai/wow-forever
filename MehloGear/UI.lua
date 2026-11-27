@@ -93,6 +93,29 @@ function UI.AverageItemLevel(record)
     return math.floor((total / count) * 10 + 0.5) / 10
 end
 
+-- The empty state message for the content area: nil when the
+-- selected character has saved slots, "Log in on a character to
+-- record its gear." when no character is saved, and "Equip
+-- something on this character to record it." when a character
+-- has no saved slots. The entry argument is the whole entry from
+-- UI.Characters, or nil when there are no saved characters.
+function UI.EmptyMessage(entry)
+    if not entry then
+        return "Log in on a character to record its gear."
+    end
+    local slots = type(entry.record) == "table" and type(entry.record.slots) == "table"
+        and entry.record.slots or nil
+    if slots then
+        for slot = 1, MAX_SLOT do
+            local slotEntry = slots[slot]
+            if type(slotEntry) == "table" and type(slotEntry.itemID) == "number" then
+                return nil
+            end
+        end
+    end
+    return "Equip something on this character to record it."
+end
+
 -- The line under the window title, the same rules as MehloBags'
 -- header line: known parts joined, missing parts left out, nothing
 -- known means an empty line. Here the level follows the character's
@@ -181,6 +204,7 @@ end
 -- loading this file never touches the client and tests can stub freely.
 local frame
 local rowsFrame
+local emptyText
 local headerText
 local averageText
 local rows = {}
@@ -412,22 +436,37 @@ local function refreshHeader()
 end
 
 -- One line per filled slot in character-sheet order; the pooled
--- fontstrings past the last filled slot are blanked.
+-- fontstrings past the last filled slot are blanked. When no
+-- character is saved or the selected character has no saved slots
+-- the empty message shows instead of the rows.
 local function refreshRows()
     local record = selectedEntry and selectedEntry.record or nil
-    local nextRow = 0
-    for slot = 1, MAX_SLOT do
-        local entry = record and type(record.slots) == "table"
-            and record.slots[slot] or nil
-        if type(entry) == "table" and type(entry.itemID) == "number" then
-            nextRow = nextRow + 1
-            rows[nextRow]:SetText(UI.RowText(SLOT_NAMES[slot], entry))
+    local message = UI.EmptyMessage(selectedEntry)
+    if message then
+        emptyText:SetText(message)
+        emptyText:Show()
+        rowsFrame:Hide()
+        for index = 1, #rows do
+            rows[index]:SetText("")
         end
+        rowsFrame:SetSize(FRAME_WIDTH - 32, ROW_HEIGHT)
+    else
+        emptyText:Hide()
+        rowsFrame:Show()
+        local nextRow = 0
+        for slot = 1, MAX_SLOT do
+            local entry = record and type(record.slots) == "table"
+                and record.slots[slot] or nil
+            if type(entry) == "table" and type(entry.itemID) == "number" then
+                nextRow = nextRow + 1
+                rows[nextRow]:SetText(UI.RowText(SLOT_NAMES[slot], entry))
+            end
+        end
+        for index = nextRow + 1, #rows do
+            rows[index]:SetText("")
+        end
+        rowsFrame:SetSize(FRAME_WIDTH - 32, math.max(nextRow, 1) * ROW_HEIGHT)
     end
-    for index = nextRow + 1, #rows do
-        rows[index]:SetText("")
-    end
-    rowsFrame:SetSize(FRAME_WIDTH - 32, math.max(nextRow, 1) * ROW_HEIGHT)
 end
 
 -- The footer shows the average item level of the slots with a known
@@ -487,6 +526,13 @@ local function buildFrame()
     -- window title; the slot rows start below it.
     headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     headerText:SetPoint("TOP", inset, "TOP", 0, -8)
+
+    -- Empty state message, shown when no character is saved or the
+    -- selected character has no saved slots; hidden when there are
+    -- slots to list.
+    emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    emptyText:SetPoint("TOP", inset, "TOP", 0, -32)
+    emptyText:Hide()
 
     local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -28)

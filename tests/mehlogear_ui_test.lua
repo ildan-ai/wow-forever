@@ -139,6 +139,33 @@ function tests.CharactersListsSavedCharactersInNameOrder(_, assert_eq)
     assert_eq(#UI.Characters(nil), 0, "no db, empty list")
 end
 
+function tests.EmptyMessageNoCharacterSaved(_, assert_eq)
+    assert_eq(UI.EmptyMessage(nil),
+        "Log in on a character to record its gear.",
+        "no entry, log in message")
+end
+
+function tests.EmptyMessageCharacterWithNoSlots(_, assert_eq)
+    assert_eq(UI.EmptyMessage({ record = { name = "Sila", slots = {} } }),
+        "Equip something on this character to record it.",
+        "empty slots list")
+    assert_eq(UI.EmptyMessage({ record = { name = "Sila" } }),
+        "Equip something on this character to record it.",
+        "no slots table")
+end
+
+function tests.EmptyMessageCharacterWithSlotsReturnsNil(_, assert_eq)
+    assert_eq(UI.EmptyMessage({ record = {
+        name = "Sila",
+        slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } },
+    } }), nil, "has a saved slot")
+    assert_eq(UI.EmptyMessage({ record = {
+        name = "Sila",
+        slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 },
+                   [2] = { itemID = 7001, link = "[New Neck]", itemLevel = 15 } },
+    } }), nil, "has multiple saved slots")
+end
+
 -- The tooltip line for a verdict: pure, needs no judge.
 function tests.VerdictLineAnswersByVerdict(_, assert_eq)
     local line = Tooltip.VerdictLine({ verdict = "upgrade", source = "itemlevel" })
