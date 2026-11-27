@@ -155,14 +155,14 @@ function Quests.Describe(api, questID)
     return info
 end
 
--- The grey line telling the player how the map binding works: it
--- points at the binding when one is set, and at the options screen
--- when it is not.
+-- The grey line telling the player how the map opens: it points at
+-- the binding when one is set, and at the minimap addon compartment
+-- menu when it is not.
 local function keyHintLine(bindingKey)
     if bindingKey then
         return { text = "Press " .. bindingKey .. " to show on map", r = 0.6, g = 0.6, b = 0.6 }
     end
-    return { text = "Set a key: Key Bindings > AddOns > Mehlo Quests", r = 0.6, g = 0.6, b = 0.6 }
+    return { text = "Map: minimap addon menu > Mehlo Quests", r = 0.6, g = 0.6, b = 0.6 }
 end
 
 -- The tooltip lines for one quest, colored per line. A quest outside
@@ -199,6 +199,21 @@ function Quests.TooltipLinesFor(api, questIDs, bindingKey)
     end
     if lines[1] then
         lines[#lines + 1] = keyHintLine(bindingKey)
+    end
+    return lines
+end
+
+-- The minimap compartment menu's tooltip lines: the addon's name as
+-- the title, then what a click does, or what to do when no quest item
+-- has been hovered yet. Pure, so tests can read it directly.
+function Quests.CompartmentLines(lastTitle)
+    local lines = {
+        { text = "Mehlo Quests", r = 1, g = 0.82, b = 0 },
+    }
+    if lastTitle then
+        lines[2] = { text = "Click: show " .. tostring(lastTitle) .. " on the map", r = 1, g = 1, b = 1 }
+    else
+        lines[2] = { text = "Hover a quest item in your bags, then click here.", r = 0.6, g = 0.6, b = 0.6 }
     end
     return lines
 end
@@ -289,6 +304,22 @@ for eventIndex = 1, #QUEST_LOG_EVENTS do
 end
 frame:SetScript("OnEvent", onQuestLogEvent)
 
+-- The last quest whose item the player hovered: the tooltip post call
+-- remembers the first quest it showed, so the minimap addon compartment
+-- menu can open the map on it without a key binding.
+local lastHovered = nil
+
+function Quests.RememberHovered(questID, title)
+    lastHovered = { questID = questID, title = title }
+end
+
+function Quests.LastHovered()
+    if not lastHovered then
+        return nil, nil
+    end
+    return lastHovered.questID, lastHovered.title
+end
+
 -- What is under the mouse, if anything: an item id from the tooltip
 -- and the bag and slot from the button it belongs to.
 local function hoveredItem()
@@ -337,6 +368,7 @@ local function onItemTooltip(tooltip, data)
         bindingKey = _G.GetBindingKey("MEHLOQUESTS_SHOWMAP")
     end
     local lines = Quests.TooltipLinesFor(api, questIDs, bindingKey)
+    Quests.RememberHovered(questIDs[1], Quests.Describe(api, questIDs[1]).title)
     tooltip:AddLine(" ")
     for _, line in ipairs(lines) do
         tooltip:AddLine(line.text, line.r, line.g, line.b)
@@ -366,6 +398,46 @@ function _G.MehloQuests_ShowHovered()
         print("Mehlo Quests: can't open the map in combat.")
     elseif result == "nowaypoint" then
         print("Mehlo Quests: no map point for this quest yet.")
+    end
+end
+
+-- Minimap addon compartment menu, named by the .toc metadata. The
+-- click is the no-key path to the map: it runs the same ShowOnMap
+-- steps as the key binding, on the last quest whose item was hovered.
+function _G.MehloQuests_OnCompartmentClick()
+    local questID = Quests.LastHovered()
+    if not questID then
+        print("Mehlo Quests: hover a quest item in your bags first.")
+        return
+    end
+    local api = buildApi()
+    local result = Quests.ShowOnMap(api, questID)
+    if result == "combat" then
+        print("Mehlo Quests: can't open the map in combat.")
+    elseif result == "nowaypoint" then
+        print("Mehlo Quests: no map point for this quest yet.")
+    end
+end
+
+function _G.MehloQuests_OnCompartmentEnter(addonName, button)
+    local tooltip = _G.GameTooltip
+    if not tooltip then
+        return
+    end
+    local _, title = Quests.LastHovered()
+    local lines = Quests.CompartmentLines(title)
+    tooltip:SetOwner(button, "ANCHOR_LEFT")
+    tooltip:SetText(lines[1].text)
+    for lineIndex = 2, #lines do
+        local line = lines[lineIndex]
+        tooltip:AddLine(line.text, line.r, line.g, line.b)
+    end
+    tooltip:Show()
+end
+
+function _G.MehloQuests_OnCompartmentLeave()
+    if _G.GameTooltip then
+        _G.GameTooltip:Hide()
     end
 end
 
