@@ -16,29 +16,60 @@ local function plainLower(text)
     return string.lower(text)
 end
 
--- The quest an item belongs to. A hovered bag slot answers directly
--- from the container; otherwise (or when that comes up empty) the
--- quest log is scanned for an item objective naming the item, and the
--- first match wins. Headers carry no objectives but are skipped anyway.
-function Quests.FindQuest(api, itemID, bagID, slot)
+-- The item class id C_Item.GetItemInfoInstant reports for quest
+-- items (Enum.ItemClass.Questitem), spelled out as a number so the
+-- check works even when the Enum table is not loaded yet.
+local QUEST_ITEM_CLASS_ID = 12
+
+-- Evidence that an item can belong to a quest at all: the container
+-- info says so for a hovered bag slot, and otherwise the item's class
+-- does. Without either signal the quest log is not scanned.
+local function isQuestItem(api, itemID, bagID, slot)
+    if type(bagID) == "number" and type(slot) == "number" and api.GetContainerItemQuestInfo then
+        local info = api.GetContainerItemQuestInfo(bagID, slot)
+        if type(info) == "table" and info.isQuestItem then
+            return true
+        end
+    end
+    if type(api.GetItemInfoInstant) == "function" then
+        local _, _, _, _, _, classID = api.GetItemInfoInstant(itemID)
+        return classID == QUEST_ITEM_CLASS_ID
+    end
+    return false
+end
+
+-- Every quest the item may belong to. A hovered bag slot answers
+-- directly from the container; that id is exact, so it is the only
+-- one. Otherwise the quest log is scanned for item objectives naming
+-- the item, and only when the item is a quest item at all. Headers
+-- carry no objectives but are skipped anyway. Quests whose matching
+-- objective still needs the item come first, then the finished ones,
+-- each in log order, so two quests wanting the same-named item both
+-- show up instead of collapsing into the first.
+function Quests.FindQuests(api, itemID, bagID, slot)
     if type(bagID) == "number" and type(slot) == "number" and api.GetContainerItemQuestInfo then
         local info = api.GetContainerItemQuestInfo(bagID, slot)
         if type(info) == "table" and info.questID then
-            return info.questID
+            return { info.questID }
         end
     end
     if not api.GetItemNameByID or not api.GetNumQuestLogEntries or not api.GetInfo then
-        return nil
+        return {}
+    end
+    if not isQuestItem(api, itemID, bagID, slot) then
+        return {}
     end
     local wanted = plainLower(api.GetItemNameByID(itemID))
     if not wanted then
-        return nil
+        return {}
     end
+    local open, done = {}, {}
     local numEntries = api.GetNumQuestLogEntries() or 0
     for index = 1, numEntries do
         local entry = api.GetInfo(index)
         if type(entry) == "table" and entry.questID and not entry.isHeader
             and type(api.GetQuestObjectives) == "function" then
+            local matched, unfinished = false, false
             local objectives = api.GetQuestObjectives(entry.questID)
             if type(objectives) == "table" then
                 for _, objective in ipairs(objectives) do
@@ -49,14 +80,37 @@ function Quests.FindQuest(api, itemID, bagID, slot)
                             name = string.sub(name, 1, colon - 1)
                         end
                         if plainLower(name) == wanted then
-                            return entry.questID
+                            matched = true
+                            if objective.finished ~= true then
+                                unfinished = true
+                            end
                         end
                     end
                 end
             end
+            if matched then
+                if unfinished then
+                    open[#open + 1] = entry.questID
+                else
+                    done[#done + 1] = entry.questID
+                end
+            end
         end
     end
-    return nil
+    local questIDs = {}
+    for _, questID in ipairs(open) do
+        questIDs[#questIDs + 1] = questID
+    end
+    for _, questID in ipairs(done) do
+        questIDs[#questIDs + 1] = questID
+    end
+    return questIDs
+end
+
+-- The quest an item belongs to: the first of FindQuests, which puts
+-- the quest that still needs the item ahead of the finished ones.
+function Quests.FindQuest(api, itemID, bagID, slot)
+    return Quests.FindQuests(api, itemID, bagID, slot)[1]
 end
 
 -- One row of facts about a quest: its title, the zone its next point
@@ -89,10 +143,20 @@ function Quests.Describe(api, questID)
     return info
 end
 
--- The tooltip lines for one quest, colored per line. The key hint
+-- The grey line telling the player how the map binding works: it
 -- points at the binding when one is set, and at the options screen
--- when it is not. A quest outside the log only gets its title.
-function Quests.TooltipLines(info, bindingKey)
+-- when it is not.
+local function keyHintLine(bindingKey)
+    if bindingKey then
+        return { text = "Press " .. bindingKey .. " to show on map", r = 0.6, g = 0.6, b = 0.6 }
+    end
+    return { text = "Set a key: Key Bindings > AddOns > Mehlo Quests", r = 0.6, g = 0.6, b = 0.6 }
+end
+
+-- The tooltip lines for one quest, colored per line. A quest outside
+-- the log only gets its title. The key hint is left off when asked,
+-- so a tooltip listing several quests can carry it just once.
+function Quests.TooltipLines(info, bindingKey, withHint)
     local lines = {}
     lines[1] = { text = "Quest: " .. tostring(info.title), r = 1, g = 0.82, b = 0 }
     if not info.inLog then
@@ -104,10 +168,25 @@ function Quests.TooltipLines(info, bindingKey)
     elseif info.zone then
         lines[2] = { text = "Next: " .. tostring(info.zone), r = 1, g = 1, b = 1 }
     end
-    if bindingKey then
-        lines[#lines + 1] = { text = "Press " .. bindingKey .. " to show on map", r = 0.6, g = 0.6, b = 0.6 }
-    else
-        lines[#lines + 1] = { text = "Set a key: Key Bindings > AddOns > Mehlo Quests", r = 0.6, g = 0.6, b = 0.6 }
+    if withHint ~= false then
+        lines[#lines + 1] = keyHintLine(bindingKey)
+    end
+    return lines
+end
+
+-- The lines for one or more quests on the same item: one block per
+-- quest, drawn exactly as TooltipLines draws it, with the key hint
+-- only once at the very end, since the binding opens the first quest.
+function Quests.TooltipLinesFor(api, questIDs, bindingKey)
+    local lines = {}
+    for _, questID in ipairs(questIDs or {}) do
+        local block = Quests.TooltipLines(Quests.Describe(api, questID), nil, false)
+        for _, line in ipairs(block) do
+            lines[#lines + 1] = line
+        end
+    end
+    if lines[1] then
+        lines[#lines + 1] = keyHintLine(bindingKey)
     end
     return lines
 end
@@ -149,6 +228,7 @@ local function buildApi()
     return {
         GetContainerItemQuestInfo = container.GetContainerItemQuestInfo,
         GetItemNameByID = item.GetItemNameByID,
+        GetItemInfoInstant = item.GetItemInfoInstant,
         GetNumQuestLogEntries = questLog.GetNumQuestLogEntries,
         GetInfo = questLog.GetInfo,
         GetTitleForQuestID = questLog.GetTitleForQuestID,
@@ -204,15 +284,15 @@ local function onItemTooltip(tooltip, data)
     end
     local api = buildApi()
     local slot = owner.GetID and owner:GetID() or nil
-    local questID = Quests.FindQuest(api, data.id, owner:GetBagID(), slot)
-    if not questID then
+    local questIDs = Quests.FindQuests(api, data.id, owner:GetBagID(), slot)
+    if questIDs[1] == nil then
         return
     end
     local bindingKey = nil
     if type(_G.GetBindingKey) == "function" then
         bindingKey = _G.GetBindingKey("MEHLOQUESTS_SHOWMAP")
     end
-    local lines = Quests.TooltipLines(Quests.Describe(api, questID), bindingKey)
+    local lines = Quests.TooltipLinesFor(api, questIDs, bindingKey)
     tooltip:AddLine(" ")
     for _, line in ipairs(lines) do
         tooltip:AddLine(line.text, line.r, line.g, line.b)

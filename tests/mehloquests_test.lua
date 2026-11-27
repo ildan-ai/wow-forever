@@ -39,6 +39,10 @@ local function makeApi(overrides)
             end
             return nil
         end,
+        GetItemInfoInstant = function(itemID)
+            -- Sixth value is the item class id; 12 marks quest items.
+            return nil, nil, nil, nil, nil, 12
+        end,
         GetNumQuestLogEntries = function()
             return #ENTRIES
         end,
@@ -134,6 +138,60 @@ local function testHeadersSkipped(ns, assert_eq)
     assert_eq(Quests.FindQuest(api, 2320), 101, "first non-header match wins")
 end
 
+local function testFindQuestsOrdersUnfinishedFirst(ns, assert_eq)
+    -- Two quests both want linen cloth: the one earlier in the log is
+    -- done collecting, the later one still needs some.
+    local entries = {
+        { questID = 111, title = "First Cloth", isHeader = false },
+        { questID = 222, title = "Second Cloth", isHeader = false },
+    }
+    local objectives = {
+        [111] = { { text = "Linen Cloth: 9/9", type = "item", finished = true } },
+        [222] = { { text = "Linen Cloth: 0/5", type = "item", finished = false } },
+    }
+    local api = makeApi({
+        GetNumQuestLogEntries = function()
+            return #entries
+        end,
+        GetInfo = function(index)
+            return entries[index]
+        end,
+        GetQuestObjectives = function(questID)
+            return objectives[questID]
+        end,
+    })
+    local questIDs = Quests.FindQuests(api, 2320)
+    assert_eq(#questIDs, 2, "both linen cloth quests are listed")
+    assert_eq(questIDs[1], 222, "the unfinished quest comes first")
+    assert_eq(questIDs[2], 111, "the finished quest follows in log order")
+    assert_eq(Quests.FindQuest(api, 2320), 222, "FindQuest takes the first of FindQuests")
+end
+
+local function testFindQuestsContainerAnswerIsExact(ns, assert_eq)
+    local api = makeApi()
+    local questIDs = Quests.FindQuests(api, 2320, 0, 3)
+    assert_eq(#questIDs, 1, "a container quest id is the whole answer")
+    assert_eq(questIDs[1], 101, "the container's own quest id")
+end
+
+local function testScanSkipsPlainItems(ns, assert_eq)
+    -- The linen cloth objective is there, but the item class says the
+    -- item is not a quest item, so the quest log is never touched.
+    local calls = { objectives = 0 }
+    local api = makeApi({
+        GetItemInfoInstant = function(itemID)
+            return nil, nil, nil, nil, nil, 2
+        end,
+        GetQuestObjectives = function(questID)
+            calls.objectives = calls.objectives + 1
+            return OBJECTIVES[questID]
+        end,
+    })
+    assert_eq(Quests.FindQuest(api, 2320), nil, "a plain item is not chased into the log")
+    assert_eq(#Quests.FindQuests(api, 2320), 0, "no matches without quest item evidence")
+    assert_eq(calls.objectives, 0, "no objective scan for a plain item")
+end
+
 local function testDescribeReady(ns, assert_eq)
     local info = Quests.Describe(makeApi(), 202)
     assert_eq(info.title, "Berry Picking", "title from the quest id")
@@ -212,6 +270,25 @@ local function testTooltipLinesNotInLog(ns, assert_eq)
     assert_eq(lines[2].g, 0.6, "grey note")
 end
 
+local function testTooltipLinesForSeveralQuests(ns, assert_eq)
+    -- Quest 101 shows only its title (no waypoint yet), quest 202 adds
+    -- its turn-in line, and the key hint comes once, at the very end.
+    local lines = Quests.TooltipLinesFor(makeApi(), { 101, 202 }, "V")
+    assert_eq(#lines, 4, "one block per quest plus a single key hint")
+    assert_eq(lines[1].text, "Quest: Cloth Quota", "first quest's block")
+    assert_eq(lines[2].text, "Quest: Berry Picking", "second quest's block")
+    assert_eq(lines[3].text, "Turn in ready", "second quest's state line")
+    assert_eq(lines[4].text, "Press V to show on map", "one key hint, at the end")
+
+    local unbound = Quests.TooltipLinesFor(makeApi(), { 202, 202 }, nil)
+    assert_eq(#unbound, 5, "two identical quests still draw two blocks")
+    assert_eq(unbound[3].text, "Quest: Berry Picking", "no hint between the blocks")
+    assert_eq(unbound[5].text, "Set a key: Key Bindings > AddOns > Mehlo Quests", "hint without a binding")
+
+    local single = Quests.TooltipLinesFor(makeApi(), { 202 }, "V")
+    assert_eq(#single, 3, "one quest reads exactly as TooltipLines alone")
+end
+
 local function testShowOnMapInCombat(ns, assert_eq)
     local calls = { tracked = 0, details = 0, world = 0 }
     local api = makeApi({
@@ -288,6 +365,9 @@ return {
     FindFromContainer = testFindQuestFromContainer,
     FindByName = testFindQuestByObjectiveName,
     HeadersSkipped = testHeadersSkipped,
+    FindQuestsOrder = testFindQuestsOrdersUnfinishedFirst,
+    FindQuestsContainer = testFindQuestsContainerAnswerIsExact,
+    ScanSkipsPlainItems = testScanSkipsPlainItems,
     DescribeReady = testDescribeReady,
     DescribeNextZone = testDescribeNextZone,
     DescribeNotInLog = testDescribeNotInLog,
@@ -295,6 +375,7 @@ return {
     LinesNextZone = testTooltipLinesNextZone,
     LinesNoKey = testTooltipLinesNoKey,
     LinesNotInLog = testTooltipLinesNotInLog,
+    LinesSeveralQuests = testTooltipLinesForSeveralQuests,
     ShowOnMapCombat = testShowOnMapInCombat,
     ShowOnMapOk = testShowOnMapOk,
     ShowOnMapNowaypoint = testShowOnMapNowaypoint,
