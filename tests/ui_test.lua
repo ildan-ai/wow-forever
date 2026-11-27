@@ -244,8 +244,10 @@ function tests.TabRowsSitsAnOversizedTabAlone(ns, assert_eq)
     local rows = ns.UI.TabRows({ 600, 80 }, 538, 1)
     assert_eq(rows[1].row, 1, "oversized tab keeps row 1")
     assert_eq(rows[1].x, 0, "oversized tab starts its row")
+    assert_eq(rows[1].width, 538, "oversized tab clamped to the row limit")
     assert_eq(rows[2].row, 2, "the next tab wraps below it")
     assert_eq(rows[2].x, 0, "the next tab starts its own row")
+    assert_eq(rows[2].width, 80, "the next tab keeps its measured width")
 end
 
 function tests.TabRowsReturnsAnEmptyListForNoTabs(ns, assert_eq)

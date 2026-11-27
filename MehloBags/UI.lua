@@ -130,22 +130,25 @@ end
 
 -- Row wrapping for the character tabs: widths lists each tab's width in
 -- order and maxWidth bounds how far one row may run. Returns, for each
--- tab, its { row, x }: row starts at 1 and x is the tab's left offset
--- inside its row, with gap chained between neighbours. A tab wraps to
--- the next row when it would end past maxWidth, and a single tab wider
--- than maxWidth sits alone on its row.
+-- tab, its { row, x, width }: row starts at 1, x is the tab's left offset
+-- inside its row with gap chained between neighbours, and width is the
+-- tab's applied width, clamped down to maxWidth when the tab measured
+-- wider so callers can shrink it and let the label truncate inside. A
+-- tab wraps to the next row when it would end past maxWidth, and a
+-- single tab wider than maxWidth sits alone on its row.
 function UI.TabRows(widths, maxWidth, gap)
     gap = gap or TAB_GAP
     local placements = {}
     local row, x = 1, 0
     for index = 1, #widths do
         local width = widths[index] or 0
+        local clamped = math.min(width, maxWidth)
         if x > 0 and x + width > maxWidth then
             row = row + 1
             x = 0
         end
-        placements[index] = { row = row, x = x }
-        x = x + width + gap
+        placements[index] = { row = row, x = x, width = clamped }
+        x = x + clamped + gap
     end
     return placements
 end
@@ -529,7 +532,7 @@ local function refreshTabs()
                 icon:Hide()
             end
         end
-        optionalCall(PanelTemplates_TabResize, tab, TAB_RESIZE_PADDING)
+        optionalCall(PanelTemplates_TabResize, tab, TAB_RESIZE_PADDING, nil, TAB_ROW_MAX_WIDTH)
         tab:Show()
         tabGuids[index] = entry.guid
         tabRecords[index] = entry.record
@@ -539,8 +542,11 @@ local function refreshTabs()
     -- resize, every row starts at the frame's bottom left corner like
     -- the first one does, and each further row hangs a tab height below
     -- the previous one, so the chain never runs past the frame's right
-    -- edge no matter how many characters there are. Without numeric
-    -- sizes (fake frames) the anchors from ensureTabs stand.
+    -- edge no matter how many characters there are. A tab wider than the
+    -- row limit is clamped to it and its width applied, so the label
+    -- truncates inside the tab instead of running past the frame.
+    -- Without numeric sizes (fake frames) the anchors from ensureTabs
+    -- stand.
     local widths = {}
     local tabHeight
     local measurable = true
@@ -562,6 +568,9 @@ local function refreshTabs()
         for index = 1, #characters do
             local tab = tabs[index]
             local place = placements[index]
+            if place.width ~= widths[index] then
+                tab:SetWidth(place.width)
+            end
             tab:ClearAllPoints()
             if place.row ~= row then
                 tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2 - (place.row - 1) * tabHeight)
