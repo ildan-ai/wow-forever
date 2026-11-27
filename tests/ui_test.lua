@@ -223,4 +223,33 @@ function tests.HeaderTextWithNothingKnown(ns, assert_eq)
     assert_eq(ns.UI.HeaderText(nil), "", "no record, empty line")
 end
 
+-- Row wrapping for the character tabs: pure, needs no frame.
+function tests.TabRowsWrapsNineTabsIntoTwoRows(ns, assert_eq)
+    local widths = { 80, 80, 80, 80, 80, 80, 80, 80, 80 }
+    local rows = ns.UI.TabRows(widths, 538, 1)
+    assert_eq(#rows, 9, "one placement per tab")
+    assert_eq(rows[1].row, 1, "first tab opens row 1")
+    assert_eq(rows[1].x, 0, "first tab at the row's left edge")
+    assert_eq(rows[6].row, 1, "sixth tab still fits on row 1")
+    assert_eq(rows[6].x, 405, "sixth tab chained past the gap")
+    assert_eq(rows[7].row, 2, "seventh tab wraps to row 2")
+    assert_eq(rows[7].x, 0, "seventh tab opens row 2")
+    assert_eq(rows[8].row, 2, "eighth tab stays on row 2")
+    assert_eq(rows[8].x, 81, "eighth tab chained past the gap")
+    assert_eq(rows[9].row, 2, "ninth tab stays on row 2")
+    assert_eq(rows[9].x, 162, "ninth tab chained past the gap")
+end
+
+function tests.TabRowsSitsAnOversizedTabAlone(ns, assert_eq)
+    local rows = ns.UI.TabRows({ 600, 80 }, 538, 1)
+    assert_eq(rows[1].row, 1, "oversized tab keeps row 1")
+    assert_eq(rows[1].x, 0, "oversized tab starts its row")
+    assert_eq(rows[2].row, 2, "the next tab wraps below it")
+    assert_eq(rows[2].x, 0, "the next tab starts its own row")
+end
+
+function tests.TabRowsReturnsAnEmptyListForNoTabs(ns, assert_eq)
+    assert_eq(#ns.UI.TabRows({}, 538, 1), 0, "no tabs, no placements")
+end
+
 return tests

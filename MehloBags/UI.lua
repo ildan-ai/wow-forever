@@ -24,6 +24,11 @@ local TAB_TEXT_INSET = 6
 -- Padding handed to PanelTemplates_TabResize: the shifted label insets
 -- (icon side plus the right inset) with slack for the outlined font.
 local TAB_RESIZE_PADDING = TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP + TAB_TEXT_INSET + 4
+-- Gap chained between neighbouring tabs inside one tab row.
+local TAB_GAP = 1
+-- How far one tab row may run: the chain starts 11px inside the frame's
+-- left edge and stops the same distance short of the right edge.
+local TAB_ROW_MAX_WIDTH = FRAME_WIDTH - 22
 
 -- Header line under the window title: UI.HeaderText joins the known
 -- parts with spaces and the zone follows this separator.
@@ -123,6 +128,28 @@ function UI.TabLabel(record, allRecords)
     return surname
 end
 
+-- Row wrapping for the character tabs: widths lists each tab's width in
+-- order and maxWidth bounds how far one row may run. Returns, for each
+-- tab, its { row, x }: row starts at 1 and x is the tab's left offset
+-- inside its row, with gap chained between neighbours. A tab wraps to
+-- the next row when it would end past maxWidth, and a single tab wider
+-- than maxWidth sits alone on its row.
+function UI.TabRows(widths, maxWidth, gap)
+    gap = gap or TAB_GAP
+    local placements = {}
+    local row, x = 1, 0
+    for index = 1, #widths do
+        local width = widths[index] or 0
+        if x > 0 and x + width > maxWidth then
+            row = row + 1
+            x = 0
+        end
+        placements[index] = { row = row, x = x }
+        x = x + width + gap
+    end
+    return placements
+end
+
 -- The line under the window title, the way Blizzard's Character window
 -- names who you are looking at: "Level <level> <race> <className>", then
 -- "  ·  <zone>" when a zone is stored. Missing parts are left out; with
@@ -158,6 +185,21 @@ local function nameOf(itemID, link)
     end
     if link then
         return string.match(link, "%[(.-)%]")
+    end
+    return nil
+end
+
+-- Numeric getter guard: real frames answer GetWidth/GetHeight with
+-- numbers, fake frames answer with themselves, so anything but a number
+-- means "no measurement" and callers keep their existing anchors.
+local function numericGetter(obj, method)
+    local getter = obj[method]
+    if type(getter) ~= "function" then
+        return nil
+    end
+    local value = getter(obj)
+    if type(value) == "number" then
+        return value
     end
     return nil
 end
@@ -377,7 +419,8 @@ local function ensureTabs(count)
         local slot = index
         -- Blizzard's Character window tabs hang below the frame's bottom
         -- edge: the first tab sits on the frame's bottom left corner, the
-        -- rest chain off the previous tab.
+        -- rest chain off the previous tab. refreshTabs re-anchors the
+        -- chain into rows once the real tab widths are known.
         if slot == 1 then
             tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2)
         else
@@ -490,6 +533,43 @@ local function refreshTabs()
         tab:Show()
         tabGuids[index] = entry.guid
         tabRecords[index] = entry.record
+    end
+
+    -- Wrap the tab chain into rows: each tab's width is read after the
+    -- resize, every row starts at the frame's bottom left corner like
+    -- the first one does, and each further row hangs a tab height below
+    -- the previous one, so the chain never runs past the frame's right
+    -- edge no matter how many characters there are. Without numeric
+    -- sizes (fake frames) the anchors from ensureTabs stand.
+    local widths = {}
+    local tabHeight
+    local measurable = true
+    for index = 1, #characters do
+        local tab = tabs[index]
+        local width = numericGetter(tab, "GetWidth")
+        if width then
+            widths[index] = width
+        else
+            measurable = false
+        end
+        if not tabHeight then
+            tabHeight = numericGetter(tab, "GetHeight")
+        end
+    end
+    if measurable and tabHeight then
+        local placements = UI.TabRows(widths, TAB_ROW_MAX_WIDTH, TAB_GAP)
+        local row
+        for index = 1, #characters do
+            local tab = tabs[index]
+            local place = placements[index]
+            tab:ClearAllPoints()
+            if place.row ~= row then
+                tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2 - (place.row - 1) * tabHeight)
+                row = place.row
+            else
+                tab:SetPoint("TOPLEFT", tabs[index - 1], "TOPRIGHT", TAB_GAP, 0)
+            end
+        end
     end
     for index = #characters + 1, #tabs do
         tabs[index]:Hide()
