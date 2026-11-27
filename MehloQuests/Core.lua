@@ -285,28 +285,11 @@ local function questsIndex(api)
     return cachedIndex
 end
 
--- The addon's own frame: any quest log change just clears the index,
--- and the next lookup rebuilds it from the fresh log.
-local QUEST_LOG_EVENTS = {
-    "QUEST_LOG_UPDATE",
-    "QUEST_ACCEPTED",
-    "QUEST_REMOVED",
-    "QUEST_TURNED_IN",
-}
-
-local function onQuestLogEvent()
-    cachedIndex = nil
-end
-
-local frame = CreateFrame("Frame")
-for eventIndex = 1, #QUEST_LOG_EVENTS do
-    frame:RegisterEvent(QUEST_LOG_EVENTS[eventIndex])
-end
-frame:SetScript("OnEvent", onQuestLogEvent)
-
 -- The last quest whose item the player hovered: the tooltip post call
 -- remembers the first quest it showed, so the minimap addon compartment
--- menu can open the map on it without a key binding.
+-- menu can open the map on it without a key binding. Declared before
+-- the frame wiring below, so the event handler can forget it when the
+-- quest leaves the log.
 local lastHovered = nil
 
 function Quests.RememberHovered(questID, title)
@@ -319,6 +302,46 @@ function Quests.LastHovered()
     end
     return lastHovered.questID, lastHovered.title
 end
+
+function Quests.ForgetHovered()
+    lastHovered = nil
+end
+
+-- The remembered quest only counts while it is still in the log: a
+-- quest that is no longer there cannot be opened, so the menu must
+-- treat it as if nothing was hovered.
+local function hoverGone(api, questID)
+    if type(api.GetLogIndexForQuestID) ~= "function" then
+        return false
+    end
+    return api.GetLogIndexForQuestID(questID) == nil
+end
+
+-- The addon's own frame: any quest log change just clears the index,
+-- and the next lookup rebuilds it from the fresh log.
+local QUEST_LOG_EVENTS = {
+    "QUEST_LOG_UPDATE",
+    "QUEST_ACCEPTED",
+    "QUEST_REMOVED",
+    "QUEST_TURNED_IN",
+}
+
+local function onQuestLogEvent(_, event, questID)
+    -- The remembered hover is only for a quest still in the log: when
+    -- that quest is turned in or abandoned, the menu entry for it goes
+    -- too. Every other event just drops the index as before.
+    if lastHovered and questID ~= nil and lastHovered.questID == questID
+        and (event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN") then
+        lastHovered = nil
+    end
+    cachedIndex = nil
+end
+
+local frame = CreateFrame("Frame")
+for eventIndex = 1, #QUEST_LOG_EVENTS do
+    frame:RegisterEvent(QUEST_LOG_EVENTS[eventIndex])
+end
+frame:SetScript("OnEvent", onQuestLogEvent)
 
 -- What is under the mouse, if anything: an item id from the tooltip
 -- and the bag and slot from the button it belongs to.
@@ -411,6 +434,13 @@ function _G.MehloQuests_OnCompartmentClick()
         return
     end
     local api = buildApi()
+    if hoverGone(api, questID) then
+        -- The quest left the log since the hover; forget it and answer
+        -- exactly as if nothing was hovered.
+        Quests.ForgetHovered()
+        print("Mehlo Quests: hover a quest item in your bags first.")
+        return
+    end
     local result = Quests.ShowOnMap(api, questID)
     if result == "combat" then
         print("Mehlo Quests: can't open the map in combat.")
@@ -424,7 +454,13 @@ function _G.MehloQuests_OnCompartmentEnter(addonName, button)
     if not tooltip then
         return
     end
-    local _, title = Quests.LastHovered()
+    local questID, title = Quests.LastHovered()
+    if questID and hoverGone(buildApi(), questID) then
+        -- A remembered quest that left the log shows the hover hint,
+        -- like the click path.
+        Quests.ForgetHovered()
+        title = nil
+    end
     local lines = Quests.CompartmentLines(title)
     tooltip:SetOwner(button, "ANCHOR_LEFT")
     tooltip:SetText(lines[1].text)
