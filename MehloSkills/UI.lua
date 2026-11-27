@@ -37,6 +37,10 @@ local VIEWS = { "Spells", "Trainer", "Professions" }
 local SECTION_TITLES = { "Can learn now", "Coming up" }
 local TRAINER_MESSAGE = "Visit your class trainer on this character to record it."
 local PROFESSIONS_MESSAGE = "Open a profession window on this character to record it."
+local SPELLS_MESSAGE = "Open your spellbook on this character to record it."
+-- Lines a visited trainer's empty sections show instead of nothing.
+local LEARNABLE_MESSAGE = "Nothing to learn right now."
+local UPCOMING_MESSAGE = "Nothing more from this trainer yet."
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
 
 -- Pure helpers, shared with the tests.
@@ -113,12 +117,13 @@ end
 
 -- One trainer row: "Polymorph Rank 2  level 20  42s". The name and rank
 -- line read first, then the required level and the cost; a part the
--- snapshot does not store is left out.
+-- snapshot does not store is left out. A service without a string name
+-- has no row, so callers can skip it.
 function UI.TrainerRowText(service)
-    if type(service) ~= "table" then
-        return ""
+    if type(service) ~= "table" or type(service.name) ~= "string" then
+        return nil
     end
-    local head = service.name or ""
+    local head = service.name
     if type(service.subText) == "string" and service.subText ~= "" then
         head = head .. " " .. service.subText
     end
@@ -171,6 +176,32 @@ function UI.SortedSpellNames(record)
     return names
 end
 
+-- Message for the Spells view when no spell name was saved; nil once
+-- one is.
+function UI.SpellsEmptyMessage(record)
+    if #UI.SortedSpellNames(record) == 0 then
+        return SPELLS_MESSAGE
+    end
+    return nil
+end
+
+-- Saved profession names, alphabetical for the Professions list; a key
+-- that is not a string, or a value that is not a table, is skipped the
+-- way a repair left them.
+function UI.SortedProfessionNames(record)
+    local names = {}
+    local professions = type(record) == "table" and record.professions or nil
+    if type(professions) == "table" then
+        for name, profession in pairs(professions) do
+            if type(name) == "string" and type(profession) == "table" then
+                names[#names + 1] = name
+            end
+        end
+    end
+    table.sort(names)
+    return names
+end
+
 -- Message for the Trainer view when this character never visited the
 -- trainer; nil once a visit was recorded, visited or not.
 function UI.TrainerEmptyMessage(record)
@@ -182,10 +213,22 @@ function UI.TrainerEmptyMessage(record)
     return nil
 end
 
+-- Message for one section of a visited Trainer view when its rows came
+-- out empty: the section title picks the line. nil once the section has
+-- a row to show.
+function UI.TrainerSectionMessage(title, rowCount)
+    if rowCount > 0 then
+        return nil
+    end
+    if title == SECTION_TITLES[1] then
+        return LEARNABLE_MESSAGE
+    end
+    return UPCOMING_MESSAGE
+end
+
 -- Message for the Professions view when nothing was recorded yet.
 function UI.ProfessionsEmptyMessage(record)
-    local professions = type(record) == "table" and record.professions or nil
-    if type(professions) ~= "table" or next(professions) == nil then
+    if #UI.SortedProfessionNames(record) == 0 then
         return PROFESSIONS_MESSAGE
     end
     return nil
@@ -287,22 +330,34 @@ local function characterList()
 end
 
 -- The current view's text rows: titles carry title = true. A view whose
--- source was never read shows its placeholder line instead.
+-- source was never read, or which holds nothing to list, shows its
+-- placeholder line instead.
 local function viewEntries(record)
     if selectedView == "Trainer" then
         local message = UI.TrainerEmptyMessage(record)
         if message then
             return { { text = message } }
         end
-        local entries = { { text = SECTION_TITLES[1], title = true } }
-        local learnable = Skills.Learnable(record)
-        for index = 1, #learnable do
-            entries[#entries + 1] = { text = UI.TrainerRowText(learnable[index]) }
-        end
-        entries[#entries + 1] = { text = SECTION_TITLES[2], title = true }
-        local upcoming = Skills.Upcoming(record)
-        for index = 1, #upcoming do
-            entries[#entries + 1] = { text = UI.TrainerRowText(upcoming[index]) }
+        local sections = {
+            { title = SECTION_TITLES[1], services = Skills.Learnable(record) },
+            { title = SECTION_TITLES[2], services = Skills.Upcoming(record) },
+        }
+        local entries = {}
+        for index = 1, #sections do
+            local section = sections[index]
+            entries[#entries + 1] = { text = section.title, title = true }
+            local rows = 0
+            for serviceIndex = 1, #section.services do
+                local text = UI.TrainerRowText(section.services[serviceIndex])
+                if text then
+                    rows = rows + 1
+                    entries[#entries + 1] = { text = text }
+                end
+            end
+            local emptyMessage = UI.TrainerSectionMessage(section.title, rows)
+            if emptyMessage then
+                entries[#entries + 1] = { text = emptyMessage }
+            end
         end
         return entries
     end
@@ -313,11 +368,7 @@ local function viewEntries(record)
         end
         -- Professions are keyed by name; sorted names keep the list stable.
         local professions = record.professions
-        local names = {}
-        for name in pairs(professions) do
-            names[#names + 1] = name
-        end
-        table.sort(names)
+        local names = UI.SortedProfessionNames(record)
         local entries = {}
         for index = 1, #names do
             local name = names[index]
@@ -328,6 +379,10 @@ local function viewEntries(record)
         return entries
     end
     -- Spells: one row per saved spell name, alphabetical.
+    local message = UI.SpellsEmptyMessage(record)
+    if message then
+        return { { text = message } }
+    end
     local entries = {}
     local names = UI.SortedSpellNames(record)
     for index = 1, #names do

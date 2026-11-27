@@ -96,7 +96,14 @@ function tests.TrainerRowTextJoinsEveryStoredPart(ns, assert_eq)
     assert_eq(SkillsUI.TrainerRowText({ name = "Blink", level = 20, cost = 90 }),
         "Blink  level 20  90c", "no rank line, no gap left behind")
     assert_eq(SkillsUI.TrainerRowText({ name = "Blink" }), "Blink", "level and cost left out")
-    assert_eq(SkillsUI.TrainerRowText(nil), "", "no service, empty row")
+end
+
+-- A service without a string name draws no row; the caller skips it.
+function tests.TrainerRowTextNeedsAStringName(ns, assert_eq)
+    assert_eq(SkillsUI.TrainerRowText(nil), nil, "no service, no row")
+    assert_eq(SkillsUI.TrainerRowText({ level = 12, cost = 90 }), nil, "no name, no row")
+    assert_eq(SkillsUI.TrainerRowText({ name = 42, subText = "Rank 1" }),
+        nil, "numeric name, no row")
 end
 
 -- Profession rows: pure, needs no frame.
@@ -133,6 +140,45 @@ function tests.ProfessionsEmptyMessageNeedsAProfession(ns, assert_eq)
     assert_eq(SkillsUI.ProfessionsEmptyMessage(SAVED_RECORD), nil, "a profession was recorded")
     assert_eq(SkillsUI.ProfessionsEmptyMessage(nil),
         "Open a profession window on this character to record it.", "no record at all")
+    assert_eq(SkillsUI.ProfessionsEmptyMessage({ professions = { [1] = {} } }),
+        "Open a profession window on this character to record it.", "only malformed entries")
+end
+
+-- Message for the Spells view when nothing was recorded yet.
+function tests.SpellsEmptyMessageNeedsASpell(ns, assert_eq)
+    assert_eq(SkillsUI.SpellsEmptyMessage(SAVED_RECORD), nil, "a spell was recorded")
+    assert_eq(SkillsUI.SpellsEmptyMessage({}),
+        "Open your spellbook on this character to record it.", "no spells")
+    assert_eq(SkillsUI.SpellsEmptyMessage({ spells = { { spellID = 1 } } }),
+        "Open your spellbook on this character to record it.", "a nameless entry is no name")
+    assert_eq(SkillsUI.SpellsEmptyMessage(nil),
+        "Open your spellbook on this character to record it.", "no record at all")
+end
+
+-- Messages for a visited trainer's empty sections: the title picks the
+-- line, a row replaces it.
+function tests.TrainerSectionMessageAnswersPerSection(ns, assert_eq)
+    assert_eq(SkillsUI.TrainerSectionMessage("Can learn now", 0),
+        "Nothing to learn right now.", "empty learnable section")
+    assert_eq(SkillsUI.TrainerSectionMessage("Coming up", 0),
+        "Nothing more from this trainer yet.", "empty upcoming section")
+    assert_eq(SkillsUI.TrainerSectionMessage("Can learn now", 1), nil, "a row explains it")
+    assert_eq(SkillsUI.TrainerSectionMessage("Coming up", 2), nil, "rows explain it")
+end
+
+-- Profession names for the list: only string keys with table values.
+function tests.SortedProfessionNamesSkipsMalformedEntries(ns, assert_eq)
+    local record = {
+        professions = {
+            [1] = { skill = 10 },
+            ["First Aid"] = { skill = 150 },
+            ["Broken"] = "not a table",
+        },
+    }
+    assert_eq(SkillsUI.SortedProfessionNames(record)[1], "First Aid", "only the good one")
+    assert_eq(#SkillsUI.SortedProfessionNames(record), 1, "malformed entries dropped")
+    assert_eq(#SkillsUI.SortedProfessionNames({}), 0, "no professions, empty list")
+    assert_eq(#SkillsUI.SortedProfessionNames(nil), 0, "no record, empty list")
 end
 
 -- The header line under the window title: pure, needs no frame.
@@ -253,6 +299,73 @@ function tests.UIDrawsTheEmptyMessages(ns, assert_eq)
     assert(okProfessions, errProfessions)
     assert_eq(contains(capturedTexts,
         "Open a profession window on this character to record it."), true, "professions message")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsTheSpellbookMessage(ns, assert_eq)
+    ns2.db = { version = 1, characters = { ["guid-priest"] = {
+        name = "Rook", class = "PRIEST", lastSeen = 0,
+        spells = {}, trainer = {}, professions = {},
+    } } }
+    capturedTexts = {}
+    local ok, err = pcall(SkillsUI.Refresh)
+    assert(ok, err)
+    assert_eq(contains(capturedTexts,
+        "Open your spellbook on this character to record it."), true, "spellbook message drawn")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsTheTrainerSectionMessages(ns, assert_eq)
+    ns2.db = { version = 1, characters = { ["guid-priest"] = {
+        name = "Rook", class = "PRIEST", lastSeen = 900,
+        spells = {}, trainer = { seen = 900, services = {} }, professions = {},
+    } } }
+    capturedTexts = {}
+    local ok, err = pcall(SkillsUI.SelectView, "Trainer")
+    SkillsUI.SelectView("Spells")
+    assert(ok, err)
+    assert_eq(contains(capturedTexts,
+        "Nothing to learn right now."), true, "empty learnable section")
+    assert_eq(contains(capturedTexts,
+        "Nothing more from this trainer yet."), true, "empty upcoming section")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsOnlyWellFormedProfessions(ns, assert_eq)
+    ns2.db = { version = 1, characters = { ["guid-priest"] = {
+        name = "Rook", class = "PRIEST", lastSeen = 0,
+        spells = {}, trainer = {},
+        professions = {
+            [1] = { skill = 10 },
+            ["First Aid"] = { skill = 150, max = 225 },
+            ["Broken"] = "not a table",
+        },
+    } } }
+    capturedTexts = {}
+    local ok, err = pcall(SkillsUI.SelectView, "Professions")
+    SkillsUI.SelectView("Spells")
+    assert(ok, err)
+    assert_eq(contains(capturedTexts, "First Aid  150/225  recipes 0/0"),
+        true, "good profession drawn")
+    assert_eq(contains(capturedTexts, "not a table"), false, "malformed value gives no row")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsTrainerRowsFromWellFormedServices(ns, assert_eq)
+    ns2.db = { version = 1, characters = { ["guid-priest"] = {
+        name = "Rook", class = "PRIEST", lastSeen = 900,
+        spells = {}, professions = {},
+        trainer = { seen = 900, services = {
+            { name = 42, category = "available" },
+            { name = "Blink", category = "available", level = 20 },
+        } },
+    } } }
+    capturedTexts = {}
+    local ok, err = pcall(SkillsUI.SelectView, "Trainer")
+    SkillsUI.SelectView("Spells")
+    assert(ok, err)
+    assert_eq(contains(capturedTexts, "Blink  level 20"), true, "named service drawn")
+    assert_eq(contains(capturedTexts, "42  level 20"), false, "numeric name gives no row")
 end
 
 -- PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, maxWidth):
