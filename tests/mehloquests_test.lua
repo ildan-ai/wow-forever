@@ -1,6 +1,21 @@
 local ns = ...
 
 -- MehloQuests loads into its own namespace, never the shared one.
+-- Core.lua wires its own event frame at load time, so CreateFrame is
+-- stubbed the same way run.lua stubs it for Scan.lua, and what the
+-- frame registers is captured for the tests below.
+local frameCalls = { events = {}, scripts = {} }
+_G.CreateFrame = function()
+    return {
+        RegisterEvent = function(_, event)
+            frameCalls.events[#frameCalls.events + 1] = event
+        end,
+        SetScript = function(_, script, handler)
+            frameCalls.scripts[script] = handler
+        end,
+    }
+end
+
 local ns2 = {}
 local chunk = loadfile("MehloQuests/Core.lua")
 assert(chunk, "cannot load MehloQuests/Core.lua")
@@ -174,22 +189,74 @@ local function testFindQuestsContainerAnswerIsExact(ns, assert_eq)
     assert_eq(questIDs[1], 101, "the container's own quest id")
 end
 
-local function testScanSkipsPlainItems(ns, assert_eq)
-    -- The linen cloth objective is there, but the item class says the
-    -- item is not a quest item, so the quest log is never touched.
-    local calls = { objectives = 0 }
+local function testBuildIndexMapsObjectiveNames(ns, assert_eq)
+    local index = Quests.BuildIndex(makeApi())
+    local linen = index["linen cloth"]
+    assert_eq(type(linen), "table", "the objective name is a key, lower-cased")
+    assert_eq(#linen, 1, "one quest lists linen cloth, the header does not")
+    assert_eq(linen[1].questID, 101, "the quest still needing the item")
+    assert_eq(linen[1].finished, false, "its objective is unfinished")
+    local berry = index["tasty berry"]
+    assert_eq(type(berry), "table", "the ready quest is indexed too")
+    assert_eq(berry[1].questID, 202, "the turn-in ready quest")
+    assert_eq(berry[1].finished, true, "its objective is finished")
+    assert_eq(index["a header"], nil, "headers never make it into the index")
+end
+
+local function testIndexBuiltOnceAndReused(ns, assert_eq)
+    -- Two lookups sharing one index: the first has none yet, so one is
+    -- built; the second reuses the index the wiring kept, so the quest
+    -- log is never read again.
+    local calls = { builds = 0, objectives = 0 }
+    local buildIndex = Quests.BuildIndex
+    local builtIndex = nil
+    Quests.BuildIndex = function(api)
+        calls.builds = calls.builds + 1
+        builtIndex = buildIndex(api)
+        return builtIndex
+    end
     local api = makeApi({
-        GetItemInfoInstant = function(itemID)
-            return nil, nil, nil, nil, nil, 2
-        end,
         GetQuestObjectives = function(questID)
             calls.objectives = calls.objectives + 1
             return OBJECTIVES[questID]
         end,
     })
-    assert_eq(Quests.FindQuest(api, 2320), nil, "a plain item is not chased into the log")
-    assert_eq(#Quests.FindQuests(api, 2320), 0, "no matches without quest item evidence")
-    assert_eq(calls.objectives, 0, "no objective scan for a plain item")
+    local first = Quests.FindQuests(api, 2320, nil, nil, nil)
+    assert_eq(calls.builds, 1, "the first lookup builds the index")
+    assert_eq(calls.objectives, 2, "objectives read once per non-header quest")
+    local second = Quests.FindQuests(api, 2320, nil, nil, builtIndex)
+    Quests.BuildIndex = buildIndex
+    assert_eq(calls.builds, 1, "BuildIndex runs once across two lookups")
+    assert_eq(calls.objectives, 2, "GetQuestObjectives is not called again")
+    assert_eq(#second, #first, "the cached index answers the same")
+    assert_eq(second[1], first[1], "same first quest from the cached index")
+end
+
+local function testQuestFrameRegistersLogEvents(ns, assert_eq)
+    assert_eq(type(frameCalls.scripts.OnEvent), "function", "the addon frame handles its own events")
+    local registered = {}
+    for _, event in ipairs(frameCalls.events) do
+        registered[event] = true
+    end
+    assert_eq(registered.QUEST_LOG_UPDATE, true, "quest log updates clear the index")
+    assert_eq(registered.QUEST_ACCEPTED, true, "accepted quests clear the index")
+    assert_eq(registered.QUEST_REMOVED, true, "removed quests clear the index")
+    assert_eq(registered.QUEST_TURNED_IN, true, "turned-in quests clear the index")
+end
+
+local function testPlainItemFoundByObjective(ns, assert_eq)
+    -- Linen cloth is class 7, not a quest item at all, but a quest
+    -- objective names it, so the log index answers anyway.
+    local calls = { instant = 0 }
+    local api = makeApi({
+        GetItemInfoInstant = function(itemID)
+            calls.instant = calls.instant + 1
+            return nil, nil, nil, nil, nil, 7
+        end,
+    })
+    assert_eq(Quests.FindQuest(api, 2320), 101, "an ordinary item is chased into the log")
+    assert_eq(#Quests.FindQuests(api, 2320), 1, "one quest wants the plain item")
+    assert_eq(calls.instant, 0, "the item class is never asked for")
 end
 
 local function testDescribeReady(ns, assert_eq)
@@ -367,7 +434,10 @@ return {
     HeadersSkipped = testHeadersSkipped,
     FindQuestsOrder = testFindQuestsOrdersUnfinishedFirst,
     FindQuestsContainer = testFindQuestsContainerAnswerIsExact,
-    ScanSkipsPlainItems = testScanSkipsPlainItems,
+    BuildIndexNames = testBuildIndexMapsObjectiveNames,
+    IndexBuiltOnce = testIndexBuiltOnceAndReused,
+    QuestFrameEvents = testQuestFrameRegistersLogEvents,
+    PlainItemFound = testPlainItemFoundByObjective,
     DescribeReady = testDescribeReady,
     DescribeNextZone = testDescribeNextZone,
     DescribeNotInLog = testDescribeNotInLog,

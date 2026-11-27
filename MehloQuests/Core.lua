@@ -16,60 +16,22 @@ local function plainLower(text)
     return string.lower(text)
 end
 
--- The item class id C_Item.GetItemInfoInstant reports for quest
--- items (Enum.ItemClass.Questitem), spelled out as a number so the
--- check works even when the Enum table is not loaded yet.
-local QUEST_ITEM_CLASS_ID = 12
-
--- Evidence that an item can belong to a quest at all: the container
--- info says so for a hovered bag slot, and otherwise the item's class
--- does. Without either signal the quest log is not scanned.
-local function isQuestItem(api, itemID, bagID, slot)
-    if type(bagID) == "number" and type(slot) == "number" and api.GetContainerItemQuestInfo then
-        local info = api.GetContainerItemQuestInfo(bagID, slot)
-        if type(info) == "table" and info.isQuestItem then
-            return true
-        end
+-- One pass over the quest log: every item objective's name (the text
+-- before the colon) maps to the quests listing it, in log order, so a
+-- lookup is a table read instead of a rescan. Headers carry no
+-- objectives but are skipped anyway. The finished flag says whether
+-- every matching objective of that quest is done.
+function Quests.BuildIndex(api)
+    local index = {}
+    if type(api.GetNumQuestLogEntries) ~= "function"
+        or type(api.GetInfo) ~= "function"
+        or type(api.GetQuestObjectives) ~= "function" then
+        return index
     end
-    if type(api.GetItemInfoInstant) == "function" then
-        local _, _, _, _, _, classID = api.GetItemInfoInstant(itemID)
-        return classID == QUEST_ITEM_CLASS_ID
-    end
-    return false
-end
-
--- Every quest the item may belong to. A hovered bag slot answers
--- directly from the container; that id is exact, so it is the only
--- one. Otherwise the quest log is scanned for item objectives naming
--- the item, and only when the item is a quest item at all. Headers
--- carry no objectives but are skipped anyway. Quests whose matching
--- objective still needs the item come first, then the finished ones,
--- each in log order, so two quests wanting the same-named item both
--- show up instead of collapsing into the first.
-function Quests.FindQuests(api, itemID, bagID, slot)
-    if type(bagID) == "number" and type(slot) == "number" and api.GetContainerItemQuestInfo then
-        local info = api.GetContainerItemQuestInfo(bagID, slot)
-        if type(info) == "table" and info.questID then
-            return { info.questID }
-        end
-    end
-    if not api.GetItemNameByID or not api.GetNumQuestLogEntries or not api.GetInfo then
-        return {}
-    end
-    if not isQuestItem(api, itemID, bagID, slot) then
-        return {}
-    end
-    local wanted = plainLower(api.GetItemNameByID(itemID))
-    if not wanted then
-        return {}
-    end
-    local open, done = {}, {}
     local numEntries = api.GetNumQuestLogEntries() or 0
-    for index = 1, numEntries do
-        local entry = api.GetInfo(index)
-        if type(entry) == "table" and entry.questID and not entry.isHeader
-            and type(api.GetQuestObjectives) == "function" then
-            local matched, unfinished = false, false
+    for entryIndex = 1, numEntries do
+        local entry = api.GetInfo(entryIndex)
+        if type(entry) == "table" and entry.questID and not entry.isHeader then
             local objectives = api.GetQuestObjectives(entry.questID)
             if type(objectives) == "table" then
                 for _, objective in ipairs(objectives) do
@@ -79,38 +41,82 @@ function Quests.FindQuests(api, itemID, bagID, slot)
                         if colon then
                             name = string.sub(name, 1, colon - 1)
                         end
-                        if plainLower(name) == wanted then
-                            matched = true
-                            if objective.finished ~= true then
-                                unfinished = true
+                        local key = plainLower(name)
+                        if key then
+                            local hits = index[key]
+                            if not hits then
+                                hits = {}
+                                index[key] = hits
+                            end
+                            -- A quest naming the same item twice counts
+                            -- once, unfinished while any objective wants it.
+                            local seen = false
+                            for _, hit in ipairs(hits) do
+                                if hit.questID == entry.questID then
+                                    hit.finished = hit.finished and objective.finished == true
+                                    seen = true
+                                end
+                            end
+                            if not seen then
+                                hits[#hits + 1] = { questID = entry.questID, finished = objective.finished == true }
                             end
                         end
                     end
                 end
             end
-            if matched then
-                if unfinished then
-                    open[#open + 1] = entry.questID
-                else
-                    done[#done + 1] = entry.questID
-                end
-            end
         end
     end
-    local questIDs = {}
-    for _, questID in ipairs(open) do
-        questIDs[#questIDs + 1] = questID
+    return index
+end
+
+-- Every quest the item may belong to. A hovered bag slot answers
+-- directly from the container; that id is exact, so it is the only
+-- one. Otherwise the item's name is looked up in a quest-log index,
+-- built here when none is passed, so any item an objective names
+-- counts, quest item or not: cloth and the like are objectives too.
+-- Quests whose matching objective still needs the item come first,
+-- then the finished ones, each in log order, so two quests wanting
+-- the same-named item both show up instead of collapsing into the
+-- first.
+function Quests.FindQuests(api, itemID, bagID, slot, index)
+    if type(bagID) == "number" and type(slot) == "number" and api.GetContainerItemQuestInfo then
+        local info = api.GetContainerItemQuestInfo(bagID, slot)
+        if type(info) == "table" and info.questID then
+            return { info.questID }
+        end
     end
-    for _, questID in ipairs(done) do
-        questIDs[#questIDs + 1] = questID
+    if not api.GetItemNameByID then
+        return {}
+    end
+    local wanted = plainLower(api.GetItemNameByID(itemID))
+    if not wanted then
+        return {}
+    end
+    if type(index) ~= "table" then
+        index = Quests.BuildIndex(api)
+    end
+    local hits = index[wanted]
+    if type(hits) ~= "table" then
+        return {}
+    end
+    local questIDs = {}
+    for _, hit in ipairs(hits) do
+        if hit.finished ~= true then
+            questIDs[#questIDs + 1] = hit.questID
+        end
+    end
+    for _, hit in ipairs(hits) do
+        if hit.finished == true then
+            questIDs[#questIDs + 1] = hit.questID
+        end
     end
     return questIDs
 end
 
 -- The quest an item belongs to: the first of FindQuests, which puts
 -- the quest that still needs the item ahead of the finished ones.
-function Quests.FindQuest(api, itemID, bagID, slot)
-    return Quests.FindQuests(api, itemID, bagID, slot)[1]
+function Quests.FindQuest(api, itemID, bagID, slot, index)
+    return Quests.FindQuests(api, itemID, bagID, slot, index)[1]
 end
 
 -- One row of facts about a quest: its title, the zone its next point
@@ -217,8 +223,9 @@ function Quests.ShowOnMap(api, questID)
     return "nowaypoint"
 end
 
--- Globals are read inside these helpers so loading this file never
--- touches the client API, and so tests can run before any of it exists.
+-- Globals are read inside this helper so the lookups never call the
+-- client API directly; the only thing built at load time is the
+-- addon's own quest frame below, which tests stub CreateFrame for.
 local function buildApi()
     local container = _G.C_Container or {}
     local questLog = _G.C_QuestLog or {}
@@ -228,7 +235,6 @@ local function buildApi()
     return {
         GetContainerItemQuestInfo = container.GetContainerItemQuestInfo,
         GetItemNameByID = item.GetItemNameByID,
-        GetItemInfoInstant = item.GetItemInfoInstant,
         GetNumQuestLogEntries = questLog.GetNumQuestLogEntries,
         GetInfo = questLog.GetInfo,
         GetTitleForQuestID = questLog.GetTitleForQuestID,
@@ -244,6 +250,38 @@ local function buildApi()
         InCombatLockdown = _G.InCombatLockdown,
     }
 end
+
+-- One quest-log index shared by the tooltip and the key binding:
+-- built lazily on the first lookup and dropped when the quest log
+-- changes, so a batch of hovers costs one scan instead of one per
+-- tooltip.
+local cachedIndex = nil
+
+local function questsIndex(api)
+    if cachedIndex == nil then
+        cachedIndex = Quests.BuildIndex(api)
+    end
+    return cachedIndex
+end
+
+-- The addon's own frame: any quest log change just clears the index,
+-- and the next lookup rebuilds it from the fresh log.
+local QUEST_LOG_EVENTS = {
+    "QUEST_LOG_UPDATE",
+    "QUEST_ACCEPTED",
+    "QUEST_REMOVED",
+    "QUEST_TURNED_IN",
+}
+
+local function onQuestLogEvent()
+    cachedIndex = nil
+end
+
+local frame = CreateFrame("Frame")
+for eventIndex = 1, #QUEST_LOG_EVENTS do
+    frame:RegisterEvent(QUEST_LOG_EVENTS[eventIndex])
+end
+frame:SetScript("OnEvent", onQuestLogEvent)
 
 -- What is under the mouse, if anything: an item id from the tooltip
 -- and the bag and slot from the button it belongs to.
@@ -284,7 +322,7 @@ local function onItemTooltip(tooltip, data)
     end
     local api = buildApi()
     local slot = owner.GetID and owner:GetID() or nil
-    local questIDs = Quests.FindQuests(api, data.id, owner:GetBagID(), slot)
+    local questIDs = Quests.FindQuests(api, data.id, owner:GetBagID(), slot, questsIndex(api))
     if questIDs[1] == nil then
         return
     end
@@ -304,16 +342,16 @@ if _G.TooltipDataProcessor and _G.TooltipDataProcessor.AddTooltipPostCall
     _G.TooltipDataProcessor.AddTooltipPostCall(_G.Enum.TooltipDataType.Item, onItemTooltip)
 end
 
--- Key binding handler, named by Bindings.xml. Hovering a quest item
--- and pressing the key opens the map on it; the chat line only speaks
--- up when something went wrong.
+-- Key binding handler, named by Bindings.xml. Hovering an item a
+-- quest objective names and pressing the key opens the map on it; the
+-- chat line only speaks up when something went wrong.
 function _G.MehloQuests_ShowHovered()
     local itemID, bagID, slot = hoveredItem()
     if not itemID then
         return
     end
     local api = buildApi()
-    local questID = Quests.FindQuest(api, itemID, bagID, slot)
+    local questID = Quests.FindQuest(api, itemID, bagID, slot, questsIndex(api))
     if not questID then
         return
     end
