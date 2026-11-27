@@ -120,4 +120,55 @@ function tests.UIDrawsItemButtons(ns, assert_eq)
     assert_eq(drawn[1] ~= nil, true, "drawn onto a real button")
 end
 
+function tests.SectionLayoutStacksThreeSections(ns, assert_eq)
+    -- counts { 9, 0, 3 }: two rows, one empty line, one row.
+    local sections, total = ns.UI.SectionLayout({ 9, 0, 3 }, 8, 37, 18, 8)
+    assert_eq(sections[1].titleY, 0, "first section title at the top")
+    assert_eq(sections[1].gridY, -18, "first section grid below its title")
+    assert_eq(sections[2].titleY, -100, "second section title after the first grid")
+    assert_eq(sections[2].gridY, -118, "second section grid below its title")
+    assert_eq(sections[3].titleY, -163, "empty section still costs one row")
+    assert_eq(sections[3].gridY, -181, "third section grid below its title")
+    assert_eq(total, 218, "total height of all three sections")
+end
+
+function tests.DefaultViewIsBags(ns, assert_eq)
+    assert_eq(ns.UI.SelectedView(), "Bags", "Bags is the default view key")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsAllViewItems(ns, assert_eq)
+    local drawn = {}
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function(button) drawn[#drawn + 1] = button end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    ns.db = { version = 1, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = { [2581] = 33 }, bank = { [2592] = 7 }, mail = {}, equipped = {},
+        bagItems = { { itemID = 2581, count = 33, link = "[Heavy Linen Bandage]" } },
+        bankItems = { { itemID = 2592, count = 7, link = "[Copper Ore]" } },
+        mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } } }
+    local ok, err = pcall(ns.UI.SelectView, "all")
+    local shown = ns.UI.SelectedView()
+    local drawnInAll = #drawn
+    ns.UI.SelectView("Bags")
+    for name, value in pairs(saved) do _G[name] = value end
+    assert(ok, err)
+    assert_eq(shown, "all", "All view is showing")
+    assert_eq(drawnInAll, 2, "one bag item and one bank item drawn")
+end
+
 return tests

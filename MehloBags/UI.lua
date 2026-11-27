@@ -12,9 +12,15 @@ local FRAME_WIDTH = 560
 local FRAME_HEIGHT = 520
 local PER_ROW = 8
 local BUTTON_SIZE = 37
+local TITLE_HEIGHT = 18
+local SECTION_GAP = 8
 
-local VIEWS = { "Bags", "Bank", "Mail" }
+local VIEWS = { "Bags", "Bank", "Mail", "all" }
+local VIEW_LABELS = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
 local VIEW_LISTS = { Bags = "bagItems", Bank = "bankItems", Mail = "mailItems" }
+-- Sections stacked inside the All view, in display order.
+local ALL_SECTIONS = { "Bags", "Bank", "Mail" }
+local EMPTY_FALLBACK = "Empty"
 
 local BANK_MESSAGE = "Visit the bank on this character to record it."
 local MAIL_MESSAGE = "Open the mailbox on this character to record it."
@@ -41,6 +47,36 @@ function UI.EmptyMessage(view, record)
         return MAIL_MESSAGE
     end
     return nil
+end
+
+-- Vertical layout for the All view's stacked sections. counts lists the item
+-- count per section; each section is a title band followed by its grid, or,
+-- for an empty section, one row of height for its empty line. Y offsets are
+-- negative downwards from the top, like GridPosition. Sections are separated
+-- by gap, with no trailing gap after the last one. Returns the per section
+-- { titleY, gridY, height } list plus the total height of all sections.
+function UI.SectionLayout(counts, perRow, size, titleHeight, gap)
+    perRow = perRow or PER_ROW
+    size = size or BUTTON_SIZE
+    titleHeight = titleHeight or TITLE_HEIGHT
+    gap = gap or SECTION_GAP
+    local sections = {}
+    local total = 0
+    for index = 1, #counts do
+        local count = counts[index] or 0
+        local rows = count > 0 and math.ceil(count / perRow) or 1
+        local height = titleHeight + rows * size
+        sections[index] = {
+            titleY = -total,
+            gridY = -(total + titleHeight),
+            height = height,
+        }
+        total = total + height
+        if index < #counts then
+            total = total + gap
+        end
+    end
+    return sections, total
 end
 
 function UI.LastSeenText(record, isCurrent, dateFn)
@@ -80,12 +116,27 @@ local lastSeenText
 local tabs = {}
 local tabGuids = {}
 local itemButtons = {}
+-- All view: one title FontString and one small empty line per section.
+local sectionTitles = {}
+local sectionEmptyLines = {}
 
 local selectedGuid
 local selectedEntry
+-- Bags stays the default: it is always current, while bank and mail can be
+-- older, so the combined All view is one click away rather than the start.
 local selectedView = "Bags"
 local searchText = ""
 local refreshScheduled = false
+
+-- Current view key; the All view is the default and the buttons change it.
+function UI.SelectView(view)
+    selectedView = view
+    UI.Refresh()
+end
+
+function UI.SelectedView()
+    return selectedView
+end
 
 -- Template helpers exist only in the client; skip them under fake frames.
 local function optionalCall(fn, ...)
@@ -170,11 +221,34 @@ local function acquireItemButton(index)
     return button
 end
 
--- Rebuild the button pool from a list of { itemID, count, link } entries.
-local function showItemButtons(entries)
-    for index = 1, #entries do
-        local button = acquireItemButton(index)
-        local entry = entries[index]
+-- Hide and clear every pooled button from index on.
+local function hideItemButtonsFrom(index)
+    for slot = index, #itemButtons do
+        local button = itemButtons[slot]
+        button.itemID = nil
+        button.link = nil
+        button.tooltipLine = nil
+        button:Hide()
+    end
+end
+
+-- Blank the All view's section titles and empty lines; the flat grids own
+-- the whole scroll child.
+local function clearSections()
+    for index = 1, #sectionTitles do
+        sectionTitles[index]:SetText("")
+        sectionEmptyLines[index]:SetText("")
+    end
+end
+
+-- Draw entries into the shared pool starting at pool index startIndex; pool
+-- indexes keep growing across the All view's sections. offsetY shifts the
+-- whole grid downwards inside the scroll child and is negative, like
+-- GridPosition. Returns the next free pool index.
+local function drawItemButtons(entries, startIndex, offsetY)
+    for localIndex = 1, #entries do
+        local button = acquireItemButton(startIndex + localIndex)
+        local entry = entries[localIndex]
         local _, _, _, _, icon = C_Item.GetItemInfoInstant(entry.itemID)
         local _, link, quality = C_Item.GetItemInfo(entry.link or entry.itemID)
         SetItemButtonTexture(button, icon)
@@ -188,20 +262,52 @@ local function showItemButtons(entries)
         button.itemID = entry.itemID
         button.link = entry.link
         button.tooltipLine = entry.tooltipLine
-        local x, y = UI.GridPosition(index, PER_ROW, BUTTON_SIZE)
+        local x, y = UI.GridPosition(localIndex, PER_ROW, BUTTON_SIZE)
         button:ClearAllPoints()
-        button:SetPoint("TOPLEFT", grid, "TOPLEFT", x, y)
+        button:SetPoint("TOPLEFT", grid, "TOPLEFT", x, y + (offsetY or 0))
         button:Show()
     end
-    for index = #entries + 1, #itemButtons do
-        local button = itemButtons[index]
-        button.itemID = nil
-        button.link = nil
-        button.tooltipLine = nil
-        button:Hide()
-    end
+    return startIndex + #entries
+end
+
+-- Flat grid for one view or for search results.
+local function showItemButtons(entries)
+    clearSections()
+    hideItemButtonsFrom(drawItemButtons(entries, 0, 0) + 1)
     local rows = math.ceil(math.max(#entries, 1) / PER_ROW)
     grid:SetSize(PER_ROW * BUTTON_SIZE, rows * BUTTON_SIZE)
+end
+
+-- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
+-- scroll child, sharing one item button pool. Empty sections show their
+-- placeholder line instead of a grid.
+local function showAllSections(record)
+    local counts = {}
+    local items = {}
+    for index, view in ipairs(ALL_SECTIONS) do
+        items[index] = collectViewItems(record, view)
+        counts[index] = #items[index]
+    end
+    local layout, totalHeight = UI.SectionLayout(counts, PER_ROW, BUTTON_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    local nextIndex = 0
+    for index, view in ipairs(ALL_SECTIONS) do
+        local place = layout[index]
+        local title = sectionTitles[index]
+        title:SetText(view)
+        title:ClearAllPoints()
+        title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
+        local line = sectionEmptyLines[index]
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.gridY)
+        if counts[index] > 0 then
+            line:SetText("")
+            nextIndex = drawItemButtons(items[index], nextIndex, place.gridY)
+        else
+            line:SetText(UI.EmptyMessage(view, record) or EMPTY_FALLBACK)
+        end
+    end
+    hideItemButtonsFrom(nextIndex + 1)
+    grid:SetSize(PER_ROW * BUTTON_SIZE, totalHeight)
 end
 
 local function ensureTabs(count)
@@ -304,7 +410,11 @@ local function refreshGrid()
 
     local record = selectedEntry and selectedEntry.record or nil
     emptyText:SetText(UI.EmptyMessage(selectedView, record) or "")
-    showItemButtons(collectViewItems(record, selectedView))
+    if selectedView == "all" then
+        showAllSections(record)
+    else
+        showItemButtons(collectViewItems(record, selectedView))
+    end
 end
 
 function UI.Refresh()
@@ -373,17 +483,17 @@ local function buildFrame()
 
     local previousViewButton
     for index, view in ipairs(VIEWS) do
-        local button = CreateFrame("Button", FRAME_NAME .. view, frame, "UIPanelButtonTemplate")
+        local label = VIEW_LABELS[view]
+        local button = CreateFrame("Button", FRAME_NAME .. label, frame, "UIPanelButtonTemplate")
         button:SetSize(70, 22)
-        button:SetText(view)
+        button:SetText(label)
         if index == 1 then
             button:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -8)
         else
             button:SetPoint("TOPLEFT", previousViewButton, "TOPRIGHT", 8, 0)
         end
         button:SetScript("OnClick", function()
-            selectedView = view
-            UI.Refresh()
+            UI.SelectView(view)
         end)
         previousViewButton = button
     end
@@ -405,6 +515,21 @@ local function buildFrame()
     scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 30)
     grid = CreateFrame("Frame", FRAME_NAME .. "Grid", scroll)
     scroll:SetScrollChild(grid)
+
+    -- The All view's per section strings live on the scroll child itself:
+    -- a gold GameFontNormal title and a small highlight line for placeholders.
+    sectionTitles = {}
+    sectionEmptyLines = {}
+    for index = 1, #ALL_SECTIONS do
+        local title = grid:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetText(ALL_SECTIONS[index])
+        title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, 0)
+        sectionTitles[index] = title
+        local line = grid:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        line:SetText("")
+        line:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, 0)
+        sectionEmptyLines[index] = line
+    end
 
     emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     emptyText:SetPoint("CENTER")
