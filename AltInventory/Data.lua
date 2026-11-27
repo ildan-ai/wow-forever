@@ -37,6 +37,25 @@ local function sanitizeItems(source)
     return items
 end
 
+-- Bank tabs: keyed by bagID, each entry holds the slot count seen and that
+-- tab's item list. A tab that reports 0 slots keeps its previous entry, so
+-- only malformed entries are dropped here.
+local function sanitizeBankTabs(source)
+    local tabs = {}
+    if type(source) == "table" then
+        for bagID, tab in pairs(source) do
+            if type(bagID) == "number" and type(tab) == "table"
+                and type(tab.slots) == "number" and tab.slots > 0 then
+                tabs[bagID] = {
+                    slots = tab.slots,
+                    items = sanitizeItems(tab.items),
+                }
+            end
+        end
+    end
+    return tabs
+end
+
 local function sanitizeRecord(record)
     if type(record) ~= "table" then
         record = {}
@@ -61,7 +80,14 @@ local function sanitizeRecord(record)
     record.mail = sanitizeCounts(record.mail)
     record.equipped = sanitizeCounts(record.equipped)
     record.bagItems = sanitizeItems(record.bagItems)
+    record.bankTabs = sanitizeBankTabs(record.bankTabs)
     record.bankItems = sanitizeItems(record.bankItems)
+    -- Once per-tab bank entries exist they are the source of truth: rebuild
+    -- the flat list and the counts so the record stays self-consistent.
+    if next(record.bankTabs) ~= nil then
+        record.bankItems = Data.BankItemsFromTabs(record.bankTabs)
+        record.bank = Data.Summarize(record.bankItems)
+    end
     record.mailItems = sanitizeItems(record.mailItems)
     record.bankSeen = record.bankSeen == true
     record.mailSeen = record.mailSeen == true
@@ -133,6 +159,29 @@ function Data.Summarize(items)
     return totals
 end
 
+-- Flat bank item list in bagID order, built from the per-tab entries.
+function Data.BankItemsFromTabs(bankTabs)
+    local items = {}
+    if type(bankTabs) ~= "table" then
+        return items
+    end
+    local bagIDs = {}
+    for bagID in pairs(bankTabs) do
+        bagIDs[#bagIDs + 1] = bagID
+    end
+    table.sort(bagIDs)
+    for index = 1, #bagIDs do
+        local tab = bankTabs[bagIDs[index]]
+        local tabItems = type(tab) == "table" and tab.items or nil
+        if type(tabItems) == "table" then
+            for itemIndex = 1, #tabItems do
+                items[#items + 1] = tabItems[itemIndex]
+            end
+        end
+    end
+    return items
+end
+
 function Data.CountItem(db, itemID)
     local rows = {}
     local grandTotal = 0
@@ -191,6 +240,7 @@ function Data.Search(db, text, nameOf)
                             itemID = itemID,
                             link = link,
                             where = where,
+                            count = counts[itemID],
                         }
                     end
                 end

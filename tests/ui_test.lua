@@ -70,6 +70,13 @@ function tests.LastSeenTextCoversNowNeverAndStamps(ns, assert_eq)
     assert_eq(seenStamp, 1234567, "stamp forwarded")
 end
 
+function tests.RefreshIfShownDoesNothingBeforeFrameExists(ns, assert_eq)
+    -- Runs before the Toggle test, so the frame has never been built.
+    assert_eq(type(ns.UI.RefreshIfShown), "function", "helper exists on ns.UI")
+    ns.UI.RefreshIfShown()
+    assert_eq(_G.AltInventoryFrame, nil, "call stayed a no-op before the build")
+end
+
 function tests.ToggleDefersTheFrameBuild(ns, assert_eq)
     assert_eq(_G.AltInventoryFrame, nil, "no frame at load time")
     ns.UI.Toggle()

@@ -107,6 +107,50 @@ function tests.UpdateBankReadsCharacterBankTabs(ns, assert_eq)
     assert_eq(record.bank[4306], 25, "tabs 6 through 14 summed")
     assert_eq(record.bank[222], nil, "old bank replaced by a real read")
     assert_eq(record.bankSeen, true, "bank marked seen")
+    assert_eq(record.bankTabs[6].slots, 2, "tab 6 slot count saved")
+    assert_eq(record.bankTabs[14].slots, 1, "tab 14 slot count saved")
+    assert_eq(record.bankTabs[6].items[1].itemID, 4306, "tab 6 items saved per tab")
+end
+
+-- A character whose bank was already read once, with tab 7 saved.
+local function savedRogueWithTabs()
+    local db = savedRogue()
+    local record = db.characters["guid-rogue"]
+    record.bankTabs = {
+        [7] = { slots = 3, items = { { itemID = 222, count = 3, link = "[Old Bank Item]" } } },
+    }
+    return db
+end
+
+function tests.BankReadWithMissingTabKeepsSavedTab(ns, assert_eq)
+    local db = savedRogueWithTabs()
+    -- Tab 6 is ready, tab 7 is not loaded yet and reports 0 slots.
+    local bags = { [6] = { n = 2, item(4306, 20, "[Silk Cloth]") } }
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = bags }), { bank = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bankTabs[7].slots, 3, "zero-slot tab keeps its saved entry")
+    assert_eq(record.bankTabs[6].slots, 2, "ready tab replaces its entry")
+    assert_eq(record.bank[222], 3, "saved tab counts kept")
+    assert_eq(record.bank[4306], 20, "read tab counts added")
+    assert_eq(#record.bankItems, 2, "flat list holds both tabs")
+    assert_eq(record.bankItems[1].itemID, 4306, "tab 6 items first")
+    assert_eq(record.bankItems[2].itemID, 222, "tab 7 items second, in bagID order")
+end
+
+function tests.LaterBankReadReplacesAnEarlierTab(ns, assert_eq)
+    local db = savedRogueWithTabs()
+    local first = { [6] = { n = 2, item(4306, 20, "[Silk Cloth]") } }
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = first }), { bank = true })
+    -- Later visit: tab 7 is now loaded, while tab 6 reports 0 slots.
+    local later = { [7] = { n = 1, item(4306, 2, "[Silk Cloth]") } }
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = later }), { bank = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bankTabs[6].slots, 2, "zero-slot tab 6 kept from before")
+    assert_eq(record.bankTabs[7].slots, 1, "present tab 7 replaces its entry")
+    assert_eq(record.bank[4306], 22, "both tabs summed")
+    assert_eq(record.bank[222], nil, "replaced tab items dropped")
+    assert_eq(#record.bankItems, 2, "flat list rebuilt from tabs")
+    assert_eq(record.bankItems[2].itemID, 4306, "new tab 7 item present")
 end
 
 function tests.SurnameStoredFromUnitName(ns, assert_eq)

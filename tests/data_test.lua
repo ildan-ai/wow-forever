@@ -96,15 +96,18 @@ local function testSearch(ns, assert_eq)
     assert_eq(hits[1].where, "bags", "slot reported in where")
     assert_eq(hits[1].link, "[Linen Cloth]", "link passed through")
     assert_eq(hits[1].name, "Sila", "character display name")
+    assert_eq(hits[1].count, 1, "count is the saved count for that place")
 
     hits = Data.Search(db, "a.b", nameOf)
     assert_eq(#hits, 1, "'a.b' matches literally, not as a Lua pattern")
     assert_eq(hits[1].itemID, 501, "'a.b' matched A.B. Cog only")
+    assert_eq(hits[1].count, 2, "count comes from the saved bags total")
 
     hits = Data.Search(db, "%", nameOf)
     assert_eq(#hits, 1, "'%' is plain text and does not error as a pattern")
     assert_eq(hits[1].itemID, 502, "'%' matched 100% Wool")
     assert_eq(hits[1].where, "bank", "'%' hit came from bank")
+    assert_eq(hits[1].count, 1, "count comes from the saved bank total")
 
     assert_eq(#Data.Search(db, "zzz", nameOf), 0, "no match yields empty list")
     assert_eq(#Data.Search(db, "", nameOf), 0, "empty text yields empty list")
@@ -137,6 +140,31 @@ local function testEnsureDB(ns, assert_eq)
     assert_eq(type(fresh.characters), "table", "characters table created")
 end
 
+local function testEnsureDBRepairsBankTabs(ns, assert_eq)
+    local Data = ns.Data
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE",
+                bankTabs = {
+                    [6] = { slots = 2, items = { { itemID = 4306, count = 20, link = "[Silk Cloth]" } } },
+                    ["junk"] = "not a tab",
+                },
+            },
+        },
+    }
+
+    local fixed = Data.EnsureDB(db)
+    local record = fixed.characters["guid-rogue"]
+    assert_eq(fixed == db, true, "EnsureDB repairs in place")
+    assert_eq(record.name, "Sila", "character not discarded")
+    assert_eq(record.bankTabs[6].slots, 2, "valid tab kept")
+    assert_eq(#record.bankTabs[6].items, 1, "tab items kept")
+    assert_eq(record.bankTabs["junk"], nil, "malformed tab dropped")
+    assert_eq(record.bank[4306], 20, "bank counts rebuilt from tabs")
+    assert_eq(#record.bankItems, 1, "bank items rebuilt from tabs")
+end
+
 local function testTotalMoney(ns, assert_eq)
     local Data = ns.Data
     assert_eq(Data.TotalMoney(makeDB()), 335, "money summed across characters")
@@ -148,5 +176,6 @@ return {
     Search = testSearch,
     DisplayName = testDisplayName,
     EnsureDB = testEnsureDB,
+    EnsureDBRepairsBankTabs = testEnsureDBRepairsBankTabs,
     TotalMoney = testTotalMoney,
 }

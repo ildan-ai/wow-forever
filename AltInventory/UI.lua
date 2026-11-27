@@ -279,7 +279,7 @@ local function refreshGrid()
             local result = results[index]
             entries[#entries + 1] = {
                 itemID = result.itemID,
-                count = 1,
+                count = result.count,
                 link = result.link,
                 tooltipLine = result.name .. " (" .. result.where .. ")",
             }
@@ -301,6 +301,14 @@ function UI.Refresh()
     refreshTabs()
     refreshFooter()
     refreshGrid()
+end
+
+-- Safe entry point for Scan.lua: refresh only when the window exists and is
+-- on screen, so scan events before the first Toggle stay no-ops.
+function UI.RefreshIfShown()
+    if frame and frame:IsShown() then
+        UI.Refresh()
+    end
 end
 
 local function scheduleRefresh()
