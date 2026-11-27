@@ -110,8 +110,9 @@ end
 -- The item level answer, used without Pawn and for other characters'
 -- records: higher than the weakest equipped candidate is an upgrade,
 -- otherwise it is not. An empty slot makes any item level a win there.
--- A candidate with no item level yet is "unknown". Two-hand weapons
--- compare against the main hand and off hand together.
+-- A candidate with no item level yet is "unknown", as is an equipped
+-- item without one. Two-hand weapons compare against the main hand
+-- and off hand together.
 local function itemLevelVerdict(record, item, slots, equipLoc)
     local slot, lowest
     if equipLoc == "INVTYPE_2HWEAPON" then
@@ -125,7 +126,10 @@ local function itemLevelVerdict(record, item, slots, equipLoc)
     if lowest == nil then
         return { verdict = "unknown", source = "itemlevel", percent = nil, delta = nil, slot = slot }
     end
-    local itemLevel = type(item.itemLevel) == "number" and item.itemLevel or 0
+    if type(item.itemLevel) ~= "number" then
+        return { verdict = "unknown", source = "itemlevel", percent = nil, delta = nil, slot = slot }
+    end
+    local itemLevel = item.itemLevel
     local delta = itemLevel - lowest
     if delta > 0 then
         return { verdict = "upgrade", source = "itemlevel", percent = nil, delta = delta, slot = slot }

@@ -411,6 +411,17 @@ function tests.JudgeUnknownItemLevelCompetingSlot(ns, assert_eq)
     assert_eq(verdict.source, "itemlevel", "item level source")
 end
 
+function tests.JudgeUnknownCandidateItemLevel(ns, assert_eq)
+    -- A candidate with no item level yet cannot be compared at all.
+    local record = savedRecord()
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Mystery Helm]", equipLoc = "INVTYPE_HEAD" })
+    assert_eq(verdict.verdict, "unknown", "no candidate item level is unknown")
+    assert_eq(verdict.source, "itemlevel", "item level source")
+    assert_eq(verdict.slot, 1, "the compared slot is still named")
+    assert_eq(verdict.delta, nil, "no delta without a candidate level")
+end
+
 function tests.JudgeTwoHandAgainstBothHands(ns, assert_eq)
     local record = savedRecord()
     record.slots[16] = { itemID = 8000, link = "[Sword]", itemLevel = 15 }
