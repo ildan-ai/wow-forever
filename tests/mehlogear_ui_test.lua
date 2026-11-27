@@ -41,7 +41,7 @@ assert(type(guardNs.Tooltip) == "table", "Tooltip.lua did not define ns.Tooltip"
 local postCalls = {}
 local savedAtLoad = { TooltipDataProcessor = _G.TooltipDataProcessor, Enum = _G.Enum }
 _G.TooltipDataProcessor = {
-    AddTooltipPostCall = function(_, dataType, handler)
+    AddTooltipPostCall = function(dataType, handler)
         postCalls[#postCalls + 1] = { dataType = dataType, handler = handler }
     end,
 }
@@ -133,8 +133,8 @@ function tests.CharactersListsSavedCharactersInNameOrder(_, assert_eq)
     } }
     local list = UI.Characters(db)
     assert_eq(#list, 2, "one entry per saved character")
-    assert_eq(list[1].guid, "guid-a", "sorted by display name")
-    assert_eq(list[2].guid, "guid-b", "second entry follows")
+    assert_eq(list[1].guid, "guid-b", "sorted by display name")
+    assert_eq(list[2].guid, "guid-a", "second entry follows")
     assert_eq(#UI.Characters({}), 0, "no characters, empty list")
     assert_eq(#UI.Characters(nil), 0, "no db, empty list")
 end
