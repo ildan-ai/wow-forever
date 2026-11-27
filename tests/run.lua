@@ -8,14 +8,35 @@ local function assert_eq(actual, expected, message)
     end
 end
 
--- Load the addon data layer the way WoW does: the chunk receives
--- ("AltInventory", sharedNs) and hangs its API on sharedNs.Data.
-local function loadDataLayer()
-    local chunk = loadfile("AltInventory/Data.lua")
-    assert(chunk, "cannot load AltInventory/Data.lua")
+-- Load the addon files the way WoW does: each chunk receives
+-- ("AltInventory", sharedNs) and hangs its API on the shared table.
+local function loadAddon()
     local ns = {}
-    chunk("AltInventory", ns)
+    local dataChunk = loadfile("AltInventory/Data.lua")
+    assert(dataChunk, "cannot load AltInventory/Data.lua")
+    dataChunk("AltInventory", ns)
     assert(type(ns.Data) == "table", "Data.lua did not define ns.Data")
+
+    -- Stub the globals Scan.lua touches at load time so its event wiring
+    -- runs under the test runner. Enum is nil so literal bag IDs are used.
+    local calls = { events = {}, scripts = {} }
+    _G.CreateFrame = function()
+        return {
+            RegisterEvent = function(_, event)
+                calls.events[#calls.events + 1] = event
+            end,
+            SetScript = function(_, script, handler)
+                calls.scripts[script] = handler
+            end,
+        }
+    end
+    _G.Enum = nil
+    local scanChunk = loadfile("AltInventory/Scan.lua")
+    assert(scanChunk, "cannot load AltInventory/Scan.lua")
+    scanChunk("AltInventory", ns)
+    assert(type(ns.Scan) == "table", "Scan.lua did not define ns.Scan")
+    assert(#calls.events > 0, "Scan.lua registered no events")
+    assert(calls.scripts.OnEvent, "Scan.lua did not set an OnEvent handler")
     return ns
 end
 
@@ -33,7 +54,7 @@ local function listTestFiles(dir)
     return files
 end
 
-local ns = loadDataLayer()
+local ns = loadAddon()
 local passed = 0
 local failed = 0
 
