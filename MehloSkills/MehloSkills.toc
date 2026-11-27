@@ -4,6 +4,9 @@
 ## Author: Mehl
 ## SavedVariables: MehloSkillsDB
 ## Version: 0.1.0
+## AddonCompartmentFunc: MehloSkills_OnCompartmentClick
+## IconTexture: Interface\Icons\INV_Misc_Book_09
 
 Data.lua
 Scan.lua
+UI.lua
