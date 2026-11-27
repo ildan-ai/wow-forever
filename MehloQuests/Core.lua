@@ -16,6 +16,17 @@ local function plainLower(text)
     return string.lower(text)
 end
 
+-- Objective text names the item with its count, either count first
+-- ("6/12 Raptor Head", as this client writes it) or count last
+-- ("Raptor Head: 6/12"). Returns just the item name.
+function Quests.ObjectiveItemName(text)
+    local name = string.gsub(text, "^%s*%d+%s*/%s*%d+%s+", "")
+    name = string.gsub(name, "%s*:%s*%d+%s*/%s*%d+%s*$", "")
+    name = string.gsub(name, "^%s+", "")
+    name = string.gsub(name, "%s+$", "")
+    return name
+end
+
 -- One pass over the quest log: every item objective's name (the text
 -- before the colon) maps to the quests listing it, in log order, so a
 -- lookup is a table read instead of a rescan. Headers carry no
@@ -36,12 +47,7 @@ function Quests.BuildIndex(api)
             if type(objectives) == "table" then
                 for _, objective in ipairs(objectives) do
                     if objective.type == "item" and type(objective.text) == "string" then
-                        local name = objective.text
-                        local colon = string.find(name, ":", 1, true)
-                        if colon then
-                            name = string.sub(name, 1, colon - 1)
-                        end
-                        local key = plainLower(name)
+                        local key = plainLower(Quests.ObjectiveItemName(objective.text))
                         if key then
                             local hits = index[key]
                             if not hits then

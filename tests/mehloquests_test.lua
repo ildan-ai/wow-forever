@@ -428,7 +428,32 @@ local function testShowOnMapNowaypoint(ns, assert_eq)
     assert_eq(fallbackCalls.world[1], 84, "world map opens on the waypoint's map")
 end
 
+local function testObjectiveItemNameForms(ns, assert_eq)
+    assert_eq(Quests.ObjectiveItemName("6/12 Raptor Head"), "Raptor Head", "count first")
+    assert_eq(Quests.ObjectiveItemName("Raptor Head: 6/12"), "Raptor Head", "count last")
+    assert_eq(Quests.ObjectiveItemName("Raptor Head"), "Raptor Head", "no count")
+end
+
+local function testFindQuestsCountFirstObjective(ns, assert_eq)
+    local api = makeApi({
+        GetItemNameByID = function(itemID)
+            return itemID == 4000 and "Raptor Head" or nil
+        end,
+        GetQuestObjectives = function(questID)
+            if questID == 101 then
+                return { { type = "item", text = "6/12 Raptor Head", finished = false } }
+            end
+            return {}
+        end,
+    })
+    local quests = Quests.FindQuests(api, 4000, nil, nil)
+    assert_eq(#quests, 1, "count-first objective text matches the item name")
+    assert_eq(quests[1], 101, "the raptor quest")
+end
+
 return {
+    ObjectiveNameForms = testObjectiveItemNameForms,
+    CountFirstObjective = testFindQuestsCountFirstObjective,
     FindFromContainer = testFindQuestFromContainer,
     FindByName = testFindQuestByObjectiveName,
     HeadersSkipped = testHeadersSkipped,
