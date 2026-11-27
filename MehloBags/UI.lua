@@ -9,7 +9,9 @@ local ADDON_NAME = "MehloBags"
 local FRAME_NAME = "MehloBagsFrame"
 
 local FRAME_WIDTH = 560
-local FRAME_HEIGHT = 520
+-- 20px taller than the plain template: the character header line under
+-- the window title takes the Inset's top row.
+local FRAME_HEIGHT = 540
 local PER_ROW = 8
 local BUTTON_SIZE = 37
 local TITLE_HEIGHT = 18
@@ -22,6 +24,10 @@ local TAB_TEXT_INSET = 6
 -- Padding handed to PanelTemplates_TabResize: the shifted label insets
 -- (icon side plus the right inset) with slack for the outlined font.
 local TAB_RESIZE_PADDING = TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP + TAB_TEXT_INSET + 4
+
+-- Header line under the window title: UI.HeaderText joins the known
+-- parts with spaces and the zone follows this separator.
+local HEADER_SEPARATOR = "  ·  "
 
 local VIEWS = { "Bags", "Bank", "Mail", "all" }
 local VIEW_LABELS = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
@@ -117,6 +123,32 @@ function UI.TabLabel(record, allRecords)
     return surname
 end
 
+-- The line under the window title, the way Blizzard's Character window
+-- names who you are looking at: "Level <level> <race> <className>", then
+-- "  ·  <zone>" when a zone is stored. Missing parts are left out; with
+-- only the class known the stored class name stands alone, and with
+-- nothing known the line is empty.
+function UI.HeaderText(record)
+    if type(record) ~= "table" then
+        return ""
+    end
+    local parts = {}
+    if type(record.level) == "number" then
+        parts[#parts + 1] = "Level " .. record.level
+    end
+    if type(record.race) == "string" and record.race ~= "" then
+        parts[#parts + 1] = record.race
+    end
+    if type(record.className) == "string" and record.className ~= "" then
+        parts[#parts + 1] = record.className
+    end
+    local text = table.concat(parts, " ")
+    if text ~= "" and type(record.zone) == "string" and record.zone ~= "" then
+        text = text .. HEADER_SEPARATOR .. record.zone
+    end
+    return text
+end
+
 -- Item name for Data.Search: prefer the client's cached name, fall back to
 -- the bracketed text in the link so search works before an item is cached.
 local function nameOf(itemID, link)
@@ -140,6 +172,7 @@ local moneyFrame
 local accountLabel
 local accountMoneyFrame
 local lastSeenText
+local headerText
 local tabs = {}
 local tabGuids = {}
 local tabRecords = {}
@@ -470,6 +503,26 @@ local function refreshTabs()
     end
 end
 
+-- Title, header line and portrait name who the window is looking at,
+-- the way Blizzard's Character window does. Everything is guarded: the
+-- atlas lookup and the template's portrait texture can be missing.
+local function refreshHeader()
+    local record = selectedEntry and selectedEntry.record or nil
+    frame:SetTitle(Data.DisplayName(record))
+    headerText:SetText(UI.HeaderText(record))
+    local atlasName = record and GetClassAtlas
+        and GetClassAtlas(record.class or "UNKNOWN") or nil
+    local portrait = frame.PortraitContainer and frame.PortraitContainer.portrait or nil
+    if portrait then
+        if atlasName and portrait.SetAtlas then
+            portrait:SetAtlas(atlasName)
+            portrait:Show()
+        else
+            portrait:Hide()
+        end
+    end
+end
+
 local function refreshFooter()
     local record = selectedEntry and selectedEntry.record or nil
     MoneyFrame_Update(moneyFrame, (record and record.money) or 0)
@@ -510,6 +563,7 @@ function UI.Refresh()
         return
     end
     refreshTabs()
+    refreshHeader()
     refreshFooter()
     refreshGrid()
 end
@@ -542,7 +596,9 @@ local function buildFrame()
     frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
     frame:SetPoint("CENTER")
     frame:SetTitle("Mehlo Bags")
-    optionalCall(ButtonFrameTemplate_HidePortrait, frame)
+    -- The portrait shows the selected character's class icon, set on
+    -- every refresh; every template piece is guarded where it is used.
+    optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
@@ -565,10 +621,16 @@ local function buildFrame()
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 
-    -- The Inset holds everything below the title: view buttons and search on
-    -- a header row, the grid underneath, the footer above the bottom edge,
-    -- where the character tabs hang outside the frame like Blizzard's.
+    -- The Inset holds everything below the title: the character header
+    -- line on its top row, then the view buttons and search, the grid
+    -- underneath, and the footer above the bottom edge, where the
+    -- character tabs hang outside the frame like Blizzard's.
     local inset = frame.Inset
+
+    -- The character header line takes the top of the Inset, under the
+    -- window title; the view buttons row starts below it.
+    headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    headerText:SetPoint("TOP", inset, "TOP", 0, -8)
 
     local previousViewButton
     for index, view in ipairs(VIEWS) do
@@ -577,7 +639,7 @@ local function buildFrame()
         button:SetSize(70, 22)
         button:SetText(label)
         if index == 1 then
-            button:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -8)
+            button:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -28)
         else
             button:SetPoint("TOPLEFT", previousViewButton, "TOPRIGHT", 8, 0)
         end
@@ -589,7 +651,7 @@ local function buildFrame()
 
     searchBox = CreateFrame("EditBox", FRAME_NAME .. "Search", frame, "SearchBoxTemplate")
     searchBox:SetSize(160, 22)
-    searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -8)
+    searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -28)
     searchBox:SetAutoFocus(false)
     searchBox:SetScript("OnTextChanged", function(self)
         if SearchBoxTemplate_OnTextChanged then
@@ -600,7 +662,7 @@ local function buildFrame()
     end)
 
     local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -36)
+    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -56)
     scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 30)
     grid = CreateFrame("Frame", FRAME_NAME .. "Grid", scroll)
     scroll:SetScrollChild(grid)

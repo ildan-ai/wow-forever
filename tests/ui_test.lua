@@ -200,4 +200,27 @@ function tests.TabLabelUsesFullNameWhenSurnameIsEmpty(ns, assert_eq)
     assert_eq(ns.UI.TabLabel({ name = "Solo" }, { { name = "Solo" } }), "Solo", "missing surname falls back")
 end
 
+-- The header line under the window title: pure, needs no frame.
+function tests.HeaderTextJoinsEveryStoredField(ns, assert_eq)
+    local record = { level = 24, race = "Human", className = "Rogue", zone = "Stormwind City" }
+    assert_eq(ns.UI.HeaderText(record),
+        "Level 24 Human Rogue  ·  Stormwind City", "all fields, zone after the middle dot")
+end
+
+function tests.HeaderTextLeavesAnUnstoredZoneOut(ns, assert_eq)
+    local record = { level = 24, race = "Human", className = "Rogue" }
+    assert_eq(ns.UI.HeaderText(record), "Level 24 Human Rogue", "no zone, no separator")
+end
+
+function tests.HeaderTextLeavesAMissingLevelOut(ns, assert_eq)
+    local record = { race = "Human", className = "Rogue", zone = "Stormwind City" }
+    assert_eq(ns.UI.HeaderText(record), "Human Rogue  ·  Stormwind City", "level omitted")
+end
+
+function tests.HeaderTextWithNothingKnown(ns, assert_eq)
+    assert_eq(ns.UI.HeaderText({ className = "Rogue" }), "Rogue", "the stored class name stands alone")
+    assert_eq(ns.UI.HeaderText({}), "", "nothing stored, empty line")
+    assert_eq(ns.UI.HeaderText(nil), "", "no record, empty line")
+end
+
 return tests
