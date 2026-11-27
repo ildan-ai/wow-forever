@@ -1,0 +1,228 @@
+local _, ns = ...
+
+local Data = {}
+ns.Data = Data
+
+local SLOTS = { "bags", "bank", "mail" }
+local ITEM_LISTS = { bags = "bagItems", bank = "bankItems", mail = "mailItems" }
+
+-- Keep only positive numeric counts keyed by numeric item IDs.
+local function sanitizeCounts(source)
+    local counts = {}
+    if type(source) == "table" then
+        for itemID, count in pairs(source) do
+            if type(itemID) == "number" and type(count) == "number" and count > 0 then
+                counts[itemID] = count
+            end
+        end
+    end
+    return counts
+end
+
+-- Keep only well formed slot entries; slot order is preserved.
+local function sanitizeItems(source)
+    local items = {}
+    if type(source) == "table" then
+        for index = 1, #source do
+            local entry = source[index]
+            if type(entry) == "table" and type(entry.itemID) == "number" then
+                items[#items + 1] = {
+                    itemID = entry.itemID,
+                    count = type(entry.count) == "number" and entry.count or 0,
+                    link = type(entry.link) == "string" and entry.link or nil,
+                }
+            end
+        end
+    end
+    return items
+end
+
+local function sanitizeRecord(record)
+    if type(record) ~= "table" then
+        record = {}
+    end
+    if type(record.name) ~= "string" then
+        record.name = "Unknown"
+    end
+    if type(record.surname) ~= "string" then
+        record.surname = nil
+    end
+    if type(record.class) ~= "string" then
+        record.class = "UNKNOWN"
+    end
+    if type(record.money) ~= "number" then
+        record.money = 0
+    end
+    if type(record.lastSeen) ~= "number" then
+        record.lastSeen = 0
+    end
+    record.bags = sanitizeCounts(record.bags)
+    record.bank = sanitizeCounts(record.bank)
+    record.mail = sanitizeCounts(record.mail)
+    record.equipped = sanitizeCounts(record.equipped)
+    record.bagItems = sanitizeItems(record.bagItems)
+    record.bankItems = sanitizeItems(record.bankItems)
+    record.mailItems = sanitizeItems(record.mailItems)
+    record.bankSeen = record.bankSeen == true
+    record.mailSeen = record.mailSeen == true
+    return record
+end
+
+local function getCharacters(db)
+    if type(db) == "table" and type(db.characters) == "table" then
+        return db.characters
+    end
+    return nil
+end
+
+local function containsText(name, text)
+    return string.find(string.lower(name), string.lower(text), 1, true) ~= nil
+end
+
+local function linkFor(items, itemID)
+    if type(items) ~= "table" then
+        return nil
+    end
+    for index = 1, #items do
+        local entry = items[index]
+        if entry.itemID == itemID and entry.link then
+            return entry.link
+        end
+    end
+    return nil
+end
+
+function Data.EnsureDB(db)
+    if type(db) ~= "table" then
+        db = {}
+    end
+    if type(db.characters) ~= "table" then
+        db.characters = {}
+    end
+    for guid, record in pairs(db.characters) do
+        db.characters[guid] = sanitizeRecord(record)
+    end
+    if type(db.version) ~= "number" then
+        db.version = 1
+    end
+    return db
+end
+
+function Data.DisplayName(record)
+    if type(record) ~= "table" or type(record.name) ~= "string" then
+        return "Unknown"
+    end
+    if type(record.surname) == "string" and record.surname ~= "" then
+        return record.name .. " " .. record.surname
+    end
+    return record.name
+end
+
+function Data.Summarize(items)
+    local totals = {}
+    if type(items) ~= "table" then
+        return totals
+    end
+    for index = 1, #items do
+        local entry = items[index]
+        if type(entry) == "table" and type(entry.itemID) == "number"
+            and type(entry.count) == "number" and entry.count > 0 then
+            totals[entry.itemID] = (totals[entry.itemID] or 0) + entry.count
+        end
+    end
+    return totals
+end
+
+function Data.CountItem(db, itemID)
+    local rows = {}
+    local grandTotal = 0
+    local characters = getCharacters(db)
+    if characters then
+        for guid, record in pairs(characters) do
+            local bags = (record.bags and record.bags[itemID]) or 0
+            local bank = (record.bank and record.bank[itemID]) or 0
+            local mail = (record.mail and record.mail[itemID]) or 0
+            local equipped = (record.equipped and record.equipped[itemID]) or 0
+            local total = bags + bank + mail + equipped
+            if total > 0 then
+                rows[#rows + 1] = {
+                    guid = guid,
+                    name = Data.DisplayName(record),
+                    bags = bags,
+                    bank = bank,
+                    mail = mail,
+                    equipped = equipped,
+                    total = total,
+                }
+                grandTotal = grandTotal + total
+            end
+        end
+    end
+    table.sort(rows, function(a, b)
+        if a.total ~= b.total then
+            return a.total > b.total
+        end
+        return a.name < b.name
+    end)
+    return rows, grandTotal
+end
+
+function Data.Search(db, text, nameOf)
+    local results = {}
+    if type(text) ~= "string" or text == "" or type(nameOf) ~= "function" then
+        return results
+    end
+    local characters = getCharacters(db)
+    if not characters then
+        return results
+    end
+    for guid, record in pairs(characters) do
+        for slotIndex = 1, #SLOTS do
+            local where = SLOTS[slotIndex]
+            local counts = record[where]
+            if type(counts) == "table" then
+                for itemID in pairs(counts) do
+                    local link = linkFor(record[ITEM_LISTS[where]], itemID)
+                    local itemName = nameOf(itemID, link)
+                    if itemName and containsText(itemName, text) then
+                        results[#results + 1] = {
+                            guid = guid,
+                            name = Data.DisplayName(record),
+                            itemID = itemID,
+                            link = link,
+                            where = where,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    return results
+end
+
+function Data.TotalMoney(db)
+    local total = 0
+    local characters = getCharacters(db)
+    if characters then
+        for _, record in pairs(characters) do
+            if type(record.money) == "number" then
+                total = total + record.money
+            end
+        end
+    end
+    return total
+end
+
+function Data.Characters(db)
+    local list = {}
+    local characters = getCharacters(db)
+    if characters then
+        for guid, record in pairs(characters) do
+            list[#list + 1] = { guid = guid, record = record }
+        end
+    end
+    table.sort(list, function(a, b)
+        return Data.DisplayName(a.record) < Data.DisplayName(b.record)
+    end)
+    return list
+end

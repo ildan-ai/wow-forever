@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: AltInventory
+## Notes: Every character's bags, bank, mail and gold.
+## SavedVariables: AltInventoryDB
+## Version: 0.1.0
+
+Data.lua
