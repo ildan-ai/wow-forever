@@ -509,6 +509,39 @@ function tests.ScanCompletenessHoldsForEitherIndexBase(ns, assert_eq)
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
         assert_eq(db.prices[7777].unit, 40, "a row still loading keeps the unseen price")
+
+        -- hasAllInfo is nilable: a row without the flag is not proof the
+        -- row was fully read, so nothing is pruned.
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 0 then return wool() end
+            if index == 1 then
+                return "Linen Cloth", "tex", 10, 1, false, 5, 0, 50, 5, nil,
+                    nil, nil, nil, "owner", "owner", 0, 2320, nil
+            end
+            return nil
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(db.prices[7777].unit, 40, "a row without hasAllInfo keeps the unseen price")
+    end)
+end
+
+function tests.CompleteScanWithoutBuyoutsStillPrunes(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        local db = _G.MehloMarketDB
+        db.prices = { [7777] = { unit = 40, seen = 5, auctions = 1 } }
+        -- Both rows fully read, neither has a buyout: the market has no
+        -- buyout for the saved item, so its old price goes.
+        _G.C_AuctionHouse.GetNumReplicateItems = function() return 2 end
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 0 or index == 1 then
+                return "Linen Cloth", "tex", 10, 1, false, 5, 0, 50, 5, nil,
+                    nil, nil, nil, "owner", "owner", 0, 2320, true
+            end
+            return nil
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(db.prices[7777], nil, "a complete scan without buyouts drops the stale price")
     end)
 end
 

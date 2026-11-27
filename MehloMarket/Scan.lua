@@ -71,7 +71,9 @@ function Scan.ReadReplicateRows(api)
     for index = 0, numItems do
         local _, _, count, _, _, _, _, _, _, buyoutPrice,
             _, _, _, _, _, _, itemID, hasAllInfo = api.GetReplicateItemInfo(index)
-        if type(itemID) == "number" and itemID > 0 and hasAllInfo ~= false then
+        -- hasAllInfo is nilable in the API docs; only an explicit true
+        -- counts the row as fully read.
+        if type(itemID) == "number" and itemID > 0 and hasAllInfo == true then
             answered = answered + 1
         end
         if type(itemID) == "number" and itemID > 0
@@ -138,10 +140,11 @@ local function handleEvent(_, event, addonName)
     if event == "REPLICATE_ITEM_LIST_UPDATE" then
         local api = buildApi()
         local rows, complete = Scan.ReadReplicateRows(api)
-        if #rows > 0 then
+        if #rows > 0 or complete then
             -- Whatever priced rows came back always merge; only a scan
             -- where every row was readable speaks for the whole market
-            -- and may prune what it did not see.
+            -- and may prune what it did not see, even when none of its
+            -- rows carried a buyout.
             local now = type(api.time) == "function" and api.time() or 0
             Market.MergePrices(currentDB(), Market.UnitPricesFromRows(rows), now, complete)
         end
