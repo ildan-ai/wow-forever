@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Mehlo Skills
+## Notes: What every character knows: spells, trainer lists and professions, the mellow way.
+## Author: Mehl
+## SavedVariables: MehloSkillsDB
+## Version: 0.1.0
+
+Data.lua
+Scan.lua
