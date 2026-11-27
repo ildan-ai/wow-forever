@@ -27,8 +27,9 @@ function Scan.ReadSpells(api)
     local complete = true
     for lineIndex = 1, lines do
         local lineInfo = api.GetSpellBookSkillLineInfo(lineIndex)
-        if type(lineInfo) == "table" and lineInfo.isGuild ~= true
-            and lineInfo.offSpecID == nil then
+        if type(lineInfo) ~= "table" then
+            complete = false
+        elseif lineInfo.isGuild ~= true and lineInfo.offSpecID == nil then
             local first = (lineInfo.itemIndexOffset or 0) + 1
             local last = first + (lineInfo.numSpellBookItems or 0) - 1
             for slot = first, last do
@@ -132,9 +133,12 @@ local function skillForLine(api, skillLine)
 end
 
 -- The open profession window's recipes, one entry per recipe id with
--- its learned flag. The second return says whether the read was
--- complete: true only when every recipe id returned info, so a window
--- that is still filling is never mistaken for the whole list.
+-- its learned flag. The id list is walked by numeric index up to its
+-- length, so a hole in the list is seen. The second return says whether
+-- the read was complete: true only when every index returned an id and
+-- every id returned info with a numeric recipeID and a boolean learned
+-- flag, so a window that is still filling is never mistaken for the
+-- whole list.
 function Scan.ReadRecipes(api)
     local recipes = {}
     if not (api.GetAllRecipeIDs and api.GetRecipeInfo) then
@@ -145,15 +149,20 @@ function Scan.ReadRecipes(api)
         return recipes, false
     end
     local complete = true
-    for _, recipeID in ipairs(ids) do
-        local info = api.GetRecipeInfo(recipeID)
-        if type(info) ~= "table" then
+    for index = 1, #ids do
+        local recipeID = ids[index]
+        local info
+        if type(recipeID) == "number" then
+            info = api.GetRecipeInfo(recipeID)
+        end
+        if type(info) ~= "table" or type(info.recipeID) ~= "number"
+            or type(info.learned) ~= "boolean" then
             complete = false
-        elseif type(info.recipeID) == "number" then
+        else
             recipes[#recipes + 1] = {
                 recipeID = info.recipeID,
                 name = info.name,
-                learned = info.learned == true,
+                learned = info.learned,
             }
         end
     end

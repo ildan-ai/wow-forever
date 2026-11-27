@@ -168,6 +168,35 @@ function tests.UnreadableSpellKeepsSavedSpells(_, assert_eq)
     assert_eq(record.lastSeen, 500, "a partial read does not move the seen stamp")
 end
 
+function tests.UnreadableSkillLineKeepsSavedSpells(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    local record = db.characters["guid-mage"]
+    assert_eq(#record.spells, 3, "spells stored on a real read")
+    -- A second, readable line so the book is not empty when one line
+    -- cannot be read: only a complete read may replace the saved list.
+    local secondLine = { name = "Apprentice Spells", itemIndexOffset = 3, numSpellBookItems = 1 }
+    local lineApi = {
+        GetNumSpellBookSkillLines = function() return 2 end,
+        GetSpellBookSkillLineInfo = function(index)
+            if index == 1 then return nil end
+            return secondLine
+        end,
+    }
+    Scan.UpdateSpells(db, spellApi(lineApi))
+    assert_eq(#record.spells, 3, "a missing line keeps the saved list")
+    assert_eq(record.spells[1].spellID, 1001, "the unreadable line's spells are still saved")
+    assert_eq(record.lastSeen, 500, "a partial read does not move the seen stamp")
+    Scan.UpdateSpells(db, spellApi({
+        GetNumSpellBookSkillLines = lineApi.GetNumSpellBookSkillLines,
+        GetSpellBookSkillLineInfo = function(index)
+            if index == 1 then return false end
+            return secondLine
+        end,
+    }))
+    assert_eq(#record.spells, 3, "a non-table line keeps the saved list too")
+end
+
 function tests.CompleteSpellReadReplacesAfterPartial(_, assert_eq)
     local db = { version = 1, characters = {} }
     Scan.UpdateSpells(db, spellApi())
@@ -320,6 +349,46 @@ function tests.UnreadableRecipeKeepsOldList(_, assert_eq)
     assert_eq(#tailoring.recipes, 3, "a half readable window keeps the old recipes")
     assert_eq(tailoring.recipes[2].name, "Bolt of Linen Cloth",
         "the unreadable recipe is still saved")
+end
+
+function tests.RecipeWithoutIDKeepsOldList(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateProfessionRecipes(db, recipeApi())
+    local tailoring = db.characters["guid-mage"].professions["Tailoring"]
+    assert_eq(#tailoring.recipes, 3, "recipes stored on a real read")
+    local partial = recipeApi({
+        GetRecipeInfo = function(recipeID)
+            if recipeID == 3002 then
+                return { name = "Bolt of Linen Cloth", learned = false }
+            end
+            return RECIPE_INFO[recipeID]
+        end,
+    })
+    Scan.UpdateProfessionRecipes(db, partial)
+    assert_eq(tailoring.recipesSeen, 2000, "old stamp kept")
+    assert_eq(#tailoring.recipes, 3, "a recipe without an id keeps the old recipes")
+    assert_eq(tailoring.recipes[2].recipeID, 3002, "the idless recipe is still saved")
+end
+
+function tests.RecipeWithoutLearnedFlagKeepsOldList(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateProfessionRecipes(db, recipeApi())
+    local tailoring = db.characters["guid-mage"].professions["Tailoring"]
+    assert_eq(tailoring.recipes[2].learned, false, "unknown recipe unflagged on a real read")
+    -- The stamp moves on a fresh read, so keeping it proves the window
+    -- was not stored again.
+    local partial = recipeApi({
+        time = function() return 2500 end,
+        GetRecipeInfo = function(recipeID)
+            if recipeID == 3002 then
+                return { recipeID = 3002, name = "Bolt of Linen Cloth" }
+            end
+            return RECIPE_INFO[recipeID]
+        end,
+    })
+    Scan.UpdateProfessionRecipes(db, partial)
+    assert_eq(tailoring.recipesSeen, 2000, "a recipe with no learned flag keeps the old stamp")
+    assert_eq(tailoring.recipes[2].learned, false, "the flagless recipe is still saved")
 end
 
 function tests.RecipeCountsKnownAndTotal(_, assert_eq)
