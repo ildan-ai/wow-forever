@@ -16,12 +16,13 @@ local ADVICE_TEXT = {
 }
 
 -- The whole tooltip block for one item, as plain text lines with
--- colors. Pure: every price, item fact and skill arrives in the
--- arguments, so tests can fake the lot. moneyText renders copper (the
--- handler passes a GetCoinTextureString wrapper in game, tests and
--- anything else get Market.MoneyText). Empty when the item has neither
--- a vendor price nor a recent auction price.
-function Tooltip.MarketLines(db, itemID, info, now, moneyText)
+-- colors. Pure: every price, item fact, skill and the UnitGUID of the
+-- character at the keyboard arrive in the arguments, so tests can fake
+-- the lot. moneyText renders copper (the handler passes a
+-- GetCoinTextureString wrapper in game, tests and anything else get
+-- Market.MoneyText). Empty when the item has neither a vendor price nor
+-- a recent auction price.
+function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText)
     if type(moneyText) ~= "function" then
         moneyText = Market.MoneyText
     end
@@ -34,11 +35,16 @@ function Tooltip.MarketLines(db, itemID, info, now, moneyText)
         return {}
     end
 
-    -- Disenchant advice needs an enchanter somewhere, an item that
-    -- takes an enchant, and a price for every possible material.
-    local canDisenchant = Market.HasEnchanter(db)
+    -- Disenchant advice belongs to the character at the keyboard: only
+    -- their own Enchanting skill (stored under their UnitGUID) can end
+    -- in "disenchant it". An alt's skill still earns the estimate line,
+    -- tagged "(alt)", but the advice then stays between vendor and
+    -- auction.
+    local skill = Market.SkillOf(db, playerGUID)
+    local mine = skill ~= nil and skill > 0
+    local altEnchanter = not mine and Market.HasEnchanter(db) or false
     local disenchant = nil
-    if canDisenchant then
+    if mine or altEnchanter then
         local kind = Disenchant.EquipLocKind(info.equipLoc)
         if kind then
             local isWeapon = kind == "weapon"
@@ -64,12 +70,13 @@ function Tooltip.MarketLines(db, itemID, info, now, moneyText)
         }
     end
     if disenchant ~= nil then
+        local tag = mine and "" or " (alt)"
         lines[#lines + 1] = {
-            text = "Disenchant: ~" .. moneyText(disenchant),
+            text = "Disenchant: ~" .. moneyText(disenchant) .. tag,
             r = 1, g = 1, b = 1,
         }
     end
-    local advice = Market.Advise(vendor, auction, disenchant, canDisenchant)
+    local advice = Market.Advise(vendor, auction, disenchant, mine)
     if advice then
         lines[#lines + 1] = {
             text = ADVICE_TEXT[advice],
@@ -128,7 +135,14 @@ local function onItemTooltip(tooltip, data)
     if type(_G.time) == "function" then
         now = _G.time()
     end
-    local lines = Tooltip.MarketLines(currentDB(), data.id, info, now, moneyText)
+    local guid = nil
+    if type(_G.UnitGUID) == "function" then
+        guid = _G.UnitGUID("player")
+    end
+    if type(guid) ~= "string" then
+        guid = nil
+    end
+    local lines = Tooltip.MarketLines(currentDB(), data.id, info, now, guid, moneyText)
     if #lines == 0 then
         return
     end

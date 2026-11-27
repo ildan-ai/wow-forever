@@ -114,27 +114,89 @@ function tests.MergePricesReplacesFreshAndKeepsOld(ns, assert_eq)
     assert_eq(db.prices[2320].seen, 5, "old items keep their seen time")
 end
 
-function tests.OutcomesForGreenLevelTwentyFiveArmor(ns, assert_eq)
-    local outcomes = Disenchant.Outcomes(2, 25, false)
-    assert_eq(#outcomes >= 3, true, "dust, essence and shard are all possible")
-    local kinds = { dust = false, essence = false, shard = false }
-    local chanceSum = 0
+function tests.CompleteScanDropsItemsItDidNotSee(ns, assert_eq)
+    local db = Market.EnsureDB(nil)
+    db.prices = {
+        [2589] = { unit = 75, seen = 10, auctions = 3 },
+        [2320] = { unit = 90, seen = 5, auctions = 1 },
+    }
+    -- The scan saw Wool Cloth but not Linen Cloth: linen is not on sale
+    -- any more, so its entry goes.
+    local fresh = { [2589] = { unit = 80, auctions = 2 } }
+    Market.MergePrices(db, fresh, 1000, true)
+    assert_eq(db.prices[2589].unit, 80, "seen item re-priced")
+    assert_eq(db.prices[2589].seen, 1000, "seen item re-stamped")
+    assert_eq(db.prices[2589].auctions, 2, "seen item keeps its fresh count")
+    assert_eq(db.prices[2320], nil, "unseen item dropped from the list")
+end
+
+-- Collect the material ids of one outcome list, checking there are no
+-- duplicates and exactly the expected materials came back.
+local function assertMaterials(outcomes, ids, message, assert_eq)
+    local set = {}
     for _, outcome in ipairs(outcomes) do
-        chanceSum = chanceSum + outcome.chance
-        assert_eq(type(outcome.minCount) == "number", true, "min count present")
-        assert_eq(type(outcome.maxCount) == "number", true, "max count present")
-        if outcome.itemID == 11137 then
-            kinds.dust = true
-        elseif outcome.itemID == 11134 or outcome.itemID == 11135 then
-            kinds.essence = true
-        elseif outcome.itemID == 11138 then
-            kinds.shard = true
+        assert_eq(set[outcome.itemID], nil, message .. " (no duplicate materials)")
+        set[outcome.itemID] = true
+    end
+    for _, id in ipairs(ids) do
+        assert_eq(set[id], true, message)
+    end
+    assert_eq(#outcomes, #ids, message)
+end
+
+function tests.ArmorBandEdgesFollowClassicLevels(ns, assert_eq)
+    -- Level 20 armor: Strange Dust, Greater Magic, Small Glimmering;
+    -- level 21 steps up to Soul Dust, Lesser Astral, Large Glimmering.
+    assertMaterials(Disenchant.Outcomes(2, 20, false),
+        { 10940, 10939, 10978 }, "level 20 armor band", assert_eq)
+    assertMaterials(Disenchant.Outcomes(2, 21, false),
+        { 11083, 10998, 11084 }, "level 21 armor band", assert_eq)
+    -- Level 50: Dream Dust, Greater Nether, Small Brilliant; level 51
+    -- steps up to Illusion Dust, Lesser Eternal, Large Brilliant.
+    assertMaterials(Disenchant.Outcomes(2, 50, false),
+        { 11176, 11175, 14343 }, "level 50 armor band", assert_eq)
+    assertMaterials(Disenchant.Outcomes(2, 51, false),
+        { 16204, 16202, 14344 }, "level 51 armor band", assert_eq)
+end
+
+function tests.WeaponBandsSwapDustAndEssenceWeights(ns, assert_eq)
+    local byID = {}
+    local sum = 0
+    for _, outcome in ipairs(Disenchant.Outcomes(2, 25, true)) do
+        byID[outcome.itemID] = outcome.chance
+        sum = sum + outcome.chance
+    end
+    assert_eq(byID[11083], 0.20, "soul dust takes the small share on weapons")
+    assert_eq(byID[10998], 0.75, "lesser astral takes the large share on weapons")
+    assert_eq(byID[11084], 0.05, "large glimmering stays rare on weapons")
+    assert_eq(math.abs(sum - 1) < 1e-9, true, "chances cover every outcome")
+end
+
+function tests.EveryBandSumsItsChancesToOne(ns, assert_eq)
+    -- One sample level per band, plus a level past the last band to
+    -- check the fallback answers too. A green band is always exactly
+    -- dust, essence and shard.
+    local samples = {
+        { quality = 2, isWeapon = false, levels = { 1, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70 } },
+        { quality = 2, isWeapon = true, levels = { 1, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60 } },
+        { quality = 3, isWeapon = false, levels = { 1, 20, 25, 30, 35, 40, 45, 50, 60 } },
+        { quality = 4, isWeapon = false, levels = { 1, 30, 50, 55, 60 } },
+    }
+    for _, sample in ipairs(samples) do
+        for _, level in ipairs(sample.levels) do
+            local outcomes = Disenchant.Outcomes(sample.quality, level, sample.isWeapon)
+            assert_eq(#outcomes > 0, true, "a band answers at level " .. level)
+            if sample.quality == 2 then
+                assert_eq(#outcomes, 3, "green band is dust, essence and shard")
+            end
+            local sum = 0
+            for _, outcome in ipairs(outcomes) do
+                sum = sum + outcome.chance
+            end
+            assert_eq(math.abs(sum - 1) < 1e-9, true,
+                "chances sum to 1 at level " .. level)
         end
     end
-    assert_eq(kinds.dust, true, "vision dust possible at item level 25")
-    assert_eq(kinds.essence, true, "mystic essence possible")
-    assert_eq(kinds.shard, true, "small glowing shard possible")
-    assert_eq(math.abs(chanceSum - 1) < 1e-9, true, "chances cover every outcome")
 end
 
 function tests.OutcomesEmptyForItemsThatCannotDisenchant(ns, assert_eq)
@@ -202,10 +264,9 @@ local function pricedDB(now)
         version = 1,
         prices = {
             [2589] = { unit = 200, seen = now - 7200, auctions = 3 },
-            [11137] = { unit = 40, seen = now - 60, auctions = 2 },
-            [11134] = { unit = 150, seen = now - 60, auctions = 1 },
-            [11135] = { unit = 200, seen = now - 60, auctions = 1 },
-            [11138] = { unit = 900, seen = now - 60, auctions = 1 },
+            [11083] = { unit = 40, seen = now - 60, auctions = 2 },
+            [10998] = { unit = 150, seen = now - 60, auctions = 1 },
+            [11084] = { unit = 900, seen = now - 60, auctions = 1 },
         },
         enchanters = { ["guid-enchanter"] = 225 },
     }
@@ -214,16 +275,39 @@ end
 function tests.MarketLinesDrawTheFullBlock(ns, assert_eq)
     local now = 100000
     local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
-    local lines = Tooltip.MarketLines(pricedDB(now), 2589, info, now)
+    local lines = Tooltip.MarketLines(pricedDB(now), 2589, info, now, "guid-enchanter")
     assert_eq(#lines, 4, "vendor, auction, disenchant and advice")
     assert_eq(lines[1].text, "Vendor: 50c", "vendor line with plain money text")
     assert_eq(lines[2].text, "Auction: 2s (2h ago)", "auction line carries the age")
-    -- 0.75*3.5*40 + 0.15*1.5*150 + 0.08*1*200 + 0.02*1*900 = 172.75.
-    assert_eq(lines[3].text, "Disenchant: ~1s 72c", "expected disenchant value under a tilde")
+    -- 0.75*3*40 + 0.20*1.5*150 + 0.05*1*900 = 180.
+    assert_eq(lines[3].text, "Disenchant: ~1s 80c", "expected disenchant value under a tilde")
     assert_eq(lines[4].text, "Mehlo: auction it", "auction beats vendor and disenchant here")
     assert_eq(lines[4].r, 1, "advice gold red")
     assert_eq(lines[4].g, 0.82, "advice gold green")
     assert_eq(lines[4].b, 0, "advice gold blue")
+end
+
+function tests.DisenchantAdviceOnlyForTheCurrentCharacter(ns, assert_eq)
+    local now = 100000
+    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+
+    -- Auction at 1s keeps disenchant (~1s 80c) the best move for the
+    -- character at the keyboard.
+    local mine = pricedDB(now)
+    mine.prices[2589] = { unit = 100, seen = now - 60, auctions = 3 }
+    local lines = Tooltip.MarketLines(mine, 2589, info, now, "guid-enchanter")
+    assert_eq(#lines, 4, "vendor, auction, disenchant and advice")
+    assert_eq(lines[3].text, "Disenchant: ~1s 80c", "own skill needs no tag")
+    assert_eq(lines[4].text, "Mehlo: disenchant it", "own enchanting advises disenchant")
+
+    -- The same numbers, but the enchanter is another character: the
+    -- estimate stays, tagged, while the advice falls back to the market.
+    local alt = pricedDB(now)
+    alt.prices[2589] = { unit = 100, seen = now - 60, auctions = 3 }
+    lines = Tooltip.MarketLines(alt, 2589, info, now, "guid-me")
+    assert_eq(#lines, 4, "the alt's estimate line remains")
+    assert_eq(lines[3].text, "Disenchant: ~1s 80c (alt)", "an alt's skill is tagged")
+    assert_eq(lines[4].text, "Mehlo: auction it", "advice stays between vendor and auction")
 end
 
 function tests.MarketLinesShowNothingWithoutPrices(ns, assert_eq)
@@ -254,10 +338,9 @@ function tests.MarketLinesSkipDisenchantWithoutSkillOrPrices(ns, assert_eq)
 
     -- Prices for the item but none for its materials.
     local noMaterials = pricedDB(now)
-    noMaterials.prices[11137] = nil
-    noMaterials.prices[11134] = nil
-    noMaterials.prices[11135] = nil
-    noMaterials.prices[11138] = nil
+    noMaterials.prices[11083] = nil
+    noMaterials.prices[10998] = nil
+    noMaterials.prices[11084] = nil
     local lines = Tooltip.MarketLines(noMaterials, 2589, info, now)
     assert_eq(#lines, 3, "vendor, auction and advice only")
     assert_eq(lines[2].text, "Auction: 2s (2h ago)", "auction line intact")
@@ -305,6 +388,61 @@ function tests.LoginRecordsSkillAndReplicateMergesPrices(ns, assert_eq)
         assert_eq(price.seen, 500, "entry stamped with the scan time")
         assert_eq(price.auctions, 1, "only priced rows count")
         assert_eq(_G.MehloMarketDB.prices[2320], nil, "rows without a buyout carry nothing")
+    end)
+end
+
+function tests.ScanMergesOnlyCompleteSnapshots(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        local db = _G.MehloMarketDB
+        db.prices = {
+            [2589] = { unit = 75, seen = 10, auctions = 3 },
+            [2320] = { unit = 90, seen = 20, auctions = 1 },
+        }
+
+        -- Zero rows read: not a market snapshot, nothing changes.
+        _G.C_AuctionHouse.GetNumReplicateItems = function() return 0 end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(db.prices[2589].unit, 75, "empty scan left the old price")
+        assert_eq(db.prices[2589].seen, 10, "empty scan left the old stamp")
+        assert_eq(db.prices[2320].unit, 90, "empty scan removed nothing")
+
+        -- A snapshot with rows speaks for the whole market: whatever it
+        -- did not see with a buyout is off the list. The stub sees Wool
+        -- Cloth only (the Linen row has no buyout).
+        _G.C_AuctionHouse.GetNumReplicateItems = function() return 2 end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(db.prices[2589].unit, 100, "fresh lowest buyout stored")
+        assert_eq(db.prices[2589].seen, 500, "fresh entry stamped with the scan time")
+        assert_eq(db.prices[2320], nil, "item the scan did not see is dropped")
+    end)
+end
+
+function tests.ReplicateItemsWaitsOutTheCooldown(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        -- Fake clock: the saved db holds the last request time, and an
+        -- auction house visit inside 900 seconds of it asks for nothing.
+        local now = { 500 }
+        _G.time = function() return now[1] end
+        replicateCalls = 0
+
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "first visit asks for a snapshot")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 500, "request time remembered in the saved data")
+
+        now[1] = 600
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "a visit 100s later reuses the last request")
+
+        now[1] = 1399
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "899s after the request is still too soon")
+
+        now[1] = 1400
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 2, "900s after the request the market is asked again")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 1400, "the new request time is remembered")
     end)
 end
 

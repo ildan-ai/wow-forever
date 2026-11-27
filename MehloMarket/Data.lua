@@ -8,12 +8,17 @@ ns.Market = Market
 --     prices = { [itemID] = { unit = copper per item (lowest buyout per
 --                              unit), seen = epoch seconds, auctions = how
 --                              many priced rows the scan saw } },
---     enchanters = { [characterKey] = enchanting skill, 0 without } }
+--     enchanters = { [characterKey] = enchanting skill, 0 without },
+--     replicateRequested = epoch seconds of the last ReplicateItems call }
 -- Prices are read only: this addon never buys, bids, posts or cancels.
 
 -- A price older than this no longer advises anything; the market moves
 -- and an old lowest buyout can quietly become the new high one.
 Market.RECENT_SECONDS = 3 * 24 * 60 * 60
+
+-- Asking Blizzard for a full snapshot is only worth so often: a second
+-- auction house visit inside this window reuses the last request.
+Market.REPLICATE_COOLDOWN = 15 * 60
 
 local function sanitizePrice(entry)
     if type(entry) ~= "table" then
@@ -96,13 +101,24 @@ function Market.UnitPricesFromRows(rows)
 end
 
 -- A fresh scan replaces the entries it covers outright; everything else
--- keeps its old numbers and its old seen time.
-function Market.MergePrices(db, fresh, now)
+-- keeps its old numbers and its old seen time. A completed scan (it read
+-- at least one row, so it saw the whole market) is different: whatever
+-- it did not see with a buyout is not on sale now, so those entries are
+-- dropped instead of kept.
+function Market.MergePrices(db, fresh, now, complete)
     if type(db) ~= "table" or type(fresh) ~= "table" then
         return db
     end
     if type(db.prices) ~= "table" then
         db.prices = {}
+    end
+    if complete then
+        for itemID in pairs(db.prices) do
+            local entry = fresh[itemID]
+            if type(entry) ~= "table" or type(entry.unit) ~= "number" or entry.unit <= 0 then
+                db.prices[itemID] = nil
+            end
+        end
     end
     for itemID, entry in pairs(fresh) do
         if type(entry) == "table" and type(entry.unit) == "number" and entry.unit > 0 then
@@ -144,6 +160,20 @@ function Market.HasEnchanter(db)
         end
     end
     return false
+end
+
+-- The enchanting skill stored under one character's UnitGUID, or nil
+-- when that character has no entry at all.
+function Market.SkillOf(db, guid)
+    if type(db) ~= "table" or type(db.enchanters) ~= "table"
+        or type(guid) ~= "string" then
+        return nil
+    end
+    local skill = db.enchanters[guid]
+    if type(skill) ~= "number" then
+        return nil
+    end
+    return skill
 end
 
 -- Pure money text: whole copper split into gold, silver and copper. Gold

@@ -99,8 +99,10 @@ local function currentDB()
 end
 
 -- Opening the auction house asks Blizzard for a full price snapshot
--- (read only: nothing is ever bought, bid, posted or cancelled here);
--- the update event later delivers it, possibly more than once, and each
+-- (read only: nothing is ever bought, bid, posted or cancelled here),
+-- but at most once per cooldown: the time of the last request lives in
+-- the saved data, so an early second visit skips the ask. The update
+-- event later delivers the snapshot, possibly more than once, and each
 -- delivery merges whatever priced rows it carries.
 local function handleEvent(_, event, addonName)
     if event == "ADDON_LOADED" then
@@ -111,17 +113,27 @@ local function handleEvent(_, event, addonName)
     end
     if event == "AUCTION_HOUSE_SHOW" then
         local api = buildApi()
-        if type(api.ReplicateItems) == "function" then
-            api.ReplicateItems()
+        if type(api.ReplicateItems) ~= "function" then
+            return
         end
+        local db = currentDB()
+        local now = type(api.time) == "function" and api.time() or 0
+        local last = db.replicateRequested
+        if type(last) == "number" and now - last < Market.REPLICATE_COOLDOWN then
+            return
+        end
+        api.ReplicateItems()
+        db.replicateRequested = now
         return
     end
     if event == "REPLICATE_ITEM_LIST_UPDATE" then
         local api = buildApi()
         local rows = Scan.ReadReplicateRows(api)
         if #rows > 0 then
+            -- At least one row read, so the snapshot counts as complete
+            -- and speaks for the whole market.
             local now = type(api.time) == "function" and api.time() or 0
-            Market.MergePrices(currentDB(), Market.UnitPricesFromRows(rows), now)
+            Market.MergePrices(currentDB(), Market.UnitPricesFromRows(rows), now, true)
         end
         return
     end

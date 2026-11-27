@@ -31,136 +31,153 @@ local SMALL_RADIANT, LARGE_RADIANT = 11177, 11178
 local SMALL_BRILLIANT, LARGE_BRILLIANT = 14343, 14344
 local NEXUS_CRYSTAL = 20725
 
--- Uncommon (green) items, one band per item level range. Armor leans on
--- dust, weapons on essences; shards stay rare at either.
+-- Uncommon (green) items, one band per classic item level range. Armor
+-- leans on dust (about 75 percent of the band's chance, essence about
+-- 20, shard about 5); weapons swap the dust and essence weights.
 local GREEN_ARMOR = {
     { max = 15, outcomes = {
-        { itemID = STRANGE_DUST, chance = 0.85, minCount = 2, maxCount = 4 },
-        { itemID = LESSER_MAGIC, chance = 0.12, minCount = 1, maxCount = 2 },
-        { itemID = SMALL_GLIMMERING, chance = 0.03, minCount = 1, maxCount = 1 },
+        { itemID = STRANGE_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
+        { itemID = LESSER_MAGIC, chance = 0.20, minCount = 1, maxCount = 2 },
+        { itemID = SMALL_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 20, outcomes = {
-        { itemID = SOUL_DUST, chance = 0.80, minCount = 2, maxCount = 4 },
-        { itemID = LESSER_ASTRAL, chance = 0.15, minCount = 1, maxCount = 2 },
+        { itemID = STRANGE_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
+        { itemID = GREATER_MAGIC, chance = 0.20, minCount = 1, maxCount = 1 },
         { itemID = SMALL_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 25, outcomes = {
-        { itemID = VISION_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
-        { itemID = LESSER_MYSTIC, chance = 0.15, minCount = 1, maxCount = 2 },
-        { itemID = GREATER_MYSTIC, chance = 0.08, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_GLOWING, chance = 0.02, minCount = 1, maxCount = 1 },
+        { itemID = SOUL_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
+        { itemID = LESSER_ASTRAL, chance = 0.20, minCount = 1, maxCount = 2 },
+        { itemID = LARGE_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 30, outcomes = {
-        { itemID = DREAM_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
-        { itemID = LESSER_NETHER, chance = 0.15, minCount = 1, maxCount = 2 },
-        { itemID = GREATER_NETHER, chance = 0.08, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_GLOWING, chance = 0.02, minCount = 1, maxCount = 1 },
+        { itemID = SOUL_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
+        { itemID = GREATER_ASTRAL, chance = 0.20, minCount = 1, maxCount = 1 },
+        { itemID = SMALL_GLOWING, chance = 0.05, minCount = 1, maxCount = 1 },
+    } },
+    { max = 35, outcomes = {
+        { itemID = VISION_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
+        { itemID = LESSER_MYSTIC, chance = 0.20, minCount = 1, maxCount = 2 },
+        { itemID = LARGE_GLOWING, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 40, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.70, minCount = 2, maxCount = 5 },
-        { itemID = LESSER_ETERNAL, chance = 0.18, minCount = 1, maxCount = 2 },
-        { itemID = GREATER_ETERNAL, chance = 0.09, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_RADIANT, chance = 0.03, minCount = 1, maxCount = 1 },
+        { itemID = VISION_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
+        { itemID = GREATER_MYSTIC, chance = 0.20, minCount = 1, maxCount = 1 },
+        { itemID = SMALL_RADIANT, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 45, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.65, minCount = 3, maxCount = 5 },
-        { itemID = GREATER_ETERNAL, chance = 0.25, minCount = 1, maxCount = 2 },
-        { itemID = SMALL_RADIANT, chance = 0.07, minCount = 1, maxCount = 1 },
-        { itemID = LARGE_RADIANT, chance = 0.03, minCount = 1, maxCount = 1 },
+        { itemID = DREAM_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
+        { itemID = LESSER_NETHER, chance = 0.20, minCount = 1, maxCount = 2 },
+        { itemID = LARGE_RADIANT, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 50, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.60, minCount = 3, maxCount = 6 },
-        { itemID = GREATER_ETERNAL, chance = 0.25, minCount = 1, maxCount = 2 },
-        { itemID = SMALL_BRILLIANT, chance = 0.12, minCount = 1, maxCount = 1 },
-        { itemID = LARGE_BRILLIANT, chance = 0.03, minCount = 1, maxCount = 1 },
+        { itemID = DREAM_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
+        { itemID = GREATER_NETHER, chance = 0.20, minCount = 1, maxCount = 1 },
+        { itemID = SMALL_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
+    } },
+    { max = 55, outcomes = {
+        { itemID = ILLUSION_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
+        { itemID = LESSER_ETERNAL, chance = 0.20, minCount = 1, maxCount = 2 },
+        { itemID = LARGE_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 60, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.55, minCount = 4, maxCount = 6 },
-        { itemID = GREATER_ETERNAL, chance = 0.30, minCount = 1, maxCount = 2 },
-        { itemID = SMALL_BRILLIANT, chance = 0.10, minCount = 1, maxCount = 1 },
+        { itemID = ILLUSION_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
+        { itemID = GREATER_ETERNAL, chance = 0.20, minCount = 1, maxCount = 1 },
         { itemID = LARGE_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
 }
 
 local GREEN_WEAPON = {
     { max = 15, outcomes = {
-        { itemID = STRANGE_DUST, chance = 0.25, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_MAGIC, chance = 0.65, minCount = 1, maxCount = 2 },
-        { itemID = GREATER_MAGIC, chance = 0.08, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_GLIMMERING, chance = 0.02, minCount = 1, maxCount = 1 },
+        { itemID = STRANGE_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = LESSER_MAGIC, chance = 0.75, minCount = 1, maxCount = 2 },
+        { itemID = SMALL_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 20, outcomes = {
-        { itemID = SOUL_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_ASTRAL, chance = 0.65, minCount = 1, maxCount = 2 },
-        { itemID = GREATER_ASTRAL, chance = 0.12, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_GLIMMERING, chance = 0.03, minCount = 1, maxCount = 1 },
+        { itemID = STRANGE_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = GREATER_MAGIC, chance = 0.75, minCount = 1, maxCount = 1 },
+        { itemID = SMALL_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 25, outcomes = {
-        { itemID = VISION_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_MYSTIC, chance = 0.60, minCount = 1, maxCount = 2 },
-        { itemID = GREATER_MYSTIC, chance = 0.15, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_GLOWING, chance = 0.05, minCount = 1, maxCount = 1 },
+        { itemID = SOUL_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = LESSER_ASTRAL, chance = 0.75, minCount = 1, maxCount = 2 },
+        { itemID = LARGE_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 30, outcomes = {
-        { itemID = DREAM_DUST, chance = 0.18, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_NETHER, chance = 0.60, minCount = 1, maxCount = 2 },
-        { itemID = GREATER_NETHER, chance = 0.17, minCount = 1, maxCount = 1 },
+        { itemID = SOUL_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = GREATER_ASTRAL, chance = 0.75, minCount = 1, maxCount = 1 },
         { itemID = SMALL_GLOWING, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
+    { max = 35, outcomes = {
+        { itemID = VISION_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = LESSER_MYSTIC, chance = 0.75, minCount = 1, maxCount = 2 },
+        { itemID = LARGE_GLOWING, chance = 0.05, minCount = 1, maxCount = 1 },
+    } },
     { max = 40, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.15, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_ETERNAL, chance = 0.60, minCount = 1, maxCount = 2 },
-        { itemID = GREATER_ETERNAL, chance = 0.20, minCount = 1, maxCount = 1 },
+        { itemID = VISION_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = GREATER_MYSTIC, chance = 0.75, minCount = 1, maxCount = 1 },
         { itemID = SMALL_RADIANT, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 45, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.12, minCount = 2, maxCount = 3 },
-        { itemID = GREATER_ETERNAL, chance = 0.65, minCount = 1, maxCount = 2 },
-        { itemID = SMALL_RADIANT, chance = 0.18, minCount = 1, maxCount = 1 },
+        { itemID = DREAM_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = LESSER_NETHER, chance = 0.75, minCount = 1, maxCount = 2 },
         { itemID = LARGE_RADIANT, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 50, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.10, minCount = 2, maxCount = 3 },
-        { itemID = GREATER_ETERNAL, chance = 0.60, minCount = 1, maxCount = 2 },
-        { itemID = SMALL_BRILLIANT, chance = 0.22, minCount = 1, maxCount = 1 },
-        { itemID = LARGE_BRILLIANT, chance = 0.08, minCount = 1, maxCount = 1 },
+        { itemID = DREAM_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = GREATER_NETHER, chance = 0.75, minCount = 1, maxCount = 1 },
+        { itemID = SMALL_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
+    } },
+    { max = 55, outcomes = {
+        { itemID = ILLUSION_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = LESSER_ETERNAL, chance = 0.75, minCount = 1, maxCount = 2 },
+        { itemID = LARGE_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
     { max = 60, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.08, minCount = 2, maxCount = 3 },
-        { itemID = GREATER_ETERNAL, chance = 0.55, minCount = 1, maxCount = 2 },
-        { itemID = SMALL_BRILLIANT, chance = 0.25, minCount = 1, maxCount = 1 },
-        { itemID = LARGE_BRILLIANT, chance = 0.12, minCount = 1, maxCount = 1 },
+        { itemID = ILLUSION_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
+        { itemID = GREATER_ETERNAL, chance = 0.75, minCount = 1, maxCount = 1 },
+        { itemID = LARGE_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
     } },
 }
 
--- Rare (blue) items: a shard, with a small chance of a crystal high up.
+-- Rare (blue) items: the shard of the item's own band, one per range.
 local BLUE = {
     { max = 20, outcomes = {
         { itemID = SMALL_GLIMMERING, chance = 1, minCount = 1, maxCount = 2 },
     } },
+    { max = 25, outcomes = {
+        { itemID = LARGE_GLIMMERING, chance = 1, minCount = 1, maxCount = 2 },
+    } },
     { max = 30, outcomes = {
         { itemID = SMALL_GLOWING, chance = 1, minCount = 1, maxCount = 2 },
+    } },
+    { max = 35, outcomes = {
+        { itemID = LARGE_GLOWING, chance = 1, minCount = 1, maxCount = 2 },
     } },
     { max = 40, outcomes = {
         { itemID = SMALL_RADIANT, chance = 1, minCount = 1, maxCount = 2 },
     } },
+    { max = 45, outcomes = {
+        { itemID = LARGE_RADIANT, chance = 1, minCount = 1, maxCount = 2 },
+    } },
     { max = 50, outcomes = {
-        { itemID = SMALL_BRILLIANT, chance = 0.95, minCount = 1, maxCount = 2 },
-        { itemID = NEXUS_CRYSTAL, chance = 0.05, minCount = 1, maxCount = 1 },
+        { itemID = SMALL_BRILLIANT, chance = 1, minCount = 1, maxCount = 2 },
     } },
     { max = 60, outcomes = {
-        { itemID = LARGE_BRILLIANT, chance = 0.90, minCount = 1, maxCount = 2 },
-        { itemID = NEXUS_CRYSTAL, chance = 0.10, minCount = 1, maxCount = 1 },
+        { itemID = LARGE_BRILLIANT, chance = 1, minCount = 1, maxCount = 2 },
     } },
 }
 
--- Epic (purple) items: crystals.
+-- Epic (purple) items: large shards low, Nexus Crystal from 56 up.
 local EPIC = {
     { max = 30, outcomes = {
         { itemID = LARGE_GLOWING, chance = 1, minCount = 1, maxCount = 2 },
     } },
     { max = 50, outcomes = {
         { itemID = LARGE_RADIANT, chance = 1, minCount = 1, maxCount = 2 },
+    } },
+    { max = 55, outcomes = {
+        { itemID = LARGE_BRILLIANT, chance = 1, minCount = 1, maxCount = 2 },
     } },
     { max = 60, outcomes = {
         { itemID = NEXUS_CRYSTAL, chance = 1, minCount = 1, maxCount = 2 },
