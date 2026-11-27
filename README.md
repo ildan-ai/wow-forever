@@ -2,11 +2,16 @@
 
 Mellow addons for World of Warcraft: Forever, by Mehl.
 
-They never replace or hook Blizzard's code, so they stay clear of the "addon blocked" errors, and they keep the stock Blizzard look.
+Mehlo goes with the flow. Each addon builds on the code Blizzard already ships for Forever and adds its extras in harmony with it:
+
+- Blizzard's own frames, templates and art, so everything looks like the stock UI.
+- Blizzard's public APIs and registration points (events, tooltip post-calls, key bindings, the addon compartment) instead of reimplementing what the game does.
+- Never replace or hook Blizzard's functions or frame scripts. That keeps the addons clear of "addon blocked" errors, and a Blizzard update should need little or no change here.
 
 | Addon | What it does |
 |---|---|
 | Mehlo Bags | Every character's bags, bank, mail and gold in one window, and tooltip counts across characters. Open with a key binding, `/mbags`, or the minimap addon menu. |
+| Mehlo Quests | Hovering a quest item in your bags shows which quest it is for, and a key binding opens the map on that quest's next point, arrow included. |
 
 ## Develop
 
