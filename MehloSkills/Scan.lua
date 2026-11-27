@@ -12,15 +12,19 @@ local SPELL_BANK = (_G.Enum and _G.Enum.SpellBookSpellBank
 
 -- Every spell the character knows, read straight through the spell
 -- book: guild and off-spec skill lines are skipped, everything else
--- that resolves to a spell id is kept in book order.
+-- that resolves to a spell id is kept in book order. The second return
+-- says whether the read was complete: true only when every item in
+-- every counted skill line returned info, so a half filled book is
+-- never mistaken for the whole one.
 function Scan.ReadSpells(api)
     local spells = {}
     if not (api.GetNumSpellBookSkillLines and api.GetSpellBookSkillLineInfo
         and api.GetSpellBookItemInfo) then
-        return spells
+        return spells, false
     end
     local bank = (api.SpellBookSpellBank and api.SpellBookSpellBank.Player) or SPELL_BANK
     local lines = api.GetNumSpellBookSkillLines() or 0
+    local complete = true
     for lineIndex = 1, lines do
         local lineInfo = api.GetSpellBookSkillLineInfo(lineIndex)
         if type(lineInfo) == "table" and lineInfo.isGuild ~= true
@@ -29,7 +33,9 @@ function Scan.ReadSpells(api)
             local last = first + (lineInfo.numSpellBookItems or 0) - 1
             for slot = first, last do
                 local info = api.GetSpellBookItemInfo(slot, bank)
-                if type(info) == "table" and type(info.spellID) == "number" then
+                if type(info) ~= "table" then
+                    complete = false
+                elseif type(info.spellID) == "number" then
                     spells[#spells + 1] = {
                         spellID = info.spellID,
                         name = info.name,
@@ -38,24 +44,29 @@ function Scan.ReadSpells(api)
             end
         end
     end
-    return spells
+    return spells, complete
 end
 
 -- The trainer's list, one entry per service with its rank, category,
 -- required level and copper cost. Only meaningful while the trainer
--- window is open; the event wiring decides when that is.
+-- window is open; the event wiring decides when that is. The second
+-- return says whether the read was complete: true only when every
+-- service index returned a name.
 function Scan.ReadTrainer(api)
     local services = {}
     if not api.GetNumTrainerServices then
-        return services
+        return services, false
     end
     local count = api.GetNumTrainerServices() or 0
+    local complete = true
     for index = 1, count do
         local name, subText, category
         if api.GetTrainerServiceInfo then
             name, subText, category = api.GetTrainerServiceInfo(index)
         end
-        if name then
+        if not name then
+            complete = false
+        else
             services[#services + 1] = {
                 name = name,
                 subText = subText,
@@ -67,7 +78,7 @@ function Scan.ReadTrainer(api)
             }
         end
     end
-    return services
+    return services, complete
 end
 
 -- The profession indexes the character has, from GetProfessions' five
@@ -121,20 +132,24 @@ local function skillForLine(api, skillLine)
 end
 
 -- The open profession window's recipes, one entry per recipe id with
--- its learned flag. An empty or malformed read returns an empty list
--- so the caller can keep what it saved.
+-- its learned flag. The second return says whether the read was
+-- complete: true only when every recipe id returned info, so a window
+-- that is still filling is never mistaken for the whole list.
 function Scan.ReadRecipes(api)
     local recipes = {}
     if not (api.GetAllRecipeIDs and api.GetRecipeInfo) then
-        return recipes
+        return recipes, false
     end
     local ids = api.GetAllRecipeIDs()
     if type(ids) ~= "table" then
-        return recipes
+        return recipes, false
     end
+    local complete = true
     for _, recipeID in ipairs(ids) do
         local info = api.GetRecipeInfo(recipeID)
-        if type(info) == "table" and type(info.recipeID) == "number" then
+        if type(info) ~= "table" then
+            complete = false
+        elseif type(info.recipeID) == "number" then
             recipes[#recipes + 1] = {
                 recipeID = info.recipeID,
                 name = info.name,
@@ -142,7 +157,7 @@ function Scan.ReadRecipes(api)
             }
         end
     end
-    return recipes
+    return recipes, complete
 end
 
 local function ensureRecord(db, guid)
@@ -174,16 +189,17 @@ local function ensureRecord(db, guid)
     return record
 end
 
--- Identity and the full spell list. A spell book that reports no
--- spells keeps the saved list, the same rule MehloBags applies: an
--- empty read means the book was not ready, not that it was emptied.
+-- Identity and the full spell list. A read that is not complete, or a
+-- spell book that reports no spells, keeps the saved list: the same
+-- rule MehloBags applies, a half filled book means the book was not
+-- ready, not that spells were unlearned.
 function Scan.UpdateSpells(db, api)
     local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
     if not record then
         return nil
     end
-    local spells = Scan.ReadSpells(api)
-    if #spells == 0 then
+    local spells, complete = Scan.ReadSpells(api)
+    if not complete or #spells == 0 then
         return record
     end
     local name, surname, classToken, level
@@ -209,15 +225,16 @@ function Scan.UpdateSpells(db, api)
 end
 
 -- A trainer visit: the full service list stamped with the time it was
--- read. An empty list keeps the saved one, since the trainer's count
--- is not useful until the window has finished filling.
+-- read. A read that is not complete, or an empty list, keeps the saved
+-- one, since the trainer's count is not useful until the window has
+-- finished filling.
 function Scan.UpdateTrainer(db, api)
     local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
     if not record then
         return nil
     end
-    local services = Scan.ReadTrainer(api)
-    if #services == 0 then
+    local services, complete = Scan.ReadTrainer(api)
+    if not complete or #services == 0 then
         return record
     end
     record.trainer = {
@@ -250,8 +267,9 @@ end
 
 -- The profession window is open: the base profession names the entry,
 -- its recipes are stored with their learned flags, and the skill
--- level is matched from GetProfessions by skill line. A window that
--- reports no recipes keeps what was saved.
+-- level is matched from GetProfessions by skill line. A window whose
+-- read is not complete, or that reports no recipes, keeps what was
+-- saved.
 function Scan.UpdateProfessionRecipes(db, api)
     local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
     if not record then
@@ -261,8 +279,8 @@ function Scan.UpdateProfessionRecipes(db, api)
     if type(base) ~= "table" or type(base.professionName) ~= "string" then
         return record
     end
-    local recipes = Scan.ReadRecipes(api)
-    if #recipes == 0 then
+    local recipes, complete = Scan.ReadRecipes(api)
+    if not complete or #recipes == 0 then
         return record
     end
     local profession = record.professions[base.professionName]

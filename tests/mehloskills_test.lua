@@ -151,6 +151,48 @@ function tests.EmptySpellReadKeepsSaved(_, assert_eq)
     assert_eq(record.surname, "Oa", "surname stored")
 end
 
+function tests.UnreadableSpellKeepsSavedSpells(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    local record = db.characters["guid-mage"]
+    assert_eq(#record.spells, 3, "spells stored on a real read")
+    local partial = spellApi({
+        GetSpellBookItemInfo = function(slot)
+            if slot == 2 then return nil end
+            return SPELL_ITEMS[slot]
+        end,
+    })
+    Scan.UpdateSpells(db, partial)
+    assert_eq(#record.spells, 3, "a half readable book keeps the saved list")
+    assert_eq(record.spells[2].spellID, 1002, "the unreadable spell is still saved")
+    assert_eq(record.lastSeen, 500, "a partial read does not move the seen stamp")
+end
+
+function tests.CompleteSpellReadReplacesAfterPartial(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    local record = db.characters["guid-mage"]
+    local partial = spellApi({
+        GetSpellBookItemInfo = function(slot)
+            if slot == 3 then return nil end
+            return SPELL_ITEMS[slot]
+        end,
+    })
+    Scan.UpdateSpells(db, partial)
+    assert_eq(#record.spells, 3, "a partial read keeps the saved list")
+    local changed = spellApi({
+        GetSpellBookItemInfo = function(slot)
+            if slot == 1 then
+                return { spellID = 1004, name = "Fire Blast", itemType = "spell" }
+            end
+            return SPELL_ITEMS[slot]
+        end,
+    })
+    Scan.UpdateSpells(db, changed)
+    assert_eq(record.spells[1].spellID, 1004, "a complete read replaces the snapshot")
+    assert_eq(#record.spells, 3, "the replacement is the whole book")
+end
+
 function tests.TrainerSnapshotStoresServices(_, assert_eq)
     local db = { version = 1, characters = {} }
     Scan.UpdateTrainer(db, trainerApi())
@@ -175,6 +217,27 @@ function tests.EmptyTrainerReadKeepsOldList(_, assert_eq)
     assert_eq(record.trainer.seen, 1000, "old visit stamp kept")
     assert_eq(#record.trainer.services, 3, "old list kept")
     assert_eq(record.trainer.services[1].cost, 4200, "old costs kept")
+end
+
+function tests.UnreadableTrainerServiceKeepsOldList(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateTrainer(db, trainerApi())
+    local record = db.characters["guid-mage"]
+    assert_eq(#record.trainer.services, 3, "services stored on a real read")
+    local partial = trainerApi({
+        GetTrainerServiceInfo = function(index)
+            if index == 2 then return nil end
+            local service = TRAINER_SERVICES[index]
+            if service then
+                return service.name, service.subText, service.category
+            end
+        end,
+    })
+    Scan.UpdateTrainer(db, partial)
+    assert_eq(record.trainer.seen, 1000, "old visit stamp kept")
+    assert_eq(#record.trainer.services, 3, "a half readable trainer keeps the old list")
+    assert_eq(record.trainer.services[2].name, "Frostbolt",
+        "the unreadable service is still saved")
 end
 
 local function trainedRecord()
@@ -239,6 +302,24 @@ function tests.EmptyRecipeReadKeepsOld(_, assert_eq)
     }))
     assert_eq(tailoring.recipesSeen, 2000, "old stamp kept")
     assert_eq(#tailoring.recipes, 3, "old recipes kept")
+end
+
+function tests.UnreadableRecipeKeepsOldList(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateProfessionRecipes(db, recipeApi())
+    local tailoring = db.characters["guid-mage"].professions["Tailoring"]
+    assert_eq(#tailoring.recipes, 3, "recipes stored on a real read")
+    local partial = recipeApi({
+        GetRecipeInfo = function(recipeID)
+            if recipeID == 3002 then return nil end
+            return RECIPE_INFO[recipeID]
+        end,
+    })
+    Scan.UpdateProfessionRecipes(db, partial)
+    assert_eq(tailoring.recipesSeen, 2000, "old stamp kept")
+    assert_eq(#tailoring.recipes, 3, "a half readable window keeps the old recipes")
+    assert_eq(tailoring.recipes[2].name, "Bolt of Linen Cloth",
+        "the unreadable recipe is still saved")
 end
 
 function tests.RecipeCountsKnownAndTotal(_, assert_eq)
