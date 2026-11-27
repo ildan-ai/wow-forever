@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="MEHLOQUESTS_SHOWMAP" header="MEHLOQUESTS" category="ADDONS">
+        MehloQuests_ShowHovered()
+    </Binding>
+</Bindings>

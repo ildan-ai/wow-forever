@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: Mehlo Quests
+## Notes: Quest items show their quest and open the map to it.
+## Author: Mehl
+## Version: 0.1.0
+
+Core.lua

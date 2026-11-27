@@ -1,0 +1,301 @@
+local ns = ...
+
+-- MehloQuests loads into its own namespace, never the shared one.
+local ns2 = {}
+local chunk = loadfile("MehloQuests/Core.lua")
+assert(chunk, "cannot load MehloQuests/Core.lua")
+chunk("MehloQuests", ns2)
+local Quests = ns2.Quests
+assert(type(Quests) == "table", "Core.lua did not define ns.Quests")
+
+-- One quest log and a handful of items cover every branch. Quest 101
+-- wants linen cloth, quest 202 is ready to turn in, quest 303 sits
+-- under a header so skipping headers stays honest.
+local ENTRIES = {
+    { questID = 303, title = "A Header", isHeader = true },
+    { questID = 101, title = "Cloth Quota", isHeader = false },
+    { questID = 202, title = "Berry Picking", isHeader = false },
+}
+local OBJECTIVES = {
+    [101] = { { text = "Linen Cloth: 3/10", type = "item", finished = false } },
+    [202] = { { text = "Tasty Berry: 1/1", type = "item", finished = true } },
+    [303] = { { text = "Linen Cloth: 9/9", type = "item", finished = true } },
+}
+
+local function makeApi(overrides)
+    local api = {
+        GetContainerItemQuestInfo = function(bagID, slot)
+            if bagID == 0 and slot == 3 then
+                return { isQuestItem = true, questID = 101, isActive = true }
+            end
+            return { isQuestItem = false, questID = nil, isActive = false }
+        end,
+        GetItemNameByID = function(itemID)
+            if itemID == 2320 then
+                return "Linen Cloth"
+            end
+            if itemID == 3000 then
+                return "A.B Root"
+            end
+            return nil
+        end,
+        GetNumQuestLogEntries = function()
+            return #ENTRIES
+        end,
+        GetInfo = function(index)
+            return ENTRIES[index]
+        end,
+        GetQuestObjectives = function(questID)
+            return OBJECTIVES[questID]
+        end,
+        GetTitleForQuestID = function(questID)
+            for _, entry in ipairs(ENTRIES) do
+                if entry.questID == questID and not entry.isHeader then
+                    return entry.title
+                end
+            end
+            return nil
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for index, entry in ipairs(ENTRIES) do
+                if entry.questID == questID and not entry.isHeader then
+                    return index
+                end
+            end
+            return nil
+        end,
+        ReadyForTurnIn = function(questID)
+            return questID == 202
+        end,
+        GetNextWaypoint = function(questID)
+            if questID == 202 then
+                return 84, 0.5, 0.6
+            end
+            return nil
+        end,
+        GetMapInfo = function(mapID)
+            if mapID == 84 then
+                return { name = "Stranglethorn Vale" }
+            end
+            return nil
+        end,
+        InCombatLockdown = function()
+            return false
+        end,
+    }
+    if overrides then
+        for name, value in pairs(overrides) do
+            api[name] = value
+        end
+    end
+    return api
+end
+
+local function testFindQuestFromContainer(ns, assert_eq)
+    local api = makeApi()
+    assert_eq(Quests.FindQuest(api, 2320, 0, 3), 101, "container slot answers first")
+    -- Slot 5 holds nothing quest related, so the log scan takes over
+    -- and still finds the linen cloth objective.
+    assert_eq(Quests.FindQuest(api, 2320, 0, 5), 101, "empty container falls back to log scan")
+end
+
+local function testFindQuestByObjectiveName(ns, assert_eq)
+    local api = makeApi()
+    assert_eq(Quests.FindQuest(api, 2320), 101, "item name matches a linen cloth objective")
+
+    -- Lower-case objective text still matches the item name.
+    local lowered = makeApi({
+        GetQuestObjectives = function(questID)
+            if questID == 101 then
+                return { { text = "linen cloth: 0/10", type = "item", finished = false } }
+            end
+            return OBJECTIVES[questID]
+        end,
+    })
+    assert_eq(Quests.FindQuest(lowered, 2320), 101, "objective match ignores case")
+
+    -- Dots are literal, not pattern magic.
+    assert_eq(Quests.FindQuest(api, 3000), nil, "no objective names A.B Root yet")
+    local dotted = makeApi({
+        GetQuestObjectives = function(questID)
+            if questID == 202 then
+                return { { text = "a.b root: 1/2", type = "item", finished = false } }
+            end
+            return OBJECTIVES[questID]
+        end,
+    })
+    assert_eq(Quests.FindQuest(dotted, 3000), 202, "dots in names compare as plain text")
+end
+
+local function testHeadersSkipped(ns, assert_eq)
+    local api = makeApi()
+    -- Quest 303 is a header carrying a linen cloth objective; the real
+    -- quest 101 wins because headers never count.
+    assert_eq(Quests.FindQuest(api, 2320), 101, "first non-header match wins")
+end
+
+local function testDescribeReady(ns, assert_eq)
+    local info = Quests.Describe(makeApi(), 202)
+    assert_eq(info.title, "Berry Picking", "title from the quest id")
+    assert_eq(info.zone, "Stranglethorn Vale", "zone from the next waypoint's map")
+    assert_eq(info.ready, true, "ready to turn in")
+    assert_eq(info.inLog, true, "still in the log")
+end
+
+local function testDescribeNextZone(ns, assert_eq)
+    local info = Quests.Describe(makeApi(), 101)
+    assert_eq(info.title, "Cloth Quota", "title from the quest id")
+    assert_eq(info.ready, false, "not ready to turn in")
+    -- Quest 101 has no next waypoint yet.
+    assert_eq(info.zone, nil, "no waypoint means no zone")
+    assert_eq(info.inLog, true, "in the log")
+end
+
+local function testDescribeNotInLog(ns, assert_eq)
+    local info = Quests.Describe(makeApi(), 404)
+    assert_eq(info.inLog, false, "quest id outside the log")
+    assert_eq(info.title, nil, "no title outside the log")
+    assert_eq(info.ready, false, "not ready outside the log")
+    assert_eq(info.zone, nil, "no zone outside the log")
+end
+
+local function testTooltipLinesReady(ns, assert_eq)
+    local lines = Quests.TooltipLines(
+        { title = "Berry Picking", zone = "Stranglethorn Vale", ready = true, inLog = true },
+        "V"
+    )
+    assert_eq(#lines, 3, "title, state and key hint")
+    assert_eq(lines[1].text, "Quest: Berry Picking", "title line")
+    assert_eq(lines[1].r, 1, "gold red")
+    assert_eq(lines[1].g, 0.82, "gold green")
+    assert_eq(lines[1].b, 0, "gold blue")
+    assert_eq(lines[2].text, "Turn in ready", "ready line")
+    assert_eq(lines[2].r, 0.1, "green red")
+    assert_eq(lines[2].g, 1, "green green")
+    assert_eq(lines[2].b, 0.1, "green blue")
+    assert_eq(lines[3].text, "Press V to show on map", "key hint names the binding")
+    assert_eq(lines[3].g, 0.6, "grey hint")
+end
+
+local function testTooltipLinesNextZone(ns, assert_eq)
+    local lines = Quests.TooltipLines(
+        { title = "Cloth Quota", zone = "Elwynn Forest", ready = false, inLog = true },
+        "Shift-M"
+    )
+    assert_eq(lines[2].text, "Next: Elwynn Forest", "zone line while not ready")
+    assert_eq(lines[2].r, 1, "white red")
+    assert_eq(lines[2].g, 1, "white green")
+    assert_eq(lines[2].b, 1, "white blue")
+    assert_eq(lines[3].text, "Press Shift-M to show on map", "compound keys read fine")
+end
+
+local function testTooltipLinesNoKey(ns, assert_eq)
+    local lines = Quests.TooltipLines(
+        { title = "Cloth Quota", zone = nil, ready = false, inLog = true },
+        nil
+    )
+    assert_eq(#lines, 2, "no state line without a zone, plus the hint")
+    assert_eq(lines[2].text, "Set a key: Key Bindings > AddOns > Mehlo Quests", "hint without a binding")
+    assert_eq(lines[2].r, 0.6, "grey red")
+    assert_eq(lines[2].g, 0.6, "grey green")
+    assert_eq(lines[2].b, 0.6, "grey blue")
+end
+
+local function testTooltipLinesNotInLog(ns, assert_eq)
+    local lines = Quests.TooltipLines(
+        { title = "Old Task", zone = nil, ready = false, inLog = false },
+        nil
+    )
+    assert_eq(#lines, 2, "title and the not-in-log note only")
+    assert_eq(lines[1].text, "Quest: Old Task", "title still shows")
+    assert_eq(lines[2].text, "Not in your quest log", "outside-the-log note")
+    assert_eq(lines[2].g, 0.6, "grey note")
+end
+
+local function testShowOnMapInCombat(ns, assert_eq)
+    local calls = { tracked = 0, details = 0, world = 0 }
+    local api = makeApi({
+        InCombatLockdown = function()
+            return true
+        end,
+        SetSuperTrackedQuestID = function()
+            calls.tracked = calls.tracked + 1
+        end,
+        QuestMapFrame_OpenToQuestDetails = function()
+            calls.details = calls.details + 1
+        end,
+        OpenWorldMap = function()
+            calls.world = calls.world + 1
+        end,
+    })
+    assert_eq(Quests.ShowOnMap(api, 202), "combat", "combat blocks the map")
+    assert_eq(calls.tracked, 0, "nothing tracked in combat")
+    assert_eq(calls.details, 0, "no quest details in combat")
+    assert_eq(calls.world, 0, "no world map in combat")
+end
+
+local function testShowOnMapOk(ns, assert_eq)
+    local calls = { tracked = {}, details = {}, world = 0 }
+    local api = makeApi({
+        SetSuperTrackedQuestID = function(questID)
+            calls.tracked[#calls.tracked + 1] = questID
+        end,
+        QuestMapFrame_OpenToQuestDetails = function(questID)
+            calls.details[#calls.details + 1] = questID
+        end,
+        OpenWorldMap = function()
+            calls.world = calls.world + 1
+        end,
+    })
+    assert_eq(Quests.ShowOnMap(api, 202), "ok", "waypoint known, map opens")
+    assert_eq(calls.tracked[1], 202, "quest super tracked")
+    assert_eq(calls.details[1], 202, "quest details opened")
+    assert_eq(calls.world, 0, "world map untouched when details exist")
+end
+
+local function testShowOnMapNowaypoint(ns, assert_eq)
+    local calls = { tracked = {}, details = {}, world = {} }
+    local api = makeApi({
+        SetSuperTrackedQuestID = function(questID)
+            calls.tracked[#calls.tracked + 1] = questID
+        end,
+        QuestMapFrame_OpenToQuestDetails = function(questID)
+            calls.details[#calls.details + 1] = questID
+        end,
+        OpenWorldMap = function(mapID)
+            calls.world[#calls.world + 1] = mapID
+        end,
+    })
+    -- Quest 101 has no next waypoint.
+    assert_eq(Quests.ShowOnMap(api, 101), "nowaypoint", "no waypoint reported")
+    assert_eq(calls.tracked[1], 101, "still super tracked")
+    assert_eq(calls.details[1], 101, "still opens the quest details")
+    assert_eq(#calls.world, 0, "no world map without a waypoint")
+
+    -- Without the quest details frame the world map is the fallback.
+    local fallbackCalls = { world = {} }
+    local fallback = makeApi({
+        QuestMapFrame_OpenToQuestDetails = nil,
+        OpenWorldMap = function(mapID)
+            fallbackCalls.world[#fallbackCalls.world + 1] = mapID
+        end,
+    })
+    assert_eq(Quests.ShowOnMap(fallback, 202), "ok", "fallback still succeeds")
+    assert_eq(fallbackCalls.world[1], 84, "world map opens on the waypoint's map")
+end
+
+return {
+    FindFromContainer = testFindQuestFromContainer,
+    FindByName = testFindQuestByObjectiveName,
+    HeadersSkipped = testHeadersSkipped,
+    DescribeReady = testDescribeReady,
+    DescribeNextZone = testDescribeNextZone,
+    DescribeNotInLog = testDescribeNotInLog,
+    LinesReady = testTooltipLinesReady,
+    LinesNextZone = testTooltipLinesNextZone,
+    LinesNoKey = testTooltipLinesNoKey,
+    LinesNotInLog = testTooltipLinesNotInLog,
+    ShowOnMapCombat = testShowOnMapInCombat,
+    ShowOnMapOk = testShowOnMapOk,
+    ShowOnMapNowaypoint = testShowOnMapNowaypoint,
+}
