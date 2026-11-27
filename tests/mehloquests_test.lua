@@ -320,7 +320,7 @@ local function testTooltipLinesNoKey(ns, assert_eq)
         nil
     )
     assert_eq(#lines, 2, "no state line without a zone, plus the hint")
-    assert_eq(lines[2].text, "Set a key: Key Bindings > AddOns > Mehlo Quests", "hint without a binding")
+    assert_eq(lines[2].text, "Map: minimap addon menu > Mehlo Quests", "hint without a binding")
     assert_eq(lines[2].r, 0.6, "grey red")
     assert_eq(lines[2].g, 0.6, "grey green")
     assert_eq(lines[2].b, 0.6, "grey blue")
@@ -350,7 +350,7 @@ local function testTooltipLinesForSeveralQuests(ns, assert_eq)
     local unbound = Quests.TooltipLinesFor(makeApi(), { 202, 202 }, nil)
     assert_eq(#unbound, 5, "two identical quests still draw two blocks")
     assert_eq(unbound[3].text, "Quest: Berry Picking", "no hint between the blocks")
-    assert_eq(unbound[5].text, "Set a key: Key Bindings > AddOns > Mehlo Quests", "hint without a binding")
+    assert_eq(unbound[5].text, "Map: minimap addon menu > Mehlo Quests", "hint without a binding")
 
     local single = Quests.TooltipLinesFor(makeApi(), { 202 }, "V")
     assert_eq(#single, 3, "one quest reads exactly as TooltipLines alone")
@@ -451,6 +451,202 @@ local function testFindQuestsCountFirstObjective(ns, assert_eq)
     assert_eq(quests[1], 101, "the raptor quest")
 end
 
+local function testCompartmentLinesWithoutHover(ns, assert_eq)
+    local lines = Quests.CompartmentLines(nil)
+    assert_eq(#lines, 2, "title plus one guidance line")
+    assert_eq(lines[1].text, "Mehlo Quests", "tooltip title")
+    assert_eq(lines[2].text, "Hover a quest item in your bags, then click here.", "what to do before any hover")
+    assert_eq(lines[2].r, 0.6, "grey red")
+    assert_eq(lines[2].g, 0.6, "grey green")
+    assert_eq(lines[2].b, 0.6, "grey blue")
+end
+
+local function testCompartmentLinesWithHover(ns, assert_eq)
+    local lines = Quests.CompartmentLines("Berry Picking")
+    assert_eq(#lines, 2, "title plus one click line")
+    assert_eq(lines[1].text, "Mehlo Quests", "tooltip title")
+    assert_eq(lines[2].text, "Click: show Berry Picking on the map", "click line names the quest")
+    assert_eq(lines[2].g, 1, "white click line")
+end
+
+local function testRememberHovered(ns, assert_eq)
+    Quests.RememberHovered(202, "Berry Picking")
+    local questID, title = Quests.LastHovered()
+    assert_eq(questID, 202, "the remembered quest id")
+    assert_eq(title, "Berry Picking", "the remembered title")
+    Quests.RememberHovered(nil, nil)
+    questID, title = Quests.LastHovered()
+    assert_eq(questID, nil, "forgetting clears the quest id")
+    assert_eq(title, nil, "forgetting clears the title")
+end
+
+local function testCompartmentClickWithoutHover(ns, assert_eq)
+    Quests.RememberHovered(nil, nil)
+    local calls = { messages = {}, tracked = {} }
+    local realPrint = _G.print
+    _G.print = function(message)
+        calls.messages[#calls.messages + 1] = message
+    end
+    _G.C_SuperTrack = {
+        SetSuperTrackedQuestID = function(questID)
+            calls.tracked[#calls.tracked + 1] = questID
+        end,
+    }
+    _G.MehloQuests_OnCompartmentClick()
+    _G.print = realPrint
+    _G.C_SuperTrack = nil
+    assert_eq(#calls.messages, 1, "one chat line")
+    assert_eq(calls.messages[1], "Mehlo Quests: hover a quest item in your bags first.", "the hover hint")
+    assert_eq(#calls.tracked, 0, "nothing tracked without a hovered quest")
+end
+
+local function testCompartmentClickAfterHover(ns, assert_eq)
+    Quests.RememberHovered(202, "Berry Picking")
+    local calls = { messages = {}, tracked = {} }
+    local realPrint = _G.print
+    _G.print = function(message)
+        calls.messages[#calls.messages + 1] = message
+    end
+    _G.C_SuperTrack = {
+        SetSuperTrackedQuestID = function(questID)
+            calls.tracked[#calls.tracked + 1] = questID
+        end,
+    }
+    _G.MehloQuests_OnCompartmentClick()
+    _G.print = realPrint
+    _G.C_SuperTrack = nil
+    assert_eq(calls.tracked[1], 202, "the remembered quest is super tracked")
+    assert_eq(#calls.messages, 1, "one chat line")
+    assert_eq(calls.messages[1], "Mehlo Quests: no map point for this quest yet.", "the same no-waypoint line the key binding prints")
+end
+
+local function testCompartmentEnterAndLeave(ns, assert_eq)
+    Quests.RememberHovered(101, "Cloth Quota")
+    local calls = { lines = {}, shown = 0, hidden = 0, owner = {} }
+    local realTooltip = _G.GameTooltip
+    _G.GameTooltip = {
+        SetOwner = function(_, button, anchor)
+            calls.owner = { button = button, anchor = anchor }
+        end,
+        SetText = function(_, text)
+            calls.title = text
+        end,
+        AddLine = function(_, text, r, g, b)
+            calls.lines[#calls.lines + 1] = { text = text, r = r, g = g, b = b }
+        end,
+        Show = function()
+            calls.shown = calls.shown + 1
+        end,
+        Hide = function()
+            calls.hidden = calls.hidden + 1
+        end,
+    }
+    _G.MehloQuests_OnCompartmentEnter("MehloQuests", "menuButton")
+    _G.MehloQuests_OnCompartmentLeave()
+    _G.GameTooltip = realTooltip
+    assert_eq(calls.title, "Mehlo Quests", "tooltip titled")
+    assert_eq(calls.owner.button, "menuButton", "owned by the menu button")
+    assert_eq(calls.owner.anchor, "ANCHOR_LEFT", "anchor left")
+    assert_eq(calls.lines[1].text, "Click: show Cloth Quota on the map", "click line names the remembered quest")
+    assert_eq(calls.shown, 1, "tooltip shown")
+    assert_eq(calls.hidden, 1, "leave hides the tooltip")
+end
+
+-- The quest-log events reach the addon's own handler through the
+-- frameCalls wiring captured at load time; the frame itself is just a
+-- dummy self, as WoW passes the frame first.
+local function fireLogEvent(event, questID)
+    frameCalls.scripts.OnEvent(frameCalls, event, questID)
+end
+
+local function testQuestTurnedInForgetsHover(ns, assert_eq)
+    Quests.RememberHovered(202, "Berry Picking")
+    fireLogEvent("QUEST_TURNED_IN", 202)
+    local questID, title = Quests.LastHovered()
+    assert_eq(questID, nil, "a turned-in quest is forgotten")
+    assert_eq(title, nil, "its title goes with it")
+    Quests.ForgetHovered()
+end
+
+local function testQuestRemovedKeepsOrForgetsHover(ns, assert_eq)
+    -- Another quest leaving the log changes nothing about the hover.
+    Quests.RememberHovered(202, "Berry Picking")
+    fireLogEvent("QUEST_REMOVED", 101)
+    local questID, title = Quests.LastHovered()
+    assert_eq(questID, 202, "a removed quest id that is not the remembered one keeps it")
+    assert_eq(title, "Berry Picking", "the remembered title stays too")
+    -- The remembered quest itself being removed forgets it.
+    fireLogEvent("QUEST_REMOVED", 202)
+    questID, title = Quests.LastHovered()
+    assert_eq(questID, nil, "the removed quest is forgotten")
+    assert_eq(title, nil, "its title goes with it")
+end
+
+local function testCompartmentClickWhenQuestGone(ns, assert_eq)
+    Quests.RememberHovered(202, "Berry Picking")
+    local realQuestLog = _G.C_QuestLog
+    _G.C_QuestLog = {
+        GetLogIndexForQuestID = function()
+            return nil
+        end,
+    }
+    local calls = { messages = {}, tracked = {} }
+    local realPrint = _G.print
+    _G.print = function(message)
+        calls.messages[#calls.messages + 1] = message
+    end
+    _G.C_SuperTrack = {
+        SetSuperTrackedQuestID = function(questID)
+            calls.tracked[#calls.tracked + 1] = questID
+        end,
+    }
+    _G.MehloQuests_OnCompartmentClick()
+    _G.print = realPrint
+    _G.C_SuperTrack = nil
+    _G.C_QuestLog = realQuestLog
+    assert_eq(#calls.messages, 1, "one chat line")
+    assert_eq(calls.messages[1], "Mehlo Quests: hover a quest item in your bags first.", "the hover hint, not a map attempt")
+    assert_eq(#calls.tracked, 0, "nothing tracked for a quest outside the log")
+    local questID = Quests.LastHovered()
+    assert_eq(questID, nil, "the gone quest is forgotten")
+end
+
+local function testCompartmentEnterWhenQuestGone(ns, assert_eq)
+    Quests.RememberHovered(202, "Berry Picking")
+    local realQuestLog = _G.C_QuestLog
+    _G.C_QuestLog = {
+        GetLogIndexForQuestID = function()
+            return nil
+        end,
+    }
+    local calls = { lines = {}, shown = 0, hidden = 0 }
+    local realTooltip = _G.GameTooltip
+    _G.GameTooltip = {
+        SetOwner = function() end,
+        SetText = function(_, text)
+            calls.title = text
+        end,
+        AddLine = function(_, text, r, g, b)
+            calls.lines[#calls.lines + 1] = { text = text, r = r, g = g, b = b }
+        end,
+        Show = function()
+            calls.shown = calls.shown + 1
+        end,
+        Hide = function()
+            calls.hidden = calls.hidden + 1
+        end,
+    }
+    _G.MehloQuests_OnCompartmentEnter("MehloQuests", "menuButton")
+    _G.GameTooltip = realTooltip
+    _G.C_QuestLog = realQuestLog
+    assert_eq(calls.title, "Mehlo Quests", "tooltip still titled")
+    assert_eq(calls.lines[1].text, "Hover a quest item in your bags, then click here.", "the hover hint replaces the click line")
+    assert_eq(calls.lines[1].g, 0.6, "grey hover hint")
+    assert_eq(calls.shown, 1, "tooltip shown")
+    local questID = Quests.LastHovered()
+    assert_eq(questID, nil, "the gone quest is forgotten")
+end
+
 return {
     ObjectiveNameForms = testObjectiveItemNameForms,
     CountFirstObjective = testFindQuestsCountFirstObjective,
@@ -474,4 +670,14 @@ return {
     ShowOnMapCombat = testShowOnMapInCombat,
     ShowOnMapOk = testShowOnMapOk,
     ShowOnMapNowaypoint = testShowOnMapNowaypoint,
+    CompartmentLinesWithoutHover = testCompartmentLinesWithoutHover,
+    CompartmentLinesWithHover = testCompartmentLinesWithHover,
+    RememberHovered = testRememberHovered,
+    CompartmentClickWithoutHover = testCompartmentClickWithoutHover,
+    CompartmentClickAfterHover = testCompartmentClickAfterHover,
+    CompartmentEnterAndLeave = testCompartmentEnterAndLeave,
+    QuestTurnedInForgetsHover = testQuestTurnedInForgetsHover,
+    QuestRemovedKeepsOrForgetsHover = testQuestRemovedKeepsOrForgetsHover,
+    CompartmentClickWhenQuestGone = testCompartmentClickWhenQuestGone,
+    CompartmentEnterWhenQuestGone = testCompartmentEnterWhenQuestGone,
 }
