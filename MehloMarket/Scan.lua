@@ -55,16 +55,25 @@ end
 -- positional list; the parts that matter are count (3rd), the whole
 -- stack's buyoutPrice (10th), itemID (17th) and hasAllInfo (18th). Rows
 -- without all their info or without a positive buyout carry nothing.
+-- The second answer says whether the snapshot is complete: that is only
+-- true when numItems rows answered with an item id and all their info,
+-- because one row still loading means the market was not fully seen.
+-- The generated API docs do not say whether the index starts at 0 or 1,
+-- so both ends are read and only answering rows are counted.
 function Scan.ReadReplicateRows(api)
     local rows = {}
     if type(api.GetNumReplicateItems) ~= "function"
         or type(api.GetReplicateItemInfo) ~= "function" then
-        return rows
+        return rows, false
     end
     local numItems = api.GetNumReplicateItems() or 0
-    for index = 1, numItems do
+    local answered = 0
+    for index = 0, numItems do
         local _, _, count, _, _, _, _, _, _, buyoutPrice,
             _, _, _, _, _, _, itemID, hasAllInfo = api.GetReplicateItemInfo(index)
+        if type(itemID) == "number" and itemID > 0 and hasAllInfo ~= false then
+            answered = answered + 1
+        end
         if type(itemID) == "number" and itemID > 0
             and type(count) == "number" and count > 0
             and type(buyoutPrice) == "number" and buyoutPrice > 0
@@ -72,7 +81,7 @@ function Scan.ReadReplicateRows(api)
             rows[#rows + 1] = { itemID = itemID, count = count, buyoutPrice = buyoutPrice }
         end
     end
-    return rows
+    return rows, numItems > 0 and answered >= numItems
 end
 
 -- Globals are read lazily so loading this file never calls the client
@@ -128,12 +137,13 @@ local function handleEvent(_, event, addonName)
     end
     if event == "REPLICATE_ITEM_LIST_UPDATE" then
         local api = buildApi()
-        local rows = Scan.ReadReplicateRows(api)
+        local rows, complete = Scan.ReadReplicateRows(api)
         if #rows > 0 then
-            -- At least one row read, so the snapshot counts as complete
-            -- and speaks for the whole market.
+            -- Whatever priced rows came back always merge; only a scan
+            -- where every row was readable speaks for the whole market
+            -- and may prune what it did not see.
             local now = type(api.time) == "function" and api.time() or 0
-            Market.MergePrices(currentDB(), Market.UnitPricesFromRows(rows), now, true)
+            Market.MergePrices(currentDB(), Market.UnitPricesFromRows(rows), now, complete)
         end
         return
     end

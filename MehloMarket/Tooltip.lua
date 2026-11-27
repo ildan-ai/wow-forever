@@ -112,10 +112,12 @@ local function readItemInfo(itemID)
     }
 end
 
--- Coin textures in game, the plain helper everywhere else.
+-- Coin textures in game, the plain helper everywhere else. Both round
+-- half up to whole copper before rendering, because a saved unit price
+-- can keep a fraction and the two paths must not disagree.
 local function moneyText(copper)
     if type(_G.GetCoinTextureString) == "function" then
-        return _G.GetCoinTextureString(copper)
+        return _G.GetCoinTextureString(math.floor(copper + 0.5))
     end
     return Market.MoneyText(copper)
 end

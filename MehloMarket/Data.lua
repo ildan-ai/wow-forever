@@ -72,7 +72,8 @@ function Market.EnsureDB(db)
 end
 
 -- Rows are one auction each: itemID, stack count and the buyout price
--- for the whole stack. A row's unit price is buyout / count, and an
+-- for the whole stack. A row's unit price is buyout / count, kept as a
+-- fraction (rounding happens only when money is rendered), and an
 -- item's price is the lowest unit seen; rows without a buyout carry no
 -- price signal at all and are skipped, auctions included.
 function Market.UnitPricesFromRows(rows)
@@ -85,7 +86,7 @@ function Market.UnitPricesFromRows(rows)
         if type(row) == "table" and type(row.itemID) == "number" and row.itemID > 0
             and type(row.count) == "number" and row.count > 0
             and type(row.buyoutPrice) == "number" and row.buyoutPrice > 0 then
-            local unit = math.floor(row.buyoutPrice / row.count)
+            local unit = row.buyoutPrice / row.count
             local entry = prices[row.itemID]
             if not entry then
                 prices[row.itemID] = { unit = unit, auctions = 1 }
@@ -101,10 +102,10 @@ function Market.UnitPricesFromRows(rows)
 end
 
 -- A fresh scan replaces the entries it covers outright; everything else
--- keeps its old numbers and its old seen time. A completed scan (it read
--- at least one row, so it saw the whole market) is different: whatever
--- it did not see with a buyout is not on sale now, so those entries are
--- dropped instead of kept.
+-- keeps its old numbers and its old seen time. A completed scan (every
+-- replicated row was readable, so it saw the whole market) is
+-- different: whatever it did not see with a buyout is not on sale now,
+-- so those entries are dropped instead of kept.
 function Market.MergePrices(db, fresh, now, complete)
     if type(db) ~= "table" or type(fresh) ~= "table" then
         return db
@@ -176,8 +177,10 @@ function Market.SkillOf(db, guid)
     return skill
 end
 
--- Pure money text: whole copper split into gold, silver and copper. Gold
--- keeps a zero silver ("2g 0s 3c"), plain silver drops a zero copper.
+-- Pure money text: whole copper split into gold, silver and copper,
+-- rounded half up to the whole copper first, because a saved unit price
+-- may keep a fraction. Gold keeps a zero silver ("2g 0s 3c"), plain
+-- silver drops a zero copper.
 function Market.MoneyText(copper)
     if type(copper) ~= "number" then
         return nil
@@ -185,7 +188,7 @@ function Market.MoneyText(copper)
     if copper < 0 then
         copper = 0
     end
-    copper = math.floor(copper)
+    copper = math.floor(copper + 0.5)
     local gold = math.floor(copper / 10000)
     local silver = math.floor((copper % 10000) / 100)
     local coins = copper % 100

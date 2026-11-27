@@ -99,6 +99,18 @@ function tests.UnitPricesTakeTheLowestBuyoutPerUnit(ns, assert_eq)
     assert_eq(next(Market.UnitPricesFromRows(nil)), nil, "no rows, no prices")
 end
 
+function tests.UnitPricesKeepFractionsAndMoneyRoundsHalfUp(ns, assert_eq)
+    -- A 3 copper buyout on a stack of two is 1.5 copper per item: the
+    -- saved unit price keeps the fraction, only the display rounds.
+    local prices = Market.UnitPricesFromRows({
+        { itemID = 2589, count = 2, buyoutPrice = 3 },
+    })
+    assert_eq(prices[2589].unit, 1.5, "a buyout smaller than the stack keeps its fraction")
+    assert_eq(Market.MoneyText(prices[2589].unit), "2c", "display rounds half up to whole copper")
+    assert_eq(Market.MoneyText(2.5), "3c", "exactly half a copper rounds up")
+    assert_eq(Market.MoneyText(2.4), "2c", "under half a copper rounds down")
+end
+
 function tests.MergePricesReplacesFreshAndKeepsOld(ns, assert_eq)
     local db = Market.EnsureDB(nil)
     db.prices = {
@@ -415,6 +427,88 @@ function tests.ScanMergesOnlyCompleteSnapshots(ns, assert_eq)
         assert_eq(db.prices[2589].unit, 100, "fresh lowest buyout stored")
         assert_eq(db.prices[2589].seen, 500, "fresh entry stamped with the scan time")
         assert_eq(db.prices[2320], nil, "item the scan did not see is dropped")
+    end)
+end
+
+function tests.IncompleteScanMergesButPrunesNothing(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        local db = _G.MehloMarketDB
+        db.prices = {
+            [2589] = { unit = 75, seen = 10, auctions = 3 },
+            [2320] = { unit = 90, seen = 20, auctions = 1 },
+        }
+
+        -- The second row has no item info yet: the scan is incomplete,
+        -- so it merges what it read but drops nothing it did not see.
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 1 then
+                return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, 500,
+                    nil, nil, nil, "owner", "owner", 0, 2589, true
+            end
+            return nil
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(db.prices[2589].unit, 100, "read rows still merge")
+        assert_eq(db.prices[2589].seen, 500, "read rows still restamp")
+        assert_eq(db.prices[2320].unit, 90, "an unreadable row keeps the unseen price")
+        assert_eq(db.prices[2320].seen, 20, "the kept entry keeps its own stamp")
+
+        -- Every row readable now: the snapshot speaks for the whole
+        -- market, and linen (no buyout in the stub) is off the list.
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 1 then
+                return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, 500,
+                    nil, nil, nil, "owner", "owner", 0, 2589, true
+            end
+            return "Linen Cloth", "tex", 10, 1, false, 5, 0, 50, 5, nil,
+                nil, nil, nil, "owner", "owner", 0, 2320, true
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(db.prices[2589].unit, 100, "a fully readable scan still re-prices")
+        assert_eq(db.prices[2320], nil, "a fully readable scan still drops the unseen price")
+    end)
+end
+
+function tests.ScanCompletenessHoldsForEitherIndexBase(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        local db = _G.MehloMarketDB
+        local function wool()
+            return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, 500,
+                nil, nil, nil, "owner", "owner", 0, 2589, true
+        end
+        local function linenNoBuyout()
+            return "Linen Cloth", "tex", 10, 1, false, 5, 0, 50, 5, nil,
+                nil, nil, nil, "owner", "owner", 0, 2320, true
+        end
+
+        -- A client that numbers rows from 0: rows 0 and 1 answer, so the
+        -- snapshot is complete and the unseen price is dropped.
+        db.prices = { [7777] = { unit = 40, seen = 5, auctions = 1 } }
+        _G.C_AuctionHouse.GetNumReplicateItems = function() return 2 end
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 0 then return wool() end
+            if index == 1 then return linenNoBuyout() end
+            return nil
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(db.prices[7777], nil, "a complete 0-based scan drops the unseen price")
+        assert_eq(db.prices[2589].unit, 100, "the 0-based first row is read")
+
+        -- A row with its item id but not all its info is still loading:
+        -- the scan is incomplete and removes nothing.
+        db.prices[7777] = { unit = 40, seen = 5, auctions = 1 }
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 0 then return wool() end
+            if index == 1 then
+                return "Linen Cloth", "tex", 10, 1, false, 5, 0, 50, 5, nil,
+                    nil, nil, nil, "owner", "owner", 0, 2320, false
+            end
+            return nil
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(db.prices[7777].unit, 40, "a row still loading keeps the unseen price")
     end)
 end
 
