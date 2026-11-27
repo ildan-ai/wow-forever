@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Mehlo Market
+## Notes: Hover an item and the tooltip says whether to sell, disenchant or auction it.
+## Author: Mehl
+## SavedVariables: MehloMarketDB
+## Version: 0.1.0
+
+Data.lua
+Disenchant.lua
+Scan.lua
+Tooltip.lua

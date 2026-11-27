@@ -12,6 +12,7 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 |---|---|
 | Mehlo Bags | Every character's bags, bank, mail and gold in one window, and tooltip counts across characters. Open with a key binding, `/mbags`, or the minimap addon menu. |
 | Mehlo Quests | Hovering a quest item in your bags shows which quest it is for, and a key binding opens the map on that quest's next point, arrow included. |
+| Mehlo Market | Hovering an item shows its vendor and auction prices and, with an enchanter around, its expected disenchant value, plus which one to pick. Read-only: it never buys, bids, posts or cancels. |
 
 ## Develop
 
