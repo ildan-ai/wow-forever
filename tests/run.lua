@@ -37,6 +37,8 @@ local function loadAddon()
     assert(type(ns.Scan) == "table", "Scan.lua did not define ns.Scan")
     assert(#calls.events > 0, "Scan.lua registered no events")
     assert(calls.scripts.OnEvent, "Scan.lua did not set an OnEvent handler")
+    -- Tests fire the scanner's own event handler through this.
+    ns.scanWiring = calls
     return ns
 end
 

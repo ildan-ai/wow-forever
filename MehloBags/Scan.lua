@@ -167,8 +167,10 @@ function Scan.UpdateCharacter(db, api, parts)
     return record
 end
 
--- Parts read per event. Bags wait for BAG_UPDATE_DELAYED (the client fires
--- it once bags are loaded; an early read would see 0 slots everywhere).
+-- Parts read per event. Bags are read on BAG_UPDATE_DELAYED, and once
+-- shortly after PLAYER_ENTERING_WORLD, because a UI reload or a login does
+-- not always fire BAG_UPDATE_DELAYED (an early read would see 0 slots, which
+-- the all-zero guard keeps from wiping saved data).
 -- Bank parts only while the bank frame is open, mail parts only while the
 -- mailbox events say the inbox is readable.
 local EVENT_PARTS = {
@@ -183,6 +185,7 @@ local EVENT_PARTS = {
 local REGISTERED_EVENTS = {
     "ADDON_LOADED",
     "PLAYER_LOGIN",
+    "PLAYER_ENTERING_WORLD",
     "BAG_UPDATE_DELAYED",
     "PLAYER_MONEY",
     "PLAYER_EQUIPMENT_CHANGED",
@@ -249,6 +252,27 @@ local function readBankAfterDelay()
     end)
 end
 
+local CURRENT_PARTS = { bags = true, equipped = true, money = true }
+
+-- Reads what the current character carries now. The window calls it on
+-- show, so it never shows bags older than the moment it opened.
+function Scan.RefreshCurrent()
+    Scan.UpdateCharacter(currentDB(), buildApi(), CURRENT_PARTS)
+end
+
+local function refreshCurrentSoon()
+    local function run()
+        Scan.RefreshCurrent()
+        refreshUI()
+    end
+    local timer = _G.C_Timer
+    if timer and timer.After then
+        timer.After(1, run)
+    else
+        run()
+    end
+end
+
 local function handleEvent(_, event, addonName)
     if event == "ADDON_LOADED" then
         if addonName == ADDON_NAME then
@@ -258,6 +282,10 @@ local function handleEvent(_, event, addonName)
     end
     if event == "BANKFRAME_CLOSED" then
         bankOpen = false
+        return
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        refreshCurrentSoon()
         return
     end
     if event == "BANKFRAME_OPENED" then

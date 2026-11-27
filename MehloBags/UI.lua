@@ -342,6 +342,9 @@ local function buildFrame()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
     frame:SetScript("OnShow", function()
+        if ns.Scan and ns.Scan.RefreshCurrent then
+            ns.Scan.RefreshCurrent()
+        end
         UI.Refresh()
     end)
     frame:SetScript("OnEvent", function(self, event)

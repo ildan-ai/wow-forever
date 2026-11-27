@@ -186,4 +186,58 @@ function tests.ReadMailAndEquipped(ns, assert_eq)
     assert_eq(equipped[2].itemID, 7001, "last equipped slot read")
 end
 
+-- Stub just the client globals the scanner reads for the current character,
+-- run fn, then put the globals back so other tests see a clean world.
+local function withClient(fn)
+    local names = { "C_Container", "C_Timer", "UnitGUID", "UnitName", "UnitClass",
+        "GetMoney", "time", "GetInventoryItemID", "GetInventoryItemLink" }
+    local saved = {}
+    for _, name in ipairs(names) do
+        saved[name] = _G[name]
+    end
+    _G.C_Container = {
+        GetContainerNumSlots = function(bagID) return bagID == 0 and 2 or 0 end,
+        GetContainerItemInfo = function(bagID, slot)
+            if bagID == 0 and slot == 1 then
+                return { itemID = 2320, stackCount = 5, hyperlink = "[Linen Cloth]" }
+            end
+        end,
+    }
+    _G.C_Timer = { After = function(_, callback) callback() end }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.UnitName = function() return "Mehl", "Oa" end
+    _G.UnitClass = function() return "Rogue", "ROGUE" end
+    _G.GetMoney = function() return 0 end
+    _G.time = function() return 500 end
+    _G.GetInventoryItemID = function() return nil end
+    _G.GetInventoryItemLink = function() return nil end
+    local ok, err = pcall(fn)
+    for _, name in ipairs(names) do
+        _G[name] = saved[name]
+    end
+    assert(ok, err)
+end
+
+function tests.EnteringWorldReadsBags(ns, assert_eq)
+    withClient(function()
+        ns.db = { version = 1, characters = {} }
+        local found = false
+        for _, event in ipairs(ns.scanWiring.events) do
+            if event == "PLAYER_ENTERING_WORLD" then found = true end
+        end
+        assert_eq(found, true, "PLAYER_ENTERING_WORLD registered")
+        ns.scanWiring.scripts.OnEvent(nil, "PLAYER_ENTERING_WORLD")
+        assert_eq(ns.db.characters["guid-rogue"].bags[2320], 5, "bags read after a reload")
+    end)
+end
+
+function tests.RefreshCurrentReadsBags(ns, assert_eq)
+    withClient(function()
+        ns.db = { version = 1, characters = {} }
+        assert_eq(type(ns.Scan.RefreshCurrent), "function", "RefreshCurrent exists")
+        ns.Scan.RefreshCurrent()
+        assert_eq(ns.db.characters["guid-rogue"].bags[2320], 5, "bags read on demand")
+    end)
+end
+
 return tests
