@@ -1,0 +1,145 @@
+local ns = ...
+
+-- A fake of the WoW API surface Scan reads. `bags` maps bagID to a slot list
+-- where nil entries are empty slots.
+local function fakeApi(opts)
+    opts = opts or {}
+    local bags = opts.bags or {}
+    local api = {}
+
+    function api.GetContainerNumSlots(bagID)
+        local slots = bags[bagID]
+        return slots and slots.n or 0
+    end
+
+    function api.GetContainerItemInfo(bagID, slot)
+        local slots = bags[bagID]
+        return slots and slots[slot] or nil
+    end
+
+    function api.GetInboxNumItems()
+        return #(opts.mail or {})
+    end
+
+    function api.GetInboxItem(mailIndex, attachIndex)
+        local attachment = opts.mail[mailIndex][attachIndex]
+        if not attachment then return nil end
+        return attachment.name, attachment.itemID, nil, attachment.count
+    end
+
+    function api.GetInboxItemLink(mailIndex, attachIndex)
+        local attachment = opts.mail[mailIndex][attachIndex]
+        return attachment and attachment.link or nil
+    end
+
+    function api.GetInventoryItemID(_, slot)
+        local item = (opts.equipped or {})[slot]
+        return item and item.itemID or nil
+    end
+
+    function api.GetInventoryItemLink(_, slot)
+        local item = (opts.equipped or {})[slot]
+        return item and item.link or nil
+    end
+
+    api.UnitGUID = function() return "guid-rogue" end
+    api.UnitName = function() return "Mehl", "Oa" end
+    api.UnitClass = function() return "Rogue", "ROGUE" end
+    api.GetMoney = function() return opts.money or 0 end
+    api.time = function() return 500 end
+    api.maxAttachments = 16
+    return api
+end
+
+local function item(itemID, count, link)
+    return { itemID = itemID, stackCount = count, hyperlink = link }
+end
+
+local function backpack()
+    return { [0] = { n = 4, item(2320, 5, "[Linen Cloth]"), nil, item(2589, 1, "[Wool Cloth]") } }
+end
+
+local function savedRogue()
+    return {
+        version = 1,
+        characters = {
+            ["guid-rogue"] = {
+                name = "Mehl", class = "ROGUE", money = 0, lastSeen = 1,
+                bags = { [111] = 1 }, bank = { [222] = 3 }, mail = {}, equipped = {},
+                bagItems = { { itemID = 111, count = 1, link = "[Old Bag Item]" } },
+                bankItems = { { itemID = 222, count = 3, link = "[Old Bank Item]" } },
+                mailItems = {}, bankSeen = true, mailSeen = false,
+            },
+        },
+    }
+end
+
+local tests = {}
+
+function tests.ReadContainersSkipsEmptySlotsAndCountsSlots(ns, assert_eq)
+    local items, slots = ns.Scan.ReadContainers(fakeApi({ bags = backpack() }), 0, 4)
+    assert_eq(slots, 4, "slots summed across bags")
+    assert_eq(#items, 2, "empty slots skipped")
+    assert_eq(items[1].itemID, 2320, "slot order kept")
+    assert_eq(items[1].count, 5, "stack count read")
+    assert_eq(items[2].link, "[Wool Cloth]", "link read")
+end
+
+function tests.UpdateWithZeroBankSlotsKeepsSavedBank(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = backpack() }), { bank = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bank[222], 3, "saved bank counts kept")
+    assert_eq(#record.bankItems, 1, "saved bank items kept")
+end
+
+function tests.UpdateWithZeroBagSlotsKeepsSavedBags(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({}), { bags = true })
+    assert_eq(db.characters["guid-rogue"].bags[111], 1, "saved bags kept when not ready")
+end
+
+function tests.UpdateBankReadsCharacterBankTabs(ns, assert_eq)
+    local db = savedRogue()
+    local bags = { [6] = { n = 2, item(4306, 20, "[Silk Cloth]") }, [14] = { n = 1, item(4306, 5, "[Silk Cloth]") } }
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = bags }), { bank = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bank[4306], 25, "tabs 6 through 14 summed")
+    assert_eq(record.bank[222], nil, "old bank replaced by a real read")
+    assert_eq(record.bankSeen, true, "bank marked seen")
+end
+
+function tests.SurnameStoredFromUnitName(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    ns.Scan.UpdateCharacter(db, fakeApi({ money = 1234 }), { money = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.name, "Mehl", "first name")
+    assert_eq(record.surname, "Oa", "surname from the second return")
+    assert_eq(record.class, "ROGUE", "class file token")
+    assert_eq(record.money, 1234, "money read")
+    assert_eq(record.lastSeen, 500, "last seen stamped")
+end
+
+function tests.PartsNotListedAreLeftUntouched(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = backpack(), money = 99 }), { money = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.money, 99, "money updated")
+    assert_eq(record.bags[111], 1, "bags untouched")
+    assert_eq(record.bank[222], 3, "bank untouched")
+end
+
+function tests.ReadMailAndEquipped(ns, assert_eq)
+    local api = fakeApi({
+        mail = { { { itemID = 2320, count = 2, link = "[Linen Cloth]" } }, {} },
+        equipped = { [1] = { itemID = 7000, link = "[Cap]" }, [19] = { itemID = 7001, link = "[Tabard]" } },
+    })
+    local mail = ns.Scan.ReadMail(api)
+    assert_eq(#mail, 1, "one attachment")
+    assert_eq(mail[1].count, 2, "attachment count")
+    local equipped = ns.Scan.ReadEquipped(api)
+    assert_eq(#equipped, 2, "slots 1 through 19 read")
+    assert_eq(equipped[2].itemID, 7001, "last equipped slot read")
+end
+
+return tests
