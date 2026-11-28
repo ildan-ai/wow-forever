@@ -35,9 +35,12 @@ local BUTTON_SIZE = 37
 local BAG_BAR_IDS = { 5, 4, 3, 2, 1, 0 }
 local BAG_BAR_SIZE = 30
 local BAG_BAR_GAP = 4
--- The bar sits above the money and last seen line; the grid ends above it.
+-- The bar sits above the money and last seen line; the grid ends above it,
+-- high enough that the scrollbar's down arrow, which hangs about 16 px
+-- below the scroll frame, clears the bar.
 local BAG_BAR_BOTTOM = 40
-local GRID_BOTTOM = BAG_BAR_BOTTOM + BAG_BAR_SIZE + 6
+local SCROLL_ARROW_HANG = 20
+local GRID_BOTTOM = BAG_BAR_BOTTOM + BAG_BAR_SIZE + SCROLL_ARROW_HANG
 local BACKPACK_ICON = "Interface\\Buttons\\Button-Backpack-Up"
 -- The client's slot names for each bag ID, for the empty slot art.
 local BAG_SLOT_KEYS = { [1] = "Bag0Slot", [2] = "Bag1Slot", [3] = "Bag2Slot",
