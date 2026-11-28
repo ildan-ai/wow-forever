@@ -285,6 +285,41 @@ function tests.SpellAndServiceDetailsSurviveTwoLoads(_, assert_eq)
     assert_eq(record.trainer.services[1].category, "available", "service type survives")
 end
 
+function tests.EmptyTrainerReadKeepsOldList(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateTrainer(db, trainerApi())
+    local record = db.characters["guid-mage"]
+    Scan.UpdateTrainer(db, trainerApi({
+        GetNumTrainerServices = function() return 0 end,
+    }))
+    assert_eq(record.trainer.seen, 1000, "old visit stamp kept")
+    assert_eq(#record.trainer.services, 3, "old list kept")
+    assert_eq(record.trainer.services[1].cost, 4200, "old costs kept")
+end
+
+function tests.UnreadableTrainerServiceKeepsOldList(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateTrainer(db, trainerApi())
+    local record = db.characters["guid-mage"]
+    assert_eq(#record.trainer.services, 3, "services stored on a real read")
+    local partial = trainerApi({
+        GetTrainerServiceInfo = function(index)
+            if index == 2 then return nil end
+            local service = TRAINER_SERVICES[index]
+            if service then
+                return service.name, service.category, service.icon, service.level,
+                    service.subText, "Frost"
+            end
+        end,
+    })
+    Scan.UpdateTrainer(db, partial)
+    assert_eq(record.trainer.seen, 1000, "old visit stamp kept")
+    assert_eq(#record.trainer.services, 3, "a half readable trainer keeps the old list")
+    assert_eq(record.trainer.services[2].name, "Frostbolt",
+        "the unreadable service is still saved")
+end
+
+
 function tests.LoadDropsAnOldMisreadTrainerList(_, assert_eq)
     local db = Skills.EnsureDB({ characters = { ["guid-shaman"] = {
         name = "Mehl",
