@@ -5,6 +5,8 @@ ns.Data = Data
 
 local SLOTS = { "bags", "bank", "mail" }
 local ITEM_LISTS = { bags = "bagItems", bank = "bankItems", mail = "mailItems" }
+-- The bag groups the scan writes and the Bags view draws a section for.
+local BAG_GROUPS = { bags = true, reagent = true, keyring = true }
 
 -- Keep only positive numeric counts keyed by numeric item IDs.
 local function sanitizeCounts(source)
@@ -31,8 +33,8 @@ local function sanitizeItems(source)
                     count = type(entry.count) == "number" and entry.count or 0,
                     link = type(entry.link) == "string" and entry.link or nil,
                     -- Bag items are tagged with their section group; keep the
-                    -- tag only when it is a well formed string.
-                    group = type(entry.group) == "string" and entry.group or nil,
+                    -- tag only when it names a section the Bags view draws.
+                    group = BAG_GROUPS[entry.group] and entry.group or nil,
                 }
             end
         end

@@ -238,6 +238,7 @@ local function testEnsureDBFilesUngroupedBagItemsUnderBags(ns, assert_eq)
                 bagItems = {
                     { itemID = 2320, count = 1, link = "[Linen Cloth]" },
                     { itemID = 5759, count = 2, link = "[Feather]", group = 7 },
+                    { itemID = 4306, count = 5, link = "[Silk Cloth]", group = "junk" },
                 },
                 bankTabs = {
                     [6] = { slots = 1, items = { { itemID = 4306, count = 20 } } },
@@ -250,6 +251,7 @@ local function testEnsureDBFilesUngroupedBagItemsUnderBags(ns, assert_eq)
     local items = fixed.characters["guid-rogue"].bagItems
     assert_eq(items[1].group, "bags", "missing group filed under bags")
     assert_eq(items[2].group, "bags", "non string group replaced with bags")
+    assert_eq(items[3].group, "bags", "unknown group name replaced with bags")
     assert_eq(fixed.characters["guid-rogue"].bankTabs[6].items[1].group, nil,
         "bank tab item stays without a group")
 end
