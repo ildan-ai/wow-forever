@@ -3,6 +3,15 @@ local _, ns = ...
 local Skills = {}
 ns.Skills = Skills
 
+-- A finite number of at least min; NaN, infinity and anything else are
+-- dropped.
+local function numberAtLeast(value, min)
+    if type(value) == "number" and value >= min and value < math.huge then
+        return value
+    end
+    return nil
+end
+
 -- Spell entries: only well formed ones survive a repair.
 local function sanitizeSpells(source)
     local spells = {}
@@ -13,6 +22,9 @@ local function sanitizeSpells(source)
                 spells[#spells + 1] = {
                     spellID = entry.spellID,
                     name = type(entry.name) == "string" and entry.name or nil,
+                    rank = type(entry.rank) == "string" and entry.rank or nil,
+                    icon = numberAtLeast(entry.icon, 1),
+                    level = numberAtLeast(entry.level, 1),
                 }
             end
         end
@@ -20,25 +32,37 @@ local function sanitizeSpells(source)
     return spells
 end
 
--- Trainer services: name, rank line, category, required level and
--- copper cost, kept as plain values.
+-- The trainer's service types: what category holds.
+local SERVICE_TYPES = { available = true, unavailable = true, used = true }
+
+-- Trainer services: name, rank line, service type (category), icon,
+-- required level and copper cost, kept as plain values. The second
+-- return is true when the list came from the old scan, which read the
+-- client's values out of order: the service type sits in subText and the
+-- rank is lost, so the list cannot be compared with the spell book.
 local function sanitizeServices(source)
     local services = {}
+    local misread = false
     if type(source) == "table" then
         for index = 1, #source do
             local entry = source[index]
             if type(entry) == "table" and type(entry.name) == "string" then
+                local subText = type(entry.subText) == "string" and entry.subText or nil
+                if entry.category == nil and SERVICE_TYPES[subText] then
+                    misread = true
+                end
                 services[#services + 1] = {
                     name = entry.name,
-                    subText = type(entry.subText) == "string" and entry.subText or nil,
-                    category = type(entry.category) == "string" and entry.category or nil,
-                    level = type(entry.level) == "number" and entry.level or nil,
-                    cost = type(entry.cost) == "number" and entry.cost or nil,
+                    subText = subText,
+                    category = SERVICE_TYPES[entry.category] and entry.category or nil,
+                    icon = numberAtLeast(entry.icon, 1),
+                    level = numberAtLeast(entry.level, 1),
+                    cost = numberAtLeast(entry.cost, 0),
                 }
             end
         end
     end
-    return services
+    return services, misread
 end
 
 local function sanitizeTrainer(source)
@@ -47,7 +71,14 @@ local function sanitizeTrainer(source)
         if type(source.seen) == "number" then
             trainer.seen = source.seen
         end
-        trainer.services = sanitizeServices(source.services)
+        local services, misread = sanitizeServices(source.services)
+        -- An old misread list is dropped with its visit stamp, so the
+        -- window asks for a new trainer visit instead of guessing.
+        if misread then
+            trainer.seen = nil
+            services = {}
+        end
+        trainer.services = services
     end
     return trainer
 end
@@ -133,45 +164,206 @@ function Skills.EnsureDB(db)
     return db
 end
 
--- Trainer services in one category, sorted by required level and then
--- by name, so the same list always reads the same way.
-local function servicesInCategory(record, category)
-    local services = {}
+-- The rank number in a rank line such as "Rank 3"; nil for a spell
+-- without ranks or a line not loaded yet.
+function Skills.RankNumber(text)
+    if type(text) ~= "string" then
+        return nil
+    end
+    local digits = string.match(text, "(%d+)")
+    return digits and tonumber(digits) or nil
+end
+
+-- Case-blind plain match of a search query inside a name; an empty or
+-- missing query matches everything.
+function Skills.MatchesSearch(name, query)
+    if type(query) ~= "string" or query == "" then
+        return true
+    end
+    if type(name) ~= "string" then
+        return false
+    end
+    return string.find(string.lower(name), string.lower(query), 1, true) ~= nil
+end
+
+local function byLevelThenName(a, b)
+    local aLevel = a.level or math.huge
+    local bLevel = b.level or math.huge
+    if aLevel ~= bLevel then
+        return aLevel < bLevel
+    end
+    if (a.name or "") ~= (b.name or "") then
+        return (a.name or "") < (b.name or "")
+    end
+    return (a.rank or 0) < (b.rank or 0)
+end
+
+local function trainerServices(record)
     local trainer = type(record) == "table" and record.trainer or nil
-    local source = type(trainer) == "table" and trainer.services or nil
-    if type(source) == "table" then
-        for index = 1, #source do
-            local entry = source[index]
-            if type(entry) == "table" and entry.category == category then
-                services[#services + 1] = {
-                    name = entry.name,
-                    subText = entry.subText,
-                    category = entry.category,
+    local services = type(trainer) == "table" and trainer.services or nil
+    return type(services) == "table" and services or {}
+end
+
+-- The highest known rank of each spell name in the spell book, with that
+-- rank's spell id, icon and level. The book lists every rank as its own
+-- spell; one entry per name is what the Spells view shows.
+local function knownSpells(record)
+    local byName = {}
+    local spells = type(record) == "table" and record.spells or nil
+    if type(spells) ~= "table" then
+        return byName
+    end
+    for index = 1, #spells do
+        local entry = spells[index]
+        local name = type(entry) == "table" and entry.name or nil
+        if type(name) == "string" and name ~= "" then
+            local rank = Skills.RankNumber(entry.rank)
+            local known = byName[name]
+            if not known or (rank or 0) > (known.rank or 0) then
+                byName[name] = {
+                    name = name,
+                    spellID = entry.spellID,
+                    rank = rank,
+                    icon = entry.icon,
                     level = entry.level,
-                    cost = entry.cost,
                 }
             end
         end
     end
-    table.sort(services, function(a, b)
-        local aLevel = a.level or math.huge
-        local bLevel = b.level or math.huge
-        if aLevel ~= bLevel then
-            return aLevel < bLevel
+    return byName
+end
+
+-- Whether the spell book already holds this trainer service: the same
+-- name at the same rank or higher, or the same name when neither side
+-- has ranks.
+local function isKnown(known, service, rank)
+    local spell = known[service.name]
+    if not spell then
+        return false
+    end
+    if rank and spell.rank then
+        return spell.rank >= rank
+    end
+    return rank == nil and spell.rank == nil
+end
+
+-- Where a trainer service stands for a character at a level. The saved
+-- service type is from the visit and the character may have levelled
+-- since, so the level decides: at or under it is ready now, one over is
+-- next level, the rest later. Without a level the saved type stands.
+local function serviceStatus(service, rank, known, level)
+    if service.category == "used" or isKnown(known, service, rank) then
+        return "known"
+    end
+    if service.category == "available" then
+        return "now"
+    end
+    if type(level) == "number" and type(service.level) == "number" then
+        if service.level <= level then
+            return "now"
+        elseif service.level == level + 1 then
+            return "next"
         end
-        return (a.name or "") < (b.name or "")
-    end)
-    return services
+    end
+    return "later"
 end
 
--- What the trainer can teach now.
-function Skills.Learnable(record)
-    return servicesInCategory(record, "available")
+-- The trainer's list in four groups, in display order: ready now, next
+-- level, later and already known. Each group lists its services by
+-- level, then name, then rank, and totals the copper it costs, with
+-- missingCost set when a service had no cost to add; query
+-- keeps only matching names. A service without a string name is skipped.
+function Skills.TrainerGroups(record, query)
+    local level = type(record) == "table" and record.level or nil
+    local groups = {
+        { key = "now", services = {}, cost = 0, missingCost = false },
+        { key = "next", services = {}, cost = 0, missingCost = false },
+        { key = "later", services = {}, cost = 0, missingCost = false },
+        { key = "known", services = {}, cost = 0, missingCost = false },
+    }
+    local byKey = {}
+    for index = 1, #groups do
+        byKey[groups[index].key] = groups[index]
+    end
+    local known = knownSpells(record)
+    local source = trainerServices(record)
+    for index = 1, #source do
+        local service = source[index]
+        if type(service) == "table" and type(service.name) == "string" and service.name ~= ""
+            and Skills.MatchesSearch(service.name, query) then
+            local rank = Skills.RankNumber(service.subText)
+            local group = byKey[serviceStatus(service, rank, known, level)]
+            group.services[#group.services + 1] = {
+                name = service.name,
+                subText = service.subText,
+                rank = rank,
+                icon = service.icon,
+                level = service.level,
+                cost = service.cost,
+            }
+            if type(service.cost) == "number" then
+                group.cost = group.cost + service.cost
+            else
+                group.missingCost = true
+            end
+        end
+    end
+    for index = 1, #groups do
+        table.sort(groups[index].services, byLevelThenName)
+    end
+    return groups
 end
 
--- What a few more levels will unlock.
-function Skills.Upcoming(record)
-    return servicesInCategory(record, "unavailable")
+-- One row per spell name the character knows: the highest known rank,
+-- the highest rank the trainer listed (so "Rank 3/5" when it is known),
+-- and the next rank the trainer sells with its level and cost, ready
+-- when the character's level reaches it. Rows sort by the known rank's
+-- level, then name; query keeps only matching names.
+function Skills.SpellRows(record, query)
+    local level = type(record) == "table" and record.level or nil
+    local known = knownSpells(record)
+    local topRank, nextRank = {}, {}
+    local source = trainerServices(record)
+    for index = 1, #source do
+        local service = source[index]
+        local name = type(service) == "table" and service.name or nil
+        local rank = type(service) == "table" and Skills.RankNumber(service.subText) or nil
+        local spell = name and known[name] or nil
+        if spell and rank then
+            if rank > (topRank[name] or 0) then
+                topRank[name] = rank
+            end
+            if rank > (spell.rank or 0) and service.category ~= "used"
+                and (not nextRank[name] or rank < nextRank[name].rank) then
+                nextRank[name] = { rank = rank, level = service.level, cost = service.cost }
+            end
+        end
+    end
+    local rows = {}
+    for name, spell in pairs(known) do
+        if Skills.MatchesSearch(name, query) then
+            local upcoming = nextRank[name]
+            if upcoming then
+                upcoming.ready = type(level) == "number" and type(upcoming.level) == "number"
+                    and upcoming.level <= level
+            end
+            local maxRank = topRank[name]
+            if spell.rank and (not maxRank or maxRank < spell.rank) then
+                maxRank = spell.rank
+            end
+            rows[#rows + 1] = {
+                name = name,
+                spellID = spell.spellID,
+                icon = spell.icon,
+                rank = spell.rank,
+                maxRank = maxRank,
+                level = spell.level,
+                nextRank = upcoming,
+            }
+        end
+    end
+    table.sort(rows, byLevelThenName)
+    return rows
 end
 
 -- How many of the profession's recipes are known, and how many the

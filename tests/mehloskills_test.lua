@@ -46,9 +46,9 @@ local LINES = {
     { name = "Off Spec", itemIndexOffset = 4, numSpellBookItems = 2, offSpecID = 7 },
 }
 local SPELL_ITEMS = {
-    { spellID = 1001, name = "Fireball", itemType = "spell" },
-    { spellID = 1002, name = "Frost Nova", itemType = "spell" },
-    { spellID = 1003, name = "Arcane Intellect", itemType = "spell" },
+    { spellID = 1001, name = "Fireball", itemType = "spell", subName = "Rank 2", iconID = 135812 },
+    { spellID = 1002, name = "Frost Nova", itemType = "spell", subName = "Rank 1", iconID = 135848 },
+    { spellID = 1003, name = "Arcane Intellect", itemType = "spell", subName = "", iconID = 135932 },
     { spellID = 9001, name = "Guild Herald", itemType = "spell" },
     { spellID = 9002, name = "Offhand Swing", itemType = "spell" },
     { spellID = 9003, name = "Offhand Bash", itemType = "spell" },
@@ -70,30 +70,35 @@ local function spellApi(overrides)
     api.GetNumSpellBookSkillLines = function() return #LINES end
     api.GetSpellBookSkillLineInfo = function(index) return LINES[index] end
     api.GetSpellBookItemInfo = function(slot) return SPELL_ITEMS[slot] end
+    api.GetSpellLevelLearned = function(spellID)
+        if spellID == 1001 then return 6 end
+        if spellID == 1002 then return 10 end
+        return 0
+    end
     return applyOverrides(api, overrides)
 end
 
 -- The trainer teaches three things: one ready, one still locked, one
 -- already known.
 local TRAINER_SERVICES = {
-    { name = "Polymorph", subText = "Rank 2", category = "available", level = 20, cost = 4200 },
-    { name = "Frostbolt", subText = "Rank 4", category = "unavailable", level = 26, cost = 9100 },
-    { name = "Blink", subText = "Rank 1", category = "used", level = 20, cost = 0 },
+    { name = "Polymorph", subText = "Rank 2", category = "available", level = 20, cost = 4200, icon = 136071 },
+    { name = "Frostbolt", subText = "Rank 4", category = "unavailable", level = 26, cost = 9100, icon = 135846 },
+    { name = "Blink", subText = "Rank 1", category = "used", level = 20, cost = 0, icon = 135736 },
 }
 
 local function trainerApi(overrides)
     local api = identityApi()
     api.time = function() return 1000 end
+    api.GetTrainerType = function() return 0 end
     api.GetNumTrainerServices = function() return #TRAINER_SERVICES end
+    -- The client's order: name, service type, icon, required level, rank
+    -- line, then the trainer's own grouping.
     api.GetTrainerServiceInfo = function(index)
         local service = TRAINER_SERVICES[index]
         if service then
-            return service.name, service.subText, service.category
+            return service.name, service.category, service.icon, service.level,
+                service.subText, "Frost"
         end
-    end
-    api.GetTrainerServiceLevelReq = function(index)
-        local service = TRAINER_SERVICES[index]
-        return service and service.level or nil
     end
     api.GetTrainerServiceCost = function(index)
         local service = TRAINER_SERVICES[index]
@@ -234,6 +239,50 @@ function tests.TrainerSnapshotStoresServices(_, assert_eq)
     assert_eq(polymorph.category, "available", "category read")
     assert_eq(polymorph.level, 20, "required level read")
     assert_eq(polymorph.cost, 4200, "copper cost read")
+    assert_eq(polymorph.icon, 136071, "icon read")
+end
+
+function tests.ProfessionTrainerKeepsTheClassList(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateTrainer(db, trainerApi({ GetTrainerType = function() return 0 end }))
+    local record = db.characters["guid-mage"]
+    assert_eq(#record.trainer.services, 3, "a class trainer is stored")
+    Scan.UpdateTrainer(db, trainerApi({
+        time = function() return 3000 end,
+        GetTrainerType = function() return 2 end,
+        GetNumTrainerServices = function() return 1 end,
+    }))
+    assert_eq(record.trainer.seen, 1000, "a profession trainer does not move the stamp")
+    assert_eq(#record.trainer.services, 3, "nor replace the class list")
+    local untyped = trainerApi({ time = function() return 4000 end })
+    untyped.GetTrainerType = nil
+    Scan.UpdateTrainer(db, untyped)
+    assert_eq(record.trainer.seen, 1000, "a trainer of unknown type saves nothing")
+end
+
+function tests.SpellReadKeepsRankIconAndLevel(_, assert_eq)
+    local spells = Scan.ReadSpells(spellApi())
+    assert_eq(spells[1].rank, "Rank 2", "rank line kept")
+    assert_eq(spells[1].icon, 135812, "icon kept")
+    assert_eq(spells[1].level, 6, "level learned kept")
+    assert_eq(spells[3].rank, nil, "an empty rank line is saved as missing")
+    assert_eq(spells[3].level, nil, "level 0 is saved as missing")
+end
+
+-- A scan, a save and two loads: the new spell and service fields must
+-- come through the load repair, or other characters lose them.
+function tests.SpellAndServiceDetailsSurviveTwoLoads(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    Scan.UpdateTrainer(db, trainerApi())
+    db = Skills.EnsureDB(Skills.EnsureDB(db))
+    local record = db.characters["guid-mage"]
+    assert_eq(record.spells[1].rank, "Rank 2", "rank survives")
+    assert_eq(record.spells[1].icon, 135812, "icon survives")
+    assert_eq(record.spells[1].level, 6, "level survives")
+    assert_eq(record.trainer.services[1].icon, 136071, "service icon survives")
+    assert_eq(record.trainer.services[1].subText, "Rank 2", "service rank survives")
+    assert_eq(record.trainer.services[1].category, "available", "service type survives")
 end
 
 function tests.EmptyTrainerReadKeepsOldList(_, assert_eq)
@@ -258,7 +307,8 @@ function tests.UnreadableTrainerServiceKeepsOldList(_, assert_eq)
             if index == 2 then return nil end
             local service = TRAINER_SERVICES[index]
             if service then
-                return service.name, service.subText, service.category
+                return service.name, service.category, service.icon, service.level,
+                    service.subText, "Frost"
             end
         end,
     })
@@ -269,42 +319,149 @@ function tests.UnreadableTrainerServiceKeepsOldList(_, assert_eq)
         "the unreadable service is still saved")
 end
 
+
+function tests.LoadDropsAnOldMisreadTrainerList(_, assert_eq)
+    local db = Skills.EnsureDB({ characters = { ["guid-shaman"] = {
+        name = "Mehl",
+        trainer = { seen = 10, services = {
+            -- What the old read saved: the service type in subText.
+            { name = "Rockbiter Weapon", subText = "available", level = 16, cost = 1100 },
+            { name = "Stoneskin Totem", subText = "Rank 2", category = "available" },
+        } },
+    } } })
+    local trainer = db.characters["guid-shaman"].trainer
+    assert_eq(trainer.seen, nil, "the visit stamp goes, so the window asks for a visit")
+    assert_eq(#trainer.services, 0, "the misread list goes")
+end
+
+function tests.LoadDropsJunkServiceAndSpellFields(_, assert_eq)
+    local db = Skills.EnsureDB({ characters = { ["guid-shaman"] = {
+        name = "Mehl",
+        spells = { { spellID = 1, name = "Rockbiter Weapon", rank = 3, icon = "x", level = {} } },
+        trainer = { seen = 10, services = {
+            { name = "Stoneskin Totem", subText = "Rank 2", category = "Earth", icon = "bad" },
+            { name = "Purge", category = "available", level = -3, cost = 0 / 0, icon = 0 },
+            { name = "Earthbind Totem", category = "available", level = math.huge, cost = math.huge },
+        } },
+    } } })
+    local record = db.characters["guid-shaman"]
+    assert_eq(record.trainer.seen, 10, "a well-read list keeps its visit")
+    local grouped = record.trainer.services[1]
+    assert_eq(grouped.category, nil, "a trainer grouping is not a service type")
+    assert_eq(grouped.subText, "Rank 2", "a real rank line stays")
+    assert_eq(grouped.icon, nil, "a non-numeric icon is dropped")
+    local odd = record.trainer.services[2]
+    assert_eq(odd.level, nil, "a negative level is dropped")
+    assert_eq(odd.cost, nil, "a NaN cost is dropped")
+    assert_eq(odd.icon, nil, "icon 0 is dropped")
+    assert_eq(record.trainer.services[3].level, nil, "an infinite level is dropped")
+    assert_eq(record.trainer.services[3].cost, nil, "an infinite cost is dropped")
+    local spell = record.spells[1]
+    assert_eq(spell.rank, nil, "a non-string rank is dropped")
+    assert_eq(spell.icon, nil, "a non-numeric icon is dropped")
+    assert_eq(spell.level, nil, "a non-numeric level is dropped")
+end
+
 local function trainedRecord()
     return {
+        level = 20,
+        spells = {
+            { spellID = 11, name = "Frostbolt", rank = "Rank 2", icon = 1, level = 8 },
+            { spellID = 12, name = "Frostbolt", rank = "Rank 3", icon = 2, level = 14 },
+            { spellID = 13, name = "Blink", icon = 3, level = 20 },
+            { spellID = 14, name = "Arcane Missiles", rank = "Rank 1", icon = 4, level = 8 },
+        },
         trainer = {
             seen = 1000,
             services = {
                 { name = "Polymorph", subText = "Rank 2", category = "available", level = 20, cost = 4200 },
-                { name = "Zephyr", subText = "Rank 1", category = "available", level = 30, cost = 100 },
-                { name = "Blink", subText = "Rank 1", category = "available", level = 20, cost = 90 },
-                { name = "Frostbolt", subText = "Rank 4", category = "unavailable", level = 26, cost = 9100 },
-                { name = "Portal", subText = nil, category = "unavailable", level = 40, cost = 5000 },
-                { name = "Conjure Water", subText = "Rank 3", category = "unavailable", level = 20, cost = 90 },
-                { name = "Blink", subText = "Rank 1", category = "used", level = 20, cost = 0 },
+                { name = "Zephyr", subText = "Rank 1", category = "unavailable", level = 30, cost = 100 },
+                { name = "Frostbolt", subText = "Rank 5", category = "unavailable", level = 26, cost = 9100 },
+                { name = "Frostbolt", subText = "Rank 4", category = "unavailable", level = 20, cost = 2000 },
+                { name = "Conjure Water", subText = "Rank 3", category = "unavailable", level = 21, cost = 90 },
+                { name = "Blink", category = "available", level = 20, cost = 90 },
+                { name = "Arcane Missiles", subText = "Rank 1", category = "used", level = 8, cost = 0 },
+                { name = 42, subText = "Rank 1", category = "available" },
             },
         },
     }
 end
 
-function tests.LearnableOrdersByLevelThenName(_, assert_eq)
-    local learnable = Skills.Learnable(trainedRecord())
-    assert_eq(#learnable, 3, "only available services")
-    assert_eq(learnable[1].name, "Blink", "level 20 first, B before P")
-    assert_eq(learnable[2].name, "Polymorph", "level 20, B before P")
-    assert_eq(learnable[3].name, "Zephyr", "level 30 after level 20")
+local function namesIn(services)
+    local names = {}
+    for index = 1, #services do
+        names[index] = services[index].name .. (services[index].rank and (" " .. services[index].rank) or "")
+    end
+    return table.concat(names, ", ")
 end
 
-function tests.UpcomingListsUnavailable(_, assert_eq)
-    local upcoming = Skills.Upcoming(trainedRecord())
-    assert_eq(#upcoming, 3, "only unavailable services")
-    assert_eq(upcoming[1].name, "Conjure Water", "level 20 first")
-    assert_eq(upcoming[2].name, "Frostbolt", "level 26 next")
-    assert_eq(upcoming[3].name, "Portal", "level 40 last")
+function tests.TrainerGroupsSortByStatusAndLevel(_, assert_eq)
+    local groups = Skills.TrainerGroups(trainedRecord())
+    assert_eq(groups[1].key, "now", "ready now first")
+    -- Frostbolt 4 was unavailable at the visit; the character is level 20
+    -- now, so it is ready.
+    assert_eq(namesIn(groups[1].services), "Frostbolt 4, Polymorph 2", "level reached counts as ready")
+    assert_eq(groups[1].cost, 6200, "ready now total")
+    assert_eq(namesIn(groups[2].services), "Conjure Water 3", "one level over is next level")
+    assert_eq(namesIn(groups[3].services), "Frostbolt 5, Zephyr 1", "the rest later, by level")
+    assert_eq(groups[3].cost, 9200, "later total")
+    assert_eq(namesIn(groups[4].services), "Arcane Missiles 1, Blink", "used and already in the book are known")
 end
 
-function tests.LearnableWithoutTrainerIsEmpty(_, assert_eq)
-    assert_eq(#Skills.Learnable({}), 0, "no trainer means nothing learnable")
-    assert_eq(#Skills.Upcoming(nil), 0, "a nil record is safe too")
+function tests.TrainerGroupsMarkAMissingCost(_, assert_eq)
+    local record = trainedRecord()
+    record.trainer.services[1].cost = nil
+    local groups = Skills.TrainerGroups(record)
+    assert_eq(groups[1].missingCost, true, "ready now lost a cost")
+    assert_eq(groups[1].cost, 2000, "the rest still adds up")
+    assert_eq(groups[3].missingCost, false, "later has every cost")
+end
+
+function tests.TrainerGroupsFilterBySearch(_, assert_eq)
+    local groups = Skills.TrainerGroups(trainedRecord(), "FROST")
+    assert_eq(namesIn(groups[1].services), "Frostbolt 4", "search is case blind")
+    assert_eq(#groups[2].services, 0, "non-matching groups empty")
+    assert_eq(namesIn(groups[3].services), "Frostbolt 5", "matches in later too")
+end
+
+function tests.TrainerGroupsWithoutTrainerAreEmpty(_, assert_eq)
+    local groups = Skills.TrainerGroups({})
+    assert_eq(#groups, 4, "four groups always")
+    assert_eq(#groups[1].services + #groups[4].services, 0, "nothing in them")
+    assert_eq(#Skills.TrainerGroups(nil)[2].services, 0, "a nil record is safe too")
+end
+
+function tests.SpellRowsCollapseRanksAndShowTheNextOne(_, assert_eq)
+    local rows = Skills.SpellRows(trainedRecord())
+    assert_eq(#rows, 3, "one row per spell name")
+    assert_eq(rows[1].name, "Arcane Missiles", "level 8 first")
+    assert_eq(rows[2].name, "Frostbolt", "level 14 next")
+    assert_eq(rows[3].name, "Blink", "level 20 last")
+    local frostbolt = rows[2]
+    assert_eq(frostbolt.rank, 3, "highest known rank")
+    assert_eq(frostbolt.spellID, 12, "that rank's spell")
+    assert_eq(frostbolt.icon, 2, "that rank's icon")
+    assert_eq(frostbolt.maxRank, 5, "highest rank the trainer listed")
+    assert_eq(frostbolt.nextRank.rank, 4, "the next rank is the lowest one above")
+    assert_eq(frostbolt.nextRank.level, 20, "its level")
+    assert_eq(frostbolt.nextRank.cost, 2000, "its cost")
+    assert_eq(frostbolt.nextRank.ready, true, "ready at the character's level")
+    assert_eq(rows[1].nextRank, nil, "a used rank is not a next rank")
+    assert_eq(rows[1].maxRank, 1, "known rank counts toward the top")
+    assert_eq(rows[3].rank, nil, "a spell without ranks")
+end
+
+function tests.SpellRowsFilterBySearch(_, assert_eq)
+    local rows = Skills.SpellRows(trainedRecord(), "blink")
+    assert_eq(#rows, 1, "one match")
+    assert_eq(rows[1].name, "Blink", "the match")
+    assert_eq(#Skills.SpellRows(nil), 0, "a nil record is safe")
+end
+
+function tests.RankNumberReadsTheDigits(_, assert_eq)
+    assert_eq(Skills.RankNumber("Rank 12"), 12, "two digits")
+    assert_eq(Skills.RankNumber("Racial"), nil, "no digits")
+    assert_eq(Skills.RankNumber(nil), nil, "nothing")
 end
 
 function tests.RecipeSnapshotStoresLearnedFlags(_, assert_eq)
