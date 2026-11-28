@@ -8,40 +8,72 @@ ns.UI = UI
 local ADDON_NAME = "MehloGear"
 local FRAME_NAME = "MehloGearFrame"
 
-local FRAME_WIDTH = 420
--- 20px taller than the plain template: the character header line under
--- the window title takes the Inset's top row.
-local FRAME_HEIGHT = 470
--- One line per equipped slot inside the scroll, top down.
-local ROW_HEIGHT = 16
--- Tabs hang below the frame's bottom edge like Blizzard's Character window
--- tabs; each carries a small class icon left of its label.
-local TAB_ICON_SIZE = 14
-local TAB_ICON_GAP = 2
-local TAB_TEXT_INSET = 6
--- Padding handed to PanelTemplates_TabResize: the shifted label insets
--- (icon side plus the right inset) with slack for the outlined font.
-local TAB_RESIZE_PADDING = TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP + TAB_TEXT_INSET + 4
--- Gap chained between neighbouring tabs inside one tab row.
-local TAB_GAP = 1
--- How far one tab row may run: the chain starts 11px inside the frame's
--- left edge and stops the same distance short of the right edge.
-local TAB_ROW_MAX_WIDTH = FRAME_WIDTH - 22
+-- The character column on the left side; the Inset and everything in it
+-- keep their size and move right by this much.
+local SIDEBAR_WIDTH = 170
+local SIDEBAR_ROW_HEIGHT = 30
+-- The column runs from under the portrait to just above the bottom edge.
+local SIDEBAR_TOP = -64
+local SIDEBAR_BOTTOM = 8
+-- UIPanelScrollFrameTemplate draws its scrollbar outside the scroll
+-- frame's right edge; this keeps the bar inside the column.
+local SIDEBAR_SCROLLBAR = 22
+local SIDEBAR_ICON_SIZE = 18
+local SIDEBAR_PAD = 4
+local FRAME_WIDTH = 330 + SIDEBAR_WIDTH
+-- Tall enough for eight slot rows down each side and the weapon row.
+local FRAME_HEIGHT = 520
+
+-- The character sheet: item buttons down the left and right sides and
+-- the weapons centred along the bottom, the way the game's own sheet
+-- lays them out.
+local SLOT_SIZE = 37
+local SLOT_GAP = 4
+local SLOT_EDGE = 8
+local SLOTS_TOP = -28
+local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
+local RIGHT_SLOTS = { 10, 6, 7, 8, 11, 12, 13, 14 }
+local BOTTOM_SLOTS = { 16, 17, 18 }
+-- The client's slot names, for the empty slot art.
+local SLOT_KEYS = {
+    "HeadSlot", "NeckSlot", "ShoulderSlot", "ShirtSlot", "ChestSlot",
+    "WaistSlot", "LegsSlot", "FeetSlot", "WristSlot", "HandsSlot",
+    "Finger0Slot", "Finger1Slot", "Trinket0Slot", "Trinket1Slot", "BackSlot",
+    "MainHandSlot", "SecondaryHandSlot", "RangedSlot", "TabardSlot",
+}
+local MAX_SLOT = #SLOT_KEYS
+local SHIRT_SLOT = 4
+local TABARD_SLOT = 19
+local MAIN_HAND_SLOT = 16
+local OFF_HAND_SLOT = 17
+-- Slots that take an enchant on this client. The off hand takes one only
+-- when it holds a weapon or a shield.
+local ENCHANTABLE_SLOTS = { [1] = true, [3] = true, [5] = true, [7] = true,
+    [8] = true, [9] = true, [10] = true, [15] = true, [16] = true }
+local ENCHANTABLE_OFF_HAND = { INVTYPE_WEAPON = true, INVTYPE_WEAPONOFFHAND = true,
+    INVTYPE_SHIELD = true }
+local MISSING_ENCHANT_ATLAS = "common-icon-redx"
+local MISSING_ENCHANT_SIZE = 12
 
 -- Header line under the window title: the level follows this separator.
 local HEADER_SEPARATOR = "  ·  "
 
--- Slot names in character-sheet order, head 1 through tabard 19; the
--- window lists whatever is saved in exactly this order, empty slots
--- left out. Both rings and both trinkets share their name.
-local SLOT_NAMES = {
-    "Head", "Neck", "Shoulder", "Shirt", "Chest", "Waist", "Legs", "Feet",
-    "Wrist", "Hands", "Finger", "Finger", "Trinket", "Trinket", "Back",
-    "Main Hand", "Off Hand", "Ranged", "Tabard",
-}
-local MAX_SLOT = #SLOT_NAMES
-
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
+
+-- Numeric getter guard: real frames answer GetWidth/GetHeight with
+-- numbers, fake frames answer with themselves, so anything but a number
+-- means "no measurement" and callers keep their existing anchors.
+local function numericGetter(obj, method)
+    local getter = obj[method]
+    if type(getter) ~= "function" then
+        return nil
+    end
+    local value = getter(obj)
+    if type(value) == "number" then
+        return value
+    end
+    return nil
+end
 
 -- Pure helpers, shared with the tests.
 
@@ -56,23 +88,10 @@ function UI.DisplayName(record)
     return record.name
 end
 
--- One slot row: the slot name, the item link text and the item level,
--- or "ilvl ?" while the level is not known yet. An entry without an
--- item id lists nothing, and a missing link falls back to the id.
-function UI.RowText(slotName, entry)
-    if type(slotName) ~= "string" or type(entry) ~= "table"
-        or type(entry.itemID) ~= "number" then
-        return nil
-    end
-    local link = type(entry.link) == "string" and entry.link ~= ""
-        and entry.link or tostring(entry.itemID)
-    local level = type(entry.itemLevel) == "number"
-        and entry.itemLevel or "?"
-    return slotName .. ": " .. link .. " (ilvl " .. level .. ")"
-end
-
--- Average item level over the slots that have a known level, rounded
--- to one decimal; nil when none are known yet.
+-- Average item level the way the character sheet counts it: every slot
+-- except shirt and tabard, with a two-hander in the main hand and nothing
+-- in the off hand counted twice. Rounded to one decimal; nil when no slot
+-- has a known level yet.
 function UI.AverageItemLevel(record)
     local slots = type(record) == "table" and type(record.slots) == "table"
         and record.slots or nil
@@ -82,15 +101,56 @@ function UI.AverageItemLevel(record)
     local total, count = 0, 0
     for slot = 1, MAX_SLOT do
         local entry = slots[slot]
-        if type(entry) == "table" and type(entry.itemLevel) == "number" then
+        if slot ~= SHIRT_SLOT and slot ~= TABARD_SLOT
+            and type(entry) == "table" and type(entry.itemLevel) == "number" then
             total = total + entry.itemLevel
             count = count + 1
+            if slot == MAIN_HAND_SLOT and entry.equipLoc == "INVTYPE_2HWEAPON"
+                and type(slots[OFF_HAND_SLOT]) ~= "table" then
+                total = total + entry.itemLevel
+                count = count + 1
+            end
         end
     end
     if count == 0 then
         return nil
     end
     return math.floor((total / count) * 10 + 0.5) / 10
+end
+
+-- The enchant id is the second field of an item link's "item:" string;
+-- nil when it is empty or 0, or when the text holds no item link.
+function UI.EnchantID(link)
+    if type(link) ~= "string" then
+        return nil
+    end
+    local enchant = string.match(link, "item:%-?%d+:(%-?%d*)")
+    local id = tonumber(enchant)
+    if not id or id == 0 then
+        return nil
+    end
+    return id
+end
+
+-- Whether a slot can take an enchant here, so an empty one is worth a mark.
+function UI.NeedsEnchant(slot, equipLoc)
+    if slot == OFF_HAND_SLOT then
+        return ENCHANTABLE_OFF_HAND[equipLoc] == true
+    end
+    return ENCHANTABLE_SLOTS[slot] == true
+end
+
+-- Where a slot sits on the sheet: its column ("left", "right" or
+-- "bottom") and its 1-based place in that column.
+function UI.SlotPosition(slot)
+    for column, list in pairs({ left = LEFT_SLOTS, right = RIGHT_SLOTS, bottom = BOTTOM_SLOTS }) do
+        for index = 1, #list do
+            if list[index] == slot then
+                return column, index
+            end
+        end
+    end
+    return nil, nil
 end
 
 -- The empty state message for the content area: nil when the
@@ -144,31 +204,6 @@ function UI.LastSeenText(record, isCurrent, dateFn)
     return dateFn(LAST_SEEN_FORMAT, lastSeen)
 end
 
--- Row wrapping for the character tabs: widths lists each tab's width in
--- order and maxWidth bounds how far one row may run. Returns, for each
--- tab, its { row, x, width }: row starts at 1, x is the tab's left offset
--- inside its row with gap chained between neighbours, and width is the
--- tab's applied width, clamped down to maxWidth when the tab measured
--- wider so callers can shrink it and let the label truncate inside. A
--- tab wraps to the next row when it would end past maxWidth, and a
--- single tab wider than maxWidth sits alone on its row.
-function UI.TabRows(widths, maxWidth, gap)
-    gap = gap or TAB_GAP
-    local placements = {}
-    local row, x = 1, 0
-    for index = 1, #widths do
-        local width = widths[index] or 0
-        local clamped = math.min(width, maxWidth)
-        if x > 0 and x + width > maxWidth then
-            row = row + 1
-            x = 0
-        end
-        placements[index] = { row = row, x = x, width = clamped }
-        x = x + clamped + gap
-    end
-    return placements
-end
-
 -- One entry per saved character, in display name order.
 function UI.Characters(db)
     local list = {}
@@ -185,35 +220,102 @@ function UI.Characters(db)
     return list
 end
 
--- Numeric getter guard: real frames answer GetWidth/GetHeight with
--- numbers, fake frames answer with themselves, so anything but a number
--- means "no measurement" and callers keep their existing anchors.
-local function numericGetter(obj, method)
-    local getter = obj[method]
-    if type(getter) ~= "function" then
-        return nil
+-- A character row shows the first name and, under it, the surname; the
+-- same parts UI.DisplayName joins.
+function UI.SidebarRowText(record)
+    local name = type(record) == "table" and record.name or nil
+    if type(name) ~= "string" or name == "" then
+        name = "Unknown"
     end
-    local value = getter(obj)
-    if type(value) == "number" then
-        return value
+    local surname = type(record) == "table" and record.surname or nil
+    if type(surname) ~= "string" or surname == "" then
+        surname = nil
     end
-    return nil
+    return name, surname
+end
+
+-- A row's top offset inside the column's scroll child.
+function UI.SidebarRowOffset(index, rowHeight)
+    return -(index - 1) * rowHeight
+end
+
+-- The SetVerticalScroll value that brings row index into view: 0 shows
+-- the first row and the value grows downwards. A row already in view
+-- keeps the current value; otherwise the list moves the least it can.
+function UI.SidebarScrollFor(index, rowHeight, viewHeight, current)
+    local top = (index - 1) * rowHeight
+    local bottom = top + rowHeight
+    if top < current then
+        return top
+    end
+    if bottom > current + viewHeight then
+        return math.max(bottom - viewHeight, 0)
+    end
+    return current
+end
+
+-- Move a region's left-side anchors right by dx and keep the rest, so a
+-- template region keeps its right edge. ClearAllPoints drops every anchor,
+-- so they are read first and set back.
+function UI.ShiftLeftAnchors(region, dx)
+    local points = {}
+    for index = 1, numericGetter(region, "GetNumPoints") or 0 do
+        local point, relativeTo, relativePoint, x, y = region:GetPoint(index)
+        if string.find(point, "LEFT", 1, true) then
+            x = x + dx
+        end
+        points[index] = { point, relativeTo, relativePoint, x, y }
+    end
+    region:ClearAllPoints()
+    for index = 1, #points do
+        region:SetPoint(unpack(points[index]))
+    end
+end
+
+-- Draw or clear a slot button's item level and missing-enchant mark.
+-- info is nil for an empty slot, else { level, color, missingEnchant }.
+function UI.ApplySlotOverlays(button, info)
+    info = info or {}
+    if info.level and not button.mehloLevel then
+        button.mehloLevel = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+        button.mehloLevel:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
+    end
+    if button.mehloLevel then
+        local color = info.color or { 1, 1, 1 }
+        button.mehloLevel:SetText(info.level and tostring(info.level) or "")
+        button.mehloLevel:SetTextColor(color[1], color[2], color[3])
+    end
+    if info.missingEnchant and not button.mehloEnchant then
+        button.mehloEnchant = button:CreateTexture(nil, "OVERLAY")
+        button.mehloEnchant:SetAtlas(MISSING_ENCHANT_ATLAS)
+        button.mehloEnchant:SetSize(MISSING_ENCHANT_SIZE, MISSING_ENCHANT_SIZE)
+        button.mehloEnchant:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+    end
+    if button.mehloEnchant then
+        button.mehloEnchant:SetShown(info.missingEnchant == true)
+    end
 end
 
 -- Widget handles; everything is built by buildFrame on the first Toggle, so
 -- loading this file never touches the client and tests can stub freely.
 local frame
-local rowsFrame
 local emptyText
 local headerText
 local averageText
-local rows = {}
-local tabs = {}
-local tabGuids = {}
-local tabRecords = {}
+local slotButtons = {}
+local sidebarScroll
+local sidebarChild
+local sidebarRows = {}
+local rowGuids = {}
+local rowRecords = {}
 
 local selectedGuid
 local selectedEntry
+
+-- The character the window shows.
+function UI.SelectedGuid()
+    return selectedGuid
+end
 
 -- Template helpers exist only in the client; skip them under fake frames.
 local function optionalCall(fn, ...)
@@ -243,175 +345,234 @@ local function currentDB()
     return ns.db
 end
 
-local function ensureTabs(count)
-    for index = #tabs + 1, count do
-        local tab = CreateFrame("Button", FRAME_NAME .. "Tab" .. index, frame, "PanelTabButtonTemplate")
-        local slot = index
-        -- Blizzard's Character window tabs hang below the frame's bottom
-        -- edge: the first tab sits on the frame's bottom left corner, the
-        -- rest chain off the previous tab. refreshTabs re-anchors the
-        -- chain into rows once the real tab widths are known.
-        if slot == 1 then
-            tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2)
-        else
-            tab:SetPoint("TOPLEFT", tabs[slot - 1], "TOPRIGHT", 1, 0)
-        end
-        -- The label fontstring from the template; older clients name it
-        -- "<tabName>Text" instead of the Text parent key.
-        local text = tab.Text
-        if not text then
-            local name = tab:GetName()
-            if type(name) == "string" then
-                text = _G[name .. "Text"]
-            end
-        end
-        -- Class icon left of the label; the text slides right to clear it.
-        local icon = tab:CreateTexture(nil, "OVERLAY")
-        icon:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
-        if text then
-            icon:SetPoint("RIGHT", text, "LEFT", -TAB_ICON_GAP, 0)
-            text:ClearAllPoints()
-            text:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP, 0)
-            text:SetPoint("RIGHT", tab, "RIGHT", -TAB_TEXT_INSET, 0)
-        else
-            icon:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET, 0)
-        end
-        tab.icon = icon
-        tab:SetScript("OnClick", function()
-            local guid = tabGuids[slot]
-            if guid then
-                selectedGuid = guid
-                UI.Refresh()
-            end
-        end)
-        -- Hovering a tab: the full display name in the class color and the
-        -- last seen stamp under it.
-        tab:SetScript("OnEnter", function()
-            local tooltip = _G.GameTooltip
-            local record = tabRecords[slot]
-            if not tooltip or not record then
-                return
-            end
-            local name = UI.DisplayName(record)
-            local color = C_ClassColor and C_ClassColor.GetClassColor
-                and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
-            if color and color.WrapTextInColorCode then
-                name = color:WrapTextInColorCode(name)
-            end
-            tooltip:SetOwner(tab, "ANCHOR_RIGHT")
-            tooltip:AddLine(name)
-            local isCurrent = tabGuids[slot] ~= nil and tabGuids[slot] == currentGuid()
-            tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
-            tooltip:Show()
-        end)
-        tab:SetScript("OnLeave", hideTooltip)
-        tabs[index] = tab
+-- The game's empty slot art for a slot, or nil where the client has none.
+local function emptySlotTexture(slot)
+    local paperDoll = _G.C_PaperDollInfo
+    if not (paperDoll and paperDoll.GetInventorySlotInfo) then
+        return nil
+    end
+    local ok, _, texture = pcall(paperDoll.GetInventorySlotInfo, SLOT_KEYS[slot])
+    return ok and texture or nil
+end
+
+local function slotOnEnter(button)
+    local tooltip = _G.GameTooltip
+    if not tooltip or not button.link then
+        return
+    end
+    tooltip:SetOwner(button, "ANCHOR_RIGHT")
+    tooltip:SetHyperlink(button.link)
+    tooltip:Show()
+end
+
+-- Shift-click links the item in chat, like the game's own sheet.
+local function slotOnClick(button)
+    if button.link and HandleModifiedItemClick then
+        HandleModifiedItemClick(button.link)
     end
 end
 
-local function refreshTabs()
-    local characters = UI.Characters(ns.db)
-    ensureTabs(#characters)
+local function slotAnchor(slot, inset)
+    local column, index = UI.SlotPosition(slot)
+    local y = SLOTS_TOP - (index - 1) * (SLOT_SIZE + SLOT_GAP)
+    if column == "left" then
+        return "TOPLEFT", inset, "TOPLEFT", SLOT_EDGE, y
+    elseif column == "right" then
+        return "TOPRIGHT", inset, "TOPRIGHT", -SLOT_EDGE, y
+    end
+    local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
+    local x = (index - 2) * (SLOT_SIZE + SLOT_GAP)
+    return "TOP", inset, "TOP", x, bottomY
+end
 
-    -- Default to the current character, then to the first one listed.
-    local selectedIndex
+-- One slot: the item icon with its quality border and item level, or the
+-- game's empty slot art.
+local function drawSlot(slot, entry)
+    local button = slotButtons[slot]
+    if type(entry) ~= "table" or type(entry.itemID) ~= "number" then
+        SetItemButtonTexture(button, emptySlotTexture(slot))
+        optionalCall(SetItemButtonQuality, button, nil)
+        UI.ApplySlotOverlays(button, nil)
+        button.link = nil
+        return
+    end
+    local _, _, _, _, icon = C_Item.GetItemInfoInstant(entry.itemID)
+    local _, _, quality = C_Item.GetItemInfo(entry.link or entry.itemID)
+    SetItemButtonTexture(button, icon)
+    optionalCall(SetItemButtonQuality, button, quality, entry.link)
+    local color
+    if quality and C_Item.GetItemQualityColor then
+        local r, g, b = C_Item.GetItemQualityColor(quality)
+        color = { r, g, b }
+    end
+    UI.ApplySlotOverlays(button, {
+        level = entry.itemLevel,
+        color = color,
+        missingEnchant = UI.NeedsEnchant(slot, entry.equipLoc) and UI.EnchantID(entry.link) == nil,
+    })
+    button.link = entry.link
+end
+
+-- Hovering a character row: the full display name in the class color and
+-- the last seen stamp under it.
+local function rowOnEnter(row)
+    local tooltip = _G.GameTooltip
+    local record = rowRecords[row.index]
+    if not tooltip or not record then
+        return
+    end
+    local name = UI.DisplayName(record)
+    local color = C_ClassColor and C_ClassColor.GetClassColor
+        and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
+    if color and color.WrapTextInColorCode then
+        name = color:WrapTextInColorCode(name)
+    end
+    tooltip:SetOwner(row, "ANCHOR_RIGHT")
+    tooltip:AddLine(name)
+    local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
+    tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    tooltip:Show()
+end
+
+local function rowOnClick(row)
+    local guid = rowGuids[row.index]
+    if guid then
+        selectedGuid = guid
+        UI.Refresh()
+    end
+end
+
+-- One row per character: class icon, first name in the class color and the
+-- surname under it. Both lines are anchored on the left and the right, so
+-- a name too long for the column ends in "..." instead of running out.
+local function ensureSidebarRows(count)
+    for index = #sidebarRows + 1, count do
+        local row = CreateFrame("Button", nil, sidebarChild)
+        row.index = index
+        row:SetHeight(SIDEBAR_ROW_HEIGHT)
+        row:SetPoint("TOPLEFT", sidebarChild, "TOPLEFT", 0, UI.SidebarRowOffset(index, SIDEBAR_ROW_HEIGHT))
+        row:SetPoint("TOPRIGHT", sidebarChild, "TOPRIGHT", 0, UI.SidebarRowOffset(index, SIDEBAR_ROW_HEIGHT))
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        local selected = row:CreateTexture(nil, "BACKGROUND")
+        selected:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        selected:SetBlendMode("ADD")
+        selected:SetAllPoints(row)
+        selected:Hide()
+        row.selected = selected
+        local icon = row:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(SIDEBAR_ICON_SIZE, SIDEBAR_ICON_SIZE)
+        icon:SetPoint("LEFT", row, "LEFT", SIDEBAR_PAD, 0)
+        row.icon = icon
+        local textLeft = SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD
+        local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        name:SetJustifyH("LEFT")
+        name:SetWordWrap(false)
+        row.nameLine = name
+        local surname = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        surname:SetJustifyH("LEFT")
+        surname:SetWordWrap(false)
+        surname:SetPoint("TOPLEFT", row, "TOPLEFT", textLeft, -17)
+        surname:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -17)
+        row.surnameLine = surname
+        row.textLeft = textLeft
+        row:SetScript("OnClick", rowOnClick)
+        row:SetScript("OnEnter", rowOnEnter)
+        row:SetScript("OnLeave", hideTooltip)
+        sidebarRows[index] = row
+    end
+end
+
+-- The name line sits in the row's top half above a surname, or centred in
+-- the row without one; both forms keep a left and a right anchor.
+local function placeNameLine(row, hasSurname)
+    local name = row.nameLine
+    name:ClearAllPoints()
+    if hasSurname then
+        name:SetPoint("TOPLEFT", row, "TOPLEFT", row.textLeft, -3)
+        name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -3)
+    else
+        name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
+        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
+    end
+end
+
+local function selectedIndexIn(characters)
     for index, entry in ipairs(characters) do
         if entry.guid == selectedGuid then
-            selectedIndex = index
+            return index
         end
     end
-    if not selectedIndex then
-        local guid = currentGuid()
-        for index, entry in ipairs(characters) do
-            if entry.guid == guid then
-                selectedIndex = index
-                break
-            end
+    local guid = currentGuid()
+    for index, entry in ipairs(characters) do
+        if entry.guid == guid then
+            return index
         end
     end
-    if not selectedIndex and #characters > 0 then
-        selectedIndex = 1
+    if #characters > 0 then
+        return 1
     end
+    return nil
+end
 
+-- Fill the character column. A refresh never scrolls it: the scroll frame
+-- keeps its own offset, so a click or a wheel scroll stays where it is.
+local function refreshCharacters()
+    local characters = UI.Characters(ns.db)
+    ensureSidebarRows(#characters)
+
+    -- Default to the current character, then to the first one listed.
+    local selectedIndex = selectedIndexIn(characters)
     selectedEntry = selectedIndex and characters[selectedIndex] or nil
     if selectedEntry then
         selectedGuid = selectedEntry.guid
     end
 
     for index, entry in ipairs(characters) do
-        local tab = tabs[index]
-        -- Template font colors only: the selected tab brightens on its own,
-        -- the way Blizzard's tabs do.
-        tab:SetText(UI.DisplayName(entry.record))
-        local atlasName = GetClassAtlas
-            and GetClassAtlas(entry.record.class or "UNKNOWN") or nil
-        local icon = tab.icon
-        if icon then
-            if atlasName and icon.SetAtlas then
-                icon:SetAtlas(atlasName)
-                icon:Show()
-            else
-                icon:Hide()
-            end
-        end
-        -- Arguments: tab, padding, absoluteSize, minWidth, maxWidth.
-        optionalCall(PanelTemplates_TabResize, tab, TAB_RESIZE_PADDING, nil, nil, TAB_ROW_MAX_WIDTH)
-        tab:Show()
-        tabGuids[index] = entry.guid
-        tabRecords[index] = entry.record
-    end
-
-    -- Wrap the tab chain into rows: each tab's width is read after the
-    -- resize, every row starts at the frame's bottom left corner like
-    -- the first one does, and each further row hangs a tab height below
-    -- the previous one, so the chain never runs past the frame's right
-    -- edge no matter how many characters there are. A tab wider than the
-    -- row limit is clamped to it and its width applied, so the label
-    -- truncates inside the tab instead of running past the frame.
-    -- Without numeric sizes (fake frames) the anchors from ensureTabs
-    -- stand.
-    local widths = {}
-    local tabHeight
-    local measurable = true
-    for index = 1, #characters do
-        local tab = tabs[index]
-        local width = numericGetter(tab, "GetWidth")
-        if width then
-            widths[index] = width
+        local row = sidebarRows[index]
+        local record = entry.record
+        local name, surname = UI.SidebarRowText(record)
+        row.nameLine:SetText(name)
+        local color = C_ClassColor and C_ClassColor.GetClassColor
+            and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
+        if color and color.r then
+            row.nameLine:SetTextColor(color.r, color.g, color.b)
         else
-            measurable = false
+            row.nameLine:SetTextColor(1, 1, 1)
         end
-        if not tabHeight then
-            tabHeight = numericGetter(tab, "GetHeight")
+        row.surnameLine:SetText(surname or "")
+        placeNameLine(row, surname ~= nil)
+        local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
+        if atlasName then
+            row.icon:SetAtlas(atlasName)
+            row.icon:Show()
+        else
+            row.icon:Hide()
         end
+        row.selected:SetShown(index == selectedIndex)
+        row:Show()
+        rowGuids[index] = entry.guid
+        rowRecords[index] = record
     end
-    if measurable and tabHeight then
-        local placements = UI.TabRows(widths, TAB_ROW_MAX_WIDTH, TAB_GAP)
-        local row
-        for index = 1, #characters do
-            local tab = tabs[index]
-            local place = placements[index]
-            if place.width ~= widths[index] then
-                tab:SetWidth(place.width)
-            end
-            tab:ClearAllPoints()
-            if place.row ~= row then
-                tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2 - (place.row - 1) * tabHeight)
-                row = place.row
-            else
-                tab:SetPoint("TOPLEFT", tabs[index - 1], "TOPRIGHT", TAB_GAP, 0)
-            end
-        end
+    for index = #characters + 1, #sidebarRows do
+        sidebarRows[index]:Hide()
+        rowGuids[index] = nil
+        rowRecords[index] = nil
     end
-    for index = #characters + 1, #tabs do
-        tabs[index]:Hide()
-        tabGuids[index] = nil
-        tabRecords[index] = nil
-    end
+    sidebarChild:SetHeight(math.max(#characters, 1) * SIDEBAR_ROW_HEIGHT)
+end
 
-    optionalCall(PanelTemplates_SetNumTabs, frame, #characters)
-    if selectedIndex then
-        optionalCall(PanelTemplates_SetTab, frame, selectedIndex)
+-- When the window opens, bring the selected character's row into view.
+local function scrollToSelected()
+    local viewHeight = numericGetter(sidebarScroll, "GetHeight")
+    local current = numericGetter(sidebarScroll, "GetVerticalScroll")
+    if not (viewHeight and viewHeight > 0 and current) then
+        return
+    end
+    for index = 1, #rowGuids do
+        if rowGuids[index] == selectedGuid then
+            sidebarScroll:SetVerticalScroll(UI.SidebarScrollFor(index, SIDEBAR_ROW_HEIGHT, viewHeight, current))
+            return
+        end
     end
 end
 
@@ -435,60 +596,29 @@ local function refreshHeader()
     end
 end
 
--- One line per filled slot in character-sheet order; the pooled
--- fontstrings past the last filled slot are blanked. When no
--- character is saved or the selected character has no saved slots
--- the empty message shows instead of the rows.
-local function refreshRows()
+-- Every slot of the sheet, with the average item level between the two
+-- columns; the empty message shows instead when there is nothing to draw.
+local function refreshSlots()
     local record = selectedEntry and selectedEntry.record or nil
     local message = UI.EmptyMessage(selectedEntry)
-    if message then
-        emptyText:SetText(message)
-        emptyText:Show()
-        rowsFrame:Hide()
-        for index = 1, #rows do
-            rows[index]:SetText("")
-        end
-        rowsFrame:SetSize(FRAME_WIDTH - 32, ROW_HEIGHT)
-    else
-        emptyText:Hide()
-        rowsFrame:Show()
-        local nextRow = 0
-        for slot = 1, MAX_SLOT do
-            local entry = record and type(record.slots) == "table"
-                and record.slots[slot] or nil
-            if type(entry) == "table" and type(entry.itemID) == "number" then
-                nextRow = nextRow + 1
-                rows[nextRow]:SetText(UI.RowText(SLOT_NAMES[slot], entry))
-            end
-        end
-        for index = nextRow + 1, #rows do
-            rows[index]:SetText("")
-        end
-        rowsFrame:SetSize(FRAME_WIDTH - 32, math.max(nextRow, 1) * ROW_HEIGHT)
+    emptyText:SetText(message or "")
+    emptyText:SetShown(message ~= nil)
+    local slots = record and type(record.slots) == "table" and record.slots or {}
+    for slot = 1, MAX_SLOT do
+        drawSlot(slot, slots[slot])
+        slotButtons[slot]:SetShown(message == nil)
     end
-end
-
--- The footer shows the average item level of the slots with a known
--- level, or nothing while none are known.
-local function refreshFooter()
-    local record = selectedEntry and selectedEntry.record or nil
     local average = UI.AverageItemLevel(record)
-    if average then
-        averageText:SetText("Average item level " .. string.format("%.1f", average))
-    else
-        averageText:SetText("")
-    end
+    averageText:SetText(average and string.format("Item level %.1f", average) or "")
 end
 
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
     end
-    refreshTabs()
+    refreshCharacters()
     refreshHeader()
-    refreshRows()
-    refreshFooter()
+    refreshSlots()
 end
 
 local function buildFrame()
@@ -506,6 +636,8 @@ local function buildFrame()
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
+    -- Like the game's own windows: a click brings it in front of others.
+    frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
@@ -513,48 +645,66 @@ local function buildFrame()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
     frame:SetScript("OnShow", function()
+        -- Opening the window puts it in front of any other open window.
+        frame:Raise()
         UI.Refresh()
+        scrollToSelected()
     end)
+    -- Quality borders arrive once the client has the item; redraw then.
+    frame:SetScript("OnEvent", function(self, event)
+        if event == "GET_ITEM_INFO_RECEIVED" and self:IsShown() then
+            UI.Refresh()
+        end
+    end)
+    frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 
-    -- The Inset holds everything below the title: the character header
-    -- line on its top row, the slot rows underneath, and the footer
-    -- above the bottom edge, where the character tabs hang outside the
-    -- frame like Blizzard's.
+    -- The Inset holds the header line, the sheet and the average item
+    -- level. It moves right to make room for the character column and
+    -- keeps its size.
     local inset = frame.Inset
+    UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
+
+    -- The character column fills the window's left side under the portrait.
+    sidebarScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Characters", frame, "UIPanelScrollFrameTemplate")
+    sidebarScroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 2 * SIDEBAR_PAD, SIDEBAR_TOP)
+    sidebarScroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR, SIDEBAR_BOTTOM)
+    sidebarChild = CreateFrame("Frame", nil, sidebarScroll)
+    sidebarScroll:SetScrollChild(sidebarChild)
+    -- Rows span the child's width, so the child follows the scroll frame's.
+    local function fitSidebarChild()
+        local width = numericGetter(sidebarScroll, "GetWidth")
+        if width then
+            sidebarChild:SetWidth(width)
+        end
+    end
+    sidebarScroll:SetScript("OnSizeChanged", fitSidebarChild)
+    fitSidebarChild()
 
     -- The character header line takes the top of the Inset, under the
-    -- window title; the slot rows start below it.
+    -- window title; the sheet starts below it.
     headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     headerText:SetPoint("TOP", inset, "TOP", 0, -8)
 
+    -- The average item level sits between the two slot columns.
+    averageText = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    averageText:SetPoint("TOP", inset, "TOP", 0, SLOTS_TOP - 8)
+
     -- Empty state message, shown when no character is saved or the
-    -- selected character has no saved slots; hidden when there are
-    -- slots to list.
+    -- selected character has no saved slots.
     emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     emptyText:SetPoint("TOP", inset, "TOP", 0, -32)
     emptyText:Hide()
 
-    local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -28)
-    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 30)
-    rowsFrame = CreateFrame("Frame", FRAME_NAME .. "Rows", scroll)
-    scroll:SetScrollChild(rowsFrame)
-
-    -- One pooled line per slot number: head 1 at the top, tabard 19
-    -- below it, blanks where nothing is worn.
-    rows = {}
-    for index = 1, MAX_SLOT do
-        local row = rowsFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        row:SetText("")
-        row:SetPoint("TOPLEFT", rowsFrame, "TOPLEFT", 4, -((index - 1) * ROW_HEIGHT))
-        rows[index] = row
+    slotButtons = {}
+    for slot = 1, MAX_SLOT do
+        local button = CreateFrame("ItemButton", nil, inset)
+        button:SetSize(SLOT_SIZE, SLOT_SIZE)
+        button:SetPoint(slotAnchor(slot, inset))
+        button:SetScript("OnEnter", slotOnEnter)
+        button:SetScript("OnLeave", hideTooltip)
+        button:SetScript("OnClick", slotOnClick)
+        slotButtons[slot] = button
     end
-
-    -- The footer sits clear of the frame's bottom edge, where the tab
-    -- anchors bite a couple of pixels into the frame.
-    averageText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    averageText:SetText("")
-    averageText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 34)
 
     MehloGearFrame = frame
 end

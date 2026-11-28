@@ -58,16 +58,6 @@ local tests = {}
 
 -- Pure helpers, no frame needed.
 
-function tests.RowTextJoinsSlotLinkAndLevel(_, assert_eq)
-    assert_eq(UI.RowText("Head", { itemID = 7000, link = "[Old Helm]", itemLevel = 10 }),
-        "Head: [Old Helm] (ilvl 10)", "full row text")
-    assert_eq(UI.RowText("Main Hand", { itemID = 8000, itemLevel = 15 }),
-        "Main Hand: 8000 (ilvl 15)", "no link falls back to the item id")
-    assert_eq(UI.RowText("Neck", { itemID = 7100, link = "[Old Chain]" }),
-        "Neck: [Old Chain] (ilvl ?)", "unknown level shows a question mark")
-    assert_eq(UI.RowText("Chest", "junk"), nil, "malformed entry lists nothing")
-end
-
 function tests.AverageItemLevelAveragesKnownSlots(_, assert_eq)
     assert_eq(UI.AverageItemLevel({ slots = {
         [1] = { itemID = 7000, itemLevel = 10 },
@@ -111,19 +101,6 @@ function tests.LastSeenTextCoversNowNeverAndStamp(_, assert_eq)
         "2026-11-27 09:30", "stamped")
     assert_eq(seenFormat, "%Y-%m-%d %H:%M", "date format")
     assert_eq(seenStamp, 1234567, "stamp forwarded")
-end
-
--- Row wrapping for the character tabs: pure, needs no frame.
-function tests.TabRowsWrapsTabsPastTheRowLimit(_, assert_eq)
-    local rowsPlacements = UI.TabRows({ 80, 80, 80 }, 200, 1)
-    assert_eq(#rowsPlacements, 3, "one placement per tab")
-    assert_eq(rowsPlacements[1].row, 1, "first tab opens row 1")
-    assert_eq(rowsPlacements[1].x, 0, "first tab at the row's left edge")
-    assert_eq(rowsPlacements[2].row, 1, "second tab still fits on row 1")
-    assert_eq(rowsPlacements[2].x, 81, "second tab chained past the gap")
-    assert_eq(rowsPlacements[3].row, 2, "third tab wraps to row 2")
-    assert_eq(rowsPlacements[3].x, 0, "third tab opens row 2")
-    assert_eq(#UI.TabRows({}, 200, 1), 0, "no tabs, no placements")
 end
 
 function tests.CharactersListsSavedCharactersInNameOrder(_, assert_eq)
@@ -193,49 +170,6 @@ function tests.ToggleDefersTheFrameBuild(_, assert_eq)
     assert_eq(_G.SlashCmdList.MEHLOGEAR, ns.UI.Toggle, "slash handler")
     assert_eq(_G.MehloGear_Toggle, ns.UI.Toggle, "toggle global")
     assert_eq(_G.MehloGear_OnCompartmentClick, _G.MehloGear_Toggle, "compartment global")
-end
-
--- Runs after the Toggle test (names sort), so the frame already exists.
--- PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, maxWidth):
--- the row limit is the maximum width, so no tab is stretched up to it.
-function tests.UIResizesTabsWithTheRowLimitAsMaximum(_, assert_eq)
-    local calls = {}
-    local saved = { UnitGUID = _G.UnitGUID, PanelTemplates_TabResize = _G.PanelTemplates_TabResize }
-    _G.UnitGUID = function() return "guid-rogue" end
-    _G.PanelTemplates_TabResize = function(...) calls[#calls + 1] = { ... } end
-    ns.db = { version = 1, characters = { ["guid-rogue"] = {
-        guid = "guid-rogue", name = "Sila", class = "ROGUE", level = 40, lastSeen = 0,
-        slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } },
-    } } }
-    local ok, err = pcall(ns.UI.Refresh)
-    for name, value in pairs(saved) do _G[name] = value end
-    assert(ok, err)
-    assert_eq(#calls > 0, true, "tabs were resized")
-    assert_eq(calls[1][4], nil, "no minimum width")
-    assert_eq(calls[1][5], 398, "the row limit is the maximum width")
-end
-
--- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIRefreshSelectsTheCurrentCharacterFirst(_, assert_eq)
-    local saved = { UnitGUID = _G.UnitGUID,
-        PanelTemplates_SetNumTabs = _G.PanelTemplates_SetNumTabs,
-        PanelTemplates_SetTab = _G.PanelTemplates_SetTab }
-    _G.UnitGUID = function() return "guid-b" end
-    local setNumTabs, setTab
-    _G.PanelTemplates_SetNumTabs = function(_, count) setNumTabs = count end
-    _G.PanelTemplates_SetTab = function(_, index) setTab = index end
-    ns.db = { version = 1, characters = {
-        ["guid-a"] = { guid = "guid-a", name = "Rival", class = "MAGE",
-            level = 0, lastSeen = 0, slots = {} },
-        ["guid-b"] = { guid = "guid-b", name = "Sila", surname = "Dawnvale",
-            class = "ROGUE", level = 40, lastSeen = 1,
-            slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } } },
-    } }
-    local ok, err = pcall(ns.UI.Refresh)
-    for name, value in pairs(saved) do _G[name] = value end
-    assert(ok, err)
-    assert_eq(setNumTabs, 2, "one tab per saved character")
-    assert_eq(setTab, 2, "the current character is selected first")
 end
 
 -- The registered handler: one post call, for item tooltips.
@@ -365,6 +299,129 @@ function tests.TooltipSkipsToolsAndShieldsBesideATwoHander(_, assert_eq)
 
     for name, value in pairs(saved) do _G[name] = value end
     ns.db = nil
+end
+
+
+function tests.AverageItemLevelCountsLikeTheCharacterSheet(_, assert_eq)
+    assert_eq(UI.AverageItemLevel({ slots = {
+        [1] = { itemLevel = 10 },
+        [4] = { itemLevel = 1 },
+        [19] = { itemLevel = 1 },
+    } }), 10, "shirt and tabard leave the average alone")
+    assert_eq(UI.AverageItemLevel({ slots = {
+        [1] = { itemLevel = 10 },
+        [16] = { itemLevel = 25, equipLoc = "INVTYPE_2HWEAPON" },
+    } }), 20, "a two-hander with an empty off hand counts twice")
+    assert_eq(UI.AverageItemLevel({ slots = {
+        [16] = { itemLevel = 25, equipLoc = "INVTYPE_2HWEAPON" },
+        [17] = { itemLevel = 15 },
+    } }), 20, "a filled off hand counts once, so the two-hander does too")
+end
+
+function tests.EnchantIDReadsTheLinksSecondField(_, assert_eq)
+    assert_eq(UI.EnchantID("|cff1eff00|Hitem:7000:1886::::::::15:::::|h[Helm]|h|r"), 1886, "enchanted")
+    assert_eq(UI.EnchantID("|cff1eff00|Hitem:7000::::::::15:::::|h[Helm]|h|r"), nil, "empty field")
+    assert_eq(UI.EnchantID("|cff1eff00|Hitem:7000:0::::::::15:::::|h[Helm]|h|r"), nil, "enchant 0")
+    assert_eq(UI.EnchantID("[Old Helm]"), nil, "plain text is no item link")
+    assert_eq(UI.EnchantID(nil), nil, "no link")
+end
+
+function tests.NeedsEnchantKnowsTheEnchantableSlots(_, assert_eq)
+    assert_eq(UI.NeedsEnchant(1, "INVTYPE_HEAD"), true, "head")
+    assert_eq(UI.NeedsEnchant(10, "INVTYPE_HAND"), true, "hands")
+    assert_eq(UI.NeedsEnchant(2, "INVTYPE_NECK"), false, "neck")
+    assert_eq(UI.NeedsEnchant(11, "INVTYPE_FINGER"), false, "ring")
+    assert_eq(UI.NeedsEnchant(17, "INVTYPE_SHIELD"), true, "shield in the off hand")
+    assert_eq(UI.NeedsEnchant(17, "INVTYPE_HOLDABLE"), false, "held in off hand")
+    assert_eq(UI.NeedsEnchant(17, nil), false, "unknown off hand item")
+end
+
+function tests.SlotPositionFollowsTheCharacterSheet(_, assert_eq)
+    local column, row = UI.SlotPosition(1)
+    assert_eq(column, "left", "head on the left")
+    assert_eq(row, 1, "at the top")
+    column, row = UI.SlotPosition(9)
+    assert_eq(column, "left", "wrist on the left")
+    assert_eq(row, 8, "at the bottom of the column")
+    column, row = UI.SlotPosition(10)
+    assert_eq(column, "right", "hands on the right")
+    assert_eq(row, 1, "at the top")
+    column, row = UI.SlotPosition(17)
+    assert_eq(column, "bottom", "off hand on the bottom row")
+    assert_eq(row, 2, "in the middle")
+    for slot = 1, 19 do
+        assert_eq(UI.SlotPosition(slot) ~= nil, true, "slot " .. slot .. " has a place")
+    end
+end
+
+function tests.SidebarHelpersMatchTheBagsColumn(_, assert_eq)
+    local name, surname = UI.SidebarRowText({ name = "Mehlowyn", surname = "Plainstrider" })
+    assert_eq(name, "Mehlowyn", "first name")
+    assert_eq(surname, "Plainstrider", "surname")
+    name, surname = UI.SidebarRowText({ name = "" })
+    assert_eq(name, "Unknown", "empty name")
+    assert_eq(surname, nil, "no surname")
+    assert_eq(UI.SidebarRowOffset(3, 30), -60, "row 3 offset")
+    assert_eq(UI.SidebarScrollFor(5, 30, 100, 0), 50, "row below the view")
+    assert_eq(UI.SidebarScrollFor(2, 30, 100, 0), 0, "row in view")
+    local frame = {}
+    local points = { { "TOPLEFT", frame, "TOPLEFT", 4, -60 }, { "BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 26 } }
+    local inset = { points = points }
+    function inset:GetNumPoints() return #self.points end
+    function inset:GetPoint(index) return unpack(self.points[index]) end
+    function inset:ClearAllPoints() self.points = {} end
+    function inset:SetPoint(...) self.points[#self.points + 1] = { ... } end
+    UI.ShiftLeftAnchors(inset, 170)
+    assert_eq(inset.points[1][4], 174, "left edge moved right")
+    assert_eq(inset.points[2][4], -6, "right edge kept")
+end
+
+function tests.ApplySlotOverlaysDrawsAndClearsMarks(_, assert_eq)
+    local function region()
+        local r = { shown = true }
+        function r:SetPoint() end
+        function r:SetSize() end
+        function r:SetAtlas() end
+        function r:SetTextColor() end
+        function r:SetText(text) self.text = text end
+        function r:SetShown(shown) self.shown = shown end
+        return r
+    end
+    local button = {}
+    function button:CreateFontString() return region() end
+    function button:CreateTexture() return region() end
+    UI.ApplySlotOverlays(button, { level = 18, missingEnchant = true })
+    assert_eq(button.mehloLevel.text, "18", "item level printed")
+    assert_eq(button.mehloEnchant.shown, true, "missing enchant marked")
+    UI.ApplySlotOverlays(button, { level = 20, missingEnchant = false })
+    assert_eq(button.mehloEnchant.shown, false, "enchanted item has no mark")
+    UI.ApplySlotOverlays(button, nil)
+    assert_eq(button.mehloLevel.text, "", "empty slot clears the level")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIRefreshSelectsTheCurrentCharacterFirst(_, assert_eq)
+    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
+        SetItemButtonTexture = _G.SetItemButtonTexture }
+    _G.UnitGUID = function() return "guid-b" end
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    local drawn = 0
+    _G.SetItemButtonTexture = function() drawn = drawn + 1 end
+    ns.db = { version = 1, characters = {
+        ["guid-a"] = { guid = "guid-a", name = "Rival", class = "MAGE",
+            level = 0, lastSeen = 0, slots = {} },
+        ["guid-b"] = { guid = "guid-b", name = "Sila", surname = "Dawnvale",
+            class = "ROGUE", level = 40, lastSeen = 1,
+            slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } } },
+    } }
+    local ok, err = pcall(ns.UI.Refresh)
+    for name, value in pairs(saved) do _G[name] = value end
+    assert(ok, err)
+    assert_eq(ns.UI.SelectedGuid(), "guid-b", "the current character is selected first")
+    assert_eq(drawn, 19, "every slot of the sheet is drawn")
 end
 
 return tests
