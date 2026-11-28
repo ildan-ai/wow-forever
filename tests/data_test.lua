@@ -203,6 +203,57 @@ local function testEnsureDBKeepsIdentityFields(ns, assert_eq)
     assert_eq(priest.zone, nil, "missing zone stays absent")
 end
 
+local function testEnsureDBKeepsBagItemGroup(ns, assert_eq)
+    local Data = ns.Data
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE",
+                bagItems = {
+                    { itemID = 5759, count = 2, link = "[Feather]", group = "reagent" },
+                    { itemID = 2320, count = 1, link = "[Linen Cloth]", group = "keyring" },
+                },
+            },
+        },
+    }
+
+    local fixed = Data.EnsureDB(db)
+    local items = fixed.characters["guid-rogue"].bagItems
+    assert_eq(items[1].group, "reagent", "reagent group kept after EnsureDB")
+    assert_eq(items[2].group, "keyring", "keyring group kept after EnsureDB")
+
+    -- The login after next sanitizes the already repaired record again.
+    Data.EnsureDB(fixed)
+    items = fixed.characters["guid-rogue"].bagItems
+    assert_eq(items[1].group, "reagent", "reagent group survives a second pass")
+    assert_eq(items[2].group, "keyring", "keyring group survives a second pass")
+end
+
+local function testEnsureDBFilesUngroupedBagItemsUnderBags(ns, assert_eq)
+    local Data = ns.Data
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE",
+                bagItems = {
+                    { itemID = 2320, count = 1, link = "[Linen Cloth]" },
+                    { itemID = 5759, count = 2, link = "[Feather]", group = 7 },
+                },
+                bankTabs = {
+                    [6] = { slots = 1, items = { { itemID = 4306, count = 20 } } },
+                },
+            },
+        },
+    }
+
+    local fixed = Data.EnsureDB(db)
+    local items = fixed.characters["guid-rogue"].bagItems
+    assert_eq(items[1].group, "bags", "missing group filed under bags")
+    assert_eq(items[2].group, "bags", "non string group replaced with bags")
+    assert_eq(fixed.characters["guid-rogue"].bankTabs[6].items[1].group, nil,
+        "bank tab item stays without a group")
+end
+
 local function testTotalMoney(ns, assert_eq)
     local Data = ns.Data
     assert_eq(Data.TotalMoney(makeDB()), 335, "money summed across characters")
@@ -216,5 +267,7 @@ return {
     EnsureDB = testEnsureDB,
     EnsureDBRepairsBankTabs = testEnsureDBRepairsBankTabs,
     EnsureDBKeepsIdentityFields = testEnsureDBKeepsIdentityFields,
+    EnsureDBKeepsBagItemGroup = testEnsureDBKeepsBagItemGroup,
+    EnsureDBFilesUngroupedBagItemsUnderBags = testEnsureDBFilesUngroupedBagItemsUnderBags,
     TotalMoney = testTotalMoney,
 }
