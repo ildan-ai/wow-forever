@@ -45,6 +45,9 @@ local NO_LEVEL_EQUIP_LOCS = {
     INVTYPE_TABARD = true,
     INVTYPE_BODY = true,
 }
+-- Weapon subclasses that are tools: Miscellaneous (14) and Fishing Pole
+-- (20), the same rule Mehlo Gear's judge uses.
+local TOOL_WEAPON_SUBCLASSES = { [14] = true, [20] = true }
 
 -- Header line under the window title: UI.HeaderText joins the known
 -- parts with spaces and the zone follows this separator.
@@ -125,9 +128,13 @@ function UI.EmptyMessage(view, record, itemCount, showEmpty)
 end
 
 -- Item level on the icon: armor and weapons only, minus the slots that
--- carry no meaningful level (bags, shirts, tabards, ignore-equip items).
-function UI.ShowsItemLevel(classID, equipLoc)
+-- carry no meaningful level (bags, shirts, tabards, ignore-equip items)
+-- and tools (fishing poles and miscellaneous weapons such as mining picks).
+function UI.ShowsItemLevel(classID, equipLoc, subclassID)
     if classID ~= ITEM_CLASS_WEAPON and classID ~= ITEM_CLASS_ARMOR then
+        return false
+    end
+    if classID == ITEM_CLASS_WEAPON and TOOL_WEAPON_SUBCLASSES[subclassID] then
         return false
     end
     return not NO_LEVEL_EQUIP_LOCS[equipLoc]
@@ -141,7 +148,7 @@ end
 -- "BoE" for gear that every merged entry reports unbound; unknown (nil)
 -- bound status never marks.
 function UI.ShowsBoE(classID, equipLoc, unbound)
-    return unbound == true and UI.ShowsItemLevel(classID, equipLoc)
+    return unbound == true and UI.ShowsItemLevel(classID, equipLoc, nil)
 end
 
 -- The client tracks new items only in the logged-in character's own bags:
@@ -480,9 +487,9 @@ end
 -- Anything the client has not cached yet reads as nil and draws nothing;
 -- the item load event redraws the grid once it arrives.
 local function overlayInfo(entry, quality)
-    local _, _, _, equipLoc, _, classID = C_Item.GetItemInfoInstant(entry.itemID)
+    local _, _, _, equipLoc, _, classID, subclassID = C_Item.GetItemInfoInstant(entry.itemID)
     local info = { junk = UI.IsJunk(quality) }
-    if UI.ShowsItemLevel(classID, equipLoc) and C_Item.GetDetailedItemLevelInfo then
+    if UI.ShowsItemLevel(classID, equipLoc, subclassID) and C_Item.GetDetailedItemLevelInfo then
         info.level = C_Item.GetDetailedItemLevelInfo(entry.link or entry.itemID)
         if quality and C_Item.GetItemQualityColor then
             local r, g, b = C_Item.GetItemQualityColor(quality)
@@ -1021,6 +1028,8 @@ local function buildFrame()
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
+    -- Like the game's own windows: a click brings it in front of others.
+    frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
@@ -1028,6 +1037,8 @@ local function buildFrame()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
     frame:SetScript("OnShow", function()
+        -- Opening the window puts it in front of any other open window.
+        frame:Raise()
         if ns.Scan and ns.Scan.RefreshCurrent then
             ns.Scan.RefreshCurrent()
         end
