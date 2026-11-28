@@ -36,26 +36,25 @@ end
 local SERVICE_TYPES = { available = true, unavailable = true, used = true }
 
 -- Trainer services: name, rank line, service type (category), icon,
--- required level and copper cost, kept as plain values. Saves written
--- before the scan read the client's return order put the service type
--- in subText and lost the category; those are moved back, and their
--- rank stays unknown until the next trainer visit.
+-- required level and copper cost, kept as plain values. The second
+-- return is true when the list came from the old scan, which read the
+-- client's values out of order: the service type sits in subText and the
+-- rank is lost, so the list cannot be compared with the spell book.
 local function sanitizeServices(source)
     local services = {}
+    local misread = false
     if type(source) == "table" then
         for index = 1, #source do
             local entry = source[index]
             if type(entry) == "table" and type(entry.name) == "string" then
                 local subText = type(entry.subText) == "string" and entry.subText or nil
-                local category = SERVICE_TYPES[entry.category] and entry.category or nil
-                if not category and SERVICE_TYPES[subText] then
-                    category = subText
-                    subText = nil
+                if entry.category == nil and SERVICE_TYPES[subText] then
+                    misread = true
                 end
                 services[#services + 1] = {
                     name = entry.name,
                     subText = subText,
-                    category = category,
+                    category = SERVICE_TYPES[entry.category] and entry.category or nil,
                     icon = numberAtLeast(entry.icon, 1),
                     level = numberAtLeast(entry.level, 1),
                     cost = numberAtLeast(entry.cost, 0),
@@ -63,7 +62,7 @@ local function sanitizeServices(source)
             end
         end
     end
-    return services
+    return services, misread
 end
 
 local function sanitizeTrainer(source)
@@ -72,7 +71,14 @@ local function sanitizeTrainer(source)
         if type(source.seen) == "number" then
             trainer.seen = source.seen
         end
-        trainer.services = sanitizeServices(source.services)
+        local services, misread = sanitizeServices(source.services)
+        -- An old misread list is dropped with its visit stamp, so the
+        -- window asks for a new trainer visit instead of guessing.
+        if misread then
+            trainer.seen = nil
+            services = {}
+        end
+        trainer.services = services
     end
     return trainer
 end

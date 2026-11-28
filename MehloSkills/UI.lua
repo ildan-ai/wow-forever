@@ -38,7 +38,7 @@ local COLUMN_RIGHT = 370
 -- Section titles take a little more room than a row so groups read apart.
 local TITLE_HEIGHT = 22
 
--- Header line under the window title: the zone follows this separator.
+-- Header line under the window title: the level follows this separator.
 local HEADER_SEPARATOR = "  ·  "
 -- Between the parts of a group title or a summary.
 local PART_SEPARATOR = "  ·  "
@@ -73,27 +73,15 @@ end
 
 -- Pure helpers, shared with the tests.
 
--- The line under the window title, the way Blizzard's Character window
--- names who you are looking at: "Level <level> <race> <className>", then
--- "  ·  <zone>" when a zone is stored. Missing parts are left out; with
--- nothing known the line is empty.
+-- The line under the window title: the character's full name, then
+-- "  ·  Level <level>" once a level is read; the same rule as Mehlo Gear.
 function UI.HeaderText(record)
     if type(record) ~= "table" then
         return ""
     end
-    local parts = {}
-    if type(record.level) == "number" then
-        parts[#parts + 1] = "Level " .. record.level
-    end
-    if type(record.race) == "string" and record.race ~= "" then
-        parts[#parts + 1] = record.race
-    end
-    if type(record.className) == "string" and record.className ~= "" then
-        parts[#parts + 1] = record.className
-    end
-    local text = table.concat(parts, " ")
-    if text ~= "" and type(record.zone) == "string" and record.zone ~= "" then
-        text = text .. HEADER_SEPARATOR .. record.zone
+    local text = UI.DisplayName(record)
+    if type(record.level) == "number" and record.level > 0 then
+        text = text .. HEADER_SEPARATOR .. "Level " .. record.level
     end
     return text
 end
@@ -804,6 +792,9 @@ local function drawEntries(entries)
             else
                 row.icon:Hide()
             end
+            -- A message runs across the whole row; a name keeps its column.
+            row.nameText:SetPoint("RIGHT", row, entry.message and "RIGHT" or "LEFT",
+                entry.message and 0 or (COLUMN_RANK - 4), 0)
             row.nameText:SetText(entry.message or entry.name or "")
             row.rankText:SetText(entry.rank or "")
             row.levelText:SetText(entry.level or "")

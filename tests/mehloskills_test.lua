@@ -285,70 +285,46 @@ function tests.SpellAndServiceDetailsSurviveTwoLoads(_, assert_eq)
     assert_eq(record.trainer.services[1].category, "available", "service type survives")
 end
 
-function tests.LoadRepairsTheOldTrainerOrderAndJunk(_, assert_eq)
+function tests.LoadDropsAnOldMisreadTrainerList(_, assert_eq)
+    local db = Skills.EnsureDB({ characters = { ["guid-shaman"] = {
+        name = "Mehl",
+        trainer = { seen = 10, services = {
+            -- What the old read saved: the service type in subText.
+            { name = "Rockbiter Weapon", subText = "available", level = 16, cost = 1100 },
+            { name = "Stoneskin Totem", subText = "Rank 2", category = "available" },
+        } },
+    } } })
+    local trainer = db.characters["guid-shaman"].trainer
+    assert_eq(trainer.seen, nil, "the visit stamp goes, so the window asks for a visit")
+    assert_eq(#trainer.services, 0, "the misread list goes")
+end
+
+function tests.LoadDropsJunkServiceAndSpellFields(_, assert_eq)
     local db = Skills.EnsureDB({ characters = { ["guid-shaman"] = {
         name = "Mehl",
         spells = { { spellID = 1, name = "Rockbiter Weapon", rank = 3, icon = "x", level = {} } },
         trainer = { seen = 10, services = {
-            -- What the old read saved: the service type in subText.
-            { name = "Rockbiter Weapon", subText = "available", level = 16, cost = 1100 },
             { name = "Stoneskin Totem", subText = "Rank 2", category = "Earth", icon = "bad" },
             { name = "Purge", category = "available", level = -3, cost = 0 / 0, icon = 0 },
             { name = "Earthbind Totem", category = "available", level = math.huge, cost = math.huge },
         } },
     } } })
     local record = db.characters["guid-shaman"]
-    local old = record.trainer.services[1]
-    assert_eq(old.category, "available", "the service type moves back to category")
-    assert_eq(old.subText, nil, "and the rank is unknown")
-    local grouped = record.trainer.services[2]
+    assert_eq(record.trainer.seen, 10, "a well-read list keeps its visit")
+    local grouped = record.trainer.services[1]
     assert_eq(grouped.category, nil, "a trainer grouping is not a service type")
     assert_eq(grouped.subText, "Rank 2", "a real rank line stays")
     assert_eq(grouped.icon, nil, "a non-numeric icon is dropped")
-    local odd = record.trainer.services[3]
+    local odd = record.trainer.services[2]
     assert_eq(odd.level, nil, "a negative level is dropped")
     assert_eq(odd.cost, nil, "a NaN cost is dropped")
     assert_eq(odd.icon, nil, "icon 0 is dropped")
-    assert_eq(record.trainer.services[4].level, nil, "an infinite level is dropped")
-    assert_eq(record.trainer.services[4].cost, nil, "an infinite cost is dropped")
+    assert_eq(record.trainer.services[3].level, nil, "an infinite level is dropped")
+    assert_eq(record.trainer.services[3].cost, nil, "an infinite cost is dropped")
     local spell = record.spells[1]
     assert_eq(spell.rank, nil, "a non-string rank is dropped")
     assert_eq(spell.icon, nil, "a non-numeric icon is dropped")
     assert_eq(spell.level, nil, "a non-numeric level is dropped")
-end
-
-function tests.EmptyTrainerReadKeepsOldList(_, assert_eq)
-    local db = { version = 1, characters = {} }
-    Scan.UpdateTrainer(db, trainerApi())
-    local record = db.characters["guid-mage"]
-    Scan.UpdateTrainer(db, trainerApi({
-        GetNumTrainerServices = function() return 0 end,
-    }))
-    assert_eq(record.trainer.seen, 1000, "old visit stamp kept")
-    assert_eq(#record.trainer.services, 3, "old list kept")
-    assert_eq(record.trainer.services[1].cost, 4200, "old costs kept")
-end
-
-function tests.UnreadableTrainerServiceKeepsOldList(_, assert_eq)
-    local db = { version = 1, characters = {} }
-    Scan.UpdateTrainer(db, trainerApi())
-    local record = db.characters["guid-mage"]
-    assert_eq(#record.trainer.services, 3, "services stored on a real read")
-    local partial = trainerApi({
-        GetTrainerServiceInfo = function(index)
-            if index == 2 then return nil end
-            local service = TRAINER_SERVICES[index]
-            if service then
-                return service.name, service.category, service.icon, service.level,
-                    service.subText, "Frost"
-            end
-        end,
-    })
-    Scan.UpdateTrainer(db, partial)
-    assert_eq(record.trainer.seen, 1000, "old visit stamp kept")
-    assert_eq(#record.trainer.services, 3, "a half readable trainer keeps the old list")
-    assert_eq(record.trainer.services[2].name, "Frostbolt",
-        "the unreadable service is still saved")
 end
 
 local function trainedRecord()

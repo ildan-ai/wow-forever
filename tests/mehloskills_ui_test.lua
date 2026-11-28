@@ -238,16 +238,10 @@ function tests.SortedProfessionNamesSkipsMalformedEntries(ns, assert_eq)
 end
 
 -- The header line under the window title: pure, needs no frame.
-function tests.HeaderTextJoinsEveryStoredField(ns, assert_eq)
-    local record = { level = 24, race = "Human", className = "Priest", zone = "Stormwind City" }
-    assert_eq(SkillsUI.HeaderText(record),
-        "Level 24 Human Priest  ·  Stormwind City", "all fields, zone after the middle dot")
-end
-
-function tests.HeaderTextLeavesMissingPartsOut(ns, assert_eq)
-    local record = { level = 24, className = "Priest" }
-    assert_eq(SkillsUI.HeaderText(record), "Level 24 Priest", "no race, no zone, no separator")
-    assert_eq(SkillsUI.HeaderText({}), "", "nothing stored, empty line")
+function tests.HeaderTextNamesTheCharacterAndLevel(ns, assert_eq)
+    assert_eq(SkillsUI.HeaderText({ name = "Mehl", surname = "Om", level = 17 }),
+        "Mehl Om  ·  Level 17", "name, then level")
+    assert_eq(SkillsUI.HeaderText({ name = "Mehl", level = 0 }), "Mehl", "level 0 is not read yet")
     assert_eq(SkillsUI.HeaderText(nil), "", "no record, empty line")
 end
 
