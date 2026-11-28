@@ -263,6 +263,59 @@ function tests.UIDrawsBankEmptiesAcrossManyTabs(ns, assert_eq)
     assert_eq(blanks, 15, "three empty slots in each of five tabs")
 end
 
+-- The All view honours showEmpty: the Bags section appends the empty slots
+-- of every bag group and the Bank section those of every bank tab; Mail has
+-- none. With showEmpty off nothing is drawn beyond the items.
+function tests.UIDrawsAllViewEmptiesWhenShowEmpty(ns, assert_eq)
+    local drawn, blanks = 0, 0
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function(_, texture)
+        if texture == nil then blanks = blanks + 1 else drawn = drawn + 1 end
+    end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    local bankItem1 = { itemID = 2592, count = 1, link = "[Copper Ore]" }
+    local bankItem2 = { itemID = 2592, count = 1, link = "[Copper Ore]" }
+    ns.db = { version = 1, settings = { showEmpty = true }, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = {}, bank = {}, mail = {}, equipped = {},
+        bagItems = { { itemID = 2581, count = 1, link = "[Heavy Linen Bandage]", group = "bags" } },
+        bagSlots = { bags = 4 },
+        bankItems = { bankItem1, bankItem2 },
+        bankTabs = {
+            { slots = 3, items = { bankItem1 } },
+            { slots = 3, items = { bankItem2 } },
+        },
+        mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } } }
+    local ok, err = pcall(ns.UI.SelectView, "all")
+    local blanksOn = blanks
+    local drawnInAll = drawn
+    blanks, drawn = 0, 0
+    ns.db.settings.showEmpty = false
+    local okOff, errOff = pcall(ns.UI.Refresh)
+    local blanksOff = blanks
+    ns.UI.SelectView("Bags")
+    for name, value in pairs(saved) do _G[name] = value end
+    ns.db.settings.showEmpty = false
+    assert(ok, err)
+    assert(okOff, errOff)
+    assert_eq(drawnInAll, 2, "one bag item and the two bank items merged into one button")
+    assert_eq(blanksOn, 7, "three bag empties plus two per bank tab")
+    assert_eq(blanksOff, 0, "no blanks with showEmpty off")
+end
+
 -- The tab caption is always the full display name, even when every
 -- character shares the first name; these read as pure functions.
 function tests.TabLabelUsesFullNameWhenAllShareFirstName(ns, assert_eq)
