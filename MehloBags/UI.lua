@@ -29,6 +29,14 @@ local FRAME_HEIGHT = 540
 -- Columns when the scroll frame cannot be measured yet (tests, first build).
 local PER_ROW = 8
 local BUTTON_SIZE = 37
+-- A small gap around every slot; the grid lays out cells of button plus gap.
+local SLOT_GAP = 3
+local CELL_SIZE = BUTTON_SIZE + SLOT_GAP
+-- Every slot sits on the default bags' slot frame, drawn at full strength
+-- so an empty slot reads as a slot; the merchant's slot art if the client
+-- lacks the atlas.
+local SLOT_ATLAS = "bags-item-slot64"
+local SLOT_TEXTURE = "Interface\\Buttons\\UI-EmptySlot"
 -- The bag bar along the bottom: one button per bag slot, laid out like the
 -- game's own bag buttons, reagent bag on the left and the backpack on the
 -- right. Bag IDs: backpack 0, bags 1-4, reagent bag 5.
@@ -123,13 +131,14 @@ end
 
 -- Button offset inside the grid: columns sit one stride apart, each button
 -- centred in its cell; rows stay one button high.
-function UI.GridPosition(index, perRow, size, stride)
+function UI.GridPosition(index, perRow, size, stride, rowHeight)
     perRow = perRow or PER_ROW
     size = size or BUTTON_SIZE
     stride = stride or size
+    rowHeight = rowHeight or size
     local row = math.floor((index - 1) / perRow)
     local column = (index - 1) % perRow
-    return column * stride + (stride - size) / 2, -row * size
+    return column * stride + (stride - size) / 2, -row * rowHeight
 end
 
 -- Message for the view's centre line: how to record a source never read,
@@ -540,6 +549,11 @@ local function acquireItemButton(index)
     if not button then
         button = CreateFrame("ItemButton", nil, grid)
         button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
+        local slotFrame = button:CreateTexture(nil, "BACKGROUND")
+        if not slotFrame:SetAtlas(SLOT_ATLAS) then
+            slotFrame:SetTexture(SLOT_TEXTURE)
+        end
+        slotFrame:SetAllPoints(button)
         button:SetScript("OnEnter", itemOnEnter)
         button:SetScript("OnLeave", itemOnLeave)
         itemButtons[index] = button
@@ -654,7 +668,7 @@ local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
         button.itemID = entry.itemID
         button.link = entry.link
         button.tooltipLine = entry.tooltipLine
-        local x, y = UI.GridPosition(localIndex, columns, BUTTON_SIZE, stride)
+        local x, y = UI.GridPosition(localIndex, columns, BUTTON_SIZE, stride, CELL_SIZE)
         button:ClearAllPoints()
         button:SetPoint("TOPLEFT", grid, "TOPLEFT", x, y + (offsetY or 0))
         button:Show()
@@ -677,7 +691,7 @@ local function drawEmptyButtons(count, startIndex, offsetY, columns, stride, ite
         button.itemID = nil
         button.link = nil
         button.tooltipLine = nil
-        local x, y = UI.GridPosition(itemCount + localIndex, columns, BUTTON_SIZE, stride)
+        local x, y = UI.GridPosition(itemCount + localIndex, columns, BUTTON_SIZE, stride, CELL_SIZE)
         button:ClearAllPoints()
         button:SetPoint("TOPLEFT", grid, "TOPLEFT", x, y + (offsetY or 0))
         button:Show()
@@ -687,7 +701,7 @@ end
 
 -- Flat grid for one view or for search results.
 local function gridColumns()
-    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), BUTTON_SIZE)
+    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), CELL_SIZE)
 end
 
 local function showItemButtons(entries)
@@ -695,7 +709,7 @@ local function showItemButtons(entries)
     local columns, stride = gridColumns()
     hideItemButtonsFrom(drawItemButtons(entries, 0, 0, columns, stride) + 1)
     local rows = math.ceil(math.max(#entries, 1) / columns)
-    grid:SetSize(columns * stride, rows * BUTTON_SIZE)
+    grid:SetSize(columns * stride, rows * CELL_SIZE)
 end
 
 -- The Bags view: titled sections for each bag group that has slots.
@@ -738,7 +752,7 @@ local function showBagsSections(record)
         end
     end
     local columns, stride = gridColumns()
-    local layout, totalHeight = UI.SectionLayout(counts, columns, BUTTON_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
     local nextIndex = 0
     for index, name in ipairs(groups) do
         local place = layout[index]
@@ -786,7 +800,7 @@ local function showBankSections(record)
     end
     hideItemButtonsFrom(nextIndex + 1)
     local rows = math.ceil(math.max(#items + empty, 1) / columns)
-    grid:SetSize(columns * stride, rows * BUTTON_SIZE)
+    grid:SetSize(columns * stride, rows * CELL_SIZE)
 end
 
 -- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
@@ -852,7 +866,7 @@ local function showAllSections(record)
         counts[index] = counts[index] + emptyCounts[index]
     end
     local columns, stride = gridColumns()
-    local layout, totalHeight = UI.SectionLayout(counts, columns, BUTTON_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
     local nextIndex = 0
     for index, view in ipairs(ALL_SECTIONS) do
         local place = layout[index]

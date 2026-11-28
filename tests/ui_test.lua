@@ -571,4 +571,13 @@ function tests.KeyringIsNotBagSpace(ns, assert_eq)
     assert_eq(UI.IsBagSpace("reagent"), true, "reagent bag")
 end
 
+
+function tests.GridPositionLeavesAGapBetweenRows(ns, assert_eq)
+    local x, y = ns.UI.GridPosition(9, 8, 37, 40, 40)
+    assert_eq(y, -40, "the second row starts one cell down, button plus gap")
+    assert_eq(x, 1.5, "the button centred in its cell")
+    local _, y2 = ns.UI.GridPosition(17, 8, 37, 40, 40)
+    assert_eq(y2, -80, "the third row two cells down")
+end
+
 return tests
