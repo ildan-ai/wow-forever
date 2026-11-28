@@ -5,7 +5,11 @@
 ## SavedVariables: MehloGearDB
 ## Version: 0.1.0
 ## OptionalDeps: Pawn
+## AddonCompartmentFunc: MehloGear_OnCompartmentClick
+## IconTexture: Interface\Icons\INV_Chest_Chain
 
 Data.lua
 Judge.lua
 Scan.lua
+Tooltip.lua
+UI.lua
