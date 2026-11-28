@@ -5,6 +5,8 @@ ns.Data = Data
 
 local SLOTS = { "bags", "bank", "mail" }
 local ITEM_LISTS = { bags = "bagItems", bank = "bankItems", mail = "mailItems" }
+-- The bag groups the scan writes and the Bags view draws a section for.
+local BAG_GROUPS = { bags = true, reagent = true, keyring = true }
 
 -- Keep only positive numeric counts keyed by numeric item IDs.
 local function sanitizeCounts(source)
@@ -30,6 +32,9 @@ local function sanitizeItems(source)
                     itemID = entry.itemID,
                     count = type(entry.count) == "number" and entry.count or 0,
                     link = type(entry.link) == "string" and entry.link or nil,
+                    -- Bag items are tagged with their section group; keep the
+                    -- tag only when it names a section the Bags view draws.
+                    group = BAG_GROUPS[entry.group] and entry.group or nil,
                 }
             end
         end
@@ -94,6 +99,14 @@ local function sanitizeRecord(record)
     record.mail = sanitizeCounts(record.mail)
     record.equipped = sanitizeCounts(record.equipped)
     record.bagItems = sanitizeItems(record.bagItems)
+    -- Saved data from before group tags existed lost them during sanitizing;
+    -- file those bag items under "bags" so they show up again, and the next
+    -- login of the character rescans the real groups.
+    for index = 1, #record.bagItems do
+        if record.bagItems[index].group == nil then
+            record.bagItems[index].group = "bags"
+        end
+    end
     if type(record.bagSlots) ~= "table" then
         record.bagSlots = {}
     else
