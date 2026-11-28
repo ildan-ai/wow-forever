@@ -537,4 +537,18 @@ function tests.SlotUsageTextShowsUsedOverTotal(ns, assert_eq)
     assert_eq(UI.FooterUsage(nil), "", "no record")
 end
 
+
+function tests.BagBarListsBagSlotsLikeTheGame(ns, assert_eq)
+    local entries = ns.UI.BagBarEntries({ bagContainers = {
+        [0] = { slots = 16 }, [1] = { slots = 6, itemID = 4496 }, [5] = { slots = 16, itemID = 1000 },
+    } })
+    assert_eq(#entries, 6, "reagent bag, four bags, backpack")
+    assert_eq(entries[1].bagID, 5, "reagent bag on the left")
+    assert_eq(entries[6].bagID, 0, "backpack on the right")
+    assert_eq(entries[5].bagID, 1, "first bag next to the backpack")
+    assert_eq(entries[5].bag.slots, 6, "its size")
+    assert_eq(entries[2].bag, nil, "an empty bag slot")
+    assert_eq(#ns.UI.BagBarEntries(nil), 6, "no record still lists every bag slot")
+end
+
 return tests

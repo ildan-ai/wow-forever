@@ -19,6 +19,27 @@ local LAST_BANK_TAB = (bagIndex and bagIndex.CharacterBankTab_9) or 14
 
 local DEFAULT_MAX_ATTACHMENTS = 16
 
+-- The bag equipped in each bag slot, the backpack through the reagent
+-- bag: { [bagID] = { slots, itemID, link } }. The backpack is built in, so
+-- it has a size and no item; an empty bag slot has neither and is left out.
+function Scan.ReadBagContainers(api)
+    local containers = {}
+    for bagID = FIRST_BAG, LAST_BAG do
+        local slots = api.GetContainerNumSlots(bagID) or 0
+        local inventoryID = api.ContainerIDToInventoryID and bagID ~= FIRST_BAG
+            and api.ContainerIDToInventoryID(bagID) or nil
+        local itemID = inventoryID and api.GetInventoryItemID("player", inventoryID) or nil
+        if slots > 0 then
+            containers[bagID] = {
+                slots = slots,
+                itemID = itemID,
+                link = inventoryID and api.GetInventoryItemLink("player", inventoryID) or nil,
+            }
+        end
+    end
+    return containers
+end
+
 -- Read every non-empty slot of a bag range into a flat item list,
 -- together with the total number of slots seen. Each item is tagged
 -- with the group name passed in.
@@ -166,6 +187,7 @@ function Scan.UpdateCharacter(db, api, parts)
             record.bags = Data.Summarize(allItems)
             record.bagItems = allItems
             record.bagSlots = bagSlots
+            record.bagContainers = Scan.ReadBagContainers(api)
         end
     end
     if parts.bank then
@@ -250,6 +272,7 @@ local function buildApi()
         GetInboxItemLink = _G.GetInboxItemLink,
         GetInventoryItemID = _G.GetInventoryItemID,
         GetInventoryItemLink = _G.GetInventoryItemLink,
+        ContainerIDToInventoryID = container.ContainerIDToInventoryID,
         UnitGUID = _G.UnitGUID,
         UnitName = _G.UnitName,
         UnitClass = _G.UnitClass,

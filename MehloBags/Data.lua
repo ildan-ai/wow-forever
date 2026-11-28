@@ -75,6 +75,25 @@ local function sanitizeBankTabs(source)
     return tabs
 end
 
+-- Equipped bags by bag ID: a size, and for a bag slot the bag's item id
+-- and link. Entries without a positive size are dropped.
+local function sanitizeBagContainers(source)
+    local containers = {}
+    if type(source) == "table" then
+        for bagID, bag in pairs(source) do
+            if type(bagID) == "number" and type(bag) == "table"
+                and type(bag.slots) == "number" and bag.slots > 0 then
+                containers[bagID] = {
+                    slots = bag.slots,
+                    itemID = type(bag.itemID) == "number" and bag.itemID or nil,
+                    link = type(bag.link) == "string" and bag.link or nil,
+                }
+            end
+        end
+    end
+    return containers
+end
+
 local function sanitizeRecord(record)
     if type(record) ~= "table" then
         record = {}
@@ -130,6 +149,7 @@ local function sanitizeRecord(record)
             end
         end
     end
+    record.bagContainers = sanitizeBagContainers(record.bagContainers)
     record.bankTabs = sanitizeBankTabs(record.bankTabs)
     record.bankItems = sanitizeItems(record.bankItems)
     -- Once per-tab bank entries exist they are the source of truth: rebuild

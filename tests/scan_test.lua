@@ -430,4 +430,51 @@ function tests.BagsReadIncludesReagentBag(ns, assert_eq)
     assert_eq(found, true, "reagent item found in bagItems")
 end
 
+
+-- The equipped bags: each bag slot's size, item and link, read through the
+-- inventory slot the client maps it to; the backpack has no item.
+function tests.BagsReadRecordsEquippedBagsAndSurvivesTwoLoads(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeApi({
+        bags = { [0] = { n = 16 }, [1] = { n = 6 }, [2] = { n = 10 }, [5] = { n = 16 } },
+        equipped = {
+            [31] = { itemID = 4496, link = "[Small Brown Pouch]" },
+            [32] = { itemID = 4245, link = "[Small Silk Pack]" },
+            [35] = { itemID = 1000, link = "[Reagent Bag]" },
+        },
+    })
+    api.ContainerIDToInventoryID = function(bagID) return 30 + bagID end
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local bags = db.characters["guid-rogue"].bagContainers
+    assert_eq(bags[0].slots, 16, "backpack size")
+    assert_eq(bags[0].itemID, nil, "the backpack is no item")
+    assert_eq(bags[1].slots, 6, "a six slot bag")
+    assert_eq(bags[1].itemID, 4496, "its item")
+    assert_eq(bags[1].link, "[Small Brown Pouch]", "its link")
+    assert_eq(bags[2].slots, 10, "a ten slot bag")
+    assert_eq(bags[3], nil, "an empty bag slot is left out")
+    assert_eq(bags[5].itemID, 1000, "the reagent bag")
+    -- A field added to saved data must survive the load cleanup, twice.
+    ns.Data.EnsureDB(db)
+    ns.Data.EnsureDB(db)
+    bags = db.characters["guid-rogue"].bagContainers
+    assert_eq(bags[1].slots, 6, "size kept after two loads")
+    assert_eq(bags[1].itemID, 4496, "item kept after two loads")
+    assert_eq(bags[1].link, "[Small Brown Pouch]", "link kept after two loads")
+    assert_eq(bags[0].slots, 16, "backpack kept after two loads")
+    -- A corrupted save keeps its good bags and drops the rest.
+    db.characters["guid-rogue"].bagContainers = {
+        [1] = { slots = 8, itemID = "x", link = 5 },
+        [2] = { slots = "ten" },
+        bad = { slots = 6 },
+    }
+    ns.Data.EnsureDB(db)
+    bags = db.characters["guid-rogue"].bagContainers
+    assert_eq(bags[1].slots, 8, "good size kept")
+    assert_eq(bags[1].itemID, nil, "bad item id dropped")
+    assert_eq(bags[1].link, nil, "bad link dropped")
+    assert_eq(bags[2], nil, "bag without a numeric size dropped")
+    assert_eq(bags.bad, nil, "non numeric bag id dropped")
+end
+
 return tests

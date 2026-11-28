@@ -29,6 +29,19 @@ local FRAME_HEIGHT = 540
 -- Columns when the scroll frame cannot be measured yet (tests, first build).
 local PER_ROW = 8
 local BUTTON_SIZE = 37
+-- The bag bar along the bottom: one button per bag slot, laid out like the
+-- game's own bag buttons, reagent bag on the left and the backpack on the
+-- right. Bag IDs: backpack 0, bags 1-4, reagent bag 5.
+local BAG_BAR_IDS = { 5, 4, 3, 2, 1, 0 }
+local BAG_BAR_SIZE = 30
+local BAG_BAR_GAP = 4
+-- The bar sits above the money and last seen line; the grid ends above it.
+local BAG_BAR_BOTTOM = 40
+local GRID_BOTTOM = BAG_BAR_BOTTOM + BAG_BAR_SIZE + 6
+local BACKPACK_ICON = "Interface\\Buttons\\Button-Backpack-Up"
+-- The client's slot names for each bag ID, for the empty slot art.
+local BAG_SLOT_KEYS = { [1] = "Bag0Slot", [2] = "Bag1Slot", [3] = "Bag2Slot",
+    [4] = "Bag3Slot", [5] = "ReagentBag0Slot" }
 local TITLE_HEIGHT = 18
 local SECTION_GAP = 8
 -- Item overlays, the way the default bags and the leading bag addons mark
@@ -288,6 +301,19 @@ function UI.FooterUsage(record)
     return table.concat(parts, HEADER_SEPARATOR)
 end
 
+-- The bag bar's entries, left to right: for each bag slot its bag ID and
+-- what the save holds there ({ slots, itemID, link }), or no bag.
+function UI.BagBarEntries(record)
+    local containers = type(record) == "table" and record.bagContainers or nil
+    local entries = {}
+    for index = 1, #BAG_BAR_IDS do
+        local bagID = BAG_BAR_IDS[index]
+        local bag = type(containers) == "table" and containers[bagID] or nil
+        entries[index] = { bagID = bagID, bag = bag }
+    end
+    return entries
+end
+
 -- A section title with its slot count after the label when one is known.
 function UI.SectionTitle(label, used, total)
     local usage = UI.UsageText(used, total)
@@ -389,6 +415,7 @@ local accountLabel
 local accountMoneyFrame
 local lastSeenText
 local usageText
+local bagBarButtons = {}
 local headerText
 local sidebarScroll
 local sidebarChild
@@ -1022,9 +1049,78 @@ local function refreshHeader()
     end
 end
 
+-- The game's empty art for a bag slot, or nil where the client has none.
+local function emptyBagTexture(bagID)
+    local paperDoll = _G.C_PaperDollInfo
+    if not (BAG_SLOT_KEYS[bagID] and paperDoll and paperDoll.GetInventorySlotInfo) then
+        return nil
+    end
+    local ok, _, texture = pcall(paperDoll.GetInventorySlotInfo, BAG_SLOT_KEYS[bagID])
+    return ok and texture or nil
+end
+
+-- Hovering a bag: its tooltip and its size, so a small bag is easy to spot.
+local function bagOnEnter(button)
+    local tooltip = _G.GameTooltip
+    if not tooltip then
+        return
+    end
+    tooltip:SetOwner(button, "ANCHOR_RIGHT")
+    if button.link then
+        tooltip:SetHyperlink(button.link)
+    elseif button.bagID == 0 then
+        tooltip:AddLine("Backpack")
+    else
+        tooltip:AddLine("Empty bag slot")
+    end
+    if button.slots then
+        tooltip:AddLine(button.slots .. " slots", 1, 1, 1)
+    end
+    tooltip:Show()
+end
+
+-- Each bag slot of the selected character: the bag's icon with its size
+-- in the corner, the backpack's icon, or the empty slot art.
+local function refreshBagBar(record)
+    local entries = UI.BagBarEntries(record)
+    for index = 1, #entries do
+        local entry = entries[index]
+        local button = bagBarButtons[index]
+        local bag = entry.bag
+        local icon
+        if bag and bag.itemID then
+            local _, _, _, _, itemIcon = C_Item.GetItemInfoInstant(bag.itemID)
+            icon = itemIcon
+        elseif bag and entry.bagID == 0 then
+            icon = BACKPACK_ICON
+        else
+            icon = emptyBagTexture(entry.bagID)
+        end
+        -- The icon region SetItemButtonTexture writes to, set directly so
+        -- the bar stays apart from the grid's item drawing.
+        local iconRegion = button.icon
+        if iconRegion then
+            iconRegion:SetShown(icon ~= nil)
+            iconRegion:SetTexture(icon)
+            iconRegion:SetTexCoord(0, 1, 0, 1)
+        end
+        SetItemButtonCount(button, bag and bag.slots or 0)
+        local quality
+        if bag and (bag.link or bag.itemID) then
+            local _, _, itemQuality = C_Item.GetItemInfo(bag.link or bag.itemID)
+            quality = itemQuality
+        end
+        optionalCall(SetItemButtonQuality, button, quality, bag and bag.link)
+        button.bagID = entry.bagID
+        button.link = bag and bag.link or nil
+        button.slots = bag and bag.slots or nil
+    end
+end
+
 local function refreshFooter()
     local record = selectedEntry and selectedEntry.record or nil
     usageText:SetText(UI.FooterUsage(record))
+    refreshBagBar(record)
     MoneyFrame_Update(moneyFrame, (record and record.money) or 0)
     MoneyFrame_Update(accountMoneyFrame, Data.TotalMoney(ns.db))
     local isCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
@@ -1195,7 +1291,9 @@ local function buildFrame()
     scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -56)
     -- The template hangs its scrollbar off the frame's right edge; 30px
     -- keeps it inside the Inset now that the grid runs the full width.
-    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -30, 42) -- bottom above the footer row: the scrollbar's down-arrow hangs below the frame edge
+    -- The grid ends above the bag bar; the scrollbar's down-arrow hangs below
+    -- the scroll frame, so the bar sits clear of it.
+    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -30, GRID_BOTTOM)
     -- The grid's columns come from this frame's width, so a resize (the
     -- first layout pass included) redraws them.
     scroll:SetScript("OnSizeChanged", function()
@@ -1235,6 +1333,18 @@ local function buildFrame()
     accountMoneyFrame = CreateFrame("Frame", FRAME_NAME .. "AccountMoney", frame, "SmallMoneyFrameTemplate")
     accountMoneyFrame:ClearAllPoints()
     accountMoneyFrame:SetPoint("BOTTOMLEFT", accountLabel, "BOTTOMRIGHT", 0, -2)
+
+    -- The bag bar, right-aligned along the bottom like the game's bag buttons.
+    bagBarButtons = {}
+    for index = #BAG_BAR_IDS, 1, -1 do
+        local button = CreateFrame("ItemButton", nil, inset)
+        button:SetSize(BAG_BAR_SIZE, BAG_BAR_SIZE)
+        local offset = (#BAG_BAR_IDS - index) * (BAG_BAR_SIZE + BAG_BAR_GAP)
+        button:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8 - offset, BAG_BAR_BOTTOM)
+        button:SetScript("OnEnter", bagOnEnter)
+        button:SetScript("OnLeave", itemOnLeave)
+        bagBarButtons[index] = button
+    end
 
     -- Slots used out of the total, between the money and the last seen line.
     usageText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
