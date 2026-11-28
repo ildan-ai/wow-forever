@@ -38,8 +38,11 @@ local HEADER_SEPARATOR = "  ·  "
 local VIEWS = { "Bags", "Bank", "Mail", "all" }
 local VIEW_LABELS = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
 local VIEW_LISTS = { Bags = "bagItems", Bank = "bankItems", Mail = "mailItems" }
+-- Bag sub-group display labels.
+local BAGS_LABELS = { bags = "Bags", reagent = "Reagent bag", keyring = "Keyring" }
 -- Sections stacked inside the All view, in display order.
 local ALL_SECTIONS = { "Bags", "Bank", "Mail" }
+local BAGS_GROUPS = { "bags", "reagent", "keyring" }
 local EMPTY_FALLBACK = "Empty"
 
 local BANK_MESSAGE = "Visit the bank on this character to record it."
@@ -84,6 +87,20 @@ function UI.EmptyMessage(view, record)
         return MAIL_MESSAGE
     end
     return nil
+end
+
+-- Number of empty slots for a bag group: total slots minus occupied slots.
+-- Occupied is the number of raw entries in that group, never below 0.
+function UI.EmptySlotCount(slots, occupied)
+    if type(slots) ~= "number" or slots <= 0 then
+        return 0
+    end
+    local occupied = type(occupied) == "number" and occupied or 0
+    local empty = slots - occupied
+    if empty < 0 then
+        empty = 0
+    end
+    return empty
 end
 
 -- Vertical layout for the All view's stacked sections. counts lists the item
@@ -270,25 +287,28 @@ local function clearSearch()
 end
 
 -- One grid entry per item ID; the first link seen supplies the tooltip.
-local function collectViewItems(record, view)
+-- When group is a string, only entries with that group tag are included.
+local function collectViewItems(record, view, group)
     local entries = record and record[VIEW_LISTS[view]] or nil
     local byID = {}
     local items = {}
     if type(entries) == "table" then
         for index = 1, #entries do
             local entry = entries[index]
-            local itemID = entry and entry.itemID
-            local count = entry and entry.count or 0
-            if type(itemID) == "number" and count > 0 then
-                local item = byID[itemID]
-                if not item then
-                    item = { itemID = itemID, count = 0, link = nil }
-                    byID[itemID] = item
-                    items[#items + 1] = item
-                end
-                item.count = item.count + count
-                if not item.link and entry.link then
-                    item.link = entry.link
+            if group == nil or entry.group == group then
+                local itemID = entry and entry.itemID
+                local count = entry and entry.count or 0
+                if type(itemID) == "number" and count > 0 then
+                    local item = byID[itemID]
+                    if not item then
+                        item = { itemID = itemID, count = 0, link = nil }
+                        byID[itemID] = item
+                        items[#items + 1] = item
+                    end
+                    item.count = item.count + count
+                    if not item.link and entry.link then
+                        item.link = entry.link
+                    end
                 end
             end
         end
@@ -354,9 +374,9 @@ local function clearSections()
 end
 
 -- Draw entries into the shared pool starting at pool index startIndex; pool
--- indexes keep growing across the All view's sections. offsetY shifts the
--- whole grid downwards inside the scroll child and is negative, like
--- GridPosition. Returns the next free pool index.
+-- indexes keep growing across sections. offsetY shifts the whole grid
+-- downwards inside the scroll child and is negative, like GridPosition.
+-- Returns the next free pool index.
 local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
     for localIndex = 1, #entries do
         local button = acquireItemButton(startIndex + localIndex)
@@ -382,6 +402,27 @@ local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
     return startIndex + #entries
 end
 
+-- Draw empty slot buttons: no icon, no count, no quality, no item fields.
+-- count is the number of empty buttons to draw. itemCount is the number of
+-- regular items already drawn in this section, so empty buttons start after
+-- them in the grid. Returns the next free pool index.
+local function drawEmptyButtons(count, startIndex, offsetY, columns, stride, itemCount)
+    itemCount = itemCount or 0
+    for localIndex = 1, count do
+        local button = acquireItemButton(startIndex + localIndex)
+        SetItemButtonTexture(button, nil)
+        SetItemButtonCount(button, 0)
+        button.itemID = nil
+        button.link = nil
+        button.tooltipLine = nil
+        local x, y = UI.GridPosition(itemCount + localIndex, columns, BUTTON_SIZE, stride)
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", grid, "TOPLEFT", x, y + (offsetY or 0))
+        button:Show()
+    end
+    return startIndex + count
+end
+
 -- Flat grid for one view or for search results.
 local function gridColumns()
     return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), BUTTON_SIZE)
@@ -395,9 +436,101 @@ local function showItemButtons(entries)
     grid:SetSize(columns * stride, rows * BUTTON_SIZE)
 end
 
+-- The Bags view: titled sections for each bag group that has slots.
+-- When bagSlots is missing (old saved data), falls back to one untitled
+-- flat grid of all items.
+local function showBagsSections(record)
+    local bagSlots = type(record) == "table" and record.bagSlots or nil
+    if not bagSlots or next(bagSlots) == nil then
+        showItemButtons(collectViewItems(record, "Bags"))
+        return
+    end
+    local groups = {}
+    local counts = {}
+    local items = {}
+    local emptyCounts = {}
+    local showEmpty = type(ns.db) == "table" and ns.db.settings and ns.db.settings.showEmpty
+    for _, name in ipairs(BAGS_GROUPS) do
+        local slots = bagSlots[name]
+        if type(slots) == "number" and slots > 0 then
+            local groupItems = collectViewItems(record, "Bags", name)
+            groups[#groups + 1] = name
+            items[#items + 1] = groupItems
+            if showEmpty then
+                local occupied = 0
+                local bagItems = record.bagItems or {}
+                for i = 1, #bagItems do
+                    if bagItems[i].group == name then
+                        occupied = occupied + 1
+                    end
+                end
+                local empty = UI.EmptySlotCount(slots, occupied)
+                emptyCounts[#emptyCounts + 1] = empty
+                -- Include empty buttons in the section's item count so the
+                -- grid layout has room for them.
+                counts[#counts + 1] = #groupItems + empty
+            else
+                emptyCounts[#emptyCounts + 1] = 0
+                counts[#counts + 1] = #groupItems
+            end
+        end
+    end
+    local columns, stride = gridColumns()
+    local layout, totalHeight = UI.SectionLayout(counts, columns, BUTTON_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    local nextIndex = 0
+    for index, name in ipairs(groups) do
+        local place = layout[index]
+        local title = sectionTitles[index]
+        title:SetText(BAGS_LABELS[name] or name)
+        title:ClearAllPoints()
+        title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
+        local line = sectionEmptyLines[index]
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.gridY)
+        if counts[index] > 0 then
+            line:SetText("")
+            nextIndex = drawItemButtons(items[index], nextIndex, place.gridY, columns, stride)
+        else
+            line:SetText(EMPTY_FALLBACK)
+        end
+        -- Append empty slot buttons to this section, after the items.
+        if emptyCounts[index] > 0 then
+            nextIndex = drawEmptyButtons(emptyCounts[index], nextIndex, place.gridY, columns, stride, #items[index])
+        end
+    end
+    hideItemButtonsFrom(nextIndex + 1)
+    grid:SetSize(columns * stride, totalHeight)
+end
+
+-- The Bank view: one flat grid, as before. With showEmpty, the empty slots
+-- of every bank tab follow the items. Bank tabs can number up to nine, more
+-- than the section title pool holds, so tabs get no titled sections.
+local function showBankSections(record)
+    local items = collectViewItems(record, "Bank")
+    local empty = 0
+    local showEmpty = type(ns.db) == "table" and ns.db.settings and ns.db.settings.showEmpty
+    local bankTabs = type(record) == "table" and record.bankTabs or nil
+    if showEmpty and type(bankTabs) == "table" then
+        for _, tab in pairs(bankTabs) do
+            local occupied = type(tab.items) == "table" and #tab.items or 0
+            empty = empty + UI.EmptySlotCount(tab.slots or 0, occupied)
+        end
+    end
+    clearSections()
+    local columns, stride = gridColumns()
+    local nextIndex = drawItemButtons(items, 0, 0, columns, stride)
+    if empty > 0 then
+        nextIndex = drawEmptyButtons(empty, nextIndex, 0, columns, stride, #items)
+    end
+    hideItemButtonsFrom(nextIndex + 1)
+    local rows = math.ceil(math.max(#items + empty, 1) / columns)
+    grid:SetSize(columns * stride, rows * BUTTON_SIZE)
+end
+
 -- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
 -- scroll child, sharing one item button pool. Empty sections show their
--- placeholder line instead of a grid.
+-- placeholder line instead of a grid. The Bags section includes all
+-- bag groups (bags, reagent, keyring).
 local function showAllSections(record)
     local counts = {}
     local items = {}
@@ -655,6 +788,10 @@ local function refreshGrid()
     emptyText:SetText(UI.EmptyMessage(selectedView, record) or "")
     if selectedView == "all" then
         showAllSections(record)
+    elseif selectedView == "Bags" then
+        showBagsSections(record)
+    elseif selectedView == "Bank" then
+        showBankSections(record)
     else
         showItemButtons(collectViewItems(record, selectedView))
     end
@@ -767,7 +904,7 @@ local function buildFrame()
     scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -56)
     -- The template hangs its scrollbar off the frame's right edge; 30px
     -- keeps it inside the Inset now that the grid runs the full width.
-    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -30, 30)
+    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -30, 42) -- bottom above the footer row: the scrollbar's down-arrow hangs below the frame edge
     -- The grid's columns come from this frame's width, so a resize (the
     -- first layout pass included) redraws them.
     scroll:SetScript("OnSizeChanged", function()

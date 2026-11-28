@@ -217,6 +217,9 @@ end
 
 -- Stub just the client globals the scanner reads for the current character,
 -- run fn, then put the globals back so other tests see a clean world.
+-- containerCalls counts GetContainerNumSlots invocations so tests can
+-- prove a scan read no bags.
+local containerCalls = 0
 local function withClient(fn)
     local names = { "C_Container", "C_Timer", "UnitGUID", "UnitName", "UnitClass",
         "UnitLevel", "UnitRace", "GetRealZoneText",
@@ -226,7 +229,10 @@ local function withClient(fn)
         saved[name] = _G[name]
     end
     _G.C_Container = {
-        GetContainerNumSlots = function(bagID) return bagID == 0 and 2 or 0 end,
+        GetContainerNumSlots = function(bagID)
+            containerCalls = containerCalls + 1
+            return bagID == 0 and 2 or 0
+        end,
         GetContainerItemInfo = function(bagID, slot)
             if bagID == 0 and slot == 1 then
                 return { itemID = 2320, stackCount = 5, hyperlink = "[Linen Cloth]" }
@@ -244,6 +250,7 @@ local function withClient(fn)
     _G.time = function() return 500 end
     _G.GetInventoryItemID = function() return nil end
     _G.GetInventoryItemLink = function() return nil end
+    containerCalls = 0
     local ok, err = pcall(fn)
     for _, name in ipairs(names) do
         _G[name] = saved[name]
@@ -261,6 +268,28 @@ function tests.EnteringWorldReadsBags(ns, assert_eq)
         assert_eq(found, true, "PLAYER_ENTERING_WORLD registered")
         ns.scanWiring.scripts.OnEvent(nil, "PLAYER_ENTERING_WORLD")
         assert_eq(ns.db.characters["guid-rogue"].bags[2320], 5, "bags read after a reload")
+    end)
+end
+
+-- A zone change must refresh the identity fields only: the header cannot
+-- read "Mulgore" while the character stands in the Barrens, and no bag,
+-- bank or mail read may run for it.
+function tests.ZoneChangedUpdatesIdentityOnly(ns, assert_eq)
+    withClient(function()
+        ns.db = { version = 1, characters = {} }
+        local found = false
+        for _, event in ipairs(ns.scanWiring.events) do
+            if event == "ZONE_CHANGED_NEW_AREA" then found = true end
+        end
+        assert_eq(found, true, "ZONE_CHANGED_NEW_AREA registered")
+        _G.GetRealZoneText = function() return "The Barrens" end
+        ns.scanWiring.scripts.OnEvent(nil, "ZONE_CHANGED_NEW_AREA")
+        local record = ns.db.characters["guid-rogue"]
+        assert_eq(record.zone, "The Barrens", "zone read on zone change")
+        assert_eq(record.lastSeen, 500, "last seen stamped on zone change")
+        assert_eq(record.name, "Mehl", "identity read on zone change")
+        assert_eq(record.bags[2320], nil, "no bag read on zone change")
+        assert_eq(containerCalls, 0, "GetContainerNumSlots not called")
     end)
 end
 
@@ -283,6 +312,84 @@ function tests.RefreshCurrentStoresIdentity(ns, assert_eq)
         assert_eq(record.className, "Rogue", "localized class name read on demand")
         assert_eq(record.zone, "Dalaran", "zone read on demand")
     end)
+end
+
+function tests.BagsReadStoresBagSlots(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeApi({ bags = backpack() })
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(type(record.bagSlots), "table", "bagSlots table created")
+    assert_eq(record.bagSlots.bags, 4, "bags group slot count")
+    assert_eq(record.bagSlots.reagent, 0, "reagent bag with 0 slots")
+    assert_eq(record.bagSlots.keyring, nil, "no keyring group without ShouldShowKeyring")
+end
+
+function tests.BagsReadTagsItemsWithGroup(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeApi({ bags = backpack() })
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(#record.bagItems, 2, "two items")
+    assert_eq(record.bagItems[1].group, "bags", "first item tagged with group")
+    assert_eq(record.bagItems[2].group, "bags", "second item tagged with group")
+end
+
+function tests.BagsReadIncludesKeyringWhenAvailable(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local bags = backpack()
+    -- Add a keyring slot.
+    bags[-1] = { n = 1, item(13183, 1, "[Skeleton Key]") }
+    local api = fakeApi({ bags = bags })
+    api.ShouldShowKeyring = function() return true end
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bagSlots.bags, 4, "bags slot count")
+    assert_eq(record.bagSlots.keyring, 1, "keyring slot count")
+    assert_eq(record.bags[13183], 1, "keyring item in counts")
+    assert_eq(#record.bagItems, 3, "three items total: two from backback, one key")
+    -- The key item is in the last position; find it by group tag.
+    local foundKey = false
+    for i = 1, #record.bagItems do
+        if record.bagItems[i].group == "keyring" then
+            foundKey = true
+            assert_eq(record.bagItems[i].itemID, 13183, "key item ID")
+        end
+    end
+    assert_eq(foundKey, true, "keyring item found")
+end
+
+function tests.BagsReadSkipsKeyringWhenFunctionAbsent(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local bags = backpack()
+    bags[-1] = { n = 1, item(13183, 1, "[Skeleton Key]") }
+    local api = fakeApi({ bags = bags })
+    -- No ShouldShowKeyring at all.
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bagSlots.keyring, nil, "keyring not read")
+end
+
+function tests.BagsReadIncludesReagentBag(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local bags = backpack()
+    bags[5] = { n = 2, item(3371, 20, "[Empty Vial]") }
+    local api = fakeApi({ bags = bags })
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bagSlots.bags, 4, "bags slot count")
+    assert_eq(record.bagSlots.reagent, 2, "reagent bag slot count")
+    assert_eq(record.bags[3371], 20, "reagent item in counts")
+    assert_eq(#record.bagItems, 3, "three items total")
+    -- Check that the reagent item has the right group tag.
+    local found = false
+    for i = 1, #record.bagItems do
+        if record.bagItems[i].itemID == 3371 then
+            assert_eq(record.bagItems[i].group, "reagent", "reagent item tagged with reagent")
+            found = true
+        end
+    end
+    assert_eq(found, true, "reagent item found in bagItems")
 end
 
 return tests
