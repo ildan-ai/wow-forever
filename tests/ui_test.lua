@@ -149,28 +149,6 @@ function tests.UIDrawsItemButtons(ns, assert_eq)
     assert_eq(drawn[1] ~= nil, true, "drawn onto a real button")
 end
 
--- PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, maxWidth):
--- the row limit is the maximum width, so no tab is stretched up to it.
-function tests.UIResizesTabsWithTheRowLimitAsMaximum(ns, assert_eq)
-    local calls = {}
-    local saved = { UnitGUID = _G.UnitGUID, MoneyFrame_Update = _G.MoneyFrame_Update,
-        PanelTemplates_TabResize = _G.PanelTemplates_TabResize }
-    _G.UnitGUID = function() return "guid-rogue" end
-    _G.MoneyFrame_Update = function() end
-    _G.PanelTemplates_TabResize = function(...) calls[#calls + 1] = { ... } end
-    ns.db = { version = 1, characters = { ["guid-rogue"] = {
-        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
-        bags = {}, bank = {}, mail = {}, equipped = {},
-        bagItems = {}, bankItems = {}, mailItems = {},
-    } } }
-    local ok, err = pcall(ns.UI.Refresh)
-    for name, value in pairs(saved) do _G[name] = value end
-    assert(ok, err)
-    assert_eq(#calls > 0, true, "tabs were resized")
-    assert_eq(calls[1][4], nil, "no minimum width")
-    assert_eq(calls[1][5], 738, "the row limit is the maximum width")
-end
-
 function tests.SectionLayoutStacksThreeSections(ns, assert_eq)
     -- counts { 9, 0, 3 }: two rows, one empty line, one row.
     local sections, total = ns.UI.SectionLayout({ 9, 0, 3 }, 8, 37, 18, 8)
@@ -316,35 +294,6 @@ function tests.UIDrawsAllViewEmptiesWhenShowEmpty(ns, assert_eq)
     assert_eq(blanksOff, 0, "no blanks with showEmpty off")
 end
 
--- The tab caption is always the full display name, even when every
--- character shares the first name; these read as pure functions.
-function tests.TabLabelUsesFullNameWhenAllShareFirstName(ns, assert_eq)
-    local records = {
-        { name = "Char", surname = "Oak" },
-        { name = "Char", surname = "Elm" },
-    }
-    assert_eq(ns.UI.TabLabel(records[1], records), "Char Oak", "first record shows its full name")
-    assert_eq(ns.UI.TabLabel(records[2], records), "Char Elm", "second record shows its full name")
-end
-
-function tests.TabLabelUsesFullNameWhenFirstNamesDiffer(ns, assert_eq)
-    local records = {
-        { name = "Char", surname = "Oak" },
-        { name = "Rival", surname = "Elm" },
-    }
-    assert_eq(ns.UI.TabLabel(records[1], records), "Char Oak", "mixed first names keep the full name")
-    assert_eq(ns.UI.TabLabel(records[2], records), "Rival Elm", "the odd one out keeps the full name")
-end
-
-function tests.TabLabelUsesFullNameWhenSurnameIsEmpty(ns, assert_eq)
-    local records = {
-        { name = "Char", surname = "Oak" },
-        { name = "Char", surname = "" },
-    }
-    assert_eq(ns.UI.TabLabel(records[2], records), "Char", "empty surname falls back to the name")
-    assert_eq(ns.UI.TabLabel({ name = "Solo" }, { { name = "Solo" } }), "Solo", "missing surname falls back")
-end
-
 -- The header line under the window title: pure, needs no frame.
 function tests.HeaderTextJoinsEveryStoredField(ns, assert_eq)
     local record = { level = 24, race = "Human", className = "Rogue", zone = "Stormwind City" }
@@ -366,37 +315,6 @@ function tests.HeaderTextWithNothingKnown(ns, assert_eq)
     assert_eq(ns.UI.HeaderText({ className = "Rogue" }), "Rogue", "the stored class name stands alone")
     assert_eq(ns.UI.HeaderText({}), "", "nothing stored, empty line")
     assert_eq(ns.UI.HeaderText(nil), "", "no record, empty line")
-end
-
--- Row wrapping for the character tabs: pure, needs no frame.
-function tests.TabRowsWrapsNineTabsIntoTwoRows(ns, assert_eq)
-    local widths = { 80, 80, 80, 80, 80, 80, 80, 80, 80 }
-    local rows = ns.UI.TabRows(widths, 538, 1)
-    assert_eq(#rows, 9, "one placement per tab")
-    assert_eq(rows[1].row, 1, "first tab opens row 1")
-    assert_eq(rows[1].x, 0, "first tab at the row's left edge")
-    assert_eq(rows[6].row, 1, "sixth tab still fits on row 1")
-    assert_eq(rows[6].x, 405, "sixth tab chained past the gap")
-    assert_eq(rows[7].row, 2, "seventh tab wraps to row 2")
-    assert_eq(rows[7].x, 0, "seventh tab opens row 2")
-    assert_eq(rows[8].row, 2, "eighth tab stays on row 2")
-    assert_eq(rows[8].x, 81, "eighth tab chained past the gap")
-    assert_eq(rows[9].row, 2, "ninth tab stays on row 2")
-    assert_eq(rows[9].x, 162, "ninth tab chained past the gap")
-end
-
-function tests.TabRowsSitsAnOversizedTabAlone(ns, assert_eq)
-    local rows = ns.UI.TabRows({ 600, 80 }, 538, 1)
-    assert_eq(rows[1].row, 1, "oversized tab keeps row 1")
-    assert_eq(rows[1].x, 0, "oversized tab starts its row")
-    assert_eq(rows[1].width, 538, "oversized tab clamped to the row limit")
-    assert_eq(rows[2].row, 2, "the next tab wraps below it")
-    assert_eq(rows[2].x, 0, "the next tab starts its own row")
-    assert_eq(rows[2].width, 80, "the next tab keeps its measured width")
-end
-
-function tests.TabRowsReturnsAnEmptyListForNoTabs(ns, assert_eq)
-    assert_eq(#ns.UI.TabRows({}, 538, 1), 0, "no tabs, no placements")
 end
 
 -- EmptySlotCount pure helper.
@@ -435,6 +353,130 @@ function tests.BagsViewDrawsSectionsWhenBagSlotsPresent(ns, assert_eq)
     }
     -- Just check the module exists; the UI test already exercises Refresh.
     assert_eq(type(ns.UI.EmptySlotCount), "function", "EmptySlotCount exists")
+end
+
+
+function tests.EmptyMessageSaysEmptyForARecordedEmptyBank(ns, assert_eq)
+    local seen = { bankSeen = true, mailSeen = true }
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, false), "Empty", "recorded empty bank")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, true), nil, "empty slots drawn instead")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 3, false), nil, "bank with items")
+    assert_eq(ns.UI.EmptyMessage("Bank", { bankSeen = false }, 0, false),
+        "Visit the bank on this character to record it.", "unseen bank keeps its message")
+    assert_eq(ns.UI.EmptyMessage("Mail", seen, 0, false), nil, "mail is unchanged")
+end
+
+function tests.ItemOverlayRulesPickGearJunkAndBoE(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.ShowsItemLevel(4, "INVTYPE_CHEST"), true, "armor")
+    assert_eq(UI.ShowsItemLevel(2, "INVTYPE_2HWEAPON"), true, "weapon")
+    assert_eq(UI.ShowsItemLevel(4, "INVTYPE_TABARD"), false, "tabard")
+    assert_eq(UI.ShowsItemLevel(4, "INVTYPE_BODY"), false, "shirt")
+    assert_eq(UI.ShowsItemLevel(1, "INVTYPE_BAG"), false, "bag container")
+    assert_eq(UI.ShowsItemLevel(12, ""), false, "quest item")
+    assert_eq(UI.ShowsItemLevel(nil, nil), false, "uncached item")
+    assert_eq(UI.IsJunk(0), true, "poor quality")
+    assert_eq(UI.IsJunk(1), false, "common quality")
+    assert_eq(UI.IsJunk(nil), false, "unknown quality")
+    assert_eq(UI.ShowsBoE(4, "INVTYPE_FEET", true), true, "unbound gear")
+    assert_eq(UI.ShowsBoE(4, "INVTYPE_FEET", false), false, "a bound copy among the merged")
+    assert_eq(UI.ShowsBoE(4, "INVTYPE_FEET", nil), false, "unknown bound status")
+    assert_eq(UI.ShowsBoE(7, "", true), false, "unbound trade goods are not BoE gear")
+end
+
+function tests.SidebarRowTextSplitsNameAndSurname(ns, assert_eq)
+    local name, surname = ns.UI.SidebarRowText({ name = "Mehl", surname = "Ox" })
+    assert_eq(name, "Mehl", "first name")
+    assert_eq(surname, "Ox", "surname")
+    name, surname = ns.UI.SidebarRowText({ name = "Mehlowyn", surname = "" })
+    assert_eq(name, "Mehlowyn", "first name alone")
+    assert_eq(surname, nil, "empty surname is none")
+    name, surname = ns.UI.SidebarRowText({ name = "" })
+    assert_eq(name, "Unknown", "empty name")
+    local long = string.rep("Plainstrider", 3)
+    name, surname = ns.UI.SidebarRowText({ name = "Mehlowyn", surname = long })
+    assert_eq(surname, long, "a long surname comes back whole; the client truncates it")
+end
+
+function tests.SidebarRowsStackAndScrollIntoView(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.SidebarRowOffset(1, 30), 0, "row 1 at the top")
+    assert_eq(UI.SidebarRowOffset(3, 30), -60, "row 3 two rows down")
+    assert_eq(UI.SidebarScrollFor(1, 30, 100, 60), 0, "row above the view: its top")
+    assert_eq(UI.SidebarScrollFor(2, 30, 100, 0), 0, "row in view: unchanged")
+    assert_eq(UI.SidebarScrollFor(5, 30, 100, 0), 50, "row below the view: its bottom")
+    assert_eq(UI.SidebarScrollFor(4, 30, 100, 0), 20, "row partly below the view")
+    assert_eq(UI.SidebarScrollFor(3, 30, 100, 40), 40, "row fully in a scrolled view")
+end
+
+-- A fake region that records its anchors, starting from the two anchors
+-- the ButtonFrameTemplate gives its Inset.
+local function anchoredRegion(points)
+    local region = { points = points }
+    function region:GetNumPoints() return #self.points end
+    function region:GetPoint(index) return unpack(self.points[index]) end
+    function region:ClearAllPoints() self.points = {} end
+    function region:SetPoint(...) self.points[#self.points + 1] = { ... } end
+    return region
+end
+
+function tests.ShiftLeftAnchorsMovesOnlyTheLeftSide(ns, assert_eq)
+    local frame = {}
+    local inset = anchoredRegion({
+        { "TOPLEFT", frame, "TOPLEFT", 4, -60 },
+        { "BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 26 },
+    })
+    ns.UI.ShiftLeftAnchors(inset, 170)
+    assert_eq(#inset.points, 2, "both anchors kept")
+    assert_eq(inset.points[1][1], "TOPLEFT", "top left first")
+    assert_eq(inset.points[1][4], 174, "left edge moved right")
+    assert_eq(inset.points[1][5], -60, "top unchanged")
+    assert_eq(inset.points[2][1], "BOTTOMRIGHT", "bottom right kept")
+    assert_eq(inset.points[2][4], -6, "right edge unchanged, so the width is kept")
+    assert_eq(inset.points[2][5], 26, "bottom unchanged")
+    assert_eq(inset.points[2][2], frame, "still anchored to the frame")
+end
+
+-- A fake item button whose regions record their text and visibility.
+local function overlayButton()
+    local function region()
+        local r = { shown = true, text = nil }
+        function r:SetPoint() end
+        function r:SetSize() end
+        function r:SetAllPoints() end
+        function r:SetTexture() end
+        function r:SetAtlas() end
+        function r:SetBlendMode() end
+        function r:SetTextColor(...) self.color = { ... } end
+        function r:SetText(text) self.text = text end
+        function r:SetShown(shown) self.shown = shown end
+        return r
+    end
+    local button = {}
+    function button:CreateFontString() return region() end
+    function button:CreateTexture() return region() end
+    return button
+end
+
+function tests.ApplyOverlaysDrawsAndClearsMarks(ns, assert_eq)
+    local button = overlayButton()
+    ns.UI.ApplyOverlays(button, { level = 21, color = { 0.1, 1, 0 }, junk = true, boe = true, new = true })
+    assert_eq(button.mehloLevel.text, "21", "item level printed")
+    assert_eq(button.mehloLevel.color[2], 1, "in the quality color")
+    assert_eq(button.mehloJunk.shown, true, "junk coin shown")
+    assert_eq(button.mehloBoE.text, "BoE", "BoE shown")
+    assert_eq(button.mehloNew.shown, true, "new glow shown")
+    -- The same pooled button drawn for an empty slot keeps no marks.
+    ns.UI.ApplyOverlays(button, nil)
+    assert_eq(button.mehloLevel.text, "", "item level cleared")
+    assert_eq(button.mehloJunk.shown, false, "junk coin cleared")
+    assert_eq(button.mehloBoE.text, "", "BoE cleared")
+    assert_eq(button.mehloNew.shown, false, "new glow cleared")
+    -- A plain item on a fresh button makes no overlay regions at all.
+    local plain = overlayButton()
+    ns.UI.ApplyOverlays(plain, { junk = false, boe = false })
+    assert_eq(plain.mehloLevel, nil, "no level region for a non-gear item")
+    assert_eq(plain.mehloJunk, nil, "no coin region")
 end
 
 return tests
