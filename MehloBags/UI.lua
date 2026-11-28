@@ -51,17 +51,16 @@ local REFRESH_THROTTLE = 0.2
 
 -- Offsets of a grid slot: index 1 sits at the top left, rows run downwards.
 -- Columns that fill width, and the stride between them: the leftover
--- width is shared out evenly so the grid spans the whole window. With no
--- usable width the grid keeps PER_ROW columns at the button size.
+-- width is shared out evenly so the grid spans the whole window. A width
+-- under one button (0 before the first layout pass) is not a measurement,
+-- so the grid keeps PER_ROW columns at the button size until the scroll
+-- frame's size change redraws it.
 function UI.GridColumns(width, size)
     size = size or BUTTON_SIZE
-    if type(width) ~= "number" then
+    if type(width) ~= "number" or width < size then
         return PER_ROW, size
     end
-    local columns = math.max(1, math.floor(width / size))
-    if width < size then
-        return columns, size
-    end
+    local columns = math.floor(width / size)
     return columns, width / columns
 end
 
@@ -769,6 +768,13 @@ local function buildFrame()
     -- The template hangs its scrollbar off the frame's right edge; 30px
     -- keeps it inside the Inset now that the grid runs the full width.
     scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -30, 30)
+    -- The grid's columns come from this frame's width, so a resize (the
+    -- first layout pass included) redraws them.
+    scroll:SetScript("OnSizeChanged", function()
+        if frame:IsShown() then
+            scheduleRefresh()
+        end
+    end)
     grid = CreateFrame("Frame", FRAME_NAME .. "Grid", scroll)
     scroll:SetScrollChild(grid)
 
