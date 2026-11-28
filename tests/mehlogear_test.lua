@@ -510,4 +510,118 @@ function tests.ScanRequestsUncachedItemAndFillsOnLoad(ns, assert_eq)
     end)
 end
 
+function tests.JudgeShieldWithTwoHanderIsNot(ns, assert_eq)
+    local record = savedRecord()
+    record.slots[16] = { itemID = 8000, link = "[Great Axe]", itemLevel = 20,
+        equipLoc = "INVTYPE_2HWEAPON" }
+    record.slots[17] = nil
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Shield]", itemLevel = 15, equipLoc = "INVTYPE_SHIELD" })
+    assert_eq(verdict.verdict, "not", "a shield beside a two-hander is not an upgrade")
+    assert_eq(verdict.source, "itemlevel", "item level source")
+    assert_eq(verdict.slot, 16, "the two-hander's slot is named")
+    assert_eq(verdict.delta, nil, "no delta without a level comparison")
+    assert_eq(verdict.percent, nil, "no percent either")
+end
+
+function tests.JudgeOneHanderWithTwoHanderIsNot(ns, assert_eq)
+    local record = savedRecord()
+    record.slots[16] = { itemID = 8000, link = "[Great Axe]", itemLevel = 20,
+        equipLoc = "INVTYPE_2HWEAPON" }
+    record.slots[17] = nil
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Sword]", itemLevel = 30, equipLoc = "INVTYPE_WEAPON" })
+    assert_eq(verdict.verdict, "not", "a one-hander beside a two-hander is not an upgrade")
+    assert_eq(verdict.source, "itemlevel", "item level source")
+    assert_eq(verdict.slot, 16, "the two-hander's slot is named")
+end
+
+function tests.JudgeShieldWithOneHanderStillCompares(ns, assert_eq)
+    local record = savedRecord()
+    record.slots[16] = { itemID = 8000, link = "[Sword]", itemLevel = 15,
+        equipLoc = "INVTYPE_WEAPON" }
+    record.slots[17] = nil
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Shield]", itemLevel = 15, equipLoc = "INVTYPE_SHIELD" })
+    assert_eq(verdict.verdict, "upgrade", "a shield beside a one-hander fills the empty off hand")
+    assert_eq(verdict.slot, 17, "compared against the off hand slot")
+end
+
+function tests.JudgeShieldWithoutRecordedEquipLocKeepsOldRule(ns, assert_eq)
+    local record = savedRecord()
+    -- Records saved before the equipLoc field existed have none here.
+    record.slots[16] = { itemID = 8000, link = "[Great Axe]", itemLevel = 20 }
+    record.slots[17] = nil
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Shield]", itemLevel = 15, equipLoc = "INVTYPE_SHIELD" })
+    assert_eq(verdict.verdict, "upgrade", "without a recorded equip loc the old rule stands")
+    assert_eq(verdict.slot, 17, "compared against the off hand slot")
+end
+
+function tests.JudgeToolGetsNoVerdict(ns, assert_eq)
+    -- 2 is Enum.ItemClass.Weapon, 14 Miscellaneous (mining picks), 20
+    -- Fishing pole. The pawn arrow that would say true is ignored too.
+    local api = judgeApi({
+        pawn = function() return true end,
+        itemData = function() return {} end,
+        isUpgrade = function() return { { PercentUpgrade = 0.5 } } end,
+    })
+    local pick = { link = "[Mining Pick]", itemLevel = 30,
+        equipLoc = "INVTYPE_WEAPONMAINHAND", classID = 2, subclassID = 14 }
+    local verdict = Gear.Judge(api, savedRecord(), pick)
+    assert_eq(verdict, nil, "a mining pick gets no verdict")
+    local pole = { link = "[Fishing Pole]", itemLevel = 30,
+        equipLoc = "INVTYPE_WEAPONMAINHAND", classID = 2, subclassID = 20 }
+    verdict = Gear.Judge(api, savedRecord(), pole)
+    assert_eq(verdict, nil, "a fishing pole gets no verdict")
+    -- Not a tool: the same class without a tool subclass answers as usual.
+    verdict = Gear.Judge(api, savedRecord(),
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD",
+          classID = 2, subclassID = 1 })
+    assert_eq(verdict.verdict, "upgrade", "a weapon that is no tool is still judged")
+end
+
+function tests.ScanRecordsEquipLoc(ns, assert_eq)
+    local equipped = {
+        [1] = { itemID = 7000, link = "[Old Helm]", level = 10 },
+        [11] = { itemID = 7300, link = "[Old Ring]", level = 20 },
+    }
+    local api = fakeGlobals(equipped)
+    -- GetItemInfoInstant's fourth return is the equip location.
+    api.C_Item.GetItemInfoInstant = function(linkOrID)
+        if linkOrID == 7000 or linkOrID == "[Old Helm]" then
+            return 7000, "Armor", "Miscellaneous", "INVTYPE_HEAD"
+        end
+        if linkOrID == 7300 or linkOrID == "[Old Ring]" then
+            return 7300, "Armor", "Cloth", "INVTYPE_FINGER"
+        end
+        return nil
+    end
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, api, { identity = true, slots = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.slots[1].itemID, 7000, "helm recorded")
+    assert_eq(record.slots[1].equipLoc, "INVTYPE_HEAD", "the helm's equip location recorded")
+    assert_eq(record.slots[11].equipLoc, "INVTYPE_FINGER", "the ring's equip location recorded")
+end
+
+function tests.EnsureDBKeepsStringEquipLoc(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                slots = {
+                    [16] = { itemID = 8000, itemLevel = 20, equipLoc = "INVTYPE_SHIELD" },
+                    [17] = { itemID = 8001, itemLevel = 5, equipLoc = 5 },
+                },
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+    local record = fixed.characters["guid-rogue"]
+    assert_eq(record.slots[16].equipLoc, "INVTYPE_SHIELD", "a string equip loc kept")
+    assert_eq(record.slots[17].equipLoc, nil, "a non-string equip loc dropped")
+end
+
 return tests

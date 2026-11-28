@@ -114,6 +114,14 @@ end
 -- item without one. Two-hand weapons compare against the main hand
 -- and off hand together.
 local function itemLevelVerdict(record, item, slots, equipLoc)
+    -- Swapping the two-hander for one-hand gear is not an item-level comparison.
+    local mainHand = type(record.slots) == "table" and record.slots[16] or nil
+    if type(mainHand) == "table" and mainHand.equipLoc == "INVTYPE_2HWEAPON"
+        and (equipLoc == "INVTYPE_SHIELD" or equipLoc == "INVTYPE_HOLDABLE"
+            or equipLoc == "INVTYPE_WEAPONOFFHAND" or equipLoc == "INVTYPE_WEAPON"
+            or equipLoc == "INVTYPE_WEAPONMAINHAND") then
+        return { verdict = "not", source = "itemlevel", percent = nil, delta = nil, slot = 16 }
+    end
     local slot, lowest
     if equipLoc == "INVTYPE_2HWEAPON" then
         slot, lowest = twoHandSlot(record)
@@ -187,10 +195,25 @@ local function isCurrentCharacter(api, record)
     return guid == record.guid
 end
 
+-- Profession tools are not weapons to judge. The numbers are used
+-- instead of Enum lookups so the tests need no Enum stub: 2 is
+-- Enum.ItemClass.Weapon, 14 is Enum.ItemWeaponSubclass.Generic
+-- (Miscellaneous: mining picks and similar) and 20 is
+-- Enum.ItemWeaponSubclass.Fishingpole.
+local function isTool(item)
+    if item.classID ~= 2 then
+        return false
+    end
+    return item.subclassID == 14 or item.subclassID == 20
+end
+
 -- Is item better for the character in record? item holds
 -- { link, itemLevel, equipLoc }; the verdict names its source.
 function Gear.Judge(api, record, item)
     if type(item) ~= "table" then
+        return nil
+    end
+    if isTool(item) then
         return nil
     end
     record = type(record) == "table" and record or {}
