@@ -28,10 +28,24 @@ local function sanitizeItems(source)
         for index = 1, #source do
             local entry = source[index]
             if type(entry) == "table" and type(entry.itemID) == "number" then
+                -- Bound status and location: kept only when well formed, so
+                -- junk from a corrupted save cannot survive a reload. bag may
+                -- be negative (the keyring is bag -1), but both bag and slot
+                -- must be integers. isBound is set through a local: the
+                -- `x and v or nil` idiom turns a false v into nil.
+                local isBound = nil
+                if type(entry.isBound) == "boolean" then
+                    isBound = entry.isBound
+                end
                 items[#items + 1] = {
                     itemID = entry.itemID,
                     count = type(entry.count) == "number" and entry.count or 0,
                     link = type(entry.link) == "string" and entry.link or nil,
+                    isBound = isBound,
+                    bag = type(entry.bag) == "number"
+                        and entry.bag == math.floor(entry.bag) and entry.bag or nil,
+                    slot = type(entry.slot) == "number"
+                        and entry.slot == math.floor(entry.slot) and entry.slot or nil,
                     -- Bag items are tagged with their section group; keep the
                     -- tag only when it names a section the Bags view draws.
                     group = BAG_GROUPS[entry.group] and entry.group or nil,

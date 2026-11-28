@@ -35,6 +35,12 @@ function Scan.ReadContainers(api, firstBag, lastBag, group)
                     itemID = info.itemID,
                     count = type(info.stackCount) == "number" and info.stackCount or 1,
                     link = info.hyperlink,
+                    -- Bound status and where the item sits, for BoE glows
+                    -- and slot tooltips. Mail and equipped reads do not
+                    -- carry these fields.
+                    isBound = info.isBound,
+                    bag = bagID,
+                    slot = slot,
                     group = group,
                 }
             end
