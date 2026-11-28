@@ -88,42 +88,105 @@ function tests.MoneyTextSpansTheCoins(ns, assert_eq)
     assert_eq(SkillsUI.MoneyText(20003), "2g 0s 3c", "gold keeps a zero silver")
 end
 
--- Trainer rows: pure, needs no frame.
-function tests.TrainerRowTextJoinsEveryStoredPart(ns, assert_eq)
-    local service = SAVED_RECORD.trainer.services[1]
-    assert_eq(SkillsUI.TrainerRowText(service),
-        "Power Word: Fortitude Rank 1  level 12  42s", "name, rank, level and cost")
-    assert_eq(SkillsUI.TrainerRowText({ name = "Blink", level = 20, cost = 90 }),
-        "Blink  level 20  90c", "no rank line, no gap left behind")
-    assert_eq(SkillsUI.TrainerRowText({ name = "Blink" }), "Blink", "level and cost left out")
+function tests.RankTextShowsTheTopRankWhenHigher(ns, assert_eq)
+    assert_eq(SkillsUI.RankText(3, 5), "Rank 3/5", "known and top rank")
+    assert_eq(SkillsUI.RankText(5, 5), "Rank 5", "already at the top")
+    assert_eq(SkillsUI.RankText(3, nil), "Rank 3", "top rank not known")
+    assert_eq(SkillsUI.RankText(nil, 4), "", "a spell without ranks")
 end
 
--- A service without a string name draws no row; the caller skips it.
-function tests.TrainerRowTextNeedsAStringName(ns, assert_eq)
-    assert_eq(SkillsUI.TrainerRowText(nil), nil, "no service, no row")
-    assert_eq(SkillsUI.TrainerRowText({ level = 12, cost = 90 }), nil, "no name, no row")
-    assert_eq(SkillsUI.TrainerRowText({ name = 42, subText = "Rank 1" }),
-        nil, "numeric name, no row")
-    assert_eq(SkillsUI.TrainerRowText({ name = "", subText = "Rank 1" }),
-        nil, "empty name, no row")
+function tests.NextRankTextNamesLevelAndCost(ns, assert_eq)
+    assert_eq(SkillsUI.NextRankText({ rank = 4, level = 20, cost = 2000 }),
+        "Next: Rank 4 at 20, 20s", "rank, level and cost")
+    assert_eq(SkillsUI.NextRankText({ rank = 4, level = 20 }), "Next: Rank 4 at 20", "no cost")
+    assert_eq(SkillsUI.NextRankText(nil), "", "no next rank")
 end
 
--- Profession rows: pure, needs no frame.
-function tests.ProfessionRowTextReadsRankAndRecipes(ns, assert_eq)
-    local firstAid = SAVED_RECORD.professions["First Aid"]
-    assert_eq(SkillsUI.ProfessionRowText("First Aid", firstAid),
-        "First Aid  150/225  recipes 1/2", "rank and recipe counts")
-    assert_eq(SkillsUI.ProfessionRowText("Cooking", {}),
-        "Cooking  recipes 0/0", "no skill yet, the rank slot drops out")
-    assert_eq(SkillsUI.ProfessionRowText(nil, nil), "recipes 0/0", "nothing stored")
+function tests.GroupTitleCountsAndTotals(ns, assert_eq)
+    local two = { { name = "A" }, { name = "B" } }
+    assert_eq(SkillsUI.GroupTitle({ key = "now", services = two, cost = 6200 }, 20),
+        "Ready now (2)  ·  62s", "ready now with its total")
+    assert_eq(SkillsUI.GroupTitle({ key = "next", services = two, cost = 90 }, 20),
+        "At level 21 (2)  ·  90c", "next level names the level")
+    assert_eq(SkillsUI.GroupTitle({ key = "next", services = two, cost = 90 }, nil),
+        "Next level (2)  ·  90c", "without a level")
+    assert_eq(SkillsUI.GroupTitle({ key = "known", services = two, cost = 0 }, 20),
+        "Known (2)", "known has no cost")
 end
 
-function tests.SortedSpellNamesAlphabetizes(ns, assert_eq)
-    assert_eq(SkillsUI.SortedSpellNames(SAVED_RECORD)[1], "Lesser Heal", "a before S")
-    assert_eq(SkillsUI.SortedSpellNames(SAVED_RECORD)[2], "Smite", "nameless entries skipped")
-    assert_eq(#SkillsUI.SortedSpellNames(SAVED_RECORD), 2, "two named spells")
-    assert_eq(#SkillsUI.SortedSpellNames({}), 0, "no spells, empty list")
-    assert_eq(#SkillsUI.SortedSpellNames(nil), 0, "no record, empty list")
+function tests.TrainerSummaryTotalsNowAndNext(ns, assert_eq)
+    local groups = {
+        { key = "now", services = { {}, {} }, cost = 6200 },
+        { key = "next", services = { {} }, cost = 90 },
+        { key = "later", services = {}, cost = 0 },
+        { key = "known", services = {}, cost = 0 },
+    }
+    assert_eq(SkillsUI.TrainerSummary(groups, 20),
+        "2 ready now for 62s  ·  1 more at level 21 for 90c", "both parts")
+    groups[1].services = {}
+    groups[2].services = {}
+    assert_eq(SkillsUI.TrainerSummary(groups, 20), "Nothing to train right now.", "nothing")
+end
+
+function tests.SpellsSummaryCountsReadyRanks(ns, assert_eq)
+    assert_eq(SkillsUI.SpellsSummary({ {}, { nextRank = { ready = true } } }),
+        "2 spells  ·  1 with a new rank ready to train", "a ready rank")
+    assert_eq(SkillsUI.SpellsSummary({ { nextRank = { ready = false } } }), "1 spell", "none ready")
+end
+
+local function rowNames(entries)
+    local names = {}
+    for index = 1, #entries do
+        local entry = entries[index]
+        names[index] = entry.title or entry.message or entry.name
+    end
+    return table.concat(names, " | ")
+end
+
+function tests.ViewEntriesGroupTheTrainer(ns, assert_eq)
+    local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", "")
+    assert_eq(rowNames(entries),
+        "Ready now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s | Flash Heal",
+        "groups with rows, empty groups left out")
+    assert_eq(entries[2].rank, "Rank 1", "rank column")
+    assert_eq(entries[2].level, "Level 12", "level column")
+    assert_eq(entries[2].right, "42s", "cost column")
+    assert_eq(summary, "1 ready now for 42s", "summary line")
+end
+
+function tests.ViewEntriesListSpellsByLevel(ns, assert_eq)
+    local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", "")
+    assert_eq(rowNames(entries), "Lesser Heal | Smite", "named spells, no level falls back to name")
+    assert_eq(entries[1].spellID, 1, "spell id for the tooltip")
+    assert_eq(summary, "2 spells", "summary line")
+end
+
+function tests.ViewEntriesListProfessions(ns, assert_eq)
+    local entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", "")
+    assert_eq(entries[1].name, "First Aid", "profession name")
+    assert_eq(entries[1].rank, "150/225", "skill column")
+    assert_eq(entries[1].right, "Recipes 1/2", "recipe counts")
+end
+
+function tests.ViewEntriesSaySoWhenNothingMatches(ns, assert_eq)
+    local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", "zzz")
+    assert_eq(entries[1].message, "Nothing matches \"zzz\".", "no match line")
+    assert_eq(summary, "", "no summary for an empty search")
+    entries = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", "flash")
+    assert_eq(rowNames(entries), "Later (1)  ·  91s | Flash Heal", "trainer search")
+    entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", "zzz")
+    assert_eq(entries[1].message, "Nothing matches \"zzz\".", "professions search")
+end
+
+function tests.SidebarHelpersSplitNamesAndScroll(ns, assert_eq)
+    local name, surname = SkillsUI.SidebarRowText({ name = "Mehlowyn", surname = "Plainstrider" })
+    assert_eq(name, "Mehlowyn", "first name line")
+    assert_eq(surname, "Plainstrider", "surname line")
+    assert_eq(select(2, SkillsUI.SidebarRowText({ name = "Solo", surname = "" })), nil, "no surname")
+    assert_eq(SkillsUI.SidebarRowOffset(3, 30), -60, "third row offset")
+    assert_eq(SkillsUI.SidebarScrollFor(10, 30, 120, 0), 180, "scrolls down to row 10")
+    assert_eq(SkillsUI.SidebarScrollFor(1, 30, 120, 90), 0, "scrolls up to row 1")
+    assert_eq(SkillsUI.SidebarScrollFor(2, 30, 120, 0), 0, "row in view stays")
 end
 
 function tests.TrainerEmptyMessageNeedsAVisit(ns, assert_eq)
@@ -155,17 +218,6 @@ function tests.SpellsEmptyMessageNeedsASpell(ns, assert_eq)
         "Open your spellbook on this character to record it.", "a nameless entry is no name")
     assert_eq(SkillsUI.SpellsEmptyMessage(nil),
         "Open your spellbook on this character to record it.", "no record at all")
-end
-
--- Messages for a visited trainer's empty sections: the title picks the
--- line, a row replaces it.
-function tests.TrainerSectionMessageAnswersPerSection(ns, assert_eq)
-    assert_eq(SkillsUI.TrainerSectionMessage("Can learn now", 0),
-        "Nothing to learn right now.", "empty learnable section")
-    assert_eq(SkillsUI.TrainerSectionMessage("Coming up", 0),
-        "Nothing more from this trainer yet.", "empty upcoming section")
-    assert_eq(SkillsUI.TrainerSectionMessage("Can learn now", 1), nil, "a row explains it")
-    assert_eq(SkillsUI.TrainerSectionMessage("Coming up", 2), nil, "rows explain it")
 end
 
 -- Profession names for the list: only string keys with table values.
@@ -219,16 +271,6 @@ function tests.DisplayNameJoinsTheSurname(ns, assert_eq)
     assert_eq(SkillsUI.DisplayName(nil), "Unknown", "no record")
 end
 
--- Row wrapping for the character tabs: pure, needs no frame.
-function tests.TabRowsWrapsPastTheRowLimit(ns, assert_eq)
-    local widths = { 80, 80, 80, 80, 80, 80, 80, 80 }
-    local rows = SkillsUI.TabRows(widths, 538, 1)
-    assert_eq(#rows, 8, "one placement per tab")
-    assert_eq(rows[6].row, 1, "sixth tab still fits on row 1")
-    assert_eq(rows[7].row, 2, "seventh tab wraps to row 2")
-    assert_eq(rows[8].x, 81, "eighth tab chained past the gap")
-end
-
 function tests.DefaultViewIsSpells(ns, assert_eq)
     assert_eq(SkillsUI.SelectedView(), "Spells", "Spells is the default view key")
 end
@@ -245,7 +287,7 @@ function tests.ToggleDefersTheFrameBuild(ns, assert_eq)
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIDrawsTrainerRows(ns, assert_eq)
+function tests.UIDrawsTrainerGroups(ns, assert_eq)
     ns2.db = savedDB()
     capturedTexts = {}
     local ok, err = pcall(SkillsUI.SelectView, "Trainer")
@@ -253,35 +295,24 @@ function tests.UIDrawsTrainerRows(ns, assert_eq)
     SkillsUI.SelectView("Spells")
     assert(ok, err)
     assert_eq(showing, "Trainer", "Trainer view is showing")
-    assert_eq(contains(capturedTexts, "Can learn now"), true, "first section title")
-    assert_eq(contains(capturedTexts, "Coming up"), true, "second section title")
-    assert_eq(contains(capturedTexts, "Power Word: Fortitude Rank 1  level 12  42s"),
-        true, "learnable row drawn")
-    assert_eq(contains(capturedTexts, "Flash Heal Rank 2  level 26  91s"),
-        true, "upcoming row drawn")
+    assert_eq(contains(capturedTexts, "Ready now (1)  ·  42s"), true, "group title drawn")
+    assert_eq(contains(capturedTexts, "Power Word: Fortitude"), true, "service name drawn")
+    assert_eq(contains(capturedTexts, "Level 26"), true, "level column drawn")
+    assert_eq(contains(capturedTexts, "1 ready now for 42s"), true, "summary drawn")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIDrawsProfessionRows(ns, assert_eq)
-    ns2.db = savedDB()
-    capturedTexts = {}
-    local ok, err = pcall(SkillsUI.SelectView, "Professions")
-    SkillsUI.SelectView("Spells")
-    assert(ok, err)
-    assert_eq(contains(capturedTexts, "First Aid  150/225  recipes 1/2"),
-        true, "profession row drawn")
-end
-
--- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIDrawsSpellNames(ns, assert_eq)
+function tests.UIDrawsSpellRows(ns, assert_eq)
     ns2.db = savedDB()
     capturedTexts = {}
     local ok, err = pcall(SkillsUI.Refresh)
     assert(ok, err)
     assert_eq(contains(capturedTexts, "Lesser Heal"), true, "spell name drawn")
     assert_eq(contains(capturedTexts, "Smite"), true, "second spell drawn")
-    assert_eq(contains(capturedTexts, "Power Word: Fortitude Rank 1  level 12  42s"),
-        false, "trainer rows stay in their own view")
+    assert_eq(contains(capturedTexts, "Power Word: Fortitude"), false,
+        "trainer rows stay in their own view")
+    assert_eq(contains(capturedTexts, "Rook"), true, "character column drawn")
+    assert_eq(contains(capturedTexts, "Ash"), true, "surname line drawn")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
@@ -291,33 +322,25 @@ function tests.UIDrawsTheEmptyMessages(ns, assert_eq)
         spells = {}, trainer = {}, professions = {},
     } } }
     capturedTexts = {}
-    local ok, err = pcall(SkillsUI.SelectView, "Trainer")
+    local ok, err = pcall(SkillsUI.Refresh)
+    assert(ok, err)
+    assert_eq(contains(capturedTexts,
+        "Open your spellbook on this character to record it."), true, "spellbook message")
+    capturedTexts = {}
+    ok, err = pcall(SkillsUI.SelectView, "Trainer")
     assert(ok, err)
     assert_eq(contains(capturedTexts,
         "Visit your class trainer on this character to record it."), true, "trainer message")
     capturedTexts = {}
-    local okProfessions, errProfessions = pcall(SkillsUI.SelectView, "Professions")
+    ok, err = pcall(SkillsUI.SelectView, "Professions")
     SkillsUI.SelectView("Spells")
-    assert(okProfessions, errProfessions)
+    assert(ok, err)
     assert_eq(contains(capturedTexts,
         "Open a profession window on this character to record it."), true, "professions message")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIDrawsTheSpellbookMessage(ns, assert_eq)
-    ns2.db = { version = 1, characters = { ["guid-priest"] = {
-        name = "Rook", class = "PRIEST", lastSeen = 0,
-        spells = {}, trainer = {}, professions = {},
-    } } }
-    capturedTexts = {}
-    local ok, err = pcall(SkillsUI.Refresh)
-    assert(ok, err)
-    assert_eq(contains(capturedTexts,
-        "Open your spellbook on this character to record it."), true, "spellbook message drawn")
-end
-
--- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIDrawsTheTrainerSectionMessages(ns, assert_eq)
+function tests.UIDrawsAVisitedTrainerWithNothingToTrain(ns, assert_eq)
     ns2.db = { version = 1, characters = { ["guid-priest"] = {
         name = "Rook", class = "PRIEST", lastSeen = 900,
         spells = {}, trainer = { seen = 900, services = {} }, professions = {},
@@ -326,17 +349,18 @@ function tests.UIDrawsTheTrainerSectionMessages(ns, assert_eq)
     local ok, err = pcall(SkillsUI.SelectView, "Trainer")
     SkillsUI.SelectView("Spells")
     assert(ok, err)
-    assert_eq(contains(capturedTexts,
-        "Nothing to learn right now."), true, "empty learnable section")
-    assert_eq(contains(capturedTexts,
-        "Nothing more from this trainer yet."), true, "empty upcoming section")
+    assert_eq(contains(capturedTexts, "Nothing to train right now."), true, "summary says so")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIDrawsOnlyWellFormedProfessions(ns, assert_eq)
+function tests.UIDrawsOnlyWellFormedEntries(ns, assert_eq)
     ns2.db = { version = 1, characters = { ["guid-priest"] = {
-        name = "Rook", class = "PRIEST", lastSeen = 0,
-        spells = {}, trainer = {},
+        name = "Rook", class = "PRIEST", lastSeen = 900,
+        spells = {},
+        trainer = { seen = 900, services = {
+            { name = 42, category = "available" },
+            { name = "Blink", category = "available", level = 20 },
+        } },
         professions = {
             [1] = { skill = 10 },
             ["First Aid"] = { skill = 150, max = 225 },
@@ -344,46 +368,17 @@ function tests.UIDrawsOnlyWellFormedProfessions(ns, assert_eq)
         },
     } } }
     capturedTexts = {}
-    local ok, err = pcall(SkillsUI.SelectView, "Professions")
-    SkillsUI.SelectView("Spells")
-    assert(ok, err)
-    assert_eq(contains(capturedTexts, "First Aid  150/225  recipes 0/0"),
-        true, "good profession drawn")
-    assert_eq(contains(capturedTexts, "not a table"), false, "malformed value gives no row")
-end
-
--- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIDrawsTrainerRowsFromWellFormedServices(ns, assert_eq)
-    ns2.db = { version = 1, characters = { ["guid-priest"] = {
-        name = "Rook", class = "PRIEST", lastSeen = 900,
-        spells = {}, professions = {},
-        trainer = { seen = 900, services = {
-            { name = 42, category = "available" },
-            { name = "Blink", category = "available", level = 20 },
-        } },
-    } } }
-    capturedTexts = {}
     local ok, err = pcall(SkillsUI.SelectView, "Trainer")
+    assert(ok, err)
+    assert_eq(contains(capturedTexts, "Blink"), true, "named service drawn")
+    assert_eq(contains(capturedTexts, "42"), false, "numeric name gives no row")
+    capturedTexts = {}
+    ok, err = pcall(SkillsUI.SelectView, "Professions")
     SkillsUI.SelectView("Spells")
     assert(ok, err)
-    assert_eq(contains(capturedTexts, "Blink  level 20"), true, "named service drawn")
-    assert_eq(contains(capturedTexts, "42  level 20"), false, "numeric name gives no row")
-end
-
--- PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, maxWidth):
--- the row limit is the maximum width, so no tab is stretched up to it.
-function tests.UIResizesTabsWithTheRowLimitAsMaximum(ns, assert_eq)
-    local calls = {}
-    local saved = { PanelTemplates_TabResize = _G.PanelTemplates_TabResize }
-    _G.PanelTemplates_TabResize = function(...) calls[#calls + 1] = { ... } end
-    ns2.db = savedDB()
-    local ok, err = pcall(SkillsUI.Refresh)
-    _G.PanelTemplates_TabResize = saved.PanelTemplates_TabResize
-    assert(ok, err)
-    assert_eq(#calls > 0, true, "tabs were resized")
-    assert_eq(calls[1][2], 16, "the label insets plus slack")
-    assert_eq(calls[1][4], nil, "no minimum width")
-    assert_eq(calls[1][5], 538, "the row limit is the maximum width")
+    assert_eq(contains(capturedTexts, "First Aid"), true, "good profession drawn")
+    assert_eq(contains(capturedTexts, "Recipes 0/0"), true, "its recipe counts")
+    assert_eq(contains(capturedTexts, "not a table"), false, "malformed value gives no row")
 end
 
 return tests

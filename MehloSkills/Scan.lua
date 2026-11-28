@@ -37,9 +37,24 @@ function Scan.ReadSpells(api)
                 if type(info) ~= "table" then
                     complete = false
                 elseif type(info.spellID) == "number" then
+                    -- The rank line can be empty while the spell's text
+                    -- loads; it is saved as missing then, and the next
+                    -- spell book change reads it again.
+                    local rank = info.subName
+                    if type(rank) ~= "string" or rank == "" then
+                        rank = nil
+                    end
+                    local level = api.GetSpellLevelLearned
+                        and api.GetSpellLevelLearned(info.spellID) or nil
+                    if type(level) ~= "number" or level < 1 then
+                        level = nil
+                    end
                     spells[#spells + 1] = {
                         spellID = info.spellID,
                         name = info.name,
+                        rank = rank,
+                        icon = info.iconID,
+                        level = level,
                     }
                 end
             end
@@ -48,38 +63,52 @@ function Scan.ReadSpells(api)
     return spells, complete
 end
 
--- The trainer's list, one entry per service with its rank, category,
--- required level and copper cost. Only meaningful while the trainer
--- window is open; the event wiring decides when that is. The second
--- return says whether the read was complete: true only when every
--- service index returned a name.
+-- The trainer's list, one entry per service with its rank line, service
+-- type, icon, required level and copper cost. GetTrainerServiceInfo
+-- returns name, service type, icon, required level, rank line and the
+-- trainer's own grouping, in that order. Only meaningful while the
+-- trainer window is open; the event wiring decides when that is. The
+-- second return says whether the read was complete: true only when
+-- every service index returned a name.
 function Scan.ReadTrainer(api)
     local services = {}
-    if not api.GetNumTrainerServices then
+    if not (api.GetNumTrainerServices and api.GetTrainerServiceInfo) then
         return services, false
     end
     local count = api.GetNumTrainerServices() or 0
     local complete = true
     for index = 1, count do
-        local name, subText, category
-        if api.GetTrainerServiceInfo then
-            name, subText, category = api.GetTrainerServiceInfo(index)
-        end
+        local name, serviceType, icon, level, subText = api.GetTrainerServiceInfo(index)
         if not name then
             complete = false
         else
+            if type(subText) ~= "string" or subText == "" then
+                subText = nil
+            end
             services[#services + 1] = {
                 name = name,
                 subText = subText,
-                category = category,
-                level = api.GetTrainerServiceLevelReq
-                    and api.GetTrainerServiceLevelReq(index) or nil,
+                category = serviceType,
+                icon = type(icon) == "number" and icon or nil,
+                level = type(level) == "number" and level or nil,
                 cost = api.GetTrainerServiceCost
                     and api.GetTrainerServiceCost(index) or nil,
             }
         end
     end
     return services, complete
+end
+
+-- The class trainer's type; profession and pet trainers have their own
+-- and must not replace the class list.
+local GENERAL_TRAINER = (_G.Enum and _G.Enum.TrainerType
+    and _G.Enum.TrainerType.General) or 0
+
+local function isClassTrainer(api)
+    if not api.GetTrainerType then
+        return true
+    end
+    return api.GetTrainerType() == GENERAL_TRAINER
 end
 
 -- The profession indexes the character has, from GetProfessions' five
@@ -233,14 +262,17 @@ function Scan.UpdateSpells(db, api)
     return record
 end
 
--- A trainer visit: the full service list stamped with the time it was
--- read. A read that is not complete, or an empty list, keeps the saved
+-- A class trainer visit: the full service list stamped with the time it
+-- was read. Profession and pet trainers are skipped. A read that is not complete, or an empty list, keeps the saved
 -- one, since the trainer's count is not useful until the window has
 -- finished filling.
 function Scan.UpdateTrainer(db, api)
     local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
     if not record then
         return nil
+    end
+    if not isClassTrainer(api) then
+        return record
     end
     local services, complete = Scan.ReadTrainer(api)
     if not complete or #services == 0 then
@@ -314,6 +346,8 @@ end
 local function buildApi()
     local spellBook = _G.C_SpellBook or {}
     local tradeSkill = _G.C_TradeSkillUI or {}
+    local spell = _G.C_Spell or {}
+    local trainer = _G.C_Trainer or {}
     return {
         UnitGUID = _G.UnitGUID,
         UnitName = _G.UnitName,
@@ -326,7 +360,8 @@ local function buildApi()
         SpellBookSpellBank = _G.Enum and _G.Enum.SpellBookSpellBank,
         GetNumTrainerServices = _G.GetNumTrainerServices,
         GetTrainerServiceInfo = _G.GetTrainerServiceInfo,
-        GetTrainerServiceLevelReq = _G.GetTrainerServiceLevelReq,
+        GetSpellLevelLearned = spell.GetSpellLevelLearned,
+        GetTrainerType = trainer.GetTrainerType,
         GetTrainerServiceCost = _G.GetTrainerServiceCost,
         GetProfessions = _G.GetProfessions,
         GetProfessionInfo = _G.GetProfessionInfo,
