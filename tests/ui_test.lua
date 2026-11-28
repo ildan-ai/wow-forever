@@ -508,7 +508,7 @@ function tests.SlotUsageCountsUsedAndTotalSlots(ns, assert_eq)
     }
     local used, total = UI.BagUsage(record)
     assert_eq(used, 3, "two stacks of one item use two slots")
-    assert_eq(total, 92, "every bag group's slots")
+    assert_eq(total, 80, "bags and reagent bag; the keyring is not bag space")
     used, total = UI.BagUsage(record, "reagent")
     assert_eq(used, 1, "reagent bag used")
     assert_eq(total, 16, "reagent bag size")
@@ -549,6 +549,26 @@ function tests.BagBarListsBagSlotsLikeTheGame(ns, assert_eq)
     assert_eq(entries[5].bag.slots, 6, "its size")
     assert_eq(entries[2].bag, nil, "an empty bag slot")
     assert_eq(#ns.UI.BagBarEntries(nil), 6, "no record still lists every bag slot")
+end
+
+
+function tests.KeyringIsNotBagSpace(ns, assert_eq)
+    local UI = ns.UI
+    local record = {
+        bagSlots = { bags = 52, reagent = 4, keyring = 32 },
+        bagItems = {
+            { itemID = 1, count = 1, group = "bags" },
+            { itemID = 2, count = 1, group = "keyring" },
+        },
+    }
+    local used, total = UI.BagUsage(record)
+    assert_eq(used, 1, "a key is not a used bag slot")
+    assert_eq(total, 56, "the keyring's 32 slots are not bag space")
+    used, total = UI.BagUsage(record, "keyring")
+    assert_eq(used, 1, "the keyring section still counts its keys")
+    assert_eq(total, 32, "and its own size")
+    assert_eq(UI.IsBagSpace("keyring"), false, "keyring")
+    assert_eq(UI.IsBagSpace("reagent"), true, "reagent bag")
 end
 
 return tests

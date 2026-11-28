@@ -79,6 +79,9 @@ local BAGS_LABELS = { bags = "Bags", reagent = "Reagent bag", keyring = "Keyring
 -- Sections stacked inside the All view, in display order.
 local ALL_SECTIONS = { "Bags", "Bank", "Mail" }
 local BAGS_GROUPS = { "bags", "reagent", "keyring" }
+-- The keyring holds only keys: its slots are not bag space, so it draws
+-- no empty slots and stays out of the used and total counts.
+local KEYRING_GROUP = "keyring"
 local EMPTY_FALLBACK = "Empty"
 
 local BANK_MESSAGE = "Visit the bank on this character to record it."
@@ -243,23 +246,35 @@ function UI.EmptySlotCount(slots, occupied)
     return empty
 end
 
--- Used and total slots in the bags: every bag group, or only group when
--- given. nil, nil when the scan never recorded the bags' sizes.
+-- Whether a bag group is bag space: every group but the keyring.
+function UI.IsBagSpace(group)
+    return group ~= KEYRING_GROUP
+end
+
+-- Used and total slots in the bags: every bag group that is bag space, or
+-- only group when given. nil, nil when the scan never recorded the bags'
+-- sizes.
 function UI.BagUsage(record, group)
     local bagSlots = type(record) == "table" and record.bagSlots or nil
     if type(bagSlots) ~= "table" or next(bagSlots) == nil then
         return nil, nil
     end
     local used, total = 0, 0
+    local function counted(name)
+        if group == nil then
+            return UI.IsBagSpace(name)
+        end
+        return name == group
+    end
     for name, slots in pairs(bagSlots) do
-        if group == nil or name == group then
+        if counted(name) then
             total = total + slots
         end
     end
     local bagItems = type(record.bagItems) == "table" and record.bagItems or {}
     for index = 1, #bagItems do
         local name = bagItems[index].group
-        if bagSlots[name] and (group == nil or name == group) then
+        if bagSlots[name] and counted(name) then
             used = used + 1
         end
     end
@@ -703,7 +718,7 @@ local function showBagsSections(record)
             local groupItems = collectViewItems(record, "Bags", name)
             groups[#groups + 1] = name
             items[#items + 1] = groupItems
-            if showEmpty then
+            if showEmpty and UI.IsBagSpace(name) then
                 local occupied = 0
                 local bagItems = record.bagItems or {}
                 for i = 1, #bagItems do
@@ -809,6 +824,9 @@ local function showAllSections(record)
             local bagItems = type(record) == "table" and record.bagItems or nil
             for name, slots in pairs(bagSlots) do
                 local occupied = 0
+                if not UI.IsBagSpace(name) then
+                    slots = 0
+                end
                 if type(bagItems) == "table" then
                     for i = 1, #bagItems do
                         if bagItems[i].group == name then
