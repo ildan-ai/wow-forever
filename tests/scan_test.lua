@@ -213,6 +213,8 @@ function tests.ReadMailAndEquipped(ns, assert_eq)
     local equipped = ns.Scan.ReadEquipped(api)
     assert_eq(#equipped, 2, "slots 1 through 19 read")
     assert_eq(equipped[2].itemID, 7001, "last equipped slot read")
+    assert_eq(mail[1].bag, nil, "mail items carry no bag or slot")
+    assert_eq(equipped[1].bag, nil, "equipped items carry no bag or slot")
 end
 
 -- Stub just the client globals the scanner reads for the current character,
@@ -357,6 +359,42 @@ function tests.BagsReadIncludesKeyringWhenAvailable(ns, assert_eq)
         end
     end
     assert_eq(foundKey, true, "keyring item found")
+end
+
+-- The scan must save where the item sits and whether it is bound, for
+-- bag, keyring and bank tab items alike. Without these the addon cannot
+-- glow BoE items or show slot locations.
+function tests.ReadContainersSavesBoundBagAndSlot(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local bags = {
+        [0] = { n = 2,
+            { itemID = 2320, stackCount = 5, hyperlink = "[Linen Cloth]", isBound = true },
+            { itemID = 2589, stackCount = 1, hyperlink = "[Wool Cloth]", isBound = false },
+        },
+        [-1] = { n = 1, { itemID = 13183, stackCount = 1, hyperlink = "[Skeleton Key]", isBound = true } },
+        [6] = { n = 1, { itemID = 4306, stackCount = 20, hyperlink = "[Silk Cloth]", isBound = false } },
+    }
+    local api = fakeApi({ bags = bags })
+    api.ShouldShowKeyring = function() return true end
+    ns.Scan.UpdateCharacter(db, api, { bags = true, bank = true })
+    local record = db.characters["guid-rogue"]
+
+    assert_eq(#record.bagItems, 3, "backpack items plus keyring item")
+    assert_eq(record.bagItems[1].isBound, true, "bound flag saved for bag item")
+    assert_eq(record.bagItems[1].bag, 0, "backpack bag ID saved")
+    assert_eq(record.bagItems[1].slot, 1, "slot number saved")
+    assert_eq(record.bagItems[2].isBound, false, "unbound flag saved")
+    assert_eq(record.bagItems[2].bag, 0, "second item bag ID saved")
+    assert_eq(record.bagItems[2].slot, 2, "second item slot number saved")
+    assert_eq(record.bagItems[3].isBound, true, "keyring bound flag saved")
+    assert_eq(record.bagItems[3].bag, -1, "keyring reads as bag -1")
+    assert_eq(record.bagItems[3].slot, 1, "keyring slot number saved")
+
+    assert_eq(record.bankTabs[6].items[1].isBound, false, "bank tab bound flag saved")
+    assert_eq(record.bankTabs[6].items[1].bag, 6, "bank tab bag ID saved")
+    assert_eq(record.bankTabs[6].items[1].slot, 1, "bank tab slot number saved")
+    assert_eq(record.bankItems[1].bag, 6, "flat bank list carries bag")
+    assert_eq(record.bankItems[1].slot, 1, "flat bank list carries slot")
 end
 
 function tests.BagsReadSkipsKeyringWhenFunctionAbsent(ns, assert_eq)

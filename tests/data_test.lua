@@ -256,6 +256,67 @@ local function testEnsureDBFilesUngroupedBagItemsUnderBags(ns, assert_eq)
         "bank tab item stays without a group")
 end
 
+-- A field added to saved data must survive the load cleanup: the addon
+-- already lost the group tag that way once. isBound, bag and slot must
+-- come out of EnsureDB intact on valid values and be nil on bad ones.
+local function testEnsureDBKeepsBoundBagAndSlot(ns, assert_eq)
+    local Data = ns.Data
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE",
+                bagItems = {
+                    { itemID = 2320, count = 10, link = "[Linen Cloth]", group = "bags",
+                        isBound = true, bag = 0, slot = 1 },
+                    { itemID = 13183, count = 1, link = "[Skeleton Key]", group = "keyring",
+                        isBound = false, bag = -1, slot = 3 },
+                    { itemID = 5759, count = 2, link = "[Feather]", group = "reagent",
+                        isBound = "yes", bag = 1.5, slot = "3" },
+                },
+                bankTabs = {
+                    [6] = { slots = 1, items = {
+                        { itemID = 4306, count = 20, link = "[Silk Cloth]",
+                            isBound = false, bag = 6, slot = 2 },
+                    } },
+                },
+            },
+        },
+    }
+
+    local fixed = Data.EnsureDB(db)
+    local items = fixed.characters["guid-rogue"].bagItems
+    assert_eq(items[1].isBound, true, "bound flag kept after EnsureDB")
+    assert_eq(items[1].bag, 0, "bag ID kept after EnsureDB")
+    assert_eq(items[1].slot, 1, "slot number kept after EnsureDB")
+    assert_eq(items[1].group, "bags", "group tag unchanged")
+    assert_eq(items[1].count, 10, "existing field unchanged")
+    assert_eq(items[1].link, "[Linen Cloth]", "link unchanged")
+    assert_eq(items[2].isBound, false, "unbound flag kept after EnsureDB")
+    assert_eq(items[2].bag, -1, "keyring bag -1 kept after EnsureDB")
+    assert_eq(items[2].slot, 3, "keyring slot kept after EnsureDB")
+    assert_eq(items[3].isBound, nil, "non boolean isBound dropped")
+    assert_eq(items[3].bag, nil, "non integer bag dropped")
+    assert_eq(items[3].slot, nil, "non numeric slot dropped")
+    assert_eq(items[3].group, "reagent", "bad values do not lose the group tag")
+
+    local bankItems = fixed.characters["guid-rogue"].bankItems
+    assert_eq(#bankItems, 1, "bank items rebuilt from tabs")
+    assert_eq(bankItems[1].isBound, false, "bank bound flag kept in rebuilt bankItems")
+    assert_eq(bankItems[1].bag, 6, "bank bag ID kept in rebuilt bankItems")
+    assert_eq(bankItems[1].slot, 2, "bank slot kept in rebuilt bankItems")
+
+    -- The login after next sanitizes the already repaired record again.
+    Data.EnsureDB(fixed)
+    items = fixed.characters["guid-rogue"].bagItems
+    assert_eq(items[1].isBound, true, "bound flag survives a second pass")
+    assert_eq(items[1].bag, 0, "bag ID survives a second pass")
+    assert_eq(items[1].slot, 1, "slot number survives a second pass")
+    assert_eq(items[2].bag, -1, "keyring bag survives a second pass")
+    assert_eq(items[3].isBound, nil, "bad isBound stays dropped on second pass")
+    bankItems = fixed.characters["guid-rogue"].bankItems
+    assert_eq(bankItems[1].bag, 6, "bank bag ID survives a second pass")
+end
+
 local function testTotalMoney(ns, assert_eq)
     local Data = ns.Data
     assert_eq(Data.TotalMoney(makeDB()), 335, "money summed across characters")
@@ -271,5 +332,6 @@ return {
     EnsureDBKeepsIdentityFields = testEnsureDBKeepsIdentityFields,
     EnsureDBKeepsBagItemGroup = testEnsureDBKeepsBagItemGroup,
     EnsureDBFilesUngroupedBagItemsUnderBags = testEnsureDBFilesUngroupedBagItemsUnderBags,
+    EnsureDBKeepsBoundBagAndSlot = testEnsureDBKeepsBoundBagAndSlot,
     TotalMoney = testTotalMoney,
 }
