@@ -508,7 +508,7 @@ function tests.SlotUsageCountsUsedAndTotalSlots(ns, assert_eq)
     }
     local used, total = UI.BagUsage(record)
     assert_eq(used, 3, "two stacks of one item use two slots")
-    assert_eq(total, 92, "every bag group's slots")
+    assert_eq(total, 80, "bags and reagent bag; the keyring is not bag space")
     used, total = UI.BagUsage(record, "reagent")
     assert_eq(used, 1, "reagent bag used")
     assert_eq(total, 16, "reagent bag size")
@@ -535,6 +535,49 @@ function tests.SlotUsageTextShowsUsedOverTotal(ns, assert_eq)
     }), "Bags 1/16  ·  Bank 0/28", "bags and bank")
     assert_eq(UI.FooterUsage({ bagSlots = { bags = 16 }, bagItems = {} }), "Bags 0/16", "bank never seen")
     assert_eq(UI.FooterUsage(nil), "", "no record")
+end
+
+
+function tests.BagBarListsBagSlotsLikeTheGame(ns, assert_eq)
+    local entries = ns.UI.BagBarEntries({ bagContainers = {
+        [0] = { slots = 16 }, [1] = { slots = 6, itemID = 4496 }, [5] = { slots = 16, itemID = 1000 },
+    } })
+    assert_eq(#entries, 6, "reagent bag, four bags, backpack")
+    assert_eq(entries[1].bagID, 5, "reagent bag on the left")
+    assert_eq(entries[6].bagID, 0, "backpack on the right")
+    assert_eq(entries[5].bagID, 1, "first bag next to the backpack")
+    assert_eq(entries[5].bag.slots, 6, "its size")
+    assert_eq(entries[2].bag, nil, "an empty bag slot")
+    assert_eq(#ns.UI.BagBarEntries(nil), 6, "no record still lists every bag slot")
+end
+
+
+function tests.KeyringIsNotBagSpace(ns, assert_eq)
+    local UI = ns.UI
+    local record = {
+        bagSlots = { bags = 52, reagent = 4, keyring = 32 },
+        bagItems = {
+            { itemID = 1, count = 1, group = "bags" },
+            { itemID = 2, count = 1, group = "keyring" },
+        },
+    }
+    local used, total = UI.BagUsage(record)
+    assert_eq(used, 1, "a key is not a used bag slot")
+    assert_eq(total, 56, "the keyring's 32 slots are not bag space")
+    used, total = UI.BagUsage(record, "keyring")
+    assert_eq(used, 1, "the keyring section still counts its keys")
+    assert_eq(total, 32, "and its own size")
+    assert_eq(UI.IsBagSpace("keyring"), false, "keyring")
+    assert_eq(UI.IsBagSpace("reagent"), true, "reagent bag")
+end
+
+
+function tests.GridPositionLeavesAGapBetweenRows(ns, assert_eq)
+    local x, y = ns.UI.GridPosition(9, 8, 37, 40, 40)
+    assert_eq(y, -40, "the second row starts one cell down, button plus gap")
+    assert_eq(x, 1.5, "the button centred in its cell")
+    local _, y2 = ns.UI.GridPosition(17, 8, 37, 40, 40)
+    assert_eq(y2, -80, "the third row two cells down")
 end
 
 return tests
