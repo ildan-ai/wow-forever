@@ -48,10 +48,10 @@ local function itemFacts(itemID, link)
             facts.equipLoc = type(equipLoc) == "string" and equipLoc or nil
         end
     end
-    -- Class and subclass (the 6th and 7th returns of GetItemInfoInstant)
-    -- tell the judge to skip profession tools; numbers only.
+    -- Class and subclass (the 6th and 7th returns of GetItemInfoInstant,
+    -- after pcall's own ok) tell the judge to skip profession tools.
     if type(item.GetItemInfoInstant) == "function" then
-        local ok, _, _, _, _, classID, subclassID = pcall(item.GetItemInfoInstant, facts.link or link or itemID)
+        local ok, _, _, _, _, _, classID, subclassID = pcall(item.GetItemInfoInstant, facts.link or link or itemID)
         if ok then
             facts.classID = type(classID) == "number" and classID or nil
             facts.subclassID = type(subclassID) == "number" and subclassID or nil

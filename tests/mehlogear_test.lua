@@ -534,6 +534,11 @@ function tests.JudgeOneHanderWithTwoHanderIsNot(ns, assert_eq)
     assert_eq(verdict.verdict, "not", "a one-hander beside a two-hander is not an upgrade")
     assert_eq(verdict.source, "itemlevel", "item level source")
     assert_eq(verdict.slot, 16, "the two-hander's slot is named")
+    for _, equipLoc in ipairs({ "INVTYPE_HOLDABLE", "INVTYPE_WEAPONOFFHAND", "INVTYPE_WEAPONMAINHAND" }) do
+        local other = Gear.Judge(judgeApi(), record,
+            { link = "[Other]", itemLevel = 30, equipLoc = equipLoc })
+        assert_eq(other.verdict, "not", equipLoc .. " beside a two-hander is not an upgrade")
+    end
 end
 
 function tests.JudgeShieldWithOneHanderStillCompares(ns, assert_eq)

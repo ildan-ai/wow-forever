@@ -315,4 +315,56 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
     assert_eq(#added, 3, "items without data or a slot add no line")
 end
 
+
+-- Real GetItemInfoInstant order: itemID, itemType, itemSubType,
+-- itemEquipLoc, icon, classID, subclassID. A mining pick (weapon class,
+-- Miscellaneous subclass) gets no line; a shield beside a recorded
+-- two-hander is not an upgrade.
+function tests.TooltipSkipsToolsAndShieldsBesideATwoHander(_, assert_eq)
+    local handler = postCalls[1].handler
+    local added = {}
+    local tooltip = {
+        AddLine = function(_, text)
+            added[#added + 1] = text
+        end,
+    }
+    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
+        GameTooltip = _G.GameTooltip,
+        PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow }
+    _G.PawnShouldItemLinkHaveUpgradeArrow = nil
+    _G.UnitGUID = function() return "guid-warrior" end
+    _G.GameTooltip = tooltip
+    ns.db = { version = 1, characters = { ["guid-warrior"] = {
+        guid = "guid-warrior", name = "Mehl", class = "WARRIOR", level = 14, lastSeen = 1,
+        slots = { [16] = { itemID = 8000, link = "[Axe]", itemLevel = 20, equipLoc = "INVTYPE_2HWEAPON" } },
+    } } }
+
+    _G.C_Item = {
+        GetItemInfo = function()
+            return "Mining Pick", "[Mining Pick]", 1, 5, nil, nil, nil, nil, "INVTYPE_WEAPONMAINHAND"
+        end,
+        GetItemInfoInstant = function()
+            return 2901, "Weapon", "Miscellaneous", "INVTYPE_WEAPONMAINHAND", 135, 2, 14
+        end,
+        GetDetailedItemLevelInfo = function() return 5 end,
+    }
+    handler(tooltip, { id = 2901 })
+    assert_eq(#added, 0, "a mining pick gets no line")
+
+    _G.C_Item = {
+        GetItemInfo = function()
+            return "Welding Shield", "[Welding Shield]", 2, 15, nil, nil, nil, nil, "INVTYPE_SHIELD"
+        end,
+        GetItemInfoInstant = function()
+            return 8001, "Armor", "Shields", "INVTYPE_SHIELD", 136, 4, 6
+        end,
+        GetDetailedItemLevelInfo = function() return 15 end,
+    }
+    handler(tooltip, { id = 8001 })
+    assert_eq(added[1], "Mehlo: not an upgrade", "a shield beside a two-hander is not an upgrade")
+
+    for name, value in pairs(saved) do _G[name] = value end
+    ns.db = nil
+end
+
 return tests
