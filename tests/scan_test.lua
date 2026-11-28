@@ -285,4 +285,82 @@ function tests.RefreshCurrentStoresIdentity(ns, assert_eq)
     end)
 end
 
+function tests.BagsReadStoresBagSlots(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeApi({ bags = backpack() })
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(type(record.bagSlots), "table", "bagSlots table created")
+    assert_eq(record.bagSlots.bags, 4, "bags group slot count")
+    assert_eq(record.bagSlots.reagent, 0, "reagent bag with 0 slots")
+    assert_eq(record.bagSlots.keyring, nil, "no keyring group without ShouldShowKeyring")
+end
+
+function tests.BagsReadTagsItemsWithGroup(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeApi({ bags = backpack() })
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(#record.bagItems, 2, "two items")
+    assert_eq(record.bagItems[1].group, "bags", "first item tagged with group")
+    assert_eq(record.bagItems[2].group, "bags", "second item tagged with group")
+end
+
+function tests.BagsReadIncludesKeyringWhenAvailable(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local bags = backpack()
+    -- Add a keyring slot.
+    bags[-1] = { n = 1, item(13183, 1, "[Skeleton Key]") }
+    local api = fakeApi({ bags = bags })
+    api.ShouldShowKeyring = function() return true end
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bagSlots.bags, 4, "bags slot count")
+    assert_eq(record.bagSlots.keyring, 1, "keyring slot count")
+    assert_eq(record.bags[13183], 1, "keyring item in counts")
+    assert_eq(#record.bagItems, 3, "three items total: two from backback, one key")
+    -- The key item is in the last position; find it by group tag.
+    local foundKey = false
+    for i = 1, #record.bagItems do
+        if record.bagItems[i].group == "keyring" then
+            foundKey = true
+            assert_eq(record.bagItems[i].itemID, 13183, "key item ID")
+        end
+    end
+    assert_eq(foundKey, true, "keyring item found")
+end
+
+function tests.BagsReadSkipsKeyringWhenFunctionAbsent(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local bags = backpack()
+    bags[-1] = { n = 1, item(13183, 1, "[Skeleton Key]") }
+    local api = fakeApi({ bags = bags })
+    -- No ShouldShowKeyring at all.
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bagSlots.keyring, nil, "keyring not read")
+end
+
+function tests.BagsReadIncludesReagentBag(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local bags = backpack()
+    bags[5] = { n = 2, item(3371, 20, "[Empty Vial]") }
+    local api = fakeApi({ bags = bags })
+    ns.Scan.UpdateCharacter(db, api, { bags = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.bagSlots.bags, 4, "bags slot count")
+    assert_eq(record.bagSlots.reagent, 2, "reagent bag slot count")
+    assert_eq(record.bags[3371], 20, "reagent item in counts")
+    assert_eq(#record.bagItems, 3, "three items total")
+    -- Check that the reagent item has the right group tag.
+    local found = false
+    for i = 1, #record.bagItems do
+        if record.bagItems[i].itemID == 3371 then
+            assert_eq(record.bagItems[i].group, "reagent", "reagent item tagged with reagent")
+            found = true
+        end
+    end
+    assert_eq(found, true, "reagent item found in bagItems")
+end
+
 return tests

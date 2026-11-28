@@ -94,6 +94,15 @@ local function sanitizeRecord(record)
     record.mail = sanitizeCounts(record.mail)
     record.equipped = sanitizeCounts(record.equipped)
     record.bagItems = sanitizeItems(record.bagItems)
+    if type(record.bagSlots) ~= "table" then
+        record.bagSlots = {}
+    else
+        for name, count in pairs(record.bagSlots) do
+            if type(name) ~= "string" or type(count) ~= "number" or count < 0 then
+                record.bagSlots[name] = nil
+            end
+        end
+    end
     record.bankTabs = sanitizeBankTabs(record.bankTabs)
     record.bankItems = sanitizeItems(record.bankItems)
     -- Once per-tab bank entries exist they are the source of truth: rebuild
@@ -144,6 +153,15 @@ function Data.EnsureDB(db)
     end
     if type(db.version) ~= "number" then
         db.version = 1
+    end
+    if type(db.settings) ~= "table" then
+        db.settings = {}
+    end
+    if db.settings.showEmpty ~= true then
+        db.settings.showEmpty = false
+    end
+    if db.settings.replaceBags ~= true then
+        db.settings.replaceBags = false
     end
     return db
 end

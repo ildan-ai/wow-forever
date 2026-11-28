@@ -12,14 +12,17 @@ local ADDON_NAME = "MehloBags"
 local bagIndex = _G.Enum and _G.Enum.BagIndex or nil
 local FIRST_BAG = (bagIndex and bagIndex.Backpack) or 0
 local LAST_BAG = (bagIndex and bagIndex.ReagentBag) or 5
+local LAST_REGULAR_BAG = (bagIndex and bagIndex.Bag_4) or 4
+local REAGENT_BAG = (bagIndex and bagIndex.ReagentBag) or 5
 local FIRST_BANK_TAB = (bagIndex and bagIndex.CharacterBankTab_1) or 6
 local LAST_BANK_TAB = (bagIndex and bagIndex.CharacterBankTab_9) or 14
 
 local DEFAULT_MAX_ATTACHMENTS = 16
 
 -- Read every non-empty slot of a bag range into a flat item list,
--- together with the total number of slots seen.
-function Scan.ReadContainers(api, firstBag, lastBag)
+-- together with the total number of slots seen. Each item is tagged
+-- with the group name passed in.
+function Scan.ReadContainers(api, firstBag, lastBag, group)
     local items = {}
     local slots = 0
     for bagID = firstBag, lastBag do
@@ -32,6 +35,7 @@ function Scan.ReadContainers(api, firstBag, lastBag)
                     itemID = info.itemID,
                     count = type(info.stackCount) == "number" and info.stackCount or 1,
                     link = info.hyperlink,
+                    group = group,
                 }
             end
         end
@@ -92,6 +96,7 @@ local function ensureRecord(db, guid)
             mail = {},
             equipped = {},
             bagItems = {},
+            bagSlots = {},
             bankItems = {},
             bankTabs = {},
             mailItems = {},
@@ -131,10 +136,30 @@ function Scan.UpdateCharacter(db, api, parts)
         record.money = api.GetMoney() or 0
     end
     if parts.bags then
-        local items, slots = Scan.ReadContainers(api, FIRST_BAG, LAST_BAG)
-        if slots > 0 then
-            record.bags = Data.Summarize(items)
-            record.bagItems = items
+        local allItems = {}
+        local bagSlots = {}
+        local function readGroup(name, first, last)
+            local items, slots = Scan.ReadContainers(api, first, last, name)
+            bagSlots[name] = slots
+            for index = 1, #items do
+                allItems[#allItems + 1] = items[index]
+            end
+        end
+        readGroup("bags", FIRST_BAG, LAST_REGULAR_BAG)
+        readGroup("reagent", REAGENT_BAG, REAGENT_BAG)
+        local showKeyring = type(api.ShouldShowKeyring) == "function" and api.ShouldShowKeyring()
+        if showKeyring then
+            local keyringID = (bagIndex and bagIndex.Keyring) or -1
+            readGroup("keyring", keyringID, keyringID)
+        end
+        local total = 0
+        for _, s in pairs(bagSlots) do
+            total = total + s
+        end
+        if total > 0 then
+            record.bags = Data.Summarize(allItems)
+            record.bagItems = allItems
+            record.bagSlots = bagSlots
         end
     end
     if parts.bank then
@@ -207,6 +232,7 @@ local bankOpen = false
 -- and so tests can run before any of these exist.
 local function buildApi()
     local container = _G.C_Container or {}
+    local actionBar = _G.C_ActionBar or {}
     return {
         GetContainerNumSlots = container.GetContainerNumSlots,
         GetContainerItemInfo = container.GetContainerItemInfo,
@@ -223,6 +249,7 @@ local function buildApi()
         GetRealZoneText = _G.GetRealZoneText,
         GetMoney = _G.GetMoney,
         time = _G.time,
+        ShouldShowKeyring = actionBar.ShouldShowKeyring,
         maxAttachments = _G.ATTACHMENTS_MAX_RECEIVE,
         INVSLOT_FIRST_EQUIPPED = _G.INVSLOT_FIRST_EQUIPPED,
         INVSLOT_LAST_EQUIPPED = _G.INVSLOT_LAST_EQUIPPED,

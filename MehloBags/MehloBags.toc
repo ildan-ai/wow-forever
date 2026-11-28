@@ -11,3 +11,4 @@ Data.lua
 Scan.lua
 Tooltip.lua
 UI.lua
+Settings.lua
