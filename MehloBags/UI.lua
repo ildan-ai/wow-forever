@@ -530,13 +530,50 @@ end
 -- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
 -- scroll child, sharing one item button pool. Empty sections show their
 -- placeholder line instead of a grid. The Bags section includes all
--- bag groups (bags, reagent, keyring).
+-- bag groups (bags, reagent, keyring). With showEmpty, the Bags section
+-- appends the empty slots of every bag group and the Bank section the
+-- empty slots of every bank tab; Mail has no empty slots.
 local function showAllSections(record)
     local counts = {}
     local items = {}
+    local emptyCounts = {}
     for index, view in ipairs(ALL_SECTIONS) do
         items[index] = collectViewItems(record, view)
         counts[index] = #items[index]
+        emptyCounts[index] = 0
+    end
+    local showEmpty = type(ns.db) == "table" and ns.db.settings and ns.db.settings.showEmpty
+    if showEmpty then
+        -- Bags: the empty slots of every bag group; occupied is the number
+        -- of raw bagItems entries tagged with that group.
+        local bagSlots = type(record) == "table" and record.bagSlots or nil
+        if type(bagSlots) == "table" then
+            local bagItems = type(record) == "table" and record.bagItems or nil
+            for name, slots in pairs(bagSlots) do
+                local occupied = 0
+                if type(bagItems) == "table" then
+                    for i = 1, #bagItems do
+                        if bagItems[i].group == name then
+                            occupied = occupied + 1
+                        end
+                    end
+                end
+                emptyCounts[1] = emptyCounts[1] + UI.EmptySlotCount(slots, occupied)
+            end
+        end
+        -- Bank: the empty slots of every bank tab.
+        local bankTabs = type(record) == "table" and record.bankTabs or nil
+        if type(bankTabs) == "table" then
+            for _, tab in pairs(bankTabs) do
+                local occupied = type(tab.items) == "table" and #tab.items or 0
+                emptyCounts[2] = emptyCounts[2] + UI.EmptySlotCount(tab.slots or 0, occupied)
+            end
+        end
+    end
+    for index = 1, #emptyCounts do
+        -- Include empty buttons in the section's item count so the grid
+        -- layout has room for them.
+        counts[index] = counts[index] + emptyCounts[index]
     end
     local columns, stride = gridColumns()
     local layout, totalHeight = UI.SectionLayout(counts, columns, BUTTON_SIZE, TITLE_HEIGHT, SECTION_GAP)
@@ -553,6 +590,11 @@ local function showAllSections(record)
         if counts[index] > 0 then
             line:SetText("")
             nextIndex = drawItemButtons(items[index], nextIndex, place.gridY, columns, stride)
+            -- Append this section's empty slot buttons, after the items.
+            if emptyCounts[index] > 0 then
+                nextIndex = drawEmptyButtons(emptyCounts[index], nextIndex, place.gridY,
+                    columns, stride, #items[index])
+            end
         else
             line:SetText(UI.EmptyMessage(view, record) or EMPTY_FALLBACK)
         end
