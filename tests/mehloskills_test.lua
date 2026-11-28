@@ -294,6 +294,7 @@ function tests.LoadRepairsTheOldTrainerOrderAndJunk(_, assert_eq)
             { name = "Rockbiter Weapon", subText = "available", level = 16, cost = 1100 },
             { name = "Stoneskin Totem", subText = "Rank 2", category = "Earth", icon = "bad" },
             { name = "Purge", category = "available", level = -3, cost = 0 / 0, icon = 0 },
+            { name = "Earthbind Totem", category = "available", level = math.huge, cost = math.huge },
         } },
     } } })
     local record = db.characters["guid-shaman"]
@@ -308,6 +309,8 @@ function tests.LoadRepairsTheOldTrainerOrderAndJunk(_, assert_eq)
     assert_eq(odd.level, nil, "a negative level is dropped")
     assert_eq(odd.cost, nil, "a NaN cost is dropped")
     assert_eq(odd.icon, nil, "icon 0 is dropped")
+    assert_eq(record.trainer.services[4].level, nil, "an infinite level is dropped")
+    assert_eq(record.trainer.services[4].cost, nil, "an infinite cost is dropped")
     local spell = record.spells[1]
     assert_eq(spell.rank, nil, "a non-string rank is dropped")
     assert_eq(spell.icon, nil, "a non-numeric icon is dropped")

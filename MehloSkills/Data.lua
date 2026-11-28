@@ -3,9 +3,10 @@ local _, ns = ...
 local Skills = {}
 ns.Skills = Skills
 
--- A number that is not NaN and at least min; anything else is dropped.
+-- A finite number of at least min; NaN, infinity and anything else are
+-- dropped.
 local function numberAtLeast(value, min)
-    if type(value) == "number" and value == value and value >= min then
+    if type(value) == "number" and value >= min and value < math.huge then
         return value
     end
     return nil
