@@ -479,4 +479,13 @@ function tests.ApplyOverlaysDrawsAndClearsMarks(ns, assert_eq)
     assert_eq(plain.mehloJunk, nil, "no coin region")
 end
 
+
+function tests.NewItemGlowIsCheckedOnlyInTheCurrentCharactersBags(ns, assert_eq)
+    local bagItem = { inBags = true, bag = 0, slot = 3 }
+    assert_eq(ns.UI.ChecksNewItem(true, bagItem), true, "current character's bag item")
+    assert_eq(ns.UI.ChecksNewItem(false, bagItem), false, "another character's bag item")
+    assert_eq(ns.UI.ChecksNewItem(true, { inBags = false, bag = 6, slot = 1 }), false, "bank item")
+    assert_eq(ns.UI.ChecksNewItem(true, { inBags = true }), false, "no saved bag and slot")
+end
+
 return tests

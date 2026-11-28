@@ -144,6 +144,14 @@ function UI.ShowsBoE(classID, equipLoc, unbound)
     return unbound == true and UI.ShowsItemLevel(classID, equipLoc)
 end
 
+-- The client tracks new items only in the logged-in character's own bags:
+-- bank and mail entries, and every other character's, are never checked.
+-- Bag entries are the ones carrying a bag group.
+function UI.ChecksNewItem(isCurrent, entry)
+    return isCurrent == true and entry.inBags == true
+        and type(entry.bag) == "number" and type(entry.slot) == "number"
+end
+
 -- A character row shows the first name and, under it, the surname; the
 -- same parts Data.DisplayName joins.
 function UI.SidebarRowText(record)
@@ -370,7 +378,8 @@ local function collectViewItems(record, view, group)
                     local item = byID[itemID]
                     if not item then
                         item = { itemID = itemID, count = 0, link = nil,
-                            bag = entry.bag, slot = entry.slot, unbound = true }
+                            bag = entry.bag, slot = entry.slot, unbound = true,
+                            inBags = entry.group ~= nil }
                         byID[itemID] = item
                         items[#items + 1] = item
                     end
@@ -481,7 +490,7 @@ local function overlayInfo(entry, quality)
         end
     end
     info.boe = UI.ShowsBoE(classID, equipLoc, entry.unbound)
-    if drawingCurrent and entry.bag and entry.slot
+    if UI.ChecksNewItem(drawingCurrent, entry)
         and C_NewItems and C_NewItems.IsNewItem then
         info.new = C_NewItems.IsNewItem(entry.bag, entry.slot) == true
     end
