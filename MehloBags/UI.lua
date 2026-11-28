@@ -8,10 +8,11 @@ ns.UI = UI
 local ADDON_NAME = "MehloBags"
 local FRAME_NAME = "MehloBagsFrame"
 
-local FRAME_WIDTH = 560
+local FRAME_WIDTH = 760
 -- 20px taller than the plain template: the character header line under
 -- the window title takes the Inset's top row.
 local FRAME_HEIGHT = 540
+-- Columns when the scroll frame cannot be measured yet (tests, first build).
 local PER_ROW = 8
 local BUTTON_SIZE = 37
 local TITLE_HEIGHT = 18
@@ -49,12 +50,30 @@ local REFRESH_THROTTLE = 0.2
 -- Pure helpers, shared with the tests.
 
 -- Offsets of a grid slot: index 1 sits at the top left, rows run downwards.
-function UI.GridPosition(index, perRow, size)
+-- Columns that fill width, and the stride between them: the leftover
+-- width is shared out evenly so the grid spans the whole window. With no
+-- usable width the grid keeps PER_ROW columns at the button size.
+function UI.GridColumns(width, size)
+    size = size or BUTTON_SIZE
+    if type(width) ~= "number" then
+        return PER_ROW, size
+    end
+    local columns = math.max(1, math.floor(width / size))
+    if width < size then
+        return columns, size
+    end
+    return columns, width / columns
+end
+
+-- Button offset inside the grid: columns sit one stride apart, each button
+-- centred in its cell; rows stay one button high.
+function UI.GridPosition(index, perRow, size, stride)
     perRow = perRow or PER_ROW
     size = size or BUTTON_SIZE
+    stride = stride or size
     local row = math.floor((index - 1) / perRow)
     local column = (index - 1) % perRow
-    return column * size, -row * size
+    return column * stride + (stride - size) / 2, -row * size
 end
 
 -- Message for a view whose source was never read; nil once items can show.
@@ -109,23 +128,10 @@ function UI.LastSeenText(record, isCurrent, dateFn)
     return dateFn(LAST_SEEN_FORMAT, lastSeen)
 end
 
--- Short tab caption: when every character shares the record's first name
--- and the record has a surname, the surname alone keeps the tab narrow
--- (many characters only differ by surname); otherwise the full display name.
+-- Tab caption: the full display name, so every tab reads on its own.
+-- allRecords stays in the signature for the refresh code that passes it.
 function UI.TabLabel(record, allRecords)
-    local surname = type(record) == "table" and record.surname or nil
-    if type(surname) ~= "string" or surname == "" then
-        return Data.DisplayName(record)
-    end
-    local firstName = record.name
-    local count = type(allRecords) == "table" and #allRecords or 0
-    for index = 1, count do
-        local other = allRecords[index]
-        if type(other) ~= "table" or other.name ~= firstName then
-            return Data.DisplayName(record)
-        end
-    end
-    return surname
+    return Data.DisplayName(record)
 end
 
 -- Row wrapping for the character tabs: widths lists each tab's width in
@@ -211,6 +217,7 @@ end
 -- loading this file never touches the client and tests can stub freely.
 local frame
 local grid
+local scroll
 local searchBox
 local emptyText
 local moneyFrame
@@ -351,7 +358,7 @@ end
 -- indexes keep growing across the All view's sections. offsetY shifts the
 -- whole grid downwards inside the scroll child and is negative, like
 -- GridPosition. Returns the next free pool index.
-local function drawItemButtons(entries, startIndex, offsetY)
+local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
     for localIndex = 1, #entries do
         local button = acquireItemButton(startIndex + localIndex)
         local entry = entries[localIndex]
@@ -368,7 +375,7 @@ local function drawItemButtons(entries, startIndex, offsetY)
         button.itemID = entry.itemID
         button.link = entry.link
         button.tooltipLine = entry.tooltipLine
-        local x, y = UI.GridPosition(localIndex, PER_ROW, BUTTON_SIZE)
+        local x, y = UI.GridPosition(localIndex, columns, BUTTON_SIZE, stride)
         button:ClearAllPoints()
         button:SetPoint("TOPLEFT", grid, "TOPLEFT", x, y + (offsetY or 0))
         button:Show()
@@ -377,11 +384,16 @@ local function drawItemButtons(entries, startIndex, offsetY)
 end
 
 -- Flat grid for one view or for search results.
+local function gridColumns()
+    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), BUTTON_SIZE)
+end
+
 local function showItemButtons(entries)
     clearSections()
-    hideItemButtonsFrom(drawItemButtons(entries, 0, 0) + 1)
-    local rows = math.ceil(math.max(#entries, 1) / PER_ROW)
-    grid:SetSize(PER_ROW * BUTTON_SIZE, rows * BUTTON_SIZE)
+    local columns, stride = gridColumns()
+    hideItemButtonsFrom(drawItemButtons(entries, 0, 0, columns, stride) + 1)
+    local rows = math.ceil(math.max(#entries, 1) / columns)
+    grid:SetSize(columns * stride, rows * BUTTON_SIZE)
 end
 
 -- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
@@ -394,7 +406,8 @@ local function showAllSections(record)
         items[index] = collectViewItems(record, view)
         counts[index] = #items[index]
     end
-    local layout, totalHeight = UI.SectionLayout(counts, PER_ROW, BUTTON_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    local columns, stride = gridColumns()
+    local layout, totalHeight = UI.SectionLayout(counts, columns, BUTTON_SIZE, TITLE_HEIGHT, SECTION_GAP)
     local nextIndex = 0
     for index, view in ipairs(ALL_SECTIONS) do
         local place = layout[index]
@@ -407,13 +420,13 @@ local function showAllSections(record)
         line:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.gridY)
         if counts[index] > 0 then
             line:SetText("")
-            nextIndex = drawItemButtons(items[index], nextIndex, place.gridY)
+            nextIndex = drawItemButtons(items[index], nextIndex, place.gridY, columns, stride)
         else
             line:SetText(UI.EmptyMessage(view, record) or EMPTY_FALLBACK)
         end
     end
     hideItemButtonsFrom(nextIndex + 1)
-    grid:SetSize(PER_ROW * BUTTON_SIZE, totalHeight)
+    grid:SetSize(columns * stride, totalHeight)
 end
 
 local function ensureTabs(count)
@@ -751,9 +764,11 @@ local function buildFrame()
         UI.Refresh()
     end)
 
-    local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
+    scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -56)
-    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 30)
+    -- The template hangs its scrollbar off the frame's right edge; 30px
+    -- keeps it inside the Inset now that the grid runs the full width.
+    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -30, 30)
     grid = CreateFrame("Frame", FRAME_NAME .. "Grid", scroll)
     scroll:SetScrollChild(grid)
 

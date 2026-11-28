@@ -43,6 +43,32 @@ function tests.GridPositionLaysOutRowsOfEight(ns, assert_eq)
     assert_eq(y, -37, "ninth button wraps to row 2")
 end
 
+function tests.GridColumnsFillTheWidth(ns, assert_eq)
+    local columns, stride = ns.UI.GridColumns(700, 37)
+    assert_eq(columns, 18, "as many columns as fit")
+    assert_eq(stride, 700 / 18, "leftover width shared between columns")
+    columns, stride = ns.UI.GridColumns(37, 37)
+    assert_eq(columns, 1, "one button wide")
+    assert_eq(stride, 37, "exact fit")
+    columns, stride = ns.UI.GridColumns(20, 37)
+    assert_eq(columns, 1, "narrower than a button still draws one column")
+    assert_eq(stride, 37, "at the button size")
+    columns, stride = ns.UI.GridColumns(nil, 37)
+    assert_eq(columns, 8, "no measurement keeps eight columns")
+    assert_eq(stride, 37, "at the button size")
+end
+
+function tests.GridPositionSpreadsByStride(ns, assert_eq)
+    local x, y = ns.UI.GridPosition(1, 18, 37, 40)
+    assert_eq(x, 1.5, "first button centred in its cell")
+    assert_eq(y, 0, "first row")
+    x = ns.UI.GridPosition(2, 18, 37, 40)
+    assert_eq(x, 41.5, "second cell starts one stride on")
+    x, y = ns.UI.GridPosition(19, 18, 37, 40)
+    assert_eq(x, 1.5, "wraps to the first cell")
+    assert_eq(y, -37, "rows keep the button height")
+end
+
 function tests.EmptyMessageChoosesBySeenFlags(ns, assert_eq)
     local unseen = { bankSeen = false, mailSeen = false }
     assert_eq(ns.UI.EmptyMessage("Bank", unseen),
@@ -139,7 +165,7 @@ function tests.UIResizesTabsWithTheRowLimitAsMaximum(ns, assert_eq)
     assert(ok, err)
     assert_eq(#calls > 0, true, "tabs were resized")
     assert_eq(calls[1][4], nil, "no minimum width")
-    assert_eq(calls[1][5], 538, "the row limit is the maximum width")
+    assert_eq(calls[1][5], 738, "the row limit is the maximum width")
 end
 
 function tests.SectionLayoutStacksThreeSections(ns, assert_eq)
@@ -193,15 +219,15 @@ function tests.UIDrawsAllViewItems(ns, assert_eq)
     assert_eq(drawnInAll, 2, "one bag item and one bank item drawn")
 end
 
--- The tab caption collapses to the surname when every character shares the
--- first name; these read as pure functions and need no frame.
-function tests.TabLabelUsesSurnameWhenAllShareFirstName(ns, assert_eq)
+-- The tab caption is always the full display name, even when every
+-- character shares the first name; these read as pure functions.
+function tests.TabLabelUsesFullNameWhenAllShareFirstName(ns, assert_eq)
     local records = {
         { name = "Char", surname = "Oak" },
         { name = "Char", surname = "Elm" },
     }
-    assert_eq(ns.UI.TabLabel(records[1], records), "Oak", "first record shows its surname")
-    assert_eq(ns.UI.TabLabel(records[2], records), "Elm", "second record shows its surname")
+    assert_eq(ns.UI.TabLabel(records[1], records), "Char Oak", "first record shows its full name")
+    assert_eq(ns.UI.TabLabel(records[2], records), "Char Elm", "second record shows its full name")
 end
 
 function tests.TabLabelUsesFullNameWhenFirstNamesDiffer(ns, assert_eq)
