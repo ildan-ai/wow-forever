@@ -101,7 +101,7 @@ function Settings.RegisterCategory()
     local emptyKey = "showEmpty"
     local emptySetting = _G.Settings.RegisterAddOnSetting(settingsCategory,
         "MEHLOBAGS_SHOW_EMPTY", emptyKey, db.settings,
-        VAR_TYPE_BOOLEAN, "Show empty slots", false)
+        VAR_TYPE_BOOLEAN, "Show empty slots", true)
     if emptySetting then
         _G.Settings.CreateCheckbox(settingsCategory, emptySetting, nil)
         emptySetting:SetValueChangedCallback(function()

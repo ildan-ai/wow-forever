@@ -20,6 +20,8 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
+-- Room on a row's second line for its bag count, "123/456" at most.
+local SIDEBAR_USAGE_WIDTH = 44
 local FRAME_WIDTH = 760 + SIDEBAR_WIDTH
 -- 20px taller than the plain template: the character header line under
 -- the window title takes the Inset's top row.
@@ -145,7 +147,7 @@ function UI.IsJunk(quality)
     return quality == 0
 end
 
--- "BoE" for gear that every merged entry reports unbound; unknown (nil)
+-- "BoE" for gear whose slot reports it unbound; unknown (nil)
 -- bound status never marks.
 function UI.ShowsBoE(classID, equipLoc, unbound)
     return unbound == true and UI.ShowsItemLevel(classID, equipLoc, nil)
@@ -223,6 +225,76 @@ function UI.EmptySlotCount(slots, occupied)
         empty = 0
     end
     return empty
+end
+
+-- Used and total slots in the bags: every bag group, or only group when
+-- given. nil, nil when the scan never recorded the bags' sizes.
+function UI.BagUsage(record, group)
+    local bagSlots = type(record) == "table" and record.bagSlots or nil
+    if type(bagSlots) ~= "table" or next(bagSlots) == nil then
+        return nil, nil
+    end
+    local used, total = 0, 0
+    for name, slots in pairs(bagSlots) do
+        if group == nil or name == group then
+            total = total + slots
+        end
+    end
+    local bagItems = type(record.bagItems) == "table" and record.bagItems or {}
+    for index = 1, #bagItems do
+        local name = bagItems[index].group
+        if bagSlots[name] and (group == nil or name == group) then
+            used = used + 1
+        end
+    end
+    return used, total
+end
+
+-- Used and total slots across the bank tabs; nil, nil when the bank was
+-- never recorded tab by tab.
+function UI.BankUsage(record)
+    local bankTabs = type(record) == "table" and record.bankTabs or nil
+    if type(bankTabs) ~= "table" or next(bankTabs) == nil then
+        return nil, nil
+    end
+    local used, total = 0, 0
+    for _, tab in pairs(bankTabs) do
+        total = total + (tab.slots or 0)
+        used = used + (type(tab.items) == "table" and #tab.items or 0)
+    end
+    return used, total
+end
+
+-- "52/80", or nil when the total is unknown.
+function UI.UsageText(used, total)
+    if type(used) ~= "number" or type(total) ~= "number" then
+        return nil
+    end
+    return used .. "/" .. total
+end
+
+-- The footer's slot line: "Bags 52/80  ·  Bank 27/48", each part only
+-- when its sizes are known.
+function UI.FooterUsage(record)
+    local parts = {}
+    local bags = UI.UsageText(UI.BagUsage(record))
+    if bags then
+        parts[#parts + 1] = "Bags " .. bags
+    end
+    local bank = UI.UsageText(UI.BankUsage(record))
+    if bank then
+        parts[#parts + 1] = "Bank " .. bank
+    end
+    return table.concat(parts, HEADER_SEPARATOR)
+end
+
+-- A section title with its slot count after the label when one is known.
+function UI.SectionTitle(label, used, total)
+    local usage = UI.UsageText(used, total)
+    if usage then
+        return label .. "  " .. usage
+    end
+    return label
 end
 
 -- Vertical layout for the All view's stacked sections. counts lists the item
@@ -316,6 +388,7 @@ local moneyFrame
 local accountLabel
 local accountMoneyFrame
 local lastSeenText
+local usageText
 local headerText
 local sidebarScroll
 local sidebarChild
@@ -367,34 +440,24 @@ local function clearSearch()
     end
 end
 
--- One grid entry per item ID; the first link seen supplies the tooltip and
--- the first slot seen the new-item check. unbound is true only while every
--- merged entry reports isBound false.
--- When group is a string, only entries with that group tag are included.
+-- One grid entry per occupied slot, in the order the scan read them, so
+-- the grid shows the character's real slots: two stacks of the same item
+-- are two buttons. When group is a string, only entries with that group
+-- tag are included.
 local function collectViewItems(record, view, group)
     local entries = record and record[VIEW_LISTS[view]] or nil
-    local byID = {}
     local items = {}
     if type(entries) == "table" then
         for index = 1, #entries do
             local entry = entries[index]
             if group == nil or entry.group == group then
-                local itemID = entry and entry.itemID
-                local count = entry and entry.count or 0
-                if type(itemID) == "number" and count > 0 then
-                    local item = byID[itemID]
-                    if not item then
-                        item = { itemID = itemID, count = 0, link = nil,
-                            bag = entry.bag, slot = entry.slot, unbound = true,
-                            inBags = entry.group ~= nil }
-                        byID[itemID] = item
-                        items[#items + 1] = item
-                    end
-                    item.count = item.count + count
-                    item.unbound = item.unbound and entry.isBound == false
-                    if not item.link and entry.link then
-                        item.link = entry.link
-                    end
+                local count = entry.count or 0
+                if type(entry.itemID) == "number" and count > 0 then
+                    items[#items + 1] = {
+                        itemID = entry.itemID, count = count, link = entry.link,
+                        bag = entry.bag, slot = entry.slot,
+                        unbound = entry.isBound == false, inBags = entry.group ~= nil,
+                    }
                 end
             end
         end
@@ -635,7 +698,7 @@ local function showBagsSections(record)
     for index, name in ipairs(groups) do
         local place = layout[index]
         local title = sectionTitles[index]
-        title:SetText(BAGS_LABELS[name] or name)
+        title:SetText(UI.SectionTitle(BAGS_LABELS[name] or name, UI.BagUsage(record, name)))
         title:ClearAllPoints()
         title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
         local line = sectionEmptyLines[index]
@@ -687,6 +750,17 @@ end
 -- bag groups (bags, reagent, keyring). With showEmpty, the Bags section
 -- appends the empty slots of every bag group and the Bank section the
 -- empty slots of every bank tab; Mail has no empty slots.
+-- The All view's section counts: bags across every group, the bank's
+-- tabs; mail has no slots.
+local function sectionUsage(view, record)
+    if view == "Bags" then
+        return UI.BagUsage(record)
+    elseif view == "Bank" then
+        return UI.BankUsage(record)
+    end
+    return nil, nil
+end
+
 local function showAllSections(record)
     local counts = {}
     local items = {}
@@ -735,7 +809,7 @@ local function showAllSections(record)
     for index, view in ipairs(ALL_SECTIONS) do
         local place = layout[index]
         local title = sectionTitles[index]
-        title:SetText(view)
+        title:SetText(UI.SectionTitle(view, sectionUsage(view, record)))
         title:ClearAllPoints()
         title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
         local line = sectionEmptyLines[index]
@@ -817,8 +891,14 @@ local function ensureSidebarRows(count)
         surname:SetJustifyH("LEFT")
         surname:SetWordWrap(false)
         surname:SetPoint("TOPLEFT", row, "TOPLEFT", textLeft, -17)
-        surname:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -17)
+        surname:SetPoint("TOPRIGHT", row, "TOPRIGHT", -(SIDEBAR_PAD + SIDEBAR_USAGE_WIDTH), -17)
         row.surnameLine = surname
+        -- Bag slots used out of the total, at the end of the second line.
+        local usage = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        usage:SetJustifyH("RIGHT")
+        usage:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -17)
+        usage:SetWidth(SIDEBAR_USAGE_WIDTH)
+        row.usageLine = usage
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
@@ -885,6 +965,7 @@ local function refreshCharacters()
             row.nameLine:SetTextColor(1, 1, 1)
         end
         row.surnameLine:SetText(surname or "")
+        row.usageLine:SetText(UI.UsageText(UI.BagUsage(record)) or "")
         placeNameLine(row, surname ~= nil)
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
@@ -943,6 +1024,7 @@ end
 
 local function refreshFooter()
     local record = selectedEntry and selectedEntry.record or nil
+    usageText:SetText(UI.FooterUsage(record))
     MoneyFrame_Update(moneyFrame, (record and record.money) or 0)
     MoneyFrame_Update(accountMoneyFrame, Data.TotalMoney(ns.db))
     local isCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
@@ -1153,6 +1235,10 @@ local function buildFrame()
     accountMoneyFrame = CreateFrame("Frame", FRAME_NAME .. "AccountMoney", frame, "SmallMoneyFrameTemplate")
     accountMoneyFrame:ClearAllPoints()
     accountMoneyFrame:SetPoint("BOTTOMLEFT", accountLabel, "BOTTOMRIGHT", 0, -2)
+
+    -- Slots used out of the total, between the money and the last seen line.
+    usageText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    usageText:SetPoint("BOTTOM", frame, "BOTTOM", SIDEBAR_WIDTH / 2, 52)
 
     lastSeenText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 52)

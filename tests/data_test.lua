@@ -323,7 +323,20 @@ local function testTotalMoney(ns, assert_eq)
     assert_eq(Data.TotalMoney(nil), 0, "nil db yields zero")
 end
 
+
+local function testEnsureDBTurnsEmptySlotsOnOnce(ns, assert_eq)
+    local Data = ns.Data
+    local old = Data.EnsureDB({ characters = {}, settings = { showEmpty = false } })
+    assert_eq(old.settings.showEmpty, true, "a save from before the default is switched on")
+    old.settings.showEmpty = false
+    Data.EnsureDB(old)
+    assert_eq(old.settings.showEmpty, false, "after that the player's off stays off")
+    local fresh = Data.EnsureDB(nil)
+    assert_eq(fresh.settings.showEmpty, true, "a new save starts with empty slots on")
+end
+
 return {
+    EnsureDBTurnsEmptySlotsOnOnce = testEnsureDBTurnsEmptySlotsOnOnce,
     CountItem = testCountItem,
     Search = testSearch,
     DisplayName = testDisplayName,

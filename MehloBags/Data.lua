@@ -184,8 +184,16 @@ function Data.EnsureDB(db)
     if type(db.settings) ~= "table" then
         db.settings = {}
     end
-    if db.settings.showEmpty ~= true then
-        db.settings.showEmpty = false
+    -- Empty slots show by default, so the grid is the character's real
+    -- slots. Saves from before this default carry the old "off" without the
+    -- player having chosen it: they are switched on once, after which the
+    -- player's own choice stands.
+    if db.settings.showEmptyDefaultOn ~= true then
+        db.settings.showEmpty = true
+        db.settings.showEmptyDefaultOn = true
+    end
+    if db.settings.showEmpty ~= false then
+        db.settings.showEmpty = true
     end
     if db.settings.replaceBags ~= true then
         db.settings.replaceBags = false
