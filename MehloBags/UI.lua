@@ -502,64 +502,29 @@ local function showBagsSections(record)
     grid:SetSize(columns * stride, totalHeight)
 end
 
--- The Bank view: one section per bank tab. Each tab shows its items
--- followed by empty slot buttons when showEmpty is true.
+-- The Bank view: one flat grid, as before. With showEmpty, the empty slots
+-- of every bank tab follow the items. Bank tabs can number up to nine, more
+-- than the section title pool holds, so tabs get no titled sections.
 local function showBankSections(record)
-    local bankTabs = type(record) == "table" and record.bankTabs or nil
-    if not bankTabs or next(bankTabs) == nil then
-        showItemButtons(collectViewItems(record, "Bank"))
-        return
-    end
-    local bagIDs = {}
-    for bagID in pairs(bankTabs) do
-        bagIDs[#bagIDs + 1] = bagID
-    end
-    table.sort(bagIDs)
-    local groups = {}
-    local counts = {}
-    local items = {}
-    local emptyCounts = {}
+    local items = collectViewItems(record, "Bank")
+    local empty = 0
     local showEmpty = type(ns.db) == "table" and ns.db.settings and ns.db.settings.showEmpty
-    for _, bagID in ipairs(bagIDs) do
-        local tab = bankTabs[bagID]
-        local tabItems = collectViewItems({ bankItems = tab.items }, "Bank")
-        local slotCount = tab.slots or 0
-        groups[#groups + 1] = "Tab " .. bagID
-        items[#items + 1] = tabItems
-        if showEmpty then
-            local occupied = #tab.items
-            local empty = UI.EmptySlotCount(slotCount, occupied)
-            emptyCounts[#emptyCounts + 1] = empty
-            counts[#counts + 1] = #tabItems + empty
-        else
-            emptyCounts[#emptyCounts + 1] = 0
-            counts[#counts + 1] = #tabItems
+    local bankTabs = type(record) == "table" and record.bankTabs or nil
+    if showEmpty and type(bankTabs) == "table" then
+        for _, tab in pairs(bankTabs) do
+            local occupied = type(tab.items) == "table" and #tab.items or 0
+            empty = empty + UI.EmptySlotCount(tab.slots or 0, occupied)
         end
     end
+    clearSections()
     local columns, stride = gridColumns()
-    local layout, totalHeight = UI.SectionLayout(counts, columns, BUTTON_SIZE, TITLE_HEIGHT, SECTION_GAP)
-    local nextIndex = 0
-    for index, _ in ipairs(groups) do
-        local place = layout[index]
-        local title = sectionTitles[index]
-        title:SetText(groups[index])
-        title:ClearAllPoints()
-        title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
-        local line = sectionEmptyLines[index]
-        line:ClearAllPoints()
-        line:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.gridY)
-        if counts[index] > 0 then
-            line:SetText("")
-            nextIndex = drawItemButtons(items[index], nextIndex, place.gridY, columns, stride)
-        else
-            line:SetText(EMPTY_FALLBACK)
-        end
-        if emptyCounts[index] > 0 then
-            nextIndex = drawEmptyButtons(emptyCounts[index], nextIndex, place.gridY, columns, stride, counts[index])
-        end
+    local nextIndex = drawItemButtons(items, 0, 0, columns, stride)
+    if empty > 0 then
+        nextIndex = drawEmptyButtons(empty, nextIndex, 0, columns, stride, #items)
     end
     hideItemButtonsFrom(nextIndex + 1)
-    grid:SetSize(columns * stride, totalHeight)
+    local rows = math.ceil(math.max(#items + empty, 1) / columns)
+    grid:SetSize(columns * stride, rows * BUTTON_SIZE)
 end
 
 -- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
@@ -939,7 +904,7 @@ local function buildFrame()
     scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -56)
     -- The template hangs its scrollbar off the frame's right edge; 30px
     -- keeps it inside the Inset now that the grid runs the full width.
-    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -30, 30)
+    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -30, 42) -- bottom above the footer row: the scrollbar's down-arrow hangs below the frame edge
     -- The grid's columns come from this frame's width, so a resize (the
     -- first layout pass included) redraws them.
     scroll:SetScript("OnSizeChanged", function()

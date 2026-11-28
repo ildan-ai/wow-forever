@@ -217,6 +217,9 @@ end
 
 -- Stub just the client globals the scanner reads for the current character,
 -- run fn, then put the globals back so other tests see a clean world.
+-- containerCalls counts GetContainerNumSlots invocations so tests can
+-- prove a scan read no bags.
+local containerCalls = 0
 local function withClient(fn)
     local names = { "C_Container", "C_Timer", "UnitGUID", "UnitName", "UnitClass",
         "UnitLevel", "UnitRace", "GetRealZoneText",
@@ -226,7 +229,10 @@ local function withClient(fn)
         saved[name] = _G[name]
     end
     _G.C_Container = {
-        GetContainerNumSlots = function(bagID) return bagID == 0 and 2 or 0 end,
+        GetContainerNumSlots = function(bagID)
+            containerCalls = containerCalls + 1
+            return bagID == 0 and 2 or 0
+        end,
         GetContainerItemInfo = function(bagID, slot)
             if bagID == 0 and slot == 1 then
                 return { itemID = 2320, stackCount = 5, hyperlink = "[Linen Cloth]" }
@@ -244,6 +250,7 @@ local function withClient(fn)
     _G.time = function() return 500 end
     _G.GetInventoryItemID = function() return nil end
     _G.GetInventoryItemLink = function() return nil end
+    containerCalls = 0
     local ok, err = pcall(fn)
     for _, name in ipairs(names) do
         _G[name] = saved[name]
@@ -261,6 +268,28 @@ function tests.EnteringWorldReadsBags(ns, assert_eq)
         assert_eq(found, true, "PLAYER_ENTERING_WORLD registered")
         ns.scanWiring.scripts.OnEvent(nil, "PLAYER_ENTERING_WORLD")
         assert_eq(ns.db.characters["guid-rogue"].bags[2320], 5, "bags read after a reload")
+    end)
+end
+
+-- A zone change must refresh the identity fields only: the header cannot
+-- read "Mulgore" while the character stands in the Barrens, and no bag,
+-- bank or mail read may run for it.
+function tests.ZoneChangedUpdatesIdentityOnly(ns, assert_eq)
+    withClient(function()
+        ns.db = { version = 1, characters = {} }
+        local found = false
+        for _, event in ipairs(ns.scanWiring.events) do
+            if event == "ZONE_CHANGED_NEW_AREA" then found = true end
+        end
+        assert_eq(found, true, "ZONE_CHANGED_NEW_AREA registered")
+        _G.GetRealZoneText = function() return "The Barrens" end
+        ns.scanWiring.scripts.OnEvent(nil, "ZONE_CHANGED_NEW_AREA")
+        local record = ns.db.characters["guid-rogue"]
+        assert_eq(record.zone, "The Barrens", "zone read on zone change")
+        assert_eq(record.lastSeen, 500, "last seen stamped on zone change")
+        assert_eq(record.name, "Mehl", "identity read on zone change")
+        assert_eq(record.bags[2320], nil, "no bag read on zone change")
+        assert_eq(containerCalls, 0, "GetContainerNumSlots not called")
     end)
 end
 

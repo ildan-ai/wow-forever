@@ -211,6 +211,8 @@ local EVENT_PARTS = {
     PLAYER_EQUIPMENT_CHANGED = { equipped = true },
     MAIL_SHOW = { mail = true },
     MAIL_INBOX_UPDATE = { mail = true },
+    -- Identity only: an empty parts table means no bag, bank or mail read.
+    ZONE_CHANGED_NEW_AREA = {},
 }
 
 local REGISTERED_EVENTS = {
@@ -224,6 +226,7 @@ local REGISTERED_EVENTS = {
     "BANKFRAME_CLOSED",
     "MAIL_SHOW",
     "MAIL_INBOX_UPDATE",
+    "ZONE_CHANGED_NEW_AREA",
 }
 
 local bankOpen = false

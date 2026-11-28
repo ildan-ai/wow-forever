@@ -222,6 +222,47 @@ function tests.UIDrawsAllViewItems(ns, assert_eq)
     assert_eq(drawnInAll, 2, "one bag item and one bank item drawn")
 end
 
+-- Five bank tabs with empty slots on: the Bank view stays one flat grid
+-- (the section title pool holds three) and appends every tab's empties.
+function tests.UIDrawsBankEmptiesAcrossManyTabs(ns, assert_eq)
+    local drawn, blanks = 0, 0
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function(_, texture)
+        if texture == nil then blanks = blanks + 1 else drawn = drawn + 1 end
+    end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    local tabs, bankItems = {}, {}
+    for tab = 6, 10 do
+        local item = { itemID = 2592, count = 1, link = "[Copper Ore]" }
+        tabs[tab] = { slots = 4, items = { item } }
+        bankItems[#bankItems + 1] = item
+    end
+    ns.db = { version = 1, settings = { showEmpty = true }, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = {}, bank = { [2592] = 5 }, mail = {}, equipped = {},
+        bagItems = {}, bankItems = bankItems, bankTabs = tabs, mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } } }
+    local ok, err = pcall(ns.UI.SelectView, "Bank")
+    ns.UI.SelectView("Bags")
+    for name, value in pairs(saved) do _G[name] = value end
+    ns.db.settings.showEmpty = false
+    assert(ok, err)
+    assert_eq(drawn, 1, "the five ore stacks merge into one button")
+    assert_eq(blanks, 15, "three empty slots in each of five tabs")
+end
+
 -- The tab caption is always the full display name, even when every
 -- character shares the first name; these read as pure functions.
 function tests.TabLabelUsesFullNameWhenAllShareFirstName(ns, assert_eq)
