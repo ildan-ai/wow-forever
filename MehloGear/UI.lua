@@ -8,25 +8,15 @@ ns.UI = UI
 local ADDON_NAME = "MehloGear"
 local FRAME_NAME = "MehloGearFrame"
 
-local FRAME_WIDTH = 420
+local FRAME_WIDTH = 420 + 170  -- 590: grown by SIDEBAR_WIDTH for the character column.
+local SIDEBAR_WIDTH = 170
 -- 20px taller than the plain template: the character header line under
 -- the window title takes the Inset's top row.
 local FRAME_HEIGHT = 470
 -- One line per equipped slot inside the scroll, top down.
 local ROW_HEIGHT = 16
--- Tabs hang below the frame's bottom edge like Blizzard's Character window
--- tabs; each carries a small class icon left of its label.
-local TAB_ICON_SIZE = 14
-local TAB_ICON_GAP = 2
-local TAB_TEXT_INSET = 6
--- Padding handed to PanelTemplates_TabResize: the shifted label insets
--- (icon side plus the right inset) with slack for the outlined font.
-local TAB_RESIZE_PADDING = TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP + TAB_TEXT_INSET + 4
--- Gap chained between neighbouring tabs inside one tab row.
-local TAB_GAP = 1
--- How far one tab row may run: the chain starts 11px inside the frame's
--- left edge and stops the same distance short of the right edge.
-local TAB_ROW_MAX_WIDTH = FRAME_WIDTH - 22
+-- Sidebar row height for the character list on the left.
+local SIDEBAR_ROW_HEIGHT = 30
 
 -- Header line under the window title: the level follows this separator.
 local HEADER_SEPARATOR = "  ·  "
@@ -144,29 +134,39 @@ function UI.LastSeenText(record, isCurrent, dateFn)
     return dateFn(LAST_SEEN_FORMAT, lastSeen)
 end
 
--- Row wrapping for the character tabs: widths lists each tab's width in
--- order and maxWidth bounds how far one row may run. Returns, for each
--- tab, its { row, x, width }: row starts at 1, x is the tab's left offset
--- inside its row with gap chained between neighbours, and width is the
--- tab's applied width, clamped down to maxWidth when the tab measured
--- wider so callers can shrink it and let the label truncate inside. A
--- tab wraps to the next row when it would end past maxWidth, and a
--- single tab wider than maxWidth sits alone on its row.
-function UI.TabRows(widths, maxWidth, gap)
-    gap = gap or TAB_GAP
-    local placements = {}
-    local row, x = 1, 0
-    for index = 1, #widths do
-        local width = widths[index] or 0
-        local clamped = math.min(width, maxWidth)
-        if x > 0 and x + width > maxWidth then
-            row = row + 1
-            x = 0
-        end
-        placements[index] = { row = row, x = x, width = clamped }
-        x = x + clamped + gap
+-- Name and surname parts of a character record's display name.
+-- Returns "Unknown" for a missing name, nil for a missing or empty surname.
+function UI.SidebarRowText(record)
+    if type(record) ~= "table" or type(record.name) ~= "string" then
+        return "Unknown", nil
     end
-    return placements
+    local surname
+    if type(record.surname) == "string" and record.surname ~= "" then
+        surname = record.surname
+    end
+    return record.name, surname
+end
+
+-- Row top offset inside the scroll child: offset grows negative as the
+-- index increases because the scroll frame's content is anchored at the
+-- top-left and scrolls downward.
+function UI.SidebarRowOffset(index, rowHeight)
+    return -(index - 1) * rowHeight
+end
+
+-- Scroll offset that puts row `index` in view given the view height and
+-- the current scroll offset. 0 shows the first row; the offset grows as
+-- the view moves down.
+function UI.SidebarScrollFor(index, rowHeight, viewHeight, current)
+    local top = (index - 1) * rowHeight
+    local bottom = top + rowHeight
+    if top < current then
+        return top
+    end
+    if bottom > current + viewHeight then
+        return math.max(bottom - viewHeight, 0)
+    end
+    return current
 end
 
 -- One entry per saved character, in display name order.
@@ -203,14 +203,17 @@ end
 -- Widget handles; everything is built by buildFrame on the first Toggle, so
 -- loading this file never touches the client and tests can stub freely.
 local frame
+local inset
 local rowsFrame
 local emptyText
 local headerText
 local averageText
 local rows = {}
-local tabs = {}
-local tabGuids = {}
-local tabRecords = {}
+local sidebarScroll
+local sidebarChild
+local sidebarRows = {}
+local sidebarRowGuids = {}
+local sidebarRowRecords = {}
 
 local selectedGuid
 local selectedEntry
@@ -243,52 +246,67 @@ local function currentDB()
     return ns.db
 end
 
-local function ensureTabs(count)
-    for index = #tabs + 1, count do
-        local tab = CreateFrame("Button", FRAME_NAME .. "Tab" .. index, frame, "PanelTabButtonTemplate")
+local function ensureSidebarRows(count)
+    for index = #sidebarRows + 1, count do
         local slot = index
-        -- Blizzard's Character window tabs hang below the frame's bottom
-        -- edge: the first tab sits on the frame's bottom left corner, the
-        -- rest chain off the previous tab. refreshTabs re-anchors the
-        -- chain into rows once the real tab widths are known.
+
+        local row = CreateFrame("Button", FRAME_NAME .. "SidebarRow" .. index, sidebarChild)
+        row:SetHeight(SIDEBAR_ROW_HEIGHT)
+        -- Full width of the scroll child, stacked top down.
         if slot == 1 then
-            tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2)
+            row:SetPoint("TOPLEFT", sidebarChild, "TOPLEFT", 0, 0)
+            row:SetPoint("TOPRIGHT", sidebarChild, "TOPRIGHT", 0, 0)
         else
-            tab:SetPoint("TOPLEFT", tabs[slot - 1], "TOPRIGHT", 1, 0)
+            row:SetPoint("TOPLEFT", sidebarRows[slot - 1], "BOTTOMLEFT", 0, 0)
+            row:SetPoint("TOPRIGHT", sidebarRows[slot - 1], "BOTTOMRIGHT", 0, 0)
         end
-        -- The label fontstring from the template; older clients name it
-        -- "<tabName>Text" instead of the Text parent key.
-        local text = tab.Text
-        if not text then
-            local name = tab:GetName()
-            if type(name) == "string" then
-                text = _G[name .. "Text"]
-            end
+
+        -- Class icon, 18x18, 4px from the row's left edge, vertically centred.
+        local icon = row:CreateTexture(nil, "OVERLAY")
+        icon:SetSize(18, 18)
+        icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+        row.icon = icon
+
+        -- Name line in class color, GameFontNormal.
+        local nameLine = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        nameLine:SetJustifyH("LEFT")
+        nameLine:SetWordWrap(false)
+        if nameLine.SetMaxLines then
+            nameLine:SetMaxLines(1)
         end
-        -- Class icon left of the label; the text slides right to clear it.
-        local icon = tab:CreateTexture(nil, "OVERLAY")
-        icon:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
-        if text then
-            icon:SetPoint("RIGHT", text, "LEFT", -TAB_ICON_GAP, 0)
-            text:ClearAllPoints()
-            text:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP, 0)
-            text:SetPoint("RIGHT", tab, "RIGHT", -TAB_TEXT_INSET, 0)
-        else
-            icon:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET, 0)
+        row.nameLine = nameLine
+
+        -- Surname line under the name line, GameFontHighlightSmall.
+        local surnameLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        surnameLine:SetJustifyH("LEFT")
+        surnameLine:SetWordWrap(false)
+        if surnameLine.SetMaxLines then
+            surnameLine:SetMaxLines(1)
         end
-        tab.icon = icon
-        tab:SetScript("OnClick", function()
-            local guid = tabGuids[slot]
+        row.surnameLine = surnameLine
+
+        -- Highlight on selection: stays on when selected.
+        local highlight = row:CreateTexture(nil, "BACKGROUND")
+        highlight:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        highlight:SetBlendMode("ADD")
+        highlight:SetAllPoints(row)
+        highlight:Hide()
+        row.highlight = highlight
+
+        -- Hover highlight.
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+        row:SetScript("OnClick", function()
+            local guid = sidebarRowGuids[slot]
             if guid then
                 selectedGuid = guid
                 UI.Refresh()
             end
         end)
-        -- Hovering a tab: the full display name in the class color and the
-        -- last seen stamp under it.
-        tab:SetScript("OnEnter", function()
+
+        row:SetScript("OnEnter", function()
             local tooltip = _G.GameTooltip
-            local record = tabRecords[slot]
+            local record = sidebarRowRecords[slot]
             if not tooltip or not record then
                 return
             end
@@ -298,20 +316,21 @@ local function ensureTabs(count)
             if color and color.WrapTextInColorCode then
                 name = color:WrapTextInColorCode(name)
             end
-            tooltip:SetOwner(tab, "ANCHOR_RIGHT")
+            tooltip:SetOwner(row, "ANCHOR_RIGHT")
             tooltip:AddLine(name)
-            local isCurrent = tabGuids[slot] ~= nil and tabGuids[slot] == currentGuid()
+            local isCurrent = sidebarRowGuids[slot] ~= nil and sidebarRowGuids[slot] == currentGuid()
             tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
             tooltip:Show()
         end)
-        tab:SetScript("OnLeave", hideTooltip)
-        tabs[index] = tab
+        row:SetScript("OnLeave", hideTooltip)
+
+        sidebarRows[index] = row
     end
 end
 
-local function refreshTabs()
+local function refreshSidebar()
     local characters = UI.Characters(ns.db)
-    ensureTabs(#characters)
+    ensureSidebarRows(#characters)
 
     -- Default to the current character, then to the first one listed.
     local selectedIndex
@@ -338,14 +357,36 @@ local function refreshTabs()
         selectedGuid = selectedEntry.guid
     end
 
+    local rowRightOffset = 4  -- 4px from the row's right edge
+
     for index, entry in ipairs(characters) do
-        local tab = tabs[index]
-        -- Template font colors only: the selected tab brightens on its own,
-        -- the way Blizzard's tabs do.
-        tab:SetText(UI.DisplayName(entry.record))
+        local row = sidebarRows[index]
+        local record = entry.record
+        local name, surname = UI.SidebarRowText(record)
+        local color = C_ClassColor and C_ClassColor.GetClassColor
+            and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
+
+        -- Name line text and color.
+        local nameLine = row.nameLine
+        nameLine:SetText(name)
+        if color and color.r and color.g and color.b then
+            nameLine:SetTextColor(color.r, color.g, color.b)
+        else
+            nameLine:SetTextColor(1, 1, 1)
+        end
+
+        -- Surname line text.
+        local surnameLine = row.surnameLine
+        if surname then
+            surnameLine:SetText(surname)
+        else
+            surnameLine:SetText("")
+        end
+
+        -- Class icon: atlas when available, hidden otherwise.
         local atlasName = GetClassAtlas
-            and GetClassAtlas(entry.record.class or "UNKNOWN") or nil
-        local icon = tab.icon
+            and GetClassAtlas(record.class or "UNKNOWN") or nil
+        local icon = row.icon
         if icon then
             if atlasName and icon.SetAtlas then
                 icon:SetAtlas(atlasName)
@@ -354,65 +395,52 @@ local function refreshTabs()
                 icon:Hide()
             end
         end
-        -- Arguments: tab, padding, absoluteSize, minWidth, maxWidth.
-        optionalCall(PanelTemplates_TabResize, tab, TAB_RESIZE_PADDING, nil, nil, TAB_ROW_MAX_WIDTH)
-        tab:Show()
-        tabGuids[index] = entry.guid
-        tabRecords[index] = entry.record
-    end
 
-    -- Wrap the tab chain into rows: each tab's width is read after the
-    -- resize, every row starts at the frame's bottom left corner like
-    -- the first one does, and each further row hangs a tab height below
-    -- the previous one, so the chain never runs past the frame's right
-    -- edge no matter how many characters there are. A tab wider than the
-    -- row limit is clamped to it and its width applied, so the label
-    -- truncates inside the tab instead of running past the frame.
-    -- Without numeric sizes (fake frames) the anchors from ensureTabs
-    -- stand.
-    local widths = {}
-    local tabHeight
-    local measurable = true
-    for index = 1, #characters do
-        local tab = tabs[index]
-        local width = numericGetter(tab, "GetWidth")
-        if width then
-            widths[index] = width
+        -- Position the name and surname lines.
+        -- Always start 4px right of the icon and end 4px short of the row's
+        -- right edge. Both left and right anchored so truncation works.
+        -- 4px icon left + 18px icon + 4px gap when icon is shown, else 4px left padding.
+        local nameLeft = icon:IsShown() and 26 or 4
+
+        nameLine:ClearAllPoints()
+        surnameLine:ClearAllPoints()
+
+        if surname then
+            -- Name in the row's top half, surname under it, both inside
+            -- the row: offsets run from the row's top edge.
+            nameLine:SetPoint("TOPLEFT", row, "TOPLEFT", nameLeft, -3)
+            nameLine:SetPoint("TOPRIGHT", row, "TOPRIGHT", -rowRightOffset, -3)
+            surnameLine:SetPoint("TOPLEFT", row, "TOPLEFT", nameLeft, -17)
+            surnameLine:SetPoint("TOPRIGHT", row, "TOPRIGHT", -rowRightOffset, -17)
+            surnameLine:Show()
         else
-            measurable = false
+            -- No surname: name vertically centred.
+            nameLine:SetPoint("LEFT", row, "LEFT", nameLeft, 0)
+            nameLine:SetPoint("RIGHT", row, "RIGHT", -rowRightOffset, 0)
+            surnameLine:Hide()
         end
-        if not tabHeight then
-            tabHeight = numericGetter(tab, "GetHeight")
-        end
-    end
-    if measurable and tabHeight then
-        local placements = UI.TabRows(widths, TAB_ROW_MAX_WIDTH, TAB_GAP)
-        local row
-        for index = 1, #characters do
-            local tab = tabs[index]
-            local place = placements[index]
-            if place.width ~= widths[index] then
-                tab:SetWidth(place.width)
-            end
-            tab:ClearAllPoints()
-            if place.row ~= row then
-                tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2 - (place.row - 1) * tabHeight)
-                row = place.row
-            else
-                tab:SetPoint("TOPLEFT", tabs[index - 1], "TOPRIGHT", TAB_GAP, 0)
-            end
-        end
-    end
-    for index = #characters + 1, #tabs do
-        tabs[index]:Hide()
-        tabGuids[index] = nil
-        tabRecords[index] = nil
+
+        -- Selection highlight.
+        local isSelected = (selectedIndex == index)
+        row.highlight:SetShown(isSelected)
+
+        row:Show()
+        sidebarRowGuids[index] = entry.guid
+        sidebarRowRecords[index] = record
     end
 
-    optionalCall(PanelTemplates_SetNumTabs, frame, #characters)
-    if selectedIndex then
-        optionalCall(PanelTemplates_SetTab, frame, selectedIndex)
+    -- Hide rows past the character count and clear their stored data.
+    for index = #characters + 1, #sidebarRows do
+        sidebarRows[index]:Hide()
+        sidebarRowGuids[index] = nil
+        sidebarRowRecords[index] = nil
     end
+
+    -- Set the scroll child height.
+    sidebarChild:SetSize(1, #characters * SIDEBAR_ROW_HEIGHT)
+
+    -- A refresh never scrolls: the ScrollFrame keeps its own offset, so a
+    -- click or a wheel scroll stays put. OnShow scrolls to the selected row.
 end
 
 -- The header line under the window title names who the window is
@@ -442,6 +470,14 @@ end
 local function refreshRows()
     local record = selectedEntry and selectedEntry.record or nil
     local message = UI.EmptyMessage(selectedEntry)
+    -- The content area width matches the old frame's interior: use the
+    -- Inset's current width, not the grown frame width.
+    local contentWidth = numericGetter(inset, "GetWidth")
+    if not contentWidth then
+        contentWidth = 420 - 32  -- Fallback: the old FRAME_WIDTH - 32.
+    end
+    local rowsWidth = contentWidth - 16  -- 8px margin on each side.
+
     if message then
         emptyText:SetText(message)
         emptyText:Show()
@@ -449,7 +485,7 @@ local function refreshRows()
         for index = 1, #rows do
             rows[index]:SetText("")
         end
-        rowsFrame:SetSize(FRAME_WIDTH - 32, ROW_HEIGHT)
+        rowsFrame:SetSize(rowsWidth, ROW_HEIGHT)
     else
         emptyText:Hide()
         rowsFrame:Show()
@@ -465,7 +501,7 @@ local function refreshRows()
         for index = nextRow + 1, #rows do
             rows[index]:SetText("")
         end
-        rowsFrame:SetSize(FRAME_WIDTH - 32, math.max(nextRow, 1) * ROW_HEIGHT)
+        rowsFrame:SetSize(rowsWidth, math.max(nextRow, 1) * ROW_HEIGHT)
     end
 end
 
@@ -485,7 +521,7 @@ function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
     end
-    refreshTabs()
+    refreshSidebar()
     refreshHeader()
     refreshRows()
     refreshFooter()
@@ -514,13 +550,50 @@ local function buildFrame()
 
     frame:SetScript("OnShow", function()
         UI.Refresh()
+        -- Scroll the sidebar so the selected row is in view.
+        if sidebarScroll and selectedEntry then
+            local characters = UI.Characters(ns.db)
+            for index, entry in ipairs(characters) do
+                if entry.guid == selectedGuid then
+                    local viewHeight = numericGetter(sidebarScroll, "GetHeight")
+                        or 100
+                    if type(viewHeight) == "number" and viewHeight > 0 then
+                        local current = numericGetter(sidebarScroll, "GetVerticalScroll") or 0
+                        local off = UI.SidebarScrollFor(index, SIDEBAR_ROW_HEIGHT, viewHeight, current)
+                        sidebarScroll:SetVerticalScroll(off)
+                    end
+                    break
+                end
+            end
+        end
     end)
 
     -- The Inset holds everything below the title: the character header
     -- line on its top row, the slot rows underneath, and the footer
-    -- above the bottom edge, where the character tabs hang outside the
-    -- frame like Blizzard's.
-    local inset = frame.Inset
+    -- above the bottom edge.
+    inset = frame.Inset
+
+    -- Move the Inset right by SIDEBAR_WIDTH: preserve all existing anchors
+    -- but increase the left x offset by SIDEBAR_WIDTH. Never use
+    -- ClearAllPoints on the Inset (it removes the template's bottom-right
+    -- anchor too).
+    local numPoints = inset:GetNumPoints()
+    local points = {}
+    for i = 1, numPoints do
+        local point, relativeTo, relativePoint, x, y = inset:GetPoint(i)
+        -- Only left-side anchors move; the right edge stays where the
+        -- template put it, so the Inset keeps its width.
+        if type(x) == "number" and type(point) == "string" and point:find("LEFT", 1, true) then
+            x = x + SIDEBAR_WIDTH
+        end
+        points[i] = { point, relativeTo, relativePoint, x, y }
+    end
+    -- Clear and reset all anchors with the adjusted left offsets.
+    inset:ClearAllPoints()
+    for i = 1, #points do
+        local p = points[i]
+        inset:SetPoint(p[1], p[2], p[3], p[4], p[5])
+    end
 
     -- The character header line takes the top of the Inset, under the
     -- window title; the slot rows start below it.
@@ -550,11 +623,20 @@ local function buildFrame()
         rows[index] = row
     end
 
-    -- The footer sits clear of the frame's bottom edge, where the tab
-    -- anchors bite a couple of pixels into the frame.
+    -- The footer sits above the frame's bottom edge.
     averageText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     averageText:SetText("")
-    averageText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 34)
+    averageText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16 + SIDEBAR_WIDTH, 34)
+
+    -- Sidebar: a scroll frame on the frame's left side, from under the
+    -- portrait (64px from top) to the bottom inner edge (8px from bottom).
+    -- The scrollbar sits 22px inside the column's right edge.
+    sidebarScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "SidebarScroll", frame, "UIPanelScrollFrameTemplate")
+    sidebarScroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -64)
+    sidebarScroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", SIDEBAR_WIDTH - 22, 8)
+
+    sidebarChild = CreateFrame("Frame", FRAME_NAME .. "SidebarChild", sidebarScroll)
+    sidebarScroll:SetScrollChild(sidebarChild)
 
     MehloGearFrame = frame
 end
