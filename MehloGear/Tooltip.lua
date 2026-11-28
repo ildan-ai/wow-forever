@@ -48,6 +48,15 @@ local function itemFacts(itemID, link)
             facts.equipLoc = type(equipLoc) == "string" and equipLoc or nil
         end
     end
+    -- Class and subclass (the 6th and 7th returns of GetItemInfoInstant,
+    -- after pcall's own ok) tell the judge to skip profession tools.
+    if type(item.GetItemInfoInstant) == "function" then
+        local ok, _, _, _, _, _, classID, subclassID = pcall(item.GetItemInfoInstant, facts.link or link or itemID)
+        if ok then
+            facts.classID = type(classID) == "number" and classID or nil
+            facts.subclassID = type(subclassID) == "number" and subclassID or nil
+        end
+    end
     -- GetDetailedItemLevelInfo knows the real level when the plain one
     -- is only a placeholder.
     if type(item.GetDetailedItemLevelInfo) == "function" then
@@ -102,7 +111,10 @@ local function onItemTooltip(tooltip, data)
     if not facts.equipLoc then
         return
     end
-    local item = { link = facts.link, itemLevel = facts.itemLevel, equipLoc = facts.equipLoc }
+    local item = {
+        link = facts.link, itemLevel = facts.itemLevel, equipLoc = facts.equipLoc,
+        classID = facts.classID, subclassID = facts.subclassID,
+    }
     local line = Tooltip.VerdictLine(Gear.Judge(judgeApi(), currentRecord(), item))
     if not line then
         return

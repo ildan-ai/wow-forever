@@ -26,6 +26,19 @@ local function detailedItemLevel(item, itemID, link)
     return nil
 end
 
+-- The equip location, the fourth return of GetItemInfoInstant; the
+-- judge needs it to tell a two-hander from one-hand gear.
+local function instantEquipLoc(item, itemID, link)
+    if type(item.GetItemInfoInstant) ~= "function" then
+        return nil
+    end
+    local ok, _, _, _, equipLoc = pcall(item.GetItemInfoInstant, itemID or link)
+    if ok and type(equipLoc) == "string" then
+        return equipLoc
+    end
+    return nil
+end
+
 -- Items arrive half loaded: the id is there, the stats are not. Those
 -- get a load request, and ITEM_DATA_LOAD_RESULT completes their entry.
 local function requestIfUncached(item, itemID)
@@ -55,6 +68,7 @@ function Scan.ReadSlot(api, slot)
         itemID = type(itemID) == "number" and itemID or nil,
         link = type(link) == "string" and link or nil,
         itemLevel = detailedItemLevel(item, itemID, link),
+        equipLoc = instantEquipLoc(item, itemID, link),
     }
 end
 

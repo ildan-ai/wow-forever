@@ -57,6 +57,7 @@ local function sanitizeSlots(source)
                     itemID = entry.itemID,
                     link = type(entry.link) == "string" and entry.link or nil,
                     itemLevel = type(entry.itemLevel) == "number" and entry.itemLevel or nil,
+                    equipLoc = type(entry.equipLoc) == "string" and entry.equipLoc or nil,
                 }
             end
         end
