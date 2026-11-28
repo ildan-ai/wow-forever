@@ -636,6 +636,8 @@ local function buildFrame()
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
+    -- Like the game's own windows: a click brings it in front of others.
+    frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
@@ -643,6 +645,8 @@ local function buildFrame()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
     frame:SetScript("OnShow", function()
+        -- Opening the window puts it in front of any other open window.
+        frame:Raise()
         UI.Refresh()
         scrollToSelected()
     end)
