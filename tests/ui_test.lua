@@ -237,7 +237,7 @@ function tests.UIDrawsBankEmptiesAcrossManyTabs(ns, assert_eq)
     for name, value in pairs(saved) do _G[name] = value end
     ns.db.settings.showEmpty = false
     assert(ok, err)
-    assert_eq(drawn, 1, "the five ore stacks merge into one button")
+    assert_eq(drawn, 5, "each of the five ore stacks fills its own slot")
     assert_eq(blanks, 15, "three empty slots in each of five tabs")
 end
 
@@ -289,7 +289,7 @@ function tests.UIDrawsAllViewEmptiesWhenShowEmpty(ns, assert_eq)
     ns.db.settings.showEmpty = false
     assert(ok, err)
     assert(okOff, errOff)
-    assert_eq(drawnInAll, 2, "one bag item and the two bank items merged into one button")
+    assert_eq(drawnInAll, 3, "one bag item and two bank items, one button per slot")
     assert_eq(blanksOn, 7, "three bag empties plus two per bank tab")
     assert_eq(blanksOff, 0, "no blanks with showEmpty off")
 end
@@ -489,6 +489,52 @@ function tests.NewItemGlowIsCheckedOnlyInTheCurrentCharactersBags(ns, assert_eq)
     assert_eq(ns.UI.ChecksNewItem(false, bagItem), false, "another character's bag item")
     assert_eq(ns.UI.ChecksNewItem(true, { inBags = false, bag = 6, slot = 1 }), false, "bank item")
     assert_eq(ns.UI.ChecksNewItem(true, { inBags = true }), false, "no saved bag and slot")
+end
+
+
+function tests.SlotUsageCountsUsedAndTotalSlots(ns, assert_eq)
+    local UI = ns.UI
+    local record = {
+        bagSlots = { bags = 64, reagent = 16, keyring = 12 },
+        bagItems = {
+            { itemID = 1, count = 5, group = "bags" },
+            { itemID = 1, count = 5, group = "bags" },
+            { itemID = 2, count = 1, group = "reagent" },
+        },
+        bankTabs = {
+            [6] = { slots = 28, items = { { itemID = 3, count = 1 }, { itemID = 4, count = 2 } } },
+            [7] = { slots = 20, items = {} },
+        },
+    }
+    local used, total = UI.BagUsage(record)
+    assert_eq(used, 3, "two stacks of one item use two slots")
+    assert_eq(total, 92, "every bag group's slots")
+    used, total = UI.BagUsage(record, "reagent")
+    assert_eq(used, 1, "reagent bag used")
+    assert_eq(total, 16, "reagent bag size")
+    used, total = UI.BagUsage(record, "keyring")
+    assert_eq(used, 0, "empty keyring")
+    used, total = UI.BankUsage(record)
+    assert_eq(used, 2, "bank slots used across tabs")
+    assert_eq(total, 48, "bank slots across tabs")
+    used, total = UI.BagUsage({ bagItems = {} })
+    assert_eq(total, nil, "bag sizes never recorded")
+    used, total = UI.BankUsage({ bankTabs = {} })
+    assert_eq(total, nil, "bank never recorded by tab")
+end
+
+function tests.SlotUsageTextShowsUsedOverTotal(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.UsageText(52, 80), "52/80", "used over total")
+    assert_eq(UI.UsageText(nil, nil), nil, "unknown")
+    assert_eq(UI.SectionTitle("Bags", 52, 80), "Bags  52/80", "title with count")
+    assert_eq(UI.SectionTitle("Mail", nil, nil), "Mail", "title without count")
+    assert_eq(UI.FooterUsage({
+        bagSlots = { bags = 16 }, bagItems = { { itemID = 1, count = 1, group = "bags" } },
+        bankTabs = { [6] = { slots = 28, items = {} } },
+    }), "Bags 1/16  ·  Bank 0/28", "bags and bank")
+    assert_eq(UI.FooterUsage({ bagSlots = { bags = 16 }, bagItems = {} }), "Bags 0/16", "bank never seen")
+    assert_eq(UI.FooterUsage(nil), "", "no record")
 end
 
 return tests
