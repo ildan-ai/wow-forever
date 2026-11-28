@@ -3,6 +3,14 @@ local _, ns = ...
 local Skills = {}
 ns.Skills = Skills
 
+-- A number that is not NaN and at least min; anything else is dropped.
+local function numberAtLeast(value, min)
+    if type(value) == "number" and value == value and value >= min then
+        return value
+    end
+    return nil
+end
+
 -- Spell entries: only well formed ones survive a repair.
 local function sanitizeSpells(source)
     local spells = {}
@@ -14,8 +22,8 @@ local function sanitizeSpells(source)
                     spellID = entry.spellID,
                     name = type(entry.name) == "string" and entry.name or nil,
                     rank = type(entry.rank) == "string" and entry.rank or nil,
-                    icon = type(entry.icon) == "number" and entry.icon or nil,
-                    level = type(entry.level) == "number" and entry.level or nil,
+                    icon = numberAtLeast(entry.icon, 1),
+                    level = numberAtLeast(entry.level, 1),
                 }
             end
         end
@@ -47,9 +55,9 @@ local function sanitizeServices(source)
                     name = entry.name,
                     subText = subText,
                     category = category,
-                    icon = type(entry.icon) == "number" and entry.icon or nil,
-                    level = type(entry.level) == "number" and entry.level or nil,
-                    cost = type(entry.cost) == "number" and entry.cost or nil,
+                    icon = numberAtLeast(entry.icon, 1),
+                    level = numberAtLeast(entry.level, 1),
+                    cost = numberAtLeast(entry.cost, 0),
                 }
             end
         end
@@ -255,15 +263,16 @@ end
 
 -- The trainer's list in four groups, in display order: ready now, next
 -- level, later and already known. Each group lists its services by
--- level, then name, then rank, and totals the copper it costs; query
+-- level, then name, then rank, and totals the copper it costs, with
+-- missingCost set when a service had no cost to add; query
 -- keeps only matching names. A service without a string name is skipped.
 function Skills.TrainerGroups(record, query)
     local level = type(record) == "table" and record.level or nil
     local groups = {
-        { key = "now", services = {}, cost = 0 },
-        { key = "next", services = {}, cost = 0 },
-        { key = "later", services = {}, cost = 0 },
-        { key = "known", services = {}, cost = 0 },
+        { key = "now", services = {}, cost = 0, missingCost = false },
+        { key = "next", services = {}, cost = 0, missingCost = false },
+        { key = "later", services = {}, cost = 0, missingCost = false },
+        { key = "known", services = {}, cost = 0, missingCost = false },
     }
     local byKey = {}
     for index = 1, #groups do
@@ -287,6 +296,8 @@ function Skills.TrainerGroups(record, query)
             }
             if type(service.cost) == "number" then
                 group.cost = group.cost + service.cost
+            else
+                group.missingCost = true
             end
         end
     end

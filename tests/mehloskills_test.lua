@@ -89,6 +89,7 @@ local TRAINER_SERVICES = {
 local function trainerApi(overrides)
     local api = identityApi()
     api.time = function() return 1000 end
+    api.GetTrainerType = function() return 0 end
     api.GetNumTrainerServices = function() return #TRAINER_SERVICES end
     -- The client's order: name, service type, icon, required level, rank
     -- line, then the trainer's own grouping.
@@ -253,6 +254,10 @@ function tests.ProfessionTrainerKeepsTheClassList(_, assert_eq)
     }))
     assert_eq(record.trainer.seen, 1000, "a profession trainer does not move the stamp")
     assert_eq(#record.trainer.services, 3, "nor replace the class list")
+    local untyped = trainerApi({ time = function() return 4000 end })
+    untyped.GetTrainerType = nil
+    Scan.UpdateTrainer(db, untyped)
+    assert_eq(record.trainer.seen, 1000, "a trainer of unknown type saves nothing")
 end
 
 function tests.SpellReadKeepsRankIconAndLevel(_, assert_eq)
@@ -288,6 +293,7 @@ function tests.LoadRepairsTheOldTrainerOrderAndJunk(_, assert_eq)
             -- What the old read saved: the service type in subText.
             { name = "Rockbiter Weapon", subText = "available", level = 16, cost = 1100 },
             { name = "Stoneskin Totem", subText = "Rank 2", category = "Earth", icon = "bad" },
+            { name = "Purge", category = "available", level = -3, cost = 0 / 0, icon = 0 },
         } },
     } } })
     local record = db.characters["guid-shaman"]
@@ -298,6 +304,10 @@ function tests.LoadRepairsTheOldTrainerOrderAndJunk(_, assert_eq)
     assert_eq(grouped.category, nil, "a trainer grouping is not a service type")
     assert_eq(grouped.subText, "Rank 2", "a real rank line stays")
     assert_eq(grouped.icon, nil, "a non-numeric icon is dropped")
+    local odd = record.trainer.services[3]
+    assert_eq(odd.level, nil, "a negative level is dropped")
+    assert_eq(odd.cost, nil, "a NaN cost is dropped")
+    assert_eq(odd.icon, nil, "icon 0 is dropped")
     local spell = record.spells[1]
     assert_eq(spell.rank, nil, "a non-string rank is dropped")
     assert_eq(spell.icon, nil, "a non-numeric icon is dropped")
@@ -382,6 +392,15 @@ function tests.TrainerGroupsSortByStatusAndLevel(_, assert_eq)
     assert_eq(namesIn(groups[3].services), "Frostbolt 5, Zephyr 1", "the rest later, by level")
     assert_eq(groups[3].cost, 9200, "later total")
     assert_eq(namesIn(groups[4].services), "Arcane Missiles 1, Blink", "used and already in the book are known")
+end
+
+function tests.TrainerGroupsMarkAMissingCost(_, assert_eq)
+    local record = trainedRecord()
+    record.trainer.services[1].cost = nil
+    local groups = Skills.TrainerGroups(record)
+    assert_eq(groups[1].missingCost, true, "ready now lost a cost")
+    assert_eq(groups[1].cost, 2000, "the rest still adds up")
+    assert_eq(groups[3].missingCost, false, "later has every cost")
 end
 
 function tests.TrainerGroupsFilterBySearch(_, assert_eq)

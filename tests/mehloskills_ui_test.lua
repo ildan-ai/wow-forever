@@ -112,6 +112,8 @@ function tests.GroupTitleCountsAndTotals(ns, assert_eq)
         "Next level (2)  ·  90c", "without a level")
     assert_eq(SkillsUI.GroupTitle({ key = "known", services = two, cost = 0 }, 20),
         "Known (2)", "known has no cost")
+    assert_eq(SkillsUI.GroupTitle({ key = "later", services = two, cost = 90, missingCost = true }, 20),
+        "Later (2)  ·  90c+", "a missing cost marks the total")
 end
 
 function tests.TrainerSummaryTotalsNowAndNext(ns, assert_eq)

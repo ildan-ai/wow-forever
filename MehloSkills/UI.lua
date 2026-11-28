@@ -178,6 +178,16 @@ function UI.NextRankText(nextRank)
     return text
 end
 
+-- A group's total cost, with a "+" when a service in it had no cost, so a
+-- partial sum never reads as the whole one.
+local function groupCostText(group)
+    local text = UI.MoneyText(group.cost)
+    if group.missingCost then
+        text = text .. "+"
+    end
+    return text
+end
+
 -- A trainer group's title: its name, how many it holds and, for what is
 -- still to buy, the total cost.
 function UI.GroupTitle(group, level)
@@ -193,7 +203,7 @@ function UI.GroupTitle(group, level)
     end
     local text = name .. " (" .. #group.services .. ")"
     if group.key ~= "known" and #group.services > 0 then
-        text = text .. PART_SEPARATOR .. UI.MoneyText(group.cost)
+        text = text .. PART_SEPARATOR .. groupCostText(group)
     end
     return text
 end
@@ -204,11 +214,11 @@ function UI.TrainerSummary(groups, level)
     local parts = {}
     local now, nextGroup = groups[1], groups[2]
     if #now.services > 0 then
-        parts[#parts + 1] = #now.services .. " ready now for " .. UI.MoneyText(now.cost)
+        parts[#parts + 1] = #now.services .. " ready now for " .. groupCostText(now)
     end
     if #nextGroup.services > 0 then
         local at = type(level) == "number" and (" at level " .. (level + 1)) or " next level"
-        parts[#parts + 1] = #nextGroup.services .. " more" .. at .. " for " .. UI.MoneyText(nextGroup.cost)
+        parts[#parts + 1] = #nextGroup.services .. " more" .. at .. " for " .. groupCostText(nextGroup)
     end
     if #parts == 0 then
         return NOTHING_TO_TRAIN

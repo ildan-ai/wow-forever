@@ -104,9 +104,11 @@ end
 local GENERAL_TRAINER = (_G.Enum and _G.Enum.TrainerType
     and _G.Enum.TrainerType.General) or 0
 
+-- Without the trainer type there is no telling a class trainer from a
+-- profession one, so nothing is saved.
 local function isClassTrainer(api)
     if not api.GetTrainerType then
-        return true
+        return false
     end
     return api.GetTrainerType() == GENERAL_TRAINER
 end
