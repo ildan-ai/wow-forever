@@ -8,7 +8,19 @@ ns.UI = UI
 local ADDON_NAME = "MehloBags"
 local FRAME_NAME = "MehloBagsFrame"
 
-local FRAME_WIDTH = 760
+-- The character column on the left side; the Inset and everything in it
+-- keep their size and move right by this much.
+local SIDEBAR_WIDTH = 170
+local SIDEBAR_ROW_HEIGHT = 30
+-- The column runs from under the portrait to just above the bottom edge.
+local SIDEBAR_TOP = -64
+local SIDEBAR_BOTTOM = 8
+-- UIPanelScrollFrameTemplate draws its scrollbar outside the scroll
+-- frame's right edge; this keeps the bar inside the column.
+local SIDEBAR_SCROLLBAR = 22
+local SIDEBAR_ICON_SIZE = 18
+local SIDEBAR_PAD = 4
+local FRAME_WIDTH = 760 + SIDEBAR_WIDTH
 -- 20px taller than the plain template: the character header line under
 -- the window title takes the Inset's top row.
 local FRAME_HEIGHT = 540
@@ -17,19 +29,25 @@ local PER_ROW = 8
 local BUTTON_SIZE = 37
 local TITLE_HEIGHT = 18
 local SECTION_GAP = 8
--- Tabs hang below the frame's bottom edge like Blizzard's Character window
--- tabs; each carries a small class icon left of its label.
-local TAB_ICON_SIZE = 14
-local TAB_ICON_GAP = 2
-local TAB_TEXT_INSET = 6
--- Padding handed to PanelTemplates_TabResize: the shifted label insets
--- (icon side plus the right inset) with slack for the outlined font.
-local TAB_RESIZE_PADDING = TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP + TAB_TEXT_INSET + 4
--- Gap chained between neighbouring tabs inside one tab row.
-local TAB_GAP = 1
--- How far one tab row may run: the chain starts 11px inside the frame's
--- left edge and stops the same distance short of the right edge.
-local TAB_ROW_MAX_WIDTH = FRAME_WIDTH - 22
+-- Item overlays, the way the default bags and the leading bag addons mark
+-- an icon: item level bottom left (the count keeps bottom right), the junk
+-- coin top left, "BoE" top right, and a glow on new items.
+local JUNK_ICON = "Interface\\Buttons\\UI-GroupLoot-Coin-Up"
+local JUNK_ICON_SIZE = 14
+local NEW_ITEM_ATLAS = "bags-glow-white"
+local BOE_COLOR = { 0.1, 1.0, 0.1 }
+local ITEM_CLASS_WEAPON = 2
+local ITEM_CLASS_ARMOR = 4
+-- Armor and weapon equip locations that are not gear worth a level.
+local NO_LEVEL_EQUIP_LOCS = {
+    INVTYPE_NON_EQUIP_IGNORE = true,
+    INVTYPE_BAG = true,
+    INVTYPE_TABARD = true,
+    INVTYPE_BODY = true,
+}
+-- Weapon subclasses that are tools: Miscellaneous (14) and Fishing Pole
+-- (20), the same rule Mehlo Gear's judge uses.
+local TOOL_WEAPON_SUBCLASSES = { [14] = true, [20] = true }
 
 -- Header line under the window title: UI.HeaderText joins the known
 -- parts with spaces and the zone follows this separator.
@@ -49,6 +67,21 @@ local BANK_MESSAGE = "Visit the bank on this character to record it."
 local MAIL_MESSAGE = "Open the mailbox on this character to record it."
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
 local REFRESH_THROTTLE = 0.2
+
+-- Numeric getter guard: real frames answer GetWidth/GetHeight with
+-- numbers, fake frames answer with themselves, so anything but a number
+-- means "no measurement" and callers keep their existing anchors.
+local function numericGetter(obj, method)
+    local getter = obj[method]
+    if type(getter) ~= "function" then
+        return nil
+    end
+    local value = getter(obj)
+    if type(value) == "number" then
+        return value
+    end
+    return nil
+end
 
 -- Pure helpers, shared with the tests.
 
@@ -78,15 +111,104 @@ function UI.GridPosition(index, perRow, size, stride)
     return column * stride + (stride - size) / 2, -row * size
 end
 
--- Message for a view whose source was never read; nil once items can show.
-function UI.EmptyMessage(view, record)
+-- Message for the view's centre line: how to record a source never read,
+-- or "Empty" for a recorded bank with nothing in it and no empty slots
+-- drawn, so an empty bank never shows a blank window. nil when items show.
+function UI.EmptyMessage(view, record, itemCount, showEmpty)
     if view == "Bank" and not (record and record.bankSeen) then
         return BANK_MESSAGE
     end
     if view == "Mail" and not (record and record.mailSeen) then
         return MAIL_MESSAGE
     end
+    if view == "Bank" and itemCount == 0 and not showEmpty then
+        return EMPTY_FALLBACK
+    end
     return nil
+end
+
+-- Item level on the icon: armor and weapons only, minus the slots that
+-- carry no meaningful level (bags, shirts, tabards, ignore-equip items)
+-- and tools (fishing poles and miscellaneous weapons such as mining picks).
+function UI.ShowsItemLevel(classID, equipLoc, subclassID)
+    if classID ~= ITEM_CLASS_WEAPON and classID ~= ITEM_CLASS_ARMOR then
+        return false
+    end
+    if classID == ITEM_CLASS_WEAPON and TOOL_WEAPON_SUBCLASSES[subclassID] then
+        return false
+    end
+    return not NO_LEVEL_EQUIP_LOCS[equipLoc]
+end
+
+-- Poor quality is junk, the grey items the default bags mark with a coin.
+function UI.IsJunk(quality)
+    return quality == 0
+end
+
+-- "BoE" for gear that every merged entry reports unbound; unknown (nil)
+-- bound status never marks.
+function UI.ShowsBoE(classID, equipLoc, unbound)
+    return unbound == true and UI.ShowsItemLevel(classID, equipLoc, nil)
+end
+
+-- The client tracks new items only in the logged-in character's own bags:
+-- bank and mail entries, and every other character's, are never checked.
+-- Bag entries are the ones carrying a bag group.
+function UI.ChecksNewItem(isCurrent, entry)
+    return isCurrent == true and entry.inBags == true
+        and type(entry.bag) == "number" and type(entry.slot) == "number"
+end
+
+-- A character row shows the first name and, under it, the surname; the
+-- same parts Data.DisplayName joins.
+function UI.SidebarRowText(record)
+    local name = type(record) == "table" and record.name or nil
+    if type(name) ~= "string" or name == "" then
+        name = "Unknown"
+    end
+    local surname = type(record) == "table" and record.surname or nil
+    if type(surname) ~= "string" or surname == "" then
+        surname = nil
+    end
+    return name, surname
+end
+
+-- A row's top offset inside the column's scroll child.
+function UI.SidebarRowOffset(index, rowHeight)
+    return -(index - 1) * rowHeight
+end
+
+-- The SetVerticalScroll value that brings row index into view: 0 shows
+-- the first row and the value grows downwards. A row already in view
+-- keeps the current value; otherwise the list moves the least it can.
+function UI.SidebarScrollFor(index, rowHeight, viewHeight, current)
+    local top = (index - 1) * rowHeight
+    local bottom = top + rowHeight
+    if top < current then
+        return top
+    end
+    if bottom > current + viewHeight then
+        return math.max(bottom - viewHeight, 0)
+    end
+    return current
+end
+
+-- Move a region's left-side anchors right by dx and keep the rest, so a
+-- template region keeps its right edge. ClearAllPoints drops every anchor,
+-- so they are read first and set back.
+function UI.ShiftLeftAnchors(region, dx)
+    local points = {}
+    for index = 1, numericGetter(region, "GetNumPoints") or 0 do
+        local point, relativeTo, relativePoint, x, y = region:GetPoint(index)
+        if string.find(point, "LEFT", 1, true) then
+            x = x + dx
+        end
+        points[index] = { point, relativeTo, relativePoint, x, y }
+    end
+    region:ClearAllPoints()
+    for index = 1, #points do
+        region:SetPoint(unpack(points[index]))
+    end
 end
 
 -- Number of empty slots for a bag group: total slots minus occupied slots.
@@ -144,37 +266,6 @@ function UI.LastSeenText(record, isCurrent, dateFn)
     return dateFn(LAST_SEEN_FORMAT, lastSeen)
 end
 
--- Tab caption: the full display name, so every tab reads on its own.
--- allRecords stays in the signature for the refresh code that passes it.
-function UI.TabLabel(record, allRecords)
-    return Data.DisplayName(record)
-end
-
--- Row wrapping for the character tabs: widths lists each tab's width in
--- order and maxWidth bounds how far one row may run. Returns, for each
--- tab, its { row, x, width }: row starts at 1, x is the tab's left offset
--- inside its row with gap chained between neighbours, and width is the
--- tab's applied width, clamped down to maxWidth when the tab measured
--- wider so callers can shrink it and let the label truncate inside. A
--- tab wraps to the next row when it would end past maxWidth, and a
--- single tab wider than maxWidth sits alone on its row.
-function UI.TabRows(widths, maxWidth, gap)
-    gap = gap or TAB_GAP
-    local placements = {}
-    local row, x = 1, 0
-    for index = 1, #widths do
-        local width = widths[index] or 0
-        local clamped = math.min(width, maxWidth)
-        if x > 0 and x + width > maxWidth then
-            row = row + 1
-            x = 0
-        end
-        placements[index] = { row = row, x = x, width = clamped }
-        x = x + clamped + gap
-    end
-    return placements
-end
-
 -- The line under the window title, the way Blizzard's Character window
 -- names who you are looking at: "Level <level> <race> <className>", then
 -- "  ·  <zone>" when a zone is stored. Missing parts are left out; with
@@ -214,21 +305,6 @@ local function nameOf(itemID, link)
     return nil
 end
 
--- Numeric getter guard: real frames answer GetWidth/GetHeight with
--- numbers, fake frames answer with themselves, so anything but a number
--- means "no measurement" and callers keep their existing anchors.
-local function numericGetter(obj, method)
-    local getter = obj[method]
-    if type(getter) ~= "function" then
-        return nil
-    end
-    local value = getter(obj)
-    if type(value) == "number" then
-        return value
-    end
-    return nil
-end
-
 -- Widget handles; everything is built by buildFrame on the first Toggle, so
 -- loading this file never touches the client and tests can stub freely.
 local frame
@@ -241,9 +317,14 @@ local accountLabel
 local accountMoneyFrame
 local lastSeenText
 local headerText
-local tabs = {}
-local tabGuids = {}
-local tabRecords = {}
+local sidebarScroll
+local sidebarChild
+local sidebarRows = {}
+local rowGuids = {}
+local rowRecords = {}
+-- Whether the grid being drawn is the logged-in character's own, the only
+-- one whose new-item state the client knows.
+local drawingCurrent = false
 local itemButtons = {}
 -- All view: one title FontString and one small empty line per section.
 local sectionTitles = {}
@@ -286,7 +367,9 @@ local function clearSearch()
     end
 end
 
--- One grid entry per item ID; the first link seen supplies the tooltip.
+-- One grid entry per item ID; the first link seen supplies the tooltip and
+-- the first slot seen the new-item check. unbound is true only while every
+-- merged entry reports isBound false.
 -- When group is a string, only entries with that group tag are included.
 local function collectViewItems(record, view, group)
     local entries = record and record[VIEW_LISTS[view]] or nil
@@ -301,11 +384,14 @@ local function collectViewItems(record, view, group)
                 if type(itemID) == "number" and count > 0 then
                     local item = byID[itemID]
                     if not item then
-                        item = { itemID = itemID, count = 0, link = nil }
+                        item = { itemID = itemID, count = 0, link = nil,
+                            bag = entry.bag, slot = entry.slot, unbound = true,
+                            inBags = entry.group ~= nil }
                         byID[itemID] = item
                         items[#items + 1] = item
                     end
                     item.count = item.count + count
+                    item.unbound = item.unbound and entry.isBound == false
                     if not item.link and entry.link then
                         item.link = entry.link
                     end
@@ -353,6 +439,71 @@ local function acquireItemButton(index)
     return button
 end
 
+-- Draw or clear a button's overlays. info is nil for an empty or hidden
+-- button, else { level, color, junk, boe, new }: the item level to print
+-- (nil for none), its { r, g, b } quality color, and three flags. Regions
+-- are made on first use and reused, so a pooled button never keeps a
+-- previous item's marks.
+function UI.ApplyOverlays(button, info)
+    info = info or {}
+    if info.level and not button.mehloLevel then
+        button.mehloLevel = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        button.mehloLevel:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 2, 2)
+    end
+    if button.mehloLevel then
+        local color = info.color or { 1, 1, 1 }
+        button.mehloLevel:SetText(info.level and tostring(info.level) or "")
+        button.mehloLevel:SetTextColor(color[1], color[2], color[3])
+    end
+    if info.junk and not button.mehloJunk then
+        button.mehloJunk = button:CreateTexture(nil, "OVERLAY")
+        button.mehloJunk:SetTexture(JUNK_ICON)
+        button.mehloJunk:SetSize(JUNK_ICON_SIZE, JUNK_ICON_SIZE)
+        button.mehloJunk:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+    end
+    if button.mehloJunk then
+        button.mehloJunk:SetShown(info.junk == true)
+    end
+    if info.boe and not button.mehloBoE then
+        button.mehloBoE = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        button.mehloBoE:SetPoint("TOPRIGHT", button, "TOPRIGHT", -1, -2)
+        button.mehloBoE:SetTextColor(BOE_COLOR[1], BOE_COLOR[2], BOE_COLOR[3])
+    end
+    if button.mehloBoE then
+        button.mehloBoE:SetText(info.boe and "BoE" or "")
+    end
+    if info.new and not button.mehloNew then
+        button.mehloNew = button:CreateTexture(nil, "OVERLAY")
+        button.mehloNew:SetAtlas(NEW_ITEM_ATLAS)
+        button.mehloNew:SetBlendMode("ADD")
+        button.mehloNew:SetAllPoints(button)
+    end
+    if button.mehloNew then
+        button.mehloNew:SetShown(info.new == true)
+    end
+end
+
+-- Overlay values for one grid entry, read from the client's item data.
+-- Anything the client has not cached yet reads as nil and draws nothing;
+-- the item load event redraws the grid once it arrives.
+local function overlayInfo(entry, quality)
+    local _, _, _, equipLoc, _, classID, subclassID = C_Item.GetItemInfoInstant(entry.itemID)
+    local info = { junk = UI.IsJunk(quality) }
+    if UI.ShowsItemLevel(classID, equipLoc, subclassID) and C_Item.GetDetailedItemLevelInfo then
+        info.level = C_Item.GetDetailedItemLevelInfo(entry.link or entry.itemID)
+        if quality and C_Item.GetItemQualityColor then
+            local r, g, b = C_Item.GetItemQualityColor(quality)
+            info.color = { r, g, b }
+        end
+    end
+    info.boe = UI.ShowsBoE(classID, equipLoc, entry.unbound)
+    if UI.ChecksNewItem(drawingCurrent, entry)
+        and C_NewItems and C_NewItems.IsNewItem then
+        info.new = C_NewItems.IsNewItem(entry.bag, entry.slot) == true
+    end
+    return info
+end
+
 -- Hide and clear every pooled button from index on.
 local function hideItemButtonsFrom(index)
     for slot = index, #itemButtons do
@@ -360,6 +511,7 @@ local function hideItemButtonsFrom(index)
         button.itemID = nil
         button.link = nil
         button.tooltipLine = nil
+        UI.ApplyOverlays(button, nil)
         button:Hide()
     end
 end
@@ -385,12 +537,12 @@ local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
         local _, link, quality = C_Item.GetItemInfo(entry.link or entry.itemID)
         SetItemButtonTexture(button, icon)
         SetItemButtonCount(button, entry.count or 1)
-        if quality then
-            SetItemButtonQuality(button, quality, entry.link or link)
-        end
+        -- A nil quality clears the border a reused button may still carry.
+        optionalCall(SetItemButtonQuality, button, quality, entry.link or link)
         if not entry.link and link then
             entry.link = link
         end
+        UI.ApplyOverlays(button, overlayInfo(entry, quality))
         button.itemID = entry.itemID
         button.link = entry.link
         button.tooltipLine = entry.tooltipLine
@@ -412,6 +564,8 @@ local function drawEmptyButtons(count, startIndex, offsetY, columns, stride, ite
         local button = acquireItemButton(startIndex + localIndex)
         SetItemButtonTexture(button, nil)
         SetItemButtonCount(button, 0)
+        optionalCall(SetItemButtonQuality, button, nil)
+        UI.ApplyOverlays(button, nil)
         button.itemID = nil
         button.link = nil
         button.tooltipLine = nil
@@ -603,180 +757,167 @@ local function showAllSections(record)
     grid:SetSize(columns * stride, totalHeight)
 end
 
-local function ensureTabs(count)
-    for index = #tabs + 1, count do
-        local tab = CreateFrame("Button", FRAME_NAME .. "Tab" .. index, frame, "PanelTabButtonTemplate")
-        local slot = index
-        -- Blizzard's Character window tabs hang below the frame's bottom
-        -- edge: the first tab sits on the frame's bottom left corner, the
-        -- rest chain off the previous tab. refreshTabs re-anchors the
-        -- chain into rows once the real tab widths are known.
-        if slot == 1 then
-            tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2)
-        else
-            tab:SetPoint("TOPLEFT", tabs[slot - 1], "TOPRIGHT", 1, 0)
-        end
-        -- The label fontstring from the template; older clients name it
-        -- "<tabName>Text" instead of the Text parent key.
-        local text = tab.Text
-        if not text then
-            local name = tab:GetName()
-            if type(name) == "string" then
-                text = _G[name .. "Text"]
-            end
-        end
-        -- Class icon left of the label; the text slides right to clear it.
-        local icon = tab:CreateTexture(nil, "OVERLAY")
-        icon:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
-        if text then
-            icon:SetPoint("RIGHT", text, "LEFT", -TAB_ICON_GAP, 0)
-            text:ClearAllPoints()
-            text:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET + TAB_ICON_SIZE + TAB_ICON_GAP, 0)
-            text:SetPoint("RIGHT", tab, "RIGHT", -TAB_TEXT_INSET, 0)
-        else
-            icon:SetPoint("LEFT", tab, "LEFT", TAB_TEXT_INSET, 0)
-        end
-        tab.icon = icon
-        tab:SetScript("OnClick", function()
-            local guid = tabGuids[slot]
-            if guid then
-                selectedGuid = guid
-                clearSearch()
-                UI.Refresh()
-            end
-        end)
-        -- Hovering a tab: the full display name in the class color and the
-        -- last seen stamp under it.
-        tab:SetScript("OnEnter", function()
-            local tooltip = _G.GameTooltip
-            local record = tabRecords[slot]
-            if not tooltip or not record then
-                return
-            end
-            local name = Data.DisplayName(record)
-            local color = C_ClassColor and C_ClassColor.GetClassColor
-                and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
-            if color and color.WrapTextInColorCode then
-                name = color:WrapTextInColorCode(name)
-            end
-            tooltip:SetOwner(tab, "ANCHOR_RIGHT")
-            tooltip:AddLine(name)
-            local isCurrent = tabGuids[slot] ~= nil and tabGuids[slot] == currentGuid()
-            tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
-            tooltip:Show()
-        end)
-        tab:SetScript("OnLeave", itemOnLeave)
-        tabs[index] = tab
+-- Hovering a character row: the full display name in the class color and
+-- the last seen stamp under it.
+local function rowOnEnter(row)
+    local tooltip = _G.GameTooltip
+    local record = rowRecords[row.index]
+    if not tooltip or not record then
+        return
+    end
+    local name = Data.DisplayName(record)
+    local color = C_ClassColor and C_ClassColor.GetClassColor
+        and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
+    if color and color.WrapTextInColorCode then
+        name = color:WrapTextInColorCode(name)
+    end
+    tooltip:SetOwner(row, "ANCHOR_RIGHT")
+    tooltip:AddLine(name)
+    local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
+    tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    tooltip:Show()
+end
+
+local function rowOnClick(row)
+    local guid = rowGuids[row.index]
+    if guid then
+        selectedGuid = guid
+        clearSearch()
+        UI.Refresh()
     end
 end
 
-local function refreshTabs()
-    local characters = Data.Characters(ns.db)
-    ensureTabs(#characters)
+-- One row per character: class icon, first name in the class color and the
+-- surname under it. Both lines are anchored on the left and the right, so
+-- a name too long for the column ends in "..." instead of running out.
+local function ensureSidebarRows(count)
+    for index = #sidebarRows + 1, count do
+        local row = CreateFrame("Button", nil, sidebarChild)
+        row.index = index
+        row:SetHeight(SIDEBAR_ROW_HEIGHT)
+        row:SetPoint("TOPLEFT", sidebarChild, "TOPLEFT", 0, UI.SidebarRowOffset(index, SIDEBAR_ROW_HEIGHT))
+        row:SetPoint("TOPRIGHT", sidebarChild, "TOPRIGHT", 0, UI.SidebarRowOffset(index, SIDEBAR_ROW_HEIGHT))
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        local selected = row:CreateTexture(nil, "BACKGROUND")
+        selected:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        selected:SetBlendMode("ADD")
+        selected:SetAllPoints(row)
+        selected:Hide()
+        row.selected = selected
+        local icon = row:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(SIDEBAR_ICON_SIZE, SIDEBAR_ICON_SIZE)
+        icon:SetPoint("LEFT", row, "LEFT", SIDEBAR_PAD, 0)
+        row.icon = icon
+        local textLeft = SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD
+        local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        name:SetJustifyH("LEFT")
+        name:SetWordWrap(false)
+        row.nameLine = name
+        local surname = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        surname:SetJustifyH("LEFT")
+        surname:SetWordWrap(false)
+        surname:SetPoint("TOPLEFT", row, "TOPLEFT", textLeft, -17)
+        surname:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -17)
+        row.surnameLine = surname
+        row.textLeft = textLeft
+        row:SetScript("OnClick", rowOnClick)
+        row:SetScript("OnEnter", rowOnEnter)
+        row:SetScript("OnLeave", itemOnLeave)
+        sidebarRows[index] = row
+    end
+end
 
-    -- Default to the current character, then to the first one listed.
-    local selectedIndex
+-- The name line sits in the row's top half above a surname, or centred in
+-- the row without one; both forms keep a left and a right anchor.
+local function placeNameLine(row, hasSurname)
+    local name = row.nameLine
+    name:ClearAllPoints()
+    if hasSurname then
+        name:SetPoint("TOPLEFT", row, "TOPLEFT", row.textLeft, -3)
+        name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -3)
+    else
+        name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
+        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
+    end
+end
+
+local function selectedIndexIn(characters)
     for index, entry in ipairs(characters) do
         if entry.guid == selectedGuid then
-            selectedIndex = index
+            return index
         end
     end
-    if not selectedIndex then
-        local guid = currentGuid()
-        for index, entry in ipairs(characters) do
-            if entry.guid == guid then
-                selectedIndex = index
-                break
-            end
+    local guid = currentGuid()
+    for index, entry in ipairs(characters) do
+        if entry.guid == guid then
+            return index
         end
     end
-    if not selectedIndex and #characters > 0 then
-        selectedIndex = 1
+    if #characters > 0 then
+        return 1
     end
+    return nil
+end
 
+-- Fill the character column. A refresh never scrolls it: the scroll frame
+-- keeps its own offset, so a click or a wheel scroll stays where it is.
+local function refreshCharacters()
+    local characters = Data.Characters(ns.db)
+    ensureSidebarRows(#characters)
+
+    -- Default to the current character, then to the first one listed.
+    local selectedIndex = selectedIndexIn(characters)
     selectedEntry = selectedIndex and characters[selectedIndex] or nil
     if selectedEntry then
         selectedGuid = selectedEntry.guid
     end
 
-    local records = {}
     for index, entry in ipairs(characters) do
-        records[index] = entry.record
-    end
-    for index, entry in ipairs(characters) do
-        local tab = tabs[index]
-        -- Template font colors only: the selected tab brightens on its own,
-        -- the way Blizzard's tabs do.
-        tab:SetText(UI.TabLabel(entry.record, records))
-        local atlasName = GetClassAtlas
-            and GetClassAtlas(entry.record.class or "UNKNOWN") or nil
-        local icon = tab.icon
-        if icon then
-            if atlasName and icon.SetAtlas then
-                icon:SetAtlas(atlasName)
-                icon:Show()
-            else
-                icon:Hide()
-            end
-        end
-        -- Arguments: tab, padding, absoluteSize, minWidth, maxWidth.
-        optionalCall(PanelTemplates_TabResize, tab, TAB_RESIZE_PADDING, nil, nil, TAB_ROW_MAX_WIDTH)
-        tab:Show()
-        tabGuids[index] = entry.guid
-        tabRecords[index] = entry.record
-    end
-
-    -- Wrap the tab chain into rows: each tab's width is read after the
-    -- resize, every row starts at the frame's bottom left corner like
-    -- the first one does, and each further row hangs a tab height below
-    -- the previous one, so the chain never runs past the frame's right
-    -- edge no matter how many characters there are. A tab wider than the
-    -- row limit is clamped to it and its width applied, so the label
-    -- truncates inside the tab instead of running past the frame.
-    -- Without numeric sizes (fake frames) the anchors from ensureTabs
-    -- stand.
-    local widths = {}
-    local tabHeight
-    local measurable = true
-    for index = 1, #characters do
-        local tab = tabs[index]
-        local width = numericGetter(tab, "GetWidth")
-        if width then
-            widths[index] = width
+        local row = sidebarRows[index]
+        local record = entry.record
+        local name, surname = UI.SidebarRowText(record)
+        row.nameLine:SetText(name)
+        local color = C_ClassColor and C_ClassColor.GetClassColor
+            and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
+        if color and color.r then
+            row.nameLine:SetTextColor(color.r, color.g, color.b)
         else
-            measurable = false
+            row.nameLine:SetTextColor(1, 1, 1)
         end
-        if not tabHeight then
-            tabHeight = numericGetter(tab, "GetHeight")
+        row.surnameLine:SetText(surname or "")
+        placeNameLine(row, surname ~= nil)
+        local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
+        if atlasName then
+            row.icon:SetAtlas(atlasName)
+            row.icon:Show()
+        else
+            row.icon:Hide()
         end
+        row.selected:SetShown(index == selectedIndex)
+        row:Show()
+        rowGuids[index] = entry.guid
+        rowRecords[index] = record
     end
-    if measurable and tabHeight then
-        local placements = UI.TabRows(widths, TAB_ROW_MAX_WIDTH, TAB_GAP)
-        local row
-        for index = 1, #characters do
-            local tab = tabs[index]
-            local place = placements[index]
-            if place.width ~= widths[index] then
-                tab:SetWidth(place.width)
-            end
-            tab:ClearAllPoints()
-            if place.row ~= row then
-                tab:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2 - (place.row - 1) * tabHeight)
-                row = place.row
-            else
-                tab:SetPoint("TOPLEFT", tabs[index - 1], "TOPRIGHT", TAB_GAP, 0)
-            end
-        end
+    for index = #characters + 1, #sidebarRows do
+        sidebarRows[index]:Hide()
+        rowGuids[index] = nil
+        rowRecords[index] = nil
     end
-    for index = #characters + 1, #tabs do
-        tabs[index]:Hide()
-        tabGuids[index] = nil
-        tabRecords[index] = nil
-    end
+    sidebarChild:SetHeight(math.max(#characters, 1) * SIDEBAR_ROW_HEIGHT)
+end
 
-    optionalCall(PanelTemplates_SetNumTabs, frame, #characters)
-    if selectedIndex then
-        optionalCall(PanelTemplates_SetTab, frame, selectedIndex)
+-- When the window opens, bring the selected character's row into view.
+local function scrollToSelected()
+    local viewHeight = numericGetter(sidebarScroll, "GetHeight")
+    local current = numericGetter(sidebarScroll, "GetVerticalScroll")
+    if not (viewHeight and viewHeight > 0 and current) then
+        return
+    end
+    for index = 1, #rowGuids do
+        if rowGuids[index] == selectedGuid then
+            sidebarScroll:SetVerticalScroll(UI.SidebarScrollFor(index, SIDEBAR_ROW_HEIGHT, viewHeight, current))
+            return
+        end
     end
 end
 
@@ -822,12 +963,16 @@ local function refreshGrid()
             }
         end
         emptyText:SetText("")
+        drawingCurrent = false
         showItemButtons(entries)
         return
     end
 
     local record = selectedEntry and selectedEntry.record or nil
-    emptyText:SetText(UI.EmptyMessage(selectedView, record) or "")
+    drawingCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
+    local showEmpty = type(ns.db.settings) == "table" and ns.db.settings.showEmpty
+    local bankCount = selectedView == "Bank" and #collectViewItems(record, "Bank") or nil
+    emptyText:SetText(UI.EmptyMessage(selectedView, record, bankCount, showEmpty) or "")
     if selectedView == "all" then
         showAllSections(record)
     elseif selectedView == "Bags" then
@@ -843,7 +988,7 @@ function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
     end
-    refreshTabs()
+    refreshCharacters()
     refreshHeader()
     refreshFooter()
     refreshGrid()
@@ -883,6 +1028,8 @@ local function buildFrame()
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
+    -- Like the game's own windows: a click brings it in front of others.
+    frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
@@ -890,10 +1037,13 @@ local function buildFrame()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
     frame:SetScript("OnShow", function()
+        -- Opening the window puts it in front of any other open window.
+        frame:Raise()
         if ns.Scan and ns.Scan.RefreshCurrent then
             ns.Scan.RefreshCurrent()
         end
         UI.Refresh()
+        scrollToSelected()
     end)
     frame:SetScript("OnEvent", function(self, event)
         if event == "GET_ITEM_INFO_RECEIVED" and self:IsShown() then
@@ -904,9 +1054,26 @@ local function buildFrame()
 
     -- The Inset holds everything below the title: the character header
     -- line on its top row, then the view buttons and search, the grid
-    -- underneath, and the footer above the bottom edge, where the
-    -- character tabs hang outside the frame like Blizzard's.
+    -- underneath, and the footer above the bottom edge. It moves right to
+    -- make room for the character column and keeps its size.
     local inset = frame.Inset
+    UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
+
+    -- The character column fills the window's left side under the portrait.
+    sidebarScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Characters", frame, "UIPanelScrollFrameTemplate")
+    sidebarScroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 2 * SIDEBAR_PAD, SIDEBAR_TOP)
+    sidebarScroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR, SIDEBAR_BOTTOM)
+    sidebarChild = CreateFrame("Frame", nil, sidebarScroll)
+    sidebarScroll:SetScrollChild(sidebarChild)
+    -- Rows span the child's width, so the child follows the scroll frame's.
+    local function fitSidebarChild()
+        local width = numericGetter(sidebarScroll, "GetWidth")
+        if width then
+            sidebarChild:SetWidth(width)
+        end
+    end
+    sidebarScroll:SetScript("OnSizeChanged", fitSidebarChild)
+    fitSidebarChild()
 
     -- The character header line takes the top of the Inset, under the
     -- window title; the view buttons row starts below it.
@@ -975,11 +1142,11 @@ local function buildFrame()
     emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     emptyText:SetPoint("CENTER")
 
-    -- The footer sits clear of the frame's bottom edge, where the tab
-    -- anchors bite a couple of pixels into the frame.
+    -- The footer sits above the frame's bottom edge, right of the
+    -- character column.
     moneyFrame = CreateFrame("Frame", FRAME_NAME .. "Money", frame, "SmallMoneyFrameTemplate")
     moneyFrame:ClearAllPoints()
-    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 50)
+    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", SIDEBAR_WIDTH + 16, 50)
     accountLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     accountLabel:SetText("Account: ")
     accountLabel:SetPoint("BOTTOMLEFT", moneyFrame, "BOTTOMRIGHT", 10, 2)
