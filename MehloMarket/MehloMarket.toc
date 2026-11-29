@@ -9,3 +9,4 @@ Data.lua
 Disenchant.lua
 Scan.lua
 Tooltip.lua
+Settings.lua

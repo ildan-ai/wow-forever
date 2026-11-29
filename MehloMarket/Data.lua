@@ -6,8 +6,15 @@ ns.Market = Market
 -- MehloMarketDB looks like this once EnsureDB has repaired it:
 --   { version = 1,
 --     prices = { [itemID] = { unit = copper per item (lowest buyout per
---                              unit), seen = epoch seconds, auctions = how
---                              many priced rows the scan saw } },
+--                              unit; nil once a complete scan saw none
+--                              listed), seen = epoch seconds of the last
+--                              scan that saw it, auctions = how many
+--                              priced rows that scan saw, quantity = how
+--                              many items they held, history = { { day =
+--                              days since the epoch, unit = that day's
+--                              lowest unit price }, ... } newest last } },
+--     settings = { vendor, buyout, market, disenchant, advice = whether
+--                  each tooltip line shows },
 --     enchanters = { [characterKey] = enchanting skill, 0 without },
 --     replicateRequested = epoch seconds of the last ReplicateItems call }
 -- Prices are read only: this addon never buys, bids, posts or cancels.
@@ -16,20 +23,79 @@ ns.Market = Market
 -- and an old lowest buyout can quietly become the new high one.
 Market.RECENT_SECONDS = 3 * 24 * 60 * 60
 
+-- The market value is the median of the daily lowest prices over this
+-- many days; fewer days than MIN_CONFIDENT_DAYS mark it low confidence.
+Market.HISTORY_DAYS = 14
+Market.MIN_CONFIDENT_DAYS = 3
+
+local SECONDS_PER_DAY = 24 * 60 * 60
+
+-- Which tooltip lines show; each is a checkbox in the settings panel.
+Market.LINES = { "vendor", "buyout", "market", "disenchant", "advice" }
+
 -- Asking Blizzard for a full snapshot is only worth so often: a second
 -- auction house visit inside this window reuses the last request.
 Market.REPLICATE_COOLDOWN = 15 * 60
 
+local function positive(value)
+    return type(value) == "number" and value > 0 and value < math.huge
+end
+
+function Market.Day(now)
+    return math.floor(now / SECONDS_PER_DAY)
+end
+
+-- Daily lows: well formed entries only, one per day (the lower kept),
+-- oldest first, at most HISTORY_DAYS of them.
+local function sanitizeHistory(source)
+    local byDay = {}
+    if type(source) == "table" then
+        for index = 1, #source do
+            local entry = source[index]
+            if type(entry) == "table" and type(entry.day) == "number" and entry.day >= 0
+                and entry.day == math.floor(entry.day) and positive(entry.unit) then
+                local kept = byDay[entry.day]
+                if not kept or entry.unit < kept then
+                    byDay[entry.day] = entry.unit
+                end
+            end
+        end
+    end
+    local history = {}
+    for day, unit in pairs(byDay) do
+        history[#history + 1] = { day = day, unit = unit }
+    end
+    table.sort(history, function(a, b) return a.day < b.day end)
+    while #history > Market.HISTORY_DAYS do
+        table.remove(history, 1)
+    end
+    return history
+end
+
+-- A price entry keeps its listing (unit, auctions, quantity) only when
+-- all three parts are sound, and its history either way. An entry with
+-- neither a listing nor history is dropped. A save from before history
+-- was kept seeds its one day from the listing it has.
 local function sanitizePrice(entry)
-    if type(entry) ~= "table" then
+    if type(entry) ~= "table" or not positive(entry.seen) then
         return nil
     end
-    if type(entry.unit) ~= "number" or entry.unit <= 0
-        or type(entry.seen) ~= "number"
-        or type(entry.auctions) ~= "number" or entry.auctions < 1 then
+    local listed = positive(entry.unit) and type(entry.auctions) == "number"
+        and entry.auctions >= 1
+    local history = sanitizeHistory(entry.history)
+    if listed and #history == 0 and entry.history == nil then
+        history = { { day = Market.Day(entry.seen), unit = entry.unit } }
+    end
+    if not listed and #history == 0 then
         return nil
     end
-    return { unit = entry.unit, seen = entry.seen, auctions = math.floor(entry.auctions) }
+    local price = { seen = entry.seen, history = history }
+    if listed then
+        price.unit = entry.unit
+        price.auctions = math.floor(entry.auctions)
+        price.quantity = positive(entry.quantity) and math.floor(entry.quantity) or nil
+    end
+    return price
 end
 
 local function sanitizePrices(source)
@@ -59,12 +125,24 @@ local function sanitizeEnchanters(source)
     return enchanters
 end
 
+-- Every tooltip line shows unless it was switched off.
+local function sanitizeSettings(source)
+    local settings = type(source) == "table" and source or {}
+    for _, key in ipairs(Market.LINES) do
+        if settings[key] ~= false then
+            settings[key] = true
+        end
+    end
+    return settings
+end
+
 function Market.EnsureDB(db)
     if type(db) ~= "table" then
         db = {}
     end
     db.prices = sanitizePrices(db.prices)
     db.enchanters = sanitizeEnchanters(db.enchanters)
+    db.settings = sanitizeSettings(db.settings)
     if type(db.version) ~= "number" then
         db.version = 1
     end
@@ -89,23 +167,42 @@ function Market.UnitPricesFromRows(rows)
             local unit = row.buyoutPrice / row.count
             local entry = prices[row.itemID]
             if not entry then
-                prices[row.itemID] = { unit = unit, auctions = 1 }
+                prices[row.itemID] = { unit = unit, auctions = 1, quantity = row.count }
             else
                 if unit < entry.unit then
                     entry.unit = unit
                 end
                 entry.auctions = entry.auctions + 1
+                entry.quantity = entry.quantity + row.count
             end
         end
     end
     return prices
 end
 
--- A fresh scan replaces the entries it covers outright; everything else
--- keeps its old numbers and its old seen time. A completed scan (every
--- replicated row was readable, so it saw the whole market) is
--- different: whatever it did not see with a buyout is not on sale now,
--- so those entries are dropped instead of kept.
+-- Record a day's low in a history, oldest first: a second scan the same
+-- day keeps the lower price, and only the newest HISTORY_DAYS stay.
+local function recordDay(history, day, unit)
+    local last = history[#history]
+    if last and last.day == day then
+        if unit < last.unit then
+            last.unit = unit
+        end
+    else
+        history[#history + 1] = { day = day, unit = unit }
+    end
+    while #history > Market.HISTORY_DAYS do
+        table.remove(history, 1)
+    end
+end
+
+-- A fresh scan replaces the listing of every item it covers and adds
+-- the price to that item's history for today; everything else keeps its
+-- old numbers and its old seen time. A completed scan (every replicated
+-- row was readable, so it saw the whole market) is different: whatever
+-- it did not see with a buyout is not on sale now, so its listing is
+-- cleared while its history stays for the market value, and an entry
+-- with no history left goes.
 function Market.MergePrices(db, fresh, now, complete)
     if type(db) ~= "table" or type(fresh) ~= "table" then
         return db
@@ -113,24 +210,69 @@ function Market.MergePrices(db, fresh, now, complete)
     if type(db.prices) ~= "table" then
         db.prices = {}
     end
+    now = type(now) == "number" and now or 0
     if complete then
-        for itemID in pairs(db.prices) do
-            local entry = fresh[itemID]
-            if type(entry) ~= "table" or type(entry.unit) ~= "number" or entry.unit <= 0 then
-                db.prices[itemID] = nil
+        for itemID, entry in pairs(db.prices) do
+            local seen = fresh[itemID]
+            if type(seen) ~= "table" or not positive(seen.unit) then
+                entry.unit, entry.auctions, entry.quantity = nil, nil, nil
+                if type(entry.history) ~= "table" or #entry.history == 0 then
+                    db.prices[itemID] = nil
+                end
             end
         end
     end
     for itemID, entry in pairs(fresh) do
-        if type(entry) == "table" and type(entry.unit) == "number" and entry.unit > 0 then
-            db.prices[itemID] = {
-                unit = entry.unit,
-                seen = type(now) == "number" and now or 0,
-                auctions = type(entry.auctions) == "number" and entry.auctions or 0,
-            }
+        if type(entry) == "table" and positive(entry.unit) then
+            local price = db.prices[itemID]
+            if type(price) ~= "table" then
+                price = { history = {} }
+                db.prices[itemID] = price
+            end
+            if type(price.history) ~= "table" then
+                price.history = {}
+            end
+            price.unit = entry.unit
+            price.seen = now
+            price.auctions = type(entry.auctions) == "number" and entry.auctions or 0
+            price.quantity = type(entry.quantity) == "number" and entry.quantity or nil
+            recordDay(price.history, Market.Day(now), entry.unit)
         end
     end
     return db
+end
+
+-- The market value for an item: the median of its daily lowest prices
+-- within the last HISTORY_DAYS, and how many days that rests on. nil
+-- when no day in range has a price.
+function Market.MarketValue(db, itemID, now)
+    if type(db) ~= "table" or type(db.prices) ~= "table" or type(now) ~= "number" then
+        return nil, 0
+    end
+    local entry = db.prices[itemID]
+    if type(entry) ~= "table" or type(entry.history) ~= "table" then
+        return nil, 0
+    end
+    local today = Market.Day(now)
+    local units = {}
+    for index = 1, #entry.history do
+        local day = entry.history[index]
+        if type(day) == "table" and positive(day.unit) and today - day.day < Market.HISTORY_DAYS then
+            units[#units + 1] = day.unit
+        end
+    end
+    if #units == 0 then
+        return nil, 0
+    end
+    table.sort(units)
+    local middle = math.floor((#units + 1) / 2)
+    local value
+    if #units % 2 == 1 then
+        value = units[middle]
+    else
+        value = (units[middle] + units[middle + 1]) / 2
+    end
+    return value, #units
 end
 
 -- The unit price for an item, but only while its entry is recent enough
@@ -140,7 +282,7 @@ function Market.RecentPrice(db, itemID, now)
         return nil
     end
     local entry = db.prices[itemID]
-    if type(entry) ~= "table" or type(entry.unit) ~= "number" then
+    if type(entry) ~= "table" or type(entry.unit) ~= "number" or type(entry.seen) ~= "number" then
         return nil
     end
     if now - entry.seen > Market.RECENT_SECONDS then

@@ -28,10 +28,23 @@ for _, file in ipairs({
     assert(chunk, "cannot load " .. file)
     chunk("MehloMarket", marketNs)
 end
+-- Settings.lua wires its own frame; a stub of its own keeps the scanner's
+-- captured handler the one the tests fire.
+do
+    local scannerFrame = _G.CreateFrame
+    _G.CreateFrame = function()
+        return { RegisterEvent = function() end, SetScript = function() end }
+    end
+    local chunk = loadfile("MehloMarket/Settings.lua")
+    assert(chunk, "cannot load MehloMarket/Settings.lua")
+    chunk("MehloMarket", marketNs)
+    _G.CreateFrame = scannerFrame
+end
 local Market = marketNs.Market
 local Disenchant = marketNs.Disenchant
 local Tooltip = marketNs.Tooltip
 local Scan = marketNs.Scan
+local Settings = marketNs.Settings
 assert(type(Market) == "table", "Data.lua did not define ns.Market")
 assert(type(Disenchant) == "table", "Disenchant.lua did not define ns.Disenchant")
 assert(type(Tooltip) == "table", "Tooltip.lua did not define ns.Tooltip")
@@ -140,6 +153,175 @@ function tests.CompleteScanDropsItemsItDidNotSee(ns, assert_eq)
     assert_eq(db.prices[2589].seen, 1000, "seen item re-stamped")
     assert_eq(db.prices[2589].auctions, 2, "seen item keeps its fresh count")
     assert_eq(db.prices[2320], nil, "unseen item dropped from the list")
+end
+
+local DAY = 24 * 60 * 60
+
+function tests.MergeRecordsADailyLowAndListing(ns, assert_eq)
+    local db = Market.EnsureDB(nil)
+    local fresh = Market.UnitPricesFromRows({
+        { itemID = 2589, count = 20, buyoutPrice = 2000 },
+        { itemID = 2589, count = 5, buyoutPrice = 400 },
+    })
+    assert_eq(fresh[2589].quantity, 25, "quantity sums the stacks")
+    Market.MergePrices(db, fresh, 10 * DAY + 100)
+    local entry = db.prices[2589]
+    assert_eq(entry.unit, 80, "lowest unit")
+    assert_eq(entry.quantity, 25, "listed quantity kept")
+    assert_eq(#entry.history, 1, "one day recorded")
+    assert_eq(entry.history[1].day, 10, "today")
+    Market.MergePrices(db, { [2589] = { unit = 70, auctions = 1, quantity = 1 } }, 10 * DAY + 500)
+    assert_eq(#entry.history, 1, "the same day stays one entry")
+    assert_eq(entry.history[1].unit, 70, "and keeps the lower price")
+    Market.MergePrices(db, { [2589] = { unit = 90, auctions = 1, quantity = 1 } }, 10 * DAY + 900)
+    assert_eq(entry.history[1].unit, 70, "a higher price the same day does not raise it")
+    for day = 11, 30 do
+        Market.MergePrices(db, { [2589] = { unit = day, auctions = 1, quantity = 1 } }, day * DAY)
+    end
+    assert_eq(#entry.history, Market.HISTORY_DAYS, "only the newest days stay")
+    assert_eq(entry.history[1].day, 17, "the oldest kept day")
+    assert_eq(entry.history[#entry.history].day, 30, "the newest day last")
+end
+
+function tests.CompleteScanKeepsHistoryAndClearsTheListing(ns, assert_eq)
+    local db = Market.EnsureDB(nil)
+    Market.MergePrices(db, { [2589] = { unit = 80, auctions = 2, quantity = 4 } }, 10 * DAY)
+    db.prices[2320] = { unit = 90, seen = 5, auctions = 1 }
+    Market.MergePrices(db, {}, 11 * DAY, true)
+    local wool = db.prices[2589]
+    assert_eq(wool.unit, nil, "not listed any more")
+    assert_eq(wool.quantity, nil, "nothing listed")
+    assert_eq(#wool.history, 1, "its history stays for the market value")
+    assert_eq(db.prices[2320], nil, "an entry with no history goes")
+end
+
+function tests.MarketValueIsTheMedianDailyLow(ns, assert_eq)
+    local now = 100 * DAY
+    local db = Market.EnsureDB(nil)
+    db.prices[1] = { seen = now, history = {
+        { day = 80, unit = 1 }, { day = 97, unit = 30 }, { day = 98, unit = 10 }, { day = 100, unit = 20 },
+    } }
+    local value, days = Market.MarketValue(db, 1, now)
+    assert_eq(value, 20, "median of 10, 20, 30; day 80 is out of range")
+    assert_eq(days, 3, "three days count")
+    db.prices[1].history[#db.prices[1].history + 1] = { day = 100, unit = 40 }
+    value, days = Market.MarketValue(db, 1, now)
+    assert_eq(value, 25, "an even count averages the middle two")
+    assert_eq(days, 4, "four entries")
+    assert_eq(Market.MarketValue(db, 2, now), nil, "no entry, no value")
+end
+
+function tests.LoadRepairsPricesHistoryAndSettings(ns, assert_eq)
+    local db = Market.EnsureDB({
+        settings = { buyout = false, market = "no" },
+        prices = {
+            -- A save from before history: its listing seeds one day.
+            [1] = { unit = 50, seen = 3 * DAY + 10, auctions = 2 },
+            -- History only: kept without a listing.
+            [2] = { seen = 5, history = { { day = 4, unit = 7 }, { day = 4, unit = 5 }, { day = -1, unit = 3 },
+                { day = 2.5, unit = 3 }, { day = 3, unit = 0 / 0 }, "junk" } },
+            -- A bad listing with history keeps the history.
+            [3] = { unit = -1, seen = 5, auctions = 1, history = { { day = 1, unit = 9 } } },
+            -- Nothing usable at all.
+            [4] = { unit = math.huge, seen = 5, auctions = 1 },
+            [5] = { unit = 50, seen = 5, auctions = 1, history = {} },
+        },
+    })
+    db = Market.EnsureDB(db)
+    assert_eq(db.prices[1].history[1].day, 3, "seeded from the old listing")
+    assert_eq(db.prices[1].unit, 50, "the listing stays")
+    assert_eq(#db.prices[2].history, 1, "bad days dropped, one day kept")
+    assert_eq(db.prices[2].history[1].unit, 5, "a repeated day keeps the lower price")
+    assert_eq(db.prices[2].unit, nil, "no listing")
+    assert_eq(db.prices[3].unit, nil, "a bad listing is dropped")
+    assert_eq(db.prices[3].history[1].unit, 9, "its history stays")
+    assert_eq(db.prices[4], nil, "nothing usable, entry dropped")
+    assert_eq(#db.prices[5].history, 0, "an empty history is not reseeded")
+    assert_eq(db.settings.buyout, false, "a switched off line stays off")
+    assert_eq(db.settings.market, true, "a junk value falls back to on")
+    assert_eq(db.settings.vendor, true, "lines default to on")
+end
+
+function tests.ReplicateHistorySurvivesTwoLoads(ns, assert_eq)
+    withClient(function()
+        _G.MehloMarketDB = nil
+        marketNs.db = nil
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        _G.C_AuctionHouse.GetNumReplicateItems = function() return 1 end
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 0 then
+                return "Wool Cloth", "tex", 20, 1, false, 5, 0, 50, 5, 2000,
+                    nil, nil, nil, "owner", "owner", 0, 2592, true
+            end
+            return nil
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        local db = Market.EnsureDB(Market.EnsureDB(_G.MehloMarketDB))
+        local entry = db.prices[2592]
+        assert_eq(entry.unit, 100, "unit survives")
+        assert_eq(entry.quantity, 20, "quantity survives")
+        assert_eq(#entry.history, 1, "history survives")
+        assert_eq(Market.MarketValue(db, 2592, 500), 100, "and gives a market value")
+    end)
+end
+
+function tests.MarketLinesShowValueConfidenceAndStacks(ns, assert_eq)
+    local now = 100 * DAY
+    local db = Market.EnsureDB(nil)
+    db.prices[2589] = { unit = 80, seen = now - 7200, auctions = 3, quantity = 12, history = {
+        { day = 98, unit = 100 }, { day = 99, unit = 120 }, { day = 100, unit = 80 } } }
+    local info = { vendor = 10 }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, 20)
+    assert_eq(lines[1].text, "Vendor: 10c each, 2s for 20", "vendor with the stack total")
+    assert_eq(lines[2].text, "Lowest buyout: 80c each, 16s for 20 (2h ago, 12 listed)", "buyout, age and listed")
+    assert_eq(lines[3].text, "Market value: 1s each, 20s for 20 (3 days)", "a confident market value")
+    assert_eq(lines[3].g, 1, "reads plain")
+    assert_eq(lines[4].text, "Mehlo: auction it", "advice")
+    db.prices[2589].history = { { day = 100, unit = 80 } }
+    lines = Tooltip.MarketLines(db, 2589, info, now)
+    assert_eq(lines[3].text, "Market value: 80c (1 day, low confidence)", "one day is low confidence")
+    assert_eq(lines[3].g, 0.6, "and reads grey")
+end
+
+function tests.MarketLinesFollowTheSettings(ns, assert_eq)
+    local now = 100 * DAY
+    local db = Market.EnsureDB(nil)
+    db.prices[2589] = { unit = 80, seen = now - 60, auctions = 1, quantity = 1, history = { { day = 100, unit = 80 } } }
+    db.settings.buyout = false
+    db.settings.advice = false
+    local lines = Tooltip.MarketLines(db, 2589, { vendor = 10 }, now)
+    assert_eq(#lines, 2, "vendor and market value only")
+    assert_eq(lines[1].text, "Vendor: 10c", "vendor")
+    assert_eq(string.sub(lines[2].text, 1, 13), "Market value:", "market value")
+    db.prices[2589].unit = nil
+    lines = Tooltip.MarketLines(Market.EnsureDB({ prices = db.prices }), 2589, {}, now)
+    assert_eq(#lines, 1, "a market value alone still makes a block")
+end
+
+function tests.SettingsPanelRegistersOneCheckboxPerLine(ns, assert_eq)
+    local saved = _G.Settings
+    local registered, boxes, added = {}, 0, false
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function(name) return { name = name } end,
+        RegisterAddOnSetting = function(_, variable, key, tbl, varType, label, default)
+            registered[#registered + 1] = { variable = variable, key = key, tbl = tbl,
+                varType = varType, default = default }
+            return {}
+        end,
+        CreateCheckbox = function() boxes = boxes + 1 end,
+        RegisterAddOnCategory = function() added = true end,
+    }
+    marketNs.db = Market.EnsureDB(nil)
+    local ok, err = pcall(Settings.RegisterCategory)
+    _G.Settings = saved
+    assert(ok, err)
+    assert_eq(#registered, 5, "five settings")
+    assert_eq(boxes, 5, "five checkboxes")
+    assert_eq(added, true, "the category is added")
+    assert_eq(registered[2].key, "buyout", "bound by key")
+    assert_eq(registered[2].tbl, marketNs.db.settings, "into the saved settings")
+    assert_eq(registered[2].variable, "MEHLOMARKET_SHOW_BUYOUT", "a prefixed variable")
+    assert_eq(registered[2].default, true, "on by default")
 end
 
 -- Collect the material ids of one outcome list, checking there are no
@@ -290,7 +472,7 @@ function tests.MarketLinesDrawTheFullBlock(ns, assert_eq)
     local lines = Tooltip.MarketLines(pricedDB(now), 2589, info, now, "guid-enchanter")
     assert_eq(#lines, 4, "vendor, auction, disenchant and advice")
     assert_eq(lines[1].text, "Vendor: 50c", "vendor line with plain money text")
-    assert_eq(lines[2].text, "Auction: 2s (2h ago)", "auction line carries the age")
+    assert_eq(lines[2].text, "Lowest buyout: 2s (2h ago)", "the lowest buyout carries the age")
     -- 0.75*3*40 + 0.20*1.5*150 + 0.05*1*900 = 180.
     assert_eq(lines[3].text, "Disenchant: ~1s 80c", "expected disenchant value under a tilde")
     assert_eq(lines[4].text, "Mehlo: auction it", "auction beats vendor and disenchant here")
@@ -339,9 +521,11 @@ function tests.MarketLinesShowNothingWithoutPrices(ns, assert_eq)
     }
     local lines = Tooltip.MarketLines(stale, 2589,
         { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }, now)
-    assert_eq(#lines, 2, "vendor line and advice remain")
+    assert_eq(#lines, 3, "vendor, the old listing and advice")
     assert_eq(lines[1].text, "Vendor: 50c", "vendor line kept")
-    assert_eq(lines[2].text, "Mehlo: sell to vendor", "vendor is the only advice left")
+    assert_eq(lines[2].text, "Lowest buyout: 2s (3d ago, old)", "an old listing says so")
+    assert_eq(lines[2].g, 0.6, "and reads grey")
+    assert_eq(lines[3].text, "Mehlo: sell to vendor", "the old listing gives no advice")
 end
 
 function tests.MarketLinesSkipDisenchantWithoutSkillOrPrices(ns, assert_eq)
@@ -355,7 +539,7 @@ function tests.MarketLinesSkipDisenchantWithoutSkillOrPrices(ns, assert_eq)
     noMaterials.prices[11084] = nil
     local lines = Tooltip.MarketLines(noMaterials, 2589, info, now)
     assert_eq(#lines, 3, "vendor, auction and advice only")
-    assert_eq(lines[2].text, "Auction: 2s (2h ago)", "auction line intact")
+    assert_eq(lines[2].text, "Lowest buyout: 2s (2h ago)", "the lowest buyout line intact")
 
     -- Materials priced, but nobody enchants.
     local noEnchanter = pricedDB(now)
