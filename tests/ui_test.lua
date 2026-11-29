@@ -297,6 +297,53 @@ function tests.UIDrawsAllViewEmptiesWhenShowEmpty(ns, assert_eq)
     assert_eq(blanksOff, 0, "no blanks with showEmpty off")
 end
 
+-- A recorded character whose sources are all empty: in the All view every
+-- section shows its Empty / No mail placeholder line and draws no
+-- empty-slot grid, because a section without items gets no empty buttons.
+-- The same must hold with showEmpty off.
+function tests.UIAllViewShowsEmptyNotSlotsForRecordedEmptySources(ns, assert_eq)
+    local textureCalls = 0
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function() textureCalls = textureCalls + 1 end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showEmpty = true }, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = {}, bank = {}, mail = {}, equipped = {},
+        bagItems = {}, bagSlots = { bags = 4 },
+        bankItems = {}, bankTabs = { [6] = { slots = 3, items = {} } },
+        mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } } }
+    local ok, err = pcall(function()
+        textureCalls = 0
+        local allOk, allErr = pcall(ns.UI.SelectView, "all")
+        assert(allOk, allErr)
+        assert_eq(textureCalls, 0,
+            "all view: a recorded empty source draws no items and no empty slots")
+        textureCalls = 0
+        ns.db.settings.showEmpty = false
+        local offOk, offErr = pcall(ns.UI.Refresh)
+        assert(offOk, offErr)
+        assert_eq(textureCalls, 0, "no empty-slot grid with showEmpty off either")
+    end)
+    ns.UI.SelectView("Bags")
+    for name, value in pairs(saved) do _G[name] = value end
+    ns.db = savedDb
+    assert(ok, err)
+end
+
 -- The header line under the window title: pure, needs no frame.
 function tests.HeaderTextJoinsEveryStoredField(ns, assert_eq)
     local record = { level = 24, race = "Human", className = "Rogue", zone = "Stormwind City" }
@@ -770,20 +817,23 @@ function tests.UnrecordedTooltipSaysHowToRecord(ns, assert_eq)
         "the display name alone")
 end
 
--- A smoke test: Refresh must not error when the sidebar holds a recorded
--- current character, a sibling with no data at all, and gear/skills-only
--- characters from the other addons' databases.
+-- Two passes over every view: Refresh must not error and must draw nothing
+-- when the selected character is (1) the current one with only a stub
+-- record and (2) a sibling that exists only in the gear addon's database.
+-- Nothing is recorded for either, so no item and no empty-slot button is
+-- drawn in any view.
 function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
     local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
         SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
         MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor,
         MehloGearDB = _G.MehloGearDB, MehloSkillsDB = _G.MehloSkillsDB }
+    local savedDb = ns.db
+    local textureCalls = 0
     _G.C_Item = {
         GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
         GetItemInfo = function() return nil end,
     }
-    _G.UnitGUID = function() return "guid-rogue" end
-    _G.SetItemButtonTexture = function() end
+    _G.SetItemButtonTexture = function() textureCalls = textureCalls + 1 end
     _G.SetItemButtonCount = function() end
     _G.MoneyFrame_Update = function() end
     _G.C_ClassColor = { GetClassColor = function()
@@ -793,24 +843,36 @@ function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
         name = "Gearonly", class = "WARRIOR", level = 20, lastSeen = 5,
     } } }
     _G.MehloSkillsDB = nil
-    ns.db = { version = 1, settings = { showEmpty = true }, characters = {
-        ["guid-rogue"] = {
-            name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
-            bags = { [2581] = 33 }, bank = { [2592] = 7 }, mail = {}, equipped = {},
-            bagItems = { { itemID = 2581, count = 33, link = "[Heavy Linen Bandage]" } },
-            bankItems = { { itemID = 2592, count = 7, link = "[Copper Ore]" } },
-            mailItems = {},
-            bankSeen = true, mailSeen = true,
-        },
-        ["guid-new"] = { name = "Newbie", class = "MAGE" },
-    } }
-    local ok, err
-    for _, view in ipairs({ "all", "Bags", "Bank", "Mail" }) do
-        ok, err = pcall(ns.UI.SelectView, view)
-        assert(ok, err)
-    end
+    local ok, err = pcall(function()
+        -- Pass 1: the current character's record is a bare stub with no
+        -- bag, bank or mail data, so every section is unrecorded.
+        _G.UnitGUID = function() return "guid-new" end
+        ns.db = { version = 1, settings = { showEmpty = true }, characters = {
+            ["guid-new"] = { name = "Newbie", class = "MAGE" },
+        } }
+        for _, view in ipairs({ "all", "Bags", "Bank", "Mail" }) do
+            textureCalls = 0
+            local viewOk, viewErr = pcall(ns.UI.SelectView, view)
+            assert(viewOk, viewErr)
+            assert_eq(textureCalls, 0,
+                view .. ": nothing drawn for the own-but-empty character")
+        end
+        -- Pass 2: the current GUID has no MehloBags record at all; it is
+        -- known only as a sibling in the gear addon's database.
+        _G.UnitGUID = function() return "guid-gear" end
+        ns.db = { version = 1, settings = { showEmpty = true }, characters = {} }
+        for _, view in ipairs({ "all", "Bags", "Bank", "Mail" }) do
+            textureCalls = 0
+            local viewOk, viewErr = pcall(ns.UI.SelectView, view)
+            assert(viewOk, viewErr)
+            assert_eq(textureCalls, 0,
+                view .. ": nothing drawn for the sibling-only character")
+        end
+    end)
     ns.UI.SelectView("Bags")
     for name, value in pairs(saved) do _G[name] = value end
+    ns.db = savedDb
+    assert(ok, err)
 end
 
 return tests
