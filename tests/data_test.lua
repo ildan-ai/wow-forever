@@ -317,6 +317,77 @@ local function testEnsureDBKeepsBoundBagAndSlot(ns, assert_eq)
     assert_eq(bankItems[1].bag, 6, "bank bag ID survives a second pass")
 end
 
+-- A field added to saved data must survive an actual save/load round trip,
+-- not just an in-place EnsureDB pass: the equipped bags are read into the
+-- live table, then the client writes the file and loads it back before the
+-- cleanup runs. Each load here goes through a file like the client does.
+local function testEnsureDBKeepsBagContainersThroughFileReload(ns, assert_eq)
+    local Data = ns.Data
+    local reload = loadfile("tests/bags_roundtrip.lua")()
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE",
+                bagContainers = {
+                    [0] = { slots = 16 },
+                    [1] = { slots = 6, itemID = 4496, link = "[Small Brown Pouch]" },
+                },
+            },
+        },
+    }
+
+    Data.EnsureDB(db)
+    db = reload(db)
+    Data.EnsureDB(db)
+    db = reload(db)
+    Data.EnsureDB(db)
+    local bags = db.characters["guid-rogue"].bagContainers
+    assert_eq(bags[0].slots, 16, "backpack size kept through the file reload")
+    assert_eq(bags[0].itemID, nil, "backpack stays without an item")
+    assert_eq(bags[1].slots, 6, "bag size kept through the file reload")
+    assert_eq(bags[1].itemID, 4496, "bag item kept through the file reload")
+    assert_eq(bags[1].link, "[Small Brown Pouch]", "bag link kept through the file reload")
+end
+
+-- A bag cannot hold 6.5 slots, so the cleanup must reject a non-integer
+-- slot count; 1/0 is a number but not an integer either, and a negative
+-- size is no size at all.
+local function testEnsureDBDropsFractionalBagSizes(ns, assert_eq)
+    local Data = ns.Data
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE",
+                bagContainers = {
+                    [1] = { slots = 6.5, itemID = 4496 },
+                    [2] = { slots = 10 },
+                    [3] = { slots = 0.5 },
+                    [4] = { slots = 1/0 },
+                    [5] = { slots = -4 },
+                },
+            },
+        },
+    }
+
+    local fixed = Data.EnsureDB(db)
+    local bags = fixed.characters["guid-rogue"].bagContainers
+    assert_eq(bags[1], nil, "fractional size dropped")
+    assert_eq(bags[3], nil, "half slot size dropped")
+    assert_eq(bags[4], nil, "infinite size dropped")
+    assert_eq(bags[5], nil, "negative size dropped")
+    assert_eq(bags[2].slots, 10, "whole size kept")
+end
+
+-- The replace-bags keybind is the player's saved choice: EnsureDB must
+-- keep it as it stands and turn a junk value into the off default.
+local function testEnsureDBKeepsReplaceBagsField(ns, assert_eq)
+    local Data = ns.Data
+    local on = Data.EnsureDB({ characters = {}, settings = { replaceBags = true } })
+    assert_eq(on.settings.replaceBags, true, "a saved true stays true")
+    local junk = Data.EnsureDB({ characters = {}, settings = { replaceBags = "yes" } })
+    assert_eq(junk.settings.replaceBags, false, "a non boolean becomes false")
+end
+
 local function testTotalMoney(ns, assert_eq)
     local Data = ns.Data
     assert_eq(Data.TotalMoney(makeDB()), 335, "money summed across characters")
@@ -346,5 +417,8 @@ return {
     EnsureDBKeepsBagItemGroup = testEnsureDBKeepsBagItemGroup,
     EnsureDBFilesUngroupedBagItemsUnderBags = testEnsureDBFilesUngroupedBagItemsUnderBags,
     EnsureDBKeepsBoundBagAndSlot = testEnsureDBKeepsBoundBagAndSlot,
+    EnsureDBKeepsBagContainersThroughFileReload = testEnsureDBKeepsBagContainersThroughFileReload,
+    EnsureDBDropsFractionalBagSizes = testEnsureDBDropsFractionalBagSizes,
+    EnsureDBKeepsReplaceBagsField = testEnsureDBKeepsReplaceBagsField,
     TotalMoney = testTotalMoney,
 }
