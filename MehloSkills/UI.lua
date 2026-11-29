@@ -48,7 +48,7 @@ local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true }
 local TAB_SIZE = 24
 local TAB_GAP = 4
 local ALL_TAB_ICON = "Interface\\Icons\\INV_Misc_Book_09"
-local OTHER_GROUP = "Other"
+local OTHER_GROUP = "No tab"
 
 -- Header line under the window title: the level follows this separator.
 local HEADER_SEPARATOR = "  ·  "
@@ -413,7 +413,7 @@ local function spellEntries(record, options)
         return entries, summary
     end
     -- One group per tab in book order, then the spells with no tab under
-    -- "Other"; a real tab of that name stays its own group.
+    -- "No tab"; a real tab of any name stays its own group.
     local order = {}
     for index = 1, #lines do
         order[#order + 1] = { name = lines[index].name, line = lines[index].name }

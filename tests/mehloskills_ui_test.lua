@@ -209,7 +209,7 @@ function tests.SpellsKeepARealOtherTabApartFromUntabbedSpells(ns, assert_eq)
         },
     }
     assert_eq(rowNames(SkillsUI.ViewEntries(record, "Spells", {})),
-        "Other (1) | Shoot | Other (1) | Attack", "the tab and the untabbed group each list once")
+        "Other (1) | Shoot | No tab (1) | Attack", "the tab and the untabbed group each list once, apart")
     assert_eq(rowNames(SkillsUI.ViewEntries(record, "Spells", { tab = "Other" })), "Shoot", "the tab holds only its spell")
 end
 
