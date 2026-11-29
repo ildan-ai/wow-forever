@@ -5,6 +5,10 @@ ns.Settings = Settings
 
 local ADDON_NAME = "MehloBags"
 local OWNER_NAME = "MehloBagsOverrideFrame"
+-- The replace-bags setting is off for every save until its item buttons
+-- can sell, use and equip; the saved field replaceBags is kept so the
+-- setting can return.
+local REPLACE_BAGS_AVAILABLE = false
 
 -- Pure: return unique keys bound to OPENALLBAGS and TOGGLEBACKPACK,
 -- in that order, skipping nils. getBindingKey(key) returns the keys
@@ -50,7 +54,10 @@ local function ApplyOverrides()
     _G.ClearOverrideBindings(overrideFrame)
     local db = ns.db or {}
     local settings = db.settings or {}
-    if settings.replaceBags then
+    -- Bindings are only overridden while the replace-bags setting is
+    -- available and enabled; the clear always runs so stale overrides
+    -- are removed.
+    if REPLACE_BAGS_AVAILABLE and settings.replaceBags then
         local keys = Settings.OverrideKeys(_G.GetBindingKey)
         for _, key in ipairs(keys) do
             _G.SetOverrideBinding(overrideFrame, false, key, "MEHLOBAGS_TOGGLE")
@@ -81,29 +88,14 @@ function Settings.RegisterCategory()
         db.settings = {}
     end
 
-    -- "Open Mehlo Bags instead of the default bags" checkbox.
-    local replaceKey = "replaceBags"
-    local replaceSetting = _G.Settings.RegisterAddOnSetting(settingsCategory,
-        "MEHLOBAGS_REPLACE_BAGS", replaceKey, db.settings,
-        VAR_TYPE_BOOLEAN, "Open Mehlo Bags instead of the default bags", false)
-    if replaceSetting then
-        _G.Settings.CreateCheckbox(settingsCategory, replaceSetting,
-            "Your bag keys open Mehlo Bags. Clicking the bag buttons on the bag bar still opens the default bags.")
-        replaceSetting:SetValueChangedCallback(function()
-            scheduleOverrides()
-            if ns.UI and ns.UI.RefreshIfShown then
-                ns.UI.RefreshIfShown()
-            end
-        end)
-    end
-
     -- "Show empty slots" checkbox.
     local emptyKey = "showEmpty"
     local emptySetting = _G.Settings.RegisterAddOnSetting(settingsCategory,
         "MEHLOBAGS_SHOW_EMPTY", emptyKey, db.settings,
         VAR_TYPE_BOOLEAN, "Show empty slots", true)
     if emptySetting then
-        _G.Settings.CreateCheckbox(settingsCategory, emptySetting, nil)
+        _G.Settings.CreateCheckbox(settingsCategory, emptySetting,
+            "Draw the empty slots of each bag and bank tab after the items.")
         emptySetting:SetValueChangedCallback(function()
             if ns.UI and ns.UI.RefreshIfShown then
                 ns.UI.RefreshIfShown()
