@@ -468,6 +468,10 @@ function tests.NextUnlockNamesTheFirstLaterLevel(_, assert_eq)
     assert_eq(unlock.level, 26, "Frostbolt 5 is the first later level")
     assert_eq(unlock.count, 1, "one service there")
     assert_eq(unlock.cost, 9100, "its cost")
+    assert_eq(unlock.missingCost, false, "every cost known")
+    local record = trainedRecord()
+    record.trainer.services[3].cost = nil
+    assert_eq(Skills.NextUnlock(Skills.TrainerGroups(record)).missingCost, true, "a missing cost is flagged")
     assert_eq(Skills.NextUnlock(Skills.TrainerGroups({})), nil, "nothing waiting")
 end
 

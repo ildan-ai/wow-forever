@@ -226,7 +226,7 @@ function UI.TrainerSummary(groups, level)
         local unlock = Skills.NextUnlock(groups)
         if unlock then
             parts[#parts + 1] = "Next at level " .. unlock.level .. ": " .. unlock.count
-                .. " for " .. UI.MoneyText(unlock.cost)
+                .. " for " .. groupCostText(unlock)
         end
     end
     return table.concat(parts, PART_SEPARATOR)
@@ -372,7 +372,7 @@ local function spellEntry(row)
 end
 
 local function inTab(row, tab)
-    return tab == nil or (row.line or OTHER_GROUP) == tab
+    return tab == nil or row.line == tab
 end
 
 -- The Spells view: one tab's spells as a flat list, or every spell,
@@ -412,21 +412,24 @@ local function spellEntries(record, options)
         end
         return entries, summary
     end
+    -- One group per tab in book order, then the spells with no tab under
+    -- "Other"; a real tab of that name stays its own group.
     local order = {}
     for index = 1, #lines do
-        order[#order + 1] = lines[index].name
+        order[#order + 1] = { name = lines[index].name, line = lines[index].name }
     end
-    order[#order + 1] = OTHER_GROUP
+    order[#order + 1] = { name = OTHER_GROUP, key = "spells:" }
     for index = 1, #order do
-        local name = order[index]
+        local group = order[index]
         local members = {}
         for rowIndex = 1, #rows do
-            if (rows[rowIndex].line or OTHER_GROUP) == name then
+            if rows[rowIndex].line == group.line then
                 members[#members + 1] = rows[rowIndex]
             end
         end
         if #members > 0 then
-            local title = titleEntry(name .. " (" .. #members .. ")", "spells:" .. name, options.closed)
+            local key = group.key or ("spells:" .. group.name)
+            local title = titleEntry(group.name .. " (" .. #members .. ")", key, options.closed)
             entries[#entries + 1] = title
             for rowIndex = 1, title.closed and 0 or #members do
                 entries[#entries + 1] = spellEntry(members[rowIndex])

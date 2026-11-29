@@ -131,6 +131,9 @@ function tests.TrainerSummaryTotalsNowAndNext(ns, assert_eq)
     groups[3].services = { { level = 26, cost = 2000 }, { level = 24, cost = 300 }, { level = 24, cost = 4500 } }
     assert_eq(SkillsUI.TrainerSummary(groups, 20),
         "Nothing to train right now  ·  Next at level 24: 2 for 48s", "the first later level is named")
+    groups[3].services[2].cost = nil
+    assert_eq(SkillsUI.TrainerSummary(groups, 20),
+        "Nothing to train right now  ·  Next at level 24: 2 for 45s+", "a missing cost marks the total")
 end
 
 function tests.SpellsSummaryCountsReadyRanks(ns, assert_eq)
@@ -194,6 +197,20 @@ function tests.SpellsGroupByTabSortAndFilter(ns, assert_eq)
     assert_eq(summary, "2 spells", "the summary counts the tab")
     assert_eq(rowNames(SkillsUI.ViewEntries(MAGE, "Spells", { closed = { ["spells:General"] = true } })),
         "General (2) | Fire (2) | Fireball | Fire Blast", "a closed tab keeps its title")
+end
+
+function tests.SpellsKeepARealOtherTabApartFromUntabbedSpells(ns, assert_eq)
+    local record = {
+        level = 10,
+        spellLines = { { name = "Other" } },
+        spells = {
+            { spellID = 1, name = "Shoot", level = 1, line = "Other" },
+            { spellID = 2, name = "Attack", level = 1 },
+        },
+    }
+    assert_eq(rowNames(SkillsUI.ViewEntries(record, "Spells", {})),
+        "Other (1) | Shoot | Other (1) | Attack", "the tab and the untabbed group each list once")
+    assert_eq(rowNames(SkillsUI.ViewEntries(record, "Spells", { tab = "Other" })), "Shoot", "the tab holds only its spell")
 end
 
 function tests.ControlLabelsAndClosedDefaults(ns, assert_eq)

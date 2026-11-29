@@ -448,7 +448,8 @@ end
 
 -- What a trainer visit unlocks first after the groups shown: the lowest
 -- required level among the later services, how many unlock there and
--- what they cost together. nil when nothing is waiting.
+-- what they cost together, with missingCost set when one had no cost.
+-- nil when nothing is waiting.
 function Skills.NextUnlock(groups)
     local later = groups[3]
     local first
@@ -461,15 +462,19 @@ function Skills.NextUnlock(groups)
     if not first then
         return nil
     end
-    local count, cost = 0, 0
+    local count, cost, missingCost = 0, 0, false
     for index = 1, #later.services do
         local service = later.services[index]
         if service.level == first then
             count = count + 1
-            cost = cost + (type(service.cost) == "number" and service.cost or 0)
+            if type(service.cost) == "number" then
+                cost = cost + service.cost
+            else
+                missingCost = true
+            end
         end
     end
-    return { level = first, count = count, cost = cost }
+    return { level = first, count = count, cost = cost, missingCost = missingCost }
 end
 
 -- How many of the profession's recipes are known, and how many the
