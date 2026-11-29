@@ -74,14 +74,17 @@ end
 
 function tests.EmptyMessageChoosesBySeenFlags(ns, assert_eq)
     local unseen = { bankSeen = false, mailSeen = false }
-    assert_eq(ns.UI.EmptyMessage("Bank", unseen),
-        "Visit the bank on this character to record it.", "unseen bank")
-    assert_eq(ns.UI.EmptyMessage("Mail", unseen),
-        "Open the mailbox on this character to record it.", "unseen mail")
+    assert_eq(ns.UI.EmptyMessage("Bank", unseen, 0, "Mehl"),
+        "Not recorded yet.\nVisit a banker on Mehl.", "unseen bank")
+    assert_eq(ns.UI.EmptyMessage("Mail", unseen, 0, "Mehl"),
+        "Not recorded yet.\nOpen a mailbox on Mehl.", "unseen mail")
     local seen = { bankSeen = true, mailSeen = true }
-    assert_eq(ns.UI.EmptyMessage("Bank", seen), nil, "seen bank, no items")
-    assert_eq(ns.UI.EmptyMessage("Mail", seen), nil, "seen mail, no items")
-    assert_eq(ns.UI.EmptyMessage("Bags", unseen), nil, "bags never needs a message")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, "Mehl"), "Empty", "seen bank, no items")
+    assert_eq(ns.UI.EmptyMessage("Mail", seen, 0, "Mehl"), "No mail", "seen mail, no items")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 3, "Mehl"), nil, "seen bank with items")
+    assert_eq(ns.UI.EmptyMessage("Mail", seen, 3, "Mehl"), nil, "seen mail with items")
+    assert_eq(ns.UI.EmptyMessage("Bags", unseen, 0, "Mehl"),
+        "Not recorded yet.\nLog in on Mehl.", "unseen bags, no bag data")
 end
 
 function tests.LastSeenTextCoversNowNeverAndStamps(ns, assert_eq)
@@ -358,12 +361,11 @@ end
 
 function tests.EmptyMessageSaysEmptyForARecordedEmptyBank(ns, assert_eq)
     local seen = { bankSeen = true, mailSeen = true }
-    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, false), "Empty", "recorded empty bank")
-    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, true), nil, "empty slots drawn instead")
-    assert_eq(ns.UI.EmptyMessage("Bank", seen, 3, false), nil, "bank with items")
-    assert_eq(ns.UI.EmptyMessage("Bank", { bankSeen = false }, 0, false),
-        "Visit the bank on this character to record it.", "unseen bank keeps its message")
-    assert_eq(ns.UI.EmptyMessage("Mail", seen, 0, false), nil, "mail is unchanged")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, "Mehl"), "Empty", "recorded empty bank")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 3, "Mehl"), nil, "bank with items")
+    assert_eq(ns.UI.EmptyMessage("Bank", { bankSeen = false }, 0, "Mehl"),
+        "Not recorded yet.\nVisit a banker on Mehl.", "unseen bank keeps its message")
+    assert_eq(ns.UI.EmptyMessage("Mail", seen, 0, "Mehl"), "No mail", "recorded empty mail")
 end
 
 function tests.ItemOverlayRulesPickGearJunkAndBoE(ns, assert_eq)
@@ -578,6 +580,111 @@ function tests.GridPositionLeavesAGapBetweenRows(ns, assert_eq)
     assert_eq(x, 1.5, "the button centred in its cell")
     local _, y2 = ns.UI.GridPosition(17, 8, 37, 40, 40)
     assert_eq(y2, -80, "the third row two cells down")
+end
+
+function tests.AgeTextCoversEveryRange(ns, assert_eq)
+    local UI = ns.UI
+    local now = 1000000
+    assert_eq(UI.AgeText(nil, false, now), "not recorded yet", "never seen")
+    assert_eq(UI.AgeText(0, false, now), "not recorded yet", "a zero stamp was never seen")
+    assert_eq(UI.AgeText(now - 59, false, now), "recorded just now", "under a minute")
+    assert_eq(UI.AgeText(now - 60, false, now), "recorded 1 min ago", "one minute")
+    assert_eq(UI.AgeText(now - 3599, false, now), "recorded 59 min ago", "just under an hour")
+    assert_eq(UI.AgeText(now - 3600, false, now), "recorded 1 h ago", "one hour")
+    assert_eq(UI.AgeText(now - 86399, false, now), "recorded 23 h ago", "just under a day")
+    assert_eq(UI.AgeText(now - 86400, false, now), "recorded 1 day ago", "one day")
+    assert_eq(UI.AgeText(now - 172800, false, now), "recorded 2 days ago", "two days")
+    assert_eq(UI.AgeText(now + 10, false, now), "recorded just now", "a future stamp reads as just now")
+    assert_eq(UI.AgeText(now - 172800, true, now), "this character", "the current character beats a stale stamp")
+end
+
+function tests.HeaderLineIsNameThenGreyLevelAndAge(ns, assert_eq)
+    local UI = ns.UI
+    local function wrapClass(t) return "<C>" .. t .. "</C>" end
+    local function wrapGray(t) return "<G>" .. t .. "</G>" end
+    local now = 1000000
+    assert_eq(UI.HeaderLine(nil, false, now, wrapClass, wrapGray), "", "no record")
+    local current = { name = "Mehl", level = 70, lastSeen = now }
+    assert_eq(UI.HeaderLine(current, true, now, wrapClass, wrapGray),
+        "<C>Mehl</C><G> · Level 70 · this character</G>", "current character with a level")
+    local stale = { name = "Mehl", level = 42, lastSeen = now - 7200 }
+    assert_eq(UI.HeaderLine(stale, false, now, wrapClass, wrapGray),
+        "<C>Mehl</C><G> · Level 42 · recorded 2 h ago</G>", "last seen two hours ago")
+    local bare = { name = "Mehl" }
+    assert_eq(UI.HeaderLine(bare, false, now, wrapClass, wrapGray),
+        "<C>Mehl</C><G> · not recorded yet</G>", "no level and no last seen")
+    local surnamed = { name = "Mehl", surname = "Ox", level = 70, lastSeen = now - 172800 }
+    assert_eq(UI.HeaderLine(surnamed, false, now, wrapClass, wrapGray),
+        "<C>Mehl Ox</C><G> · Level 70 · recorded 2 days ago</G>", "the surname joins the name")
+end
+
+function tests.IsRecordedPerView(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.IsRecorded("Bags", { bagSlots = { bags = 16 } }), true, "bag slots recorded")
+    assert_eq(UI.IsRecorded("Bags", { bagItems = { { itemID = 1 } } }), true, "bag items recorded")
+    assert_eq(UI.IsRecorded("Bags", { bagSlots = {}, bagItems = {} }), false, "both bag tables empty")
+    assert_eq(UI.IsRecorded("Bank", { bankSeen = true }), true, "bank seen")
+    assert_eq(UI.IsRecorded("Bank", { bankSeen = false }), false, "bank unseen")
+    assert_eq(UI.IsRecorded("Mail", { mailSeen = true }), true, "mail seen")
+    assert_eq(UI.IsRecorded("Mail", { mailSeen = false }), false, "mail unseen")
+    local empty = {}
+    assert_eq(UI.IsRecorded("Bags", empty), false, "no bag data")
+    assert_eq(UI.IsRecorded("Bank", empty), false, "no bank seen")
+    assert_eq(UI.IsRecorded("Mail", empty), false, "no mail seen")
+    local stub = { name = "Zed", class = "MAGE" }
+    assert_eq(UI.IsRecorded("Bags", stub), false, "a sibling stub has no bags")
+    assert_eq(UI.IsRecorded("Bank", stub), false, "a sibling stub has no bank")
+    assert_eq(UI.IsRecorded("Mail", stub), false, "a sibling stub has no mail")
+    assert_eq(UI.IsRecorded("all", stub), false, "no other view is recorded")
+    assert_eq(UI.IsRecorded("Bags", nil), false, "no record")
+end
+
+function tests.SectionStateSeparatesUnrecordedEmptyAndItems(ns, assert_eq)
+    local UI = ns.UI
+    local seen = { bankSeen = true }
+    assert_eq(UI.SectionState("Bank", seen, 0), "empty", "recorded and empty")
+    assert_eq(UI.SectionState("Bank", seen, nil), "empty", "no count is empty")
+    assert_eq(UI.SectionState("Bank", seen, 3), "items", "recorded with items")
+    local unseen = { bankSeen = false }
+    assert_eq(UI.SectionState("Bank", unseen, 0), "notrecorded", "unrecorded with no items")
+    assert_eq(UI.SectionState("Bank", unseen, 5), "notrecorded", "a count changes nothing when unrecorded")
+    assert_eq(UI.SectionState("Bags", { bagItems = { { itemID = 1 } } }, 2), "items", "bags recorded by items")
+end
+
+function tests.EmptyMessageTextPerState(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.EmptyMessage("Bags", { bagSlots = {} }, 0, "Mehl Ox"),
+        "Not recorded yet.\nLog in on Mehl Ox.", "unrecorded bags")
+    assert_eq(UI.EmptyMessage("Bank", { bankSeen = false }, nil, "Mehl Ox"),
+        "Not recorded yet.\nVisit a banker on Mehl Ox.", "unrecorded bank")
+    assert_eq(UI.EmptyMessage("Mail", { mailSeen = false }, 0, "Mehl Ox"),
+        "Not recorded yet.\nOpen a mailbox on Mehl Ox.", "unrecorded mail")
+    assert_eq(UI.EmptyMessage("Bags", { bagSlots = { bags = 16 } }, 0, "Mehl Ox"),
+        "Empty", "recorded empty bags")
+    assert_eq(UI.EmptyMessage("Bank", { bankSeen = true }, 0, "Mehl Ox"),
+        "Empty", "recorded empty bank")
+    assert_eq(UI.EmptyMessage("Mail", { mailSeen = true }, nil, "Mehl Ox"),
+        "No mail", "recorded empty mail")
+    assert_eq(UI.EmptyMessage("Bags", { bagSlots = { bags = 16 } }, 3, "Mehl Ox"),
+        nil, "bags with items need no message")
+    assert_eq(UI.EmptyMessage("Bank", { bankSeen = true }, 3, "Mehl Ox"),
+        nil, "a bank with items needs no message")
+    assert_eq(UI.EmptyMessage("Mail", { mailSeen = true }, 3, "Mehl Ox"),
+        nil, "mail with items needs no message")
+    assert_eq(UI.EmptyMessage("all", { bankSeen = true }, 0, "Mehl Ox"),
+        nil, "the all view has no empty message")
+end
+
+function tests.BagBarNoticeOnlyWhenNothingRecorded(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.BagBarNotice(nil, "Mehl Ox"),
+        "Not recorded yet. Log in on Mehl Ox.", "no record")
+    assert_eq(UI.BagBarNotice({ level = 70 }, "Mehl Ox"),
+        "Not recorded yet. Log in on Mehl Ox.", "no bag containers")
+    assert_eq(UI.BagBarNotice({ bagContainers = {} }, "Mehl Ox"),
+        "Not recorded yet. Log in on Mehl Ox.", "empty bag containers")
+    assert_eq(UI.BagBarNotice({ bagContainers = { [0] = { slots = 16 } } }, "Mehl Ox"),
+        nil, "a recorded bag bar needs no notice")
 end
 
 return tests
