@@ -16,10 +16,26 @@ _G.CreateFrame = function()
     }
 end
 
+-- Core.lua registers its tooltip post call while the chunk runs, so
+-- the registration API is stubbed just for the load; what it was
+-- given is captured for the tests below and the real globals go back
+-- right after the load.
+local postCalls = {}
+local savedTooltipDataProcessor = _G.TooltipDataProcessor
+local savedEnum = _G.Enum
+_G.TooltipDataProcessor = {
+    AddTooltipPostCall = function(dataType, callback)
+        postCalls[#postCalls + 1] = { dataType = dataType, callback = callback }
+    end,
+}
+_G.Enum = { TooltipDataType = { Item = 23 } }
+
 local ns2 = {}
 local chunk = loadfile("MehloQuests/Core.lua")
 assert(chunk, "cannot load MehloQuests/Core.lua")
 chunk("MehloQuests", ns2)
+_G.TooltipDataProcessor = savedTooltipDataProcessor
+_G.Enum = savedEnum
 local Quests = ns2.Quests
 assert(type(Quests) == "table", "Core.lua did not define ns.Quests")
 
@@ -28,8 +44,8 @@ assert(type(Quests) == "table", "Core.lua did not define ns.Quests")
 -- under a header so skipping headers stays honest.
 local ENTRIES = {
     { questID = 303, title = "A Header", isHeader = true },
-    { questID = 101, title = "Cloth Quota", isHeader = false },
-    { questID = 202, title = "Berry Picking", isHeader = false },
+    { questID = 101, title = "Cloth Quota", isHeader = false, level = 12 },
+    { questID = 202, title = "Berry Picking", isHeader = false, level = 9 },
 }
 local OBJECTIVES = {
     [101] = { { text = "Linen Cloth: 3/10", type = "item", finished = false } },
@@ -83,20 +99,17 @@ local function makeApi(overrides)
             end
             return nil
         end,
-        ReadyForTurnIn = function(questID)
-            return questID == 202
-        end,
         GetNextWaypoint = function(questID)
             if questID == 202 then
                 return 84, 0.5, 0.6
             end
             return nil
         end,
-        GetMapInfo = function(mapID)
-            if mapID == 84 then
-                return { name = "Stranglethorn Vale" }
+        GetQuestDifficultyColor = function(level)
+            if level == 12 then
+                return { r = 1, g = 0.5, b = 0.25 }
             end
-            return nil
+            return { r = 0.5, g = 0.5, b = 0.5 }
         end,
         InCombatLockdown = function()
             return false
@@ -203,6 +216,57 @@ local function testBuildIndexMapsObjectiveNames(ns, assert_eq)
     assert_eq(index["a header"], nil, "headers never make it into the index")
 end
 
+local function testBuildIndexKeepsObjectiveText(ns, assert_eq)
+    local index = Quests.BuildIndex(makeApi())
+    assert_eq(index["linen cloth"][1].text, "Linen Cloth: 3/10", "the objective's own text, count first")
+
+    -- Two objectives naming the same item make one hit: only every
+    -- objective finished counts as finished, and the unfinished text
+    -- wins over a finished one regardless of order.
+    local finishedFirst = makeApi({
+        GetQuestObjectives = function(questID)
+            if questID == 101 then
+                return {
+                    { text = "5/5 Linen Cloth", type = "item", finished = true },
+                    { text = "1/4 Linen Cloth", type = "item", finished = false },
+                }
+            end
+            return OBJECTIVES[questID]
+        end,
+    })
+    local hit = Quests.BuildIndex(finishedFirst)["linen cloth"][1]
+    assert_eq(hit.finished, false, "an unfinished objective keeps the hit unfinished")
+    assert_eq(hit.text, "1/4 Linen Cloth", "the unfinished text replaces the finished one")
+
+    local unfinishedFirst = makeApi({
+        GetQuestObjectives = function(questID)
+            if questID == 101 then
+                return {
+                    { text = "1/4 Linen Cloth", type = "item", finished = false },
+                    { text = "5/5 Linen Cloth", type = "item", finished = true },
+                }
+            end
+            return OBJECTIVES[questID]
+        end,
+    })
+    local reversed = Quests.BuildIndex(unfinishedFirst)["linen cloth"][1]
+    assert_eq(reversed.finished, false, "reversing the order does not change finished")
+    assert_eq(reversed.text, "1/4 Linen Cloth", "reversing the order does not change the text")
+end
+
+local function testObjectiveFor(ns, assert_eq)
+    local api = makeApi()
+    local index = Quests.BuildIndex(api)
+    local text, finished = Quests.ObjectiveFor(api, index, 2320, 101)
+    assert_eq(text, "Linen Cloth: 3/10", "the linen cloth objective of quest 101")
+    assert_eq(finished, false, "its objective is unfinished")
+    assert_eq(Quests.ObjectiveFor(api, index, 2320, 202), nil, "quest 202 wants no linen cloth")
+    assert_eq(Quests.ObjectiveFor(api, index, 9999, 101), nil, "an unknown item has no hit")
+    local builtText, builtFinished = Quests.ObjectiveFor(api, nil, 2320, 101)
+    assert_eq(builtText, "Linen Cloth: 3/10", "a nil index is built inside the call")
+    assert_eq(builtFinished, false, "and it still reports unfinished")
+end
+
 local function testIndexBuiltOnceAndReused(ns, assert_eq)
     -- Two lookups sharing one index: the first has none yet, so one is
     -- built; the second reuses the index the wiring kept, so the quest
@@ -259,173 +323,409 @@ local function testPlainItemFoundByObjective(ns, assert_eq)
     assert_eq(calls.instant, 0, "the item class is never asked for")
 end
 
-local function testDescribeReady(ns, assert_eq)
+local function testDescribeLevel(ns, assert_eq)
     local info = Quests.Describe(makeApi(), 202)
     assert_eq(info.title, "Berry Picking", "title from the quest id")
-    assert_eq(info.zone, "Stranglethorn Vale", "zone from the next waypoint's map")
-    assert_eq(info.ready, true, "ready to turn in")
+    assert_eq(info.level, 9, "level from the quest log entry")
     assert_eq(info.inLog, true, "still in the log")
+    assert_eq(info.levelColor.r, 0.5, "grey red for level 9")
+    assert_eq(info.levelColor.g, 0.5, "grey green for level 9")
+    assert_eq(info.levelColor.b, 0.5, "grey blue for level 9")
+
+    local higher = Quests.Describe(makeApi(), 101)
+    assert_eq(higher.level, 12, "level from the other entry")
+    assert_eq(higher.levelColor.r, 1, "red for level 12")
+    assert_eq(higher.levelColor.g, 0.5, "same green for level 12")
+    assert_eq(higher.levelColor.b, 0.25, "blue for level 12")
 end
 
-local function testDescribeNextZone(ns, assert_eq)
-    local info = Quests.Describe(makeApi(), 101)
-    assert_eq(info.title, "Cloth Quota", "title from the quest id")
-    assert_eq(info.ready, false, "not ready to turn in")
-    -- Quest 101 has no next waypoint yet.
-    assert_eq(info.zone, nil, "no waypoint means no zone")
-    assert_eq(info.inLog, true, "in the log")
+local function testDescribeWithoutColor(ns, assert_eq)
+    local api = makeApi()
+    api.GetQuestDifficultyColor = nil
+    local info = Quests.Describe(api, 101)
+    assert_eq(info.level, 12, "level still read without the color function")
+    assert_eq(info.levelColor, nil, "no color function means no level color")
 end
 
 local function testDescribeNotInLog(ns, assert_eq)
     local info = Quests.Describe(makeApi(), 404)
     assert_eq(info.inLog, false, "quest id outside the log")
     assert_eq(info.title, nil, "no title outside the log")
-    assert_eq(info.ready, false, "not ready outside the log")
-    assert_eq(info.zone, nil, "no zone outside the log")
+    assert_eq(info.level, nil, "no level outside the log")
+    assert_eq(info.levelColor, nil, "no level color outside the log")
 end
 
-local function testTooltipLinesReady(ns, assert_eq)
+local function testTooltipLinesProgressAndLevel(ns, assert_eq)
     local lines = Quests.TooltipLines(
-        { title = "Berry Picking", zone = "Stranglethorn Vale", ready = true, inLog = true },
-        "V"
+        { title = "Berry Picking", level = 9, levelColor = { r = 0.5, g = 0.5, b = 0.5 }, inLog = true },
+        "6/12 Raptor Head",
+        false
     )
-    assert_eq(#lines, 3, "title, state and key hint")
+    assert_eq(#lines, 3, "title, progress and level")
     assert_eq(lines[1].text, "Quest: Berry Picking", "title line")
     assert_eq(lines[1].r, 1, "gold red")
     assert_eq(lines[1].g, 0.82, "gold green")
     assert_eq(lines[1].b, 0, "gold blue")
-    assert_eq(lines[2].text, "Turn in ready", "ready line")
-    assert_eq(lines[2].r, 0.1, "green red")
-    assert_eq(lines[2].g, 1, "green green")
-    assert_eq(lines[2].b, 0.1, "green blue")
-    assert_eq(lines[3].text, "Press V to show on map", "key hint names the binding")
-    assert_eq(lines[3].g, 0.6, "grey hint")
-end
-
-local function testTooltipLinesNextZone(ns, assert_eq)
-    local lines = Quests.TooltipLines(
-        { title = "Cloth Quota", zone = "Elwynn Forest", ready = false, inLog = true },
-        "Shift-M"
-    )
-    assert_eq(lines[2].text, "Next: Elwynn Forest", "zone line while not ready")
+    assert_eq(lines[2].text, "6/12 Raptor Head", "progress line keeps the count first")
     assert_eq(lines[2].r, 1, "white red")
     assert_eq(lines[2].g, 1, "white green")
     assert_eq(lines[2].b, 1, "white blue")
-    assert_eq(lines[3].text, "Press Shift-M to show on map", "compound keys read fine")
+    assert_eq(lines[3].text, "Level 9", "level line")
+    assert_eq(lines[3].r, 0.5, "grey red for level 9")
+    assert_eq(lines[3].g, 0.5, "grey green for level 9")
+    assert_eq(lines[3].b, 0.5, "grey blue for level 9")
 end
 
-local function testTooltipLinesNoKey(ns, assert_eq)
+local function testTooltipLinesFinishedProgressIsGreen(ns, assert_eq)
     local lines = Quests.TooltipLines(
-        { title = "Cloth Quota", zone = nil, ready = false, inLog = true },
-        nil
+        { title = "Berry Picking", level = 9, levelColor = { r = 0.5, g = 0.5, b = 0.5 }, inLog = true },
+        "6/12 Raptor Head",
+        true
     )
-    assert_eq(#lines, 2, "no state line without a zone, plus the hint")
-    assert_eq(lines[2].text, "Map: minimap addon menu > Mehlo Quests", "hint without a binding")
-    assert_eq(lines[2].r, 0.6, "grey red")
-    assert_eq(lines[2].g, 0.6, "grey green")
-    assert_eq(lines[2].b, 0.6, "grey blue")
+    assert_eq(#lines, 3, "title, progress and level")
+    assert_eq(lines[2].text, "6/12 Raptor Head", "the same progress text")
+    assert_eq(lines[2].r, 0.1, "green red when finished")
+    assert_eq(lines[2].g, 1, "green green when finished")
+    assert_eq(lines[2].b, 0.1, "green blue when finished")
+end
+
+local function testTooltipLinesWithoutProgressOrColor(ns, assert_eq)
+    -- No objective text and no level color: only the title and the
+    -- level show, both plain.
+    local lines = Quests.TooltipLines({ title = "Cloth Quota", level = 12, inLog = true }, nil, nil)
+    assert_eq(#lines, 2, "title and level, no progress")
+    assert_eq(lines[1].text, "Quest: Cloth Quota", "title line")
+    assert_eq(lines[2].text, "Level 12", "level line without the difficulty color")
+    assert_eq(lines[2].r, 1, "white red")
+    assert_eq(lines[2].g, 1, "white green")
+    assert_eq(lines[2].b, 1, "white blue")
 end
 
 local function testTooltipLinesNotInLog(ns, assert_eq)
     local lines = Quests.TooltipLines(
-        { title = "Old Task", zone = nil, ready = false, inLog = false },
-        nil
+        { title = "Old Task", inLog = false },
+        "1/2 Thing",
+        false
     )
     assert_eq(#lines, 2, "title and the not-in-log note only")
     assert_eq(lines[1].text, "Quest: Old Task", "title still shows")
     assert_eq(lines[2].text, "Not in your quest log", "outside-the-log note")
+    assert_eq(lines[2].r, 0.6, "grey red")
     assert_eq(lines[2].g, 0.6, "grey note")
+    assert_eq(lines[2].b, 0.6, "grey blue")
 end
 
 local function testTooltipLinesForSeveralQuests(ns, assert_eq)
-    -- Quest 101 shows only its title (no waypoint yet), quest 202 adds
-    -- its turn-in line, and the key hint comes once, at the very end.
-    local lines = Quests.TooltipLinesFor(makeApi(), { 101, 202 }, "V")
-    assert_eq(#lines, 4, "one block per quest plus a single key hint")
-    assert_eq(lines[1].text, "Quest: Cloth Quota", "first quest's block")
-    assert_eq(lines[2].text, "Quest: Berry Picking", "second quest's block")
-    assert_eq(lines[3].text, "Turn in ready", "second quest's state line")
-    assert_eq(lines[4].text, "Press V to show on map", "one key hint, at the end")
+    -- Quest 101 names linen cloth so its progress shows, quest 202
+    -- does not, and the key hint comes once, at the very end.
+    local api = makeApi()
+    local index = Quests.BuildIndex(api)
+    local lines = Quests.TooltipLinesFor(api, { 101, 202 }, "V", index, 2320)
+    assert_eq(#lines, 6, "two quest blocks plus a single key hint")
+    assert_eq(lines[1].text, "Quest: Cloth Quota", "first quest's title")
+    assert_eq(lines[2].text, "Linen Cloth: 3/10", "first quest's progress")
+    assert_eq(lines[3].text, "Level 12", "first quest's level")
+    assert_eq(lines[4].text, "Quest: Berry Picking", "second quest's title")
+    assert_eq(lines[5].text, "Level 9", "second quest's level, no progress without a linen hit")
+    assert_eq(lines[6].text, "Press V to set a waypoint", "one key hint, at the end")
+    assert_eq(lines[6].r, 0.6, "grey hint")
+    assert_eq(lines[6].g, 0.6, "grey hint green")
+    assert_eq(lines[6].b, 0.6, "grey hint blue")
 
-    local unbound = Quests.TooltipLinesFor(makeApi(), { 202, 202 }, nil)
-    assert_eq(#unbound, 5, "two identical quests still draw two blocks")
-    assert_eq(unbound[3].text, "Quest: Berry Picking", "no hint between the blocks")
-    assert_eq(unbound[5].text, "Map: minimap addon menu > Mehlo Quests", "hint without a binding")
+    local unbound = Quests.TooltipLinesFor(api, { 202 }, nil, index, 2320)
+    assert_eq(#unbound, 3, "title, level and the unbound hint")
+    assert_eq(unbound[3].text, "Waypoint: bind a key, or use the minimap menu", "hint without a binding")
+    assert_eq(unbound[3].g, 0.6, "grey unbound hint")
 
-    local single = Quests.TooltipLinesFor(makeApi(), { 202 }, "V")
-    assert_eq(#single, 3, "one quest reads exactly as TooltipLines alone")
+    assert_eq(#Quests.TooltipLinesFor(api, {}, "V", index, 2320), 0, "no quest ids, no lines")
+    assert_eq(#Quests.TooltipLinesFor(api, nil, "V", index, 2320), 0, "nil quest ids, no lines either")
 end
 
-local function testShowOnMapInCombat(ns, assert_eq)
-    local calls = { tracked = 0, details = 0, world = 0 }
+local function testTooltipLinesForCountFirstObjective(ns, assert_eq)
+    local api = makeApi({
+        GetItemNameByID = function(itemID)
+            return itemID == 4000 and "Raptor Head" or nil
+        end,
+        GetQuestObjectives = function(questID)
+            if questID == 101 then
+                return { { type = "item", text = "6/12 Raptor Head", finished = false } }
+            end
+            return {}
+        end,
+    })
+    local index = Quests.BuildIndex(api)
+    local lines = Quests.TooltipLinesFor(api, { 101 }, nil, index, 4000)
+    assert_eq(#lines, 4, "title, progress, level and the unbound hint")
+    assert_eq(lines[2].text, "6/12 Raptor Head", "count-first progress text")
+    assert_eq(lines[2].r, 1, "white red")
+    assert_eq(lines[2].g, 1, "white green")
+    assert_eq(lines[2].b, 1, "white blue")
+    assert_eq(lines[3].text, "Level 12", "level line after the progress")
+    assert_eq(lines[4].text, "Waypoint: bind a key, or use the minimap menu", "hint without a binding")
+    -- A nil index is rebuilt inside the call and answers the same.
+    local again = Quests.TooltipLinesFor(api, { 101 }, nil, nil, 4000)
+    assert_eq(again[2].text, "6/12 Raptor Head", "the rebuilt index finds the same progress")
+end
+
+local function testSendWaypointInCombat(ns, assert_eq)
+    local calls = { add = 0, points = 0, set = 0, tracked = 0 }
     local api = makeApi({
         InCombatLockdown = function()
             return true
         end,
-        SetSuperTrackedQuestID = function()
+        IsAddOnLoaded = function()
+            return true
+        end,
+        TomTom = {
+            AddWaypoint = function()
+                calls.add = calls.add + 1
+                return 1
+            end,
+        },
+        CreatePoint = function()
+            calls.points = calls.points + 1
+            return {}
+        end,
+        SetUserWaypoint = function()
+            calls.set = calls.set + 1
+            return true
+        end,
+        SetSuperTrackedUserWaypoint = function()
             calls.tracked = calls.tracked + 1
         end,
-        QuestMapFrame_OpenToQuestDetails = function()
-            calls.details = calls.details + 1
-        end,
-        OpenWorldMap = function()
-            calls.world = calls.world + 1
-        end,
     })
-    assert_eq(Quests.ShowOnMap(api, 202), "combat", "combat blocks the map")
+    assert_eq(Quests.SendWaypoint(api, 202), "combat", "combat blocks the waypoint")
+    assert_eq(calls.add, 0, "TomTom never hears of it in combat")
+    assert_eq(calls.points, 0, "no point built in combat")
+    assert_eq(calls.set, 0, "nothing pinned in combat")
     assert_eq(calls.tracked, 0, "nothing tracked in combat")
-    assert_eq(calls.details, 0, "no quest details in combat")
-    assert_eq(calls.world, 0, "no world map in combat")
 end
 
-local function testShowOnMapOk(ns, assert_eq)
-    local calls = { tracked = {}, details = {}, world = 0 }
+local function testSendWaypointTomTom(ns, assert_eq)
+    local calls = { add = {}, points = 0, set = 0, tracked = 0 }
     local api = makeApi({
-        SetSuperTrackedQuestID = function(questID)
-            calls.tracked[#calls.tracked + 1] = questID
+        IsAddOnLoaded = function(name)
+            return name == "TomTom"
         end,
-        QuestMapFrame_OpenToQuestDetails = function(questID)
-            calls.details[#calls.details + 1] = questID
+        CreatePoint = function()
+            calls.points = calls.points + 1
+            return {}
         end,
-        OpenWorldMap = function()
-            calls.world = calls.world + 1
+        SetUserWaypoint = function()
+            calls.set = calls.set + 1
+            return true
+        end,
+        SetSuperTrackedUserWaypoint = function()
+            calls.tracked = calls.tracked + 1
         end,
     })
-    assert_eq(Quests.ShowOnMap(api, 202), "ok", "waypoint known, map opens")
-    assert_eq(calls.tracked[1], 202, "quest super tracked")
-    assert_eq(calls.details[1], 202, "quest details opened")
-    assert_eq(calls.world, 0, "world map untouched when details exist")
+    api.TomTom = {
+        AddWaypoint = function(self, mapID, x, y, opts)
+            calls.add[#calls.add + 1] = { self = self, mapID = mapID, x = x, y = y, opts = opts }
+            return 1
+        end,
+    }
+    assert_eq(Quests.SendWaypoint(api, 202), "tomtom", "TomTom takes the waypoint")
+    assert_eq(#calls.add, 1, "one AddWaypoint call")
+    local add = calls.add[1]
+    assert_eq(add.self, api.TomTom, "called with the colon, self is the TomTom table")
+    assert_eq(add.mapID, 84, "the waypoint's map id")
+    assert_eq(add.x, 0.5, "the fraction x as received")
+    assert_eq(add.y, 0.6, "the fraction y as received")
+    assert_eq(add.opts.title, "Berry Picking", "the quest's title")
+    assert_eq(add.opts.from, "Mehlo Quests", "the addon tags the waypoint")
+    assert_eq(add.opts.persistent, false, "nothing written to TomTom's saved data")
+    assert_eq(add.opts.minimap, true, "minimap pin requested")
+    assert_eq(add.opts.world, true, "world map pin requested")
+    assert_eq(add.opts.crazy, true, "crazy arrow requested")
+    assert_eq(calls.points, 0, "the Blizzard path never built a point")
+    assert_eq(calls.set, 0, "the Blizzard path never pinned")
+    assert_eq(calls.tracked, 0, "the Blizzard path never tracked")
 end
 
-local function testShowOnMapNowaypoint(ns, assert_eq)
-    local calls = { tracked = {}, details = {}, world = {} }
+local function testSendWaypointBlizzard(ns, assert_eq)
+    local order = {}
+    local calls = { can = {}, create = {}, set = {}, tracked = {} }
     local api = makeApi({
-        SetSuperTrackedQuestID = function(questID)
-            calls.tracked[#calls.tracked + 1] = questID
+        IsAddOnLoaded = function()
+            return false
         end,
-        QuestMapFrame_OpenToQuestDetails = function(questID)
-            calls.details[#calls.details + 1] = questID
+        CanSetUserWaypointOnMap = function(mapID)
+            order[#order + 1] = "can"
+            calls.can[#calls.can + 1] = mapID
+            return true
         end,
-        OpenWorldMap = function(mapID)
-            calls.world[#calls.world + 1] = mapID
+        CreatePoint = function(mapID, x, y)
+            order[#order + 1] = "create"
+            calls.create[#calls.create + 1] = { mapID = mapID, x = x, y = y }
+            return { mapID = mapID, x = x, y = y }
+        end,
+        SetUserWaypoint = function(point)
+            order[#order + 1] = "set"
+            calls.set[#calls.set + 1] = point
+            return true
+        end,
+        SetSuperTrackedUserWaypoint = function(flag)
+            order[#order + 1] = "supertrack"
+            calls.tracked[#calls.tracked + 1] = flag
         end,
     })
+    assert_eq(Quests.SendWaypoint(api, 202), "blizzard", "the Blizzard pin takes the waypoint")
+    assert_eq(calls.can[1], 84, "the map is asked first")
+    assert_eq(calls.create[1].mapID, 84, "the point's map id")
+    assert_eq(calls.create[1].x, 0.5, "the point's x")
+    assert_eq(calls.create[1].y, 0.6, "the point's y")
+    assert_eq(calls.set[1].mapID, 84, "the built point is what got pinned")
+    assert_eq(calls.set[1].x, 0.5, "the built point's x")
+    assert_eq(calls.set[1].y, 0.6, "the built point's y")
+    assert_eq(calls.tracked[1], true, "the pin is super tracked")
+    assert_eq(order[1], "can", "the map check comes first")
+    assert_eq(order[2], "create", "create before pin")
+    assert_eq(order[3], "set", "pin before tracking")
+    assert_eq(order[4], "supertrack", "tracking last")
+end
+
+local function testSendWaypointBlizzardWhenTomTomIsBroken(ns, assert_eq)
+    local calls = { set = 0, tracked = 0 }
+    local recorders = {
+        IsAddOnLoaded = function()
+            return true
+        end,
+        CanSetUserWaypointOnMap = function()
+            return true
+        end,
+        CreatePoint = function(mapID, x, y)
+            return { mapID = mapID, x = x, y = y }
+        end,
+        SetUserWaypoint = function()
+            calls.set = calls.set + 1
+            return true
+        end,
+        SetSuperTrackedUserWaypoint = function()
+            calls.tracked = calls.tracked + 1
+        end,
+    }
+    -- TomTom says it is loaded but lost its AddWaypoint: the Blizzard
+    -- path has to take over instead of dying on the broken table.
+    local broken = makeApi(recorders)
+    broken.TomTom = {}
+    assert_eq(Quests.SendWaypoint(broken, 202), "blizzard", "a table without AddWaypoint falls through")
+    assert_eq(calls.set, 1, "the Blizzard pin ran for the broken TomTom")
+
+    -- The same when TomTom is not even a table.
+    local missing = makeApi(recorders)
+    assert_eq(Quests.SendWaypoint(missing, 202), "blizzard", "a nil TomTom falls through too")
+    assert_eq(calls.set, 2, "the Blizzard pin ran again")
+    assert_eq(calls.tracked, 2, "both runs ended super tracked")
+end
+
+local function testSendWaypointNoWaypoint(ns, assert_eq)
+    local calls = { add = 0, points = 0, set = 0, tracked = 0 }
+    local recorders = {
+        IsAddOnLoaded = function()
+            return true
+        end,
+        TomTom = {
+            AddWaypoint = function()
+                calls.add = calls.add + 1
+                return 1
+            end,
+        },
+        CreatePoint = function()
+            calls.points = calls.points + 1
+            return {}
+        end,
+        SetUserWaypoint = function()
+            calls.set = calls.set + 1
+            return true
+        end,
+        SetSuperTrackedUserWaypoint = function()
+            calls.tracked = calls.tracked + 1
+        end,
+    }
     -- Quest 101 has no next waypoint.
-    assert_eq(Quests.ShowOnMap(api, 101), "nowaypoint", "no waypoint reported")
-    assert_eq(calls.tracked[1], 101, "still super tracked")
-    assert_eq(calls.details[1], 101, "still opens the quest details")
-    assert_eq(#calls.world, 0, "no world map without a waypoint")
+    local none = makeApi(recorders)
+    assert_eq(Quests.SendWaypoint(none, 101), "nowaypoint", "no waypoint reported")
+    assert_eq(calls.add, 0, "TomTom never heard of it")
+    assert_eq(calls.points + calls.set + calls.tracked, 0, "the Blizzard path never ran")
 
-    -- Without the quest details frame the world map is the fallback.
-    local fallbackCalls = { world = {} }
-    local fallback = makeApi({
-        QuestMapFrame_OpenToQuestDetails = nil,
-        OpenWorldMap = function(mapID)
-            fallbackCalls.world[#fallbackCalls.world + 1] = mapID
+    -- A waypoint whose x is missing is no waypoint either.
+    local half = makeApi({
+        GetNextWaypoint = function()
+            return 84, nil, 0.6
         end,
     })
-    assert_eq(Quests.ShowOnMap(fallback, 202), "ok", "fallback still succeeds")
-    assert_eq(fallbackCalls.world[1], 84, "world map opens on the waypoint's map")
+    for name, value in pairs(recorders) do
+        half[name] = value
+    end
+    assert_eq(Quests.SendWaypoint(half, 202), "nowaypoint", "a nil x is no waypoint")
+    assert_eq(calls.add, 0, "still nothing handed to TomTom")
+    assert_eq(calls.points + calls.set + calls.tracked, 0, "still nothing on the Blizzard path")
+end
+
+local function testSendWaypointNoPin(ns, assert_eq)
+    -- (a) The map refuses waypoints on it at all.
+    local calls = { can = 0, points = 0, set = 0, tracked = 0 }
+    local refused = makeApi({
+        IsAddOnLoaded = function()
+            return false
+        end,
+        CanSetUserWaypointOnMap = function()
+            calls.can = calls.can + 1
+            return false
+        end,
+        CreatePoint = function()
+            calls.points = calls.points + 1
+            return {}
+        end,
+        SetUserWaypoint = function()
+            calls.set = calls.set + 1
+            return true
+        end,
+        SetSuperTrackedUserWaypoint = function()
+            calls.tracked = calls.tracked + 1
+        end,
+    })
+    assert_eq(Quests.SendWaypoint(refused, 202), "nopin", "the map says no")
+    assert_eq(calls.can, 1, "the map was asked once")
+    assert_eq(calls.set, 0, "SetUserWaypoint never ran")
+    assert_eq(calls.points + calls.tracked, 0, "nothing built or tracked either")
+
+    -- (b) Without the whole Blizzard pin trio there is nothing to do.
+    local callsBare = { can = 0 }
+    local bare = makeApi({
+        IsAddOnLoaded = function()
+            return false
+        end,
+        CanSetUserWaypointOnMap = function()
+            callsBare.can = callsBare.can + 1
+            return true
+        end,
+    })
+    assert_eq(Quests.SendWaypoint(bare, 202), "nopin", "no pin functions, no pin")
+    assert_eq(callsBare.can, 0, "the map is not even asked without the pin functions")
+
+    -- (c) A pin the map will not keep is a failure too.
+    local callsFalse = { tracked = 0 }
+    local rejected = makeApi({
+        IsAddOnLoaded = function()
+            return false
+        end,
+        CanSetUserWaypointOnMap = function()
+            return true
+        end,
+        CreatePoint = function(mapID, x, y)
+            return { mapID = mapID, x = x, y = y }
+        end,
+        SetUserWaypoint = function()
+            return false
+        end,
+        SetSuperTrackedUserWaypoint = function()
+            callsFalse.tracked = callsFalse.tracked + 1
+        end,
+    })
+    assert_eq(Quests.SendWaypoint(rejected, 202), "nopin", "a rejected pin reports nopin")
+    assert_eq(callsFalse.tracked, 0, "nothing is super tracked after a rejected pin")
 end
 
 local function testObjectiveItemNameForms(ns, assert_eq)
@@ -452,21 +752,47 @@ local function testFindQuestsCountFirstObjective(ns, assert_eq)
 end
 
 local function testCompartmentLinesWithoutHover(ns, assert_eq)
-    local lines = Quests.CompartmentLines(nil)
-    assert_eq(#lines, 2, "title plus one guidance line")
+    local lines = Quests.CompartmentLines(nil, nil)
+    assert_eq(#lines, 3, "title, click line and key line")
     assert_eq(lines[1].text, "Mehlo Quests", "tooltip title")
-    assert_eq(lines[2].text, "Hover a quest item in your bags, then click here.", "what to do before any hover")
+    assert_eq(lines[1].r, 1, "gold red")
+    assert_eq(lines[1].g, 0.82, "gold green")
+    assert_eq(lines[1].b, 0, "gold blue")
+    assert_eq(lines[2].text, "Click: waypoint for the last quest item you hovered", "what to do before any hover")
     assert_eq(lines[2].r, 0.6, "grey red")
     assert_eq(lines[2].g, 0.6, "grey green")
     assert_eq(lines[2].b, 0.6, "grey blue")
+    assert_eq(lines[3].text, "Key: not set (Key Bindings > AddOns)", "the unbound key line")
+    assert_eq(lines[3].r, 0.6, "grey key red")
+    assert_eq(lines[3].g, 0.6, "grey key green")
+    assert_eq(lines[3].b, 0.6, "grey key blue")
+
+    -- A set key with no hover changes only the key line.
+    local keyed = Quests.CompartmentLines(nil, "V")
+    assert_eq(#keyed, 3, "still three lines with only a key")
+    assert_eq(keyed[2].text, "Click: waypoint for the last quest item you hovered", "the click line keeps its no-hover text")
+    assert_eq(keyed[3].text, "Key: V on a quest item", "the key line names the binding")
 end
 
 local function testCompartmentLinesWithHover(ns, assert_eq)
-    local lines = Quests.CompartmentLines("Berry Picking")
-    assert_eq(#lines, 2, "title plus one click line")
+    local lines = Quests.CompartmentLines("Berry Picking", "V")
+    assert_eq(#lines, 3, "title, click line and key line")
     assert_eq(lines[1].text, "Mehlo Quests", "tooltip title")
-    assert_eq(lines[2].text, "Click: show Berry Picking on the map", "click line names the quest")
-    assert_eq(lines[2].g, 1, "white click line")
+    assert_eq(lines[2].text, "Click: set a waypoint for Berry Picking", "click line names the quest")
+    assert_eq(lines[2].r, 1, "white red")
+    assert_eq(lines[2].g, 1, "white green")
+    assert_eq(lines[2].b, 1, "white blue")
+    assert_eq(lines[3].text, "Key: V on a quest item", "the key line names the binding")
+    assert_eq(lines[3].r, 0.6, "grey key red")
+    assert_eq(lines[3].g, 0.6, "grey key green")
+    assert_eq(lines[3].b, 0.6, "grey key blue")
+
+    -- A hover without a key falls back to the unbound key line.
+    local unbound = Quests.CompartmentLines("Berry Picking", nil)
+    assert_eq(#unbound, 3, "still three lines with only a hover")
+    assert_eq(unbound[2].text, "Click: set a waypoint for Berry Picking", "the click line keeps the quest name")
+    assert_eq(unbound[2].g, 1, "white click line")
+    assert_eq(unbound[3].text, "Key: not set (Key Bindings > AddOns)", "the unbound key line")
 end
 
 local function testRememberHovered(ns, assert_eq)
@@ -488,8 +814,8 @@ local function testCompartmentClickWithoutHover(ns, assert_eq)
         calls.messages[#calls.messages + 1] = message
     end
     _G.C_SuperTrack = {
-        SetSuperTrackedQuestID = function(questID)
-            calls.tracked[#calls.tracked + 1] = questID
+        SetSuperTrackedUserWaypoint = function(flag)
+            calls.tracked[#calls.tracked + 1] = flag
         end,
     }
     _G.MehloQuests_OnCompartmentClick()
@@ -497,7 +823,7 @@ local function testCompartmentClickWithoutHover(ns, assert_eq)
     _G.C_SuperTrack = nil
     assert_eq(#calls.messages, 1, "one chat line")
     assert_eq(calls.messages[1], "Mehlo Quests: hover a quest item in your bags first.", "the hover hint")
-    assert_eq(#calls.tracked, 0, "nothing tracked without a hovered quest")
+    assert_eq(#calls.tracked, 0, "no user waypoint tracking without a hovered quest")
 end
 
 local function testCompartmentClickAfterHover(ns, assert_eq)
@@ -508,16 +834,16 @@ local function testCompartmentClickAfterHover(ns, assert_eq)
         calls.messages[#calls.messages + 1] = message
     end
     _G.C_SuperTrack = {
-        SetSuperTrackedQuestID = function(questID)
-            calls.tracked[#calls.tracked + 1] = questID
+        SetSuperTrackedUserWaypoint = function(flag)
+            calls.tracked[#calls.tracked + 1] = flag
         end,
     }
     _G.MehloQuests_OnCompartmentClick()
     _G.print = realPrint
     _G.C_SuperTrack = nil
-    assert_eq(calls.tracked[1], 202, "the remembered quest is super tracked")
     assert_eq(#calls.messages, 1, "one chat line")
     assert_eq(calls.messages[1], "Mehlo Quests: no map point for this quest yet.", "the same no-waypoint line the key binding prints")
+    assert_eq(#calls.tracked, 0, "no user waypoint tracking for a quest with no map point")
 end
 
 local function testCompartmentEnterAndLeave(ns, assert_eq)
@@ -547,9 +873,47 @@ local function testCompartmentEnterAndLeave(ns, assert_eq)
     assert_eq(calls.title, "Mehlo Quests", "tooltip titled")
     assert_eq(calls.owner.button, "menuButton", "owned by the menu button")
     assert_eq(calls.owner.anchor, "ANCHOR_LEFT", "anchor left")
-    assert_eq(calls.lines[1].text, "Click: show Cloth Quota on the map", "click line names the remembered quest")
+    -- GetBindingKey is not a function here, so the key line is the
+    -- unbound one and the enter shows exactly two lines.
+    assert_eq(#calls.lines, 2, "click line and key line")
+    assert_eq(calls.lines[1].text, "Click: set a waypoint for Cloth Quota", "click line names the remembered quest")
+    assert_eq(calls.lines[1].r, 1, "white click red")
+    assert_eq(calls.lines[1].g, 1, "white click green")
+    assert_eq(calls.lines[1].b, 1, "white click blue")
+    assert_eq(calls.lines[2].text, "Key: not set (Key Bindings > AddOns)", "the unbound key line")
+    assert_eq(calls.lines[2].g, 0.6, "grey key line")
     assert_eq(calls.shown, 1, "tooltip shown")
     assert_eq(calls.hidden, 1, "leave hides the tooltip")
+end
+
+local function testCompartmentEnterNamesTheBoundKey(ns, assert_eq)
+    Quests.RememberHovered(101, "Cloth Quota")
+    -- The enter handler reads the global GetBindingKey, so the real
+    -- global is saved and put back for the later tests.
+    local savedBindingKey = _G.GetBindingKey
+    _G.GetBindingKey = function(name)
+        return name == "MEHLOQUESTS_SHOWMAP" and "V" or nil
+    end
+    local calls = { lines = {} }
+    local realTooltip = _G.GameTooltip
+    _G.GameTooltip = {
+        SetOwner = function() end,
+        SetText = function(_, text)
+            calls.title = text
+        end,
+        AddLine = function(_, text, r, g, b)
+            calls.lines[#calls.lines + 1] = { text = text, r = r, g = g, b = b }
+        end,
+        Show = function() end,
+        Hide = function() end,
+    }
+    _G.MehloQuests_OnCompartmentEnter("MehloQuests", "menuButton")
+    _G.GameTooltip = realTooltip
+    _G.GetBindingKey = savedBindingKey
+    assert_eq(calls.title, "Mehlo Quests", "tooltip titled")
+    assert_eq(calls.lines[1].text, "Click: set a waypoint for Cloth Quota", "click line names the remembered quest")
+    assert_eq(calls.lines[2].text, "Key: V on a quest item", "the key line names the bound key")
+    assert_eq(calls.lines[2].g, 0.6, "grey key line")
 end
 
 -- The quest-log events reach the addon's own handler through the
@@ -596,8 +960,8 @@ local function testCompartmentClickWhenQuestGone(ns, assert_eq)
         calls.messages[#calls.messages + 1] = message
     end
     _G.C_SuperTrack = {
-        SetSuperTrackedQuestID = function(questID)
-            calls.tracked[#calls.tracked + 1] = questID
+        SetSuperTrackedUserWaypoint = function(flag)
+            calls.tracked[#calls.tracked + 1] = flag
         end,
     }
     _G.MehloQuests_OnCompartmentClick()
@@ -606,9 +970,142 @@ local function testCompartmentClickWhenQuestGone(ns, assert_eq)
     _G.C_QuestLog = realQuestLog
     assert_eq(#calls.messages, 1, "one chat line")
     assert_eq(calls.messages[1], "Mehlo Quests: hover a quest item in your bags first.", "the hover hint, not a map attempt")
-    assert_eq(#calls.tracked, 0, "nothing tracked for a quest outside the log")
+    assert_eq(#calls.tracked, 0, "no user waypoint tracking for a quest outside the log")
     local questID = Quests.LastHovered()
     assert_eq(questID, nil, "the gone quest is forgotten")
+end
+
+local function testCompartmentClickSetsWaypointThroughTomTom(ns, assert_eq)
+    Quests.RememberHovered(202, "Berry Picking")
+    -- Every global the click handler may read is saved here and put
+    -- back at the end, so later tests see the plain environment again.
+    local savedPrint = _G.print
+    local savedQuestLog = _G.C_QuestLog
+    local savedAddOns = _G.C_AddOns
+    local savedTomTom = _G.TomTom
+    local adds = {}
+    local messages = {}
+    _G.print = function(message)
+        messages[#messages + 1] = message
+    end
+    _G.C_QuestLog = {
+        GetNextWaypoint = function()
+            return 84, 0.5, 0.6
+        end,
+        GetTitleForQuestID = function()
+            return "Berry Picking"
+        end,
+        GetLogIndexForQuestID = function()
+            return 1
+        end,
+    }
+    _G.C_AddOns = {
+        IsAddOnLoaded = function(name)
+            return name == "TomTom"
+        end,
+    }
+    _G.TomTom = {
+        AddWaypoint = function(self, mapID, x, y, opts)
+            adds[#adds + 1] = { self = self, mapID = mapID, x = x, y = y, opts = opts }
+        end,
+    }
+    _G.MehloQuests_OnCompartmentClick()
+    _G.print = savedPrint
+    _G.TomTom = savedTomTom
+    _G.C_AddOns = savedAddOns
+    _G.C_QuestLog = savedQuestLog
+    assert_eq(#adds, 1, "one AddWaypoint call")
+    assert_eq(adds[1].mapID, 84, "the waypoint's map id")
+    assert_eq(adds[1].x, 0.5, "the fraction x")
+    assert_eq(adds[1].y, 0.6, "the fraction y")
+    assert_eq(adds[1].opts.title, "Berry Picking", "the quest's title in the options")
+    assert_eq(#messages, 0, "a set waypoint prints nothing")
+end
+
+local function testCompartmentClickSetsBlizzardPin(ns, assert_eq)
+    Quests.RememberHovered(202, "Berry Picking")
+    -- Every global the click handler may read is saved here and put
+    -- back at the end, so later tests see the plain environment again.
+    local savedPrint = _G.print
+    local savedQuestLog = _G.C_QuestLog
+    local savedAddOns = _G.C_AddOns
+    local savedTomTom = _G.TomTom
+    local savedUiMapPoint = _G.UiMapPoint
+    local savedMap = _G.C_Map
+    local savedSuperTrack = _G.C_SuperTrack
+    local messages = {}
+    local pins = {}
+    local tracked = {}
+    _G.print = function(message)
+        messages[#messages + 1] = message
+    end
+    _G.C_QuestLog = {
+        GetNextWaypoint = function()
+            return 84, 0.5, 0.6
+        end,
+        GetTitleForQuestID = function()
+            return "Berry Picking"
+        end,
+        GetLogIndexForQuestID = function()
+            return 1
+        end,
+    }
+    _G.C_AddOns = {
+        IsAddOnLoaded = function()
+            return false
+        end,
+    }
+    _G.TomTom = nil
+    _G.UiMapPoint = {
+        CreateFromCoordinates = function(mapID, x, y)
+            return { mapID = mapID, x = x, y = y }
+        end,
+    }
+    _G.C_Map = {
+        CanSetUserWaypointOnMap = function()
+            return true
+        end,
+        SetUserWaypoint = function(point)
+            pins[#pins + 1] = point
+            return true
+        end,
+    }
+    _G.C_SuperTrack = {
+        SetSuperTrackedUserWaypoint = function(flag)
+            tracked[#tracked + 1] = flag
+        end,
+    }
+    _G.MehloQuests_OnCompartmentClick()
+    _G.print = savedPrint
+    _G.C_SuperTrack = savedSuperTrack
+    _G.C_Map = savedMap
+    _G.UiMapPoint = savedUiMapPoint
+    _G.TomTom = savedTomTom
+    _G.C_AddOns = savedAddOns
+    _G.C_QuestLog = savedQuestLog
+    assert_eq(#pins, 1, "one SetUserWaypoint call")
+    assert_eq(pins[1].mapID, 84, "the pin's map id")
+    assert_eq(pins[1].x, 0.5, "the pin's x")
+    assert_eq(pins[1].y, 0.6, "the pin's y")
+    assert_eq(tracked[1], true, "the pin is super tracked")
+    assert_eq(#messages, 0, "a set pin prints nothing")
+end
+
+local function testKeyHandlerWithoutHoverIsSilent(ns, assert_eq)
+    Quests.RememberHovered(nil, nil)
+    local realTooltip = _G.GameTooltip
+    _G.GameTooltip = nil
+    local messages = {}
+    local realPrint = _G.print
+    _G.print = function(message)
+        messages[#messages + 1] = message
+    end
+    local ok, err = pcall(_G.MehloQuests_ShowHovered)
+    _G.print = realPrint
+    _G.GameTooltip = realTooltip
+    assert_eq(ok, true, "the key handler runs without a tooltip object")
+    assert_eq(err, nil, "no error surfaced")
+    assert_eq(#messages, 0, "nothing hovered, nothing printed")
 end
 
 local function testCompartmentEnterWhenQuestGone(ns, assert_eq)
@@ -640,11 +1137,367 @@ local function testCompartmentEnterWhenQuestGone(ns, assert_eq)
     _G.GameTooltip = realTooltip
     _G.C_QuestLog = realQuestLog
     assert_eq(calls.title, "Mehlo Quests", "tooltip still titled")
-    assert_eq(calls.lines[1].text, "Hover a quest item in your bags, then click here.", "the hover hint replaces the click line")
-    assert_eq(calls.lines[1].g, 0.6, "grey hover hint")
+    assert_eq(calls.lines[1].text, "Click: waypoint for the last quest item you hovered", "the no-hover click line")
+    assert_eq(calls.lines[1].g, 0.6, "grey click line")
+    assert_eq(calls.lines[2].text, "Key: not set (Key Bindings > AddOns)", "the unbound key line")
     assert_eq(calls.shown, 1, "tooltip shown")
     local questID = Quests.LastHovered()
     assert_eq(questID, nil, "the gone quest is forgotten")
+end
+
+-- The saved-setting tests need a Settings API that records what
+-- RegisterSettings does with it, so one fake is built here and every
+-- registration test installs a fresh copy and restores the globals.
+local function makeFakeSettings()
+    local fake = {
+        settingArgs = {},
+        checkboxArgs = {},
+        registered = {},
+    }
+    function fake.RegisterVerticalLayoutCategory(name)
+        fake.categoryName = name
+        return { name = name }
+    end
+    function fake.RegisterAddOnSetting(category, variable, key, tbl, varType, label, default)
+        fake.settingArgs[#fake.settingArgs + 1] = {
+            category = category,
+            variable = variable,
+            key = key,
+            tbl = tbl,
+            varType = varType,
+            label = label,
+            default = default,
+        }
+        fake.setting = { key = key }
+        return fake.setting
+    end
+    function fake.CreateCheckbox(category, setting, tooltip)
+        fake.checkboxArgs[#fake.checkboxArgs + 1] = {
+            category = category,
+            setting = setting,
+            tooltip = tooltip,
+        }
+        return {}
+    end
+    function fake.RegisterAddOnCategory(category)
+        fake.registered[#fake.registered + 1] = category
+    end
+    return fake
+end
+
+local function testEnsureDBRepairsAndDefaults(ns, assert_eq)
+    local db = Quests.EnsureDB(nil)
+    assert_eq(type(db), "table", "a nil save becomes a table")
+    assert_eq(db.version, 1, "a nil save gets version 1")
+    assert_eq(db.settings.tooltip, true, "a nil save gets the tooltip default")
+
+    db = Quests.EnsureDB("junk")
+    assert_eq(type(db), "table", "a string save becomes a table")
+    assert_eq(db.version, 1, "a string save gets version 1")
+    assert_eq(db.settings.tooltip, true, "a string save gets the tooltip default")
+
+    db = Quests.EnsureDB({ settings = "x" })
+    assert_eq(type(db.settings), "table", "a string settings block is repaired")
+    assert_eq(db.settings.tooltip, true, "repaired settings default to the tooltip on")
+
+    db = Quests.EnsureDB({ settings = { tooltip = false } })
+    assert_eq(db.settings.tooltip, false, "an explicit false is kept")
+
+    db = Quests.EnsureDB({ settings = { tooltip = "yes" } })
+    assert_eq(db.settings.tooltip, true, "a string tooltip is repaired to true")
+
+    db = Quests.EnsureDB({ settings = { tooltip = 0 } })
+    assert_eq(db.settings.tooltip, true, "a number tooltip is repaired to true")
+
+    db = Quests.EnsureDB({ version = "2" })
+    assert_eq(db.version, 1, "a string version is repaired to 1")
+
+    db = Quests.EnsureDB({ version = 3 })
+    assert_eq(db.version, 3, "a number version is kept")
+
+    db = Quests.EnsureDB({ settings = { tooltip = true, extra = 5 } })
+    assert_eq(db.settings.extra, nil, "unknown settings keys are dropped")
+end
+
+local function testEnsureDBIsIdempotent(ns, assert_eq)
+    local once = Quests.EnsureDB({ settings = { tooltip = false }, version = 2 })
+    local twice = Quests.EnsureDB(once)
+    assert_eq(rawequal(twice, once), true, "the second load returns the same table")
+    assert_eq(twice.settings.tooltip, false, "the kept false survives the second load")
+    assert_eq(twice.version, 2, "the kept version survives the second load")
+
+    -- A second pass over the defaults still yields the defaults.
+    local again = Quests.EnsureDB(Quests.EnsureDB(nil))
+    assert_eq(again.settings.tooltip, true, "a doubled nil save keeps the tooltip default")
+    assert_eq(again.version, 1, "a doubled nil save keeps version 1")
+end
+
+local function testCorruptedSaveStillRepairs(ns, assert_eq)
+    local corrupted = {
+        5,
+        true,
+        function() end,
+        { settings = { tooltip = {} } },
+        { settings = true, version = {} },
+    }
+    for i, broken in ipairs(corrupted) do
+        local saved = Quests.EnsureDB(broken)
+        assert_eq(type(saved), "table", "corrupted save " .. i .. " still becomes a table")
+        assert_eq(type(saved.settings), "table", "corrupted save " .. i .. " still gets settings")
+        assert_eq(type(saved.settings.tooltip), "boolean", "corrupted save " .. i .. " gets a boolean tooltip")
+        assert_eq(type(saved.version), "number", "corrupted save " .. i .. " gets a number version")
+    end
+end
+
+local function testTooltipEnabled(ns, assert_eq)
+    assert_eq(Quests.TooltipEnabled(nil), true, "no save means the tooltip shows")
+    assert_eq(Quests.TooltipEnabled({}), true, "an empty save means the tooltip shows")
+    assert_eq(Quests.TooltipEnabled({ settings = "bad" }), true, "a malformed settings block shows it")
+    assert_eq(Quests.TooltipEnabled({ settings = { tooltip = true } }), true, "an explicit true shows it")
+    assert_eq(Quests.TooltipEnabled({ settings = { tooltip = false } }), false, "an explicit false hides it")
+    assert_eq(Quests.TooltipEnabled({ settings = { tooltip = "no" } }), true, "only an explicit false hides it")
+end
+
+local function testCheckboxLabelFitsThePanel(ns, assert_eq)
+    assert_eq(type(Quests.CHECKBOX.label), "string", "the checkbox label is a string")
+    assert_eq(#Quests.CHECKBOX.label <= 28, true, "the label fits the panel")
+    assert_eq(Quests.CHECKBOX.key, "tooltip", "the checkbox keys the tooltip setting")
+    assert_eq(Quests.CHECKBOX.variable, "MEHLOQUESTS_SHOW_TOOLTIP", "the checkbox names the saved variable")
+    assert_eq(type(Quests.CHECKBOX.tooltip), "string", "the checkbox tooltip is a string")
+    assert_eq(#Quests.CHECKBOX.tooltip > 0, true, "the checkbox tooltip is not empty")
+end
+
+local function testRegisterSettingsBuildsOneCheckbox(ns, assert_eq)
+    local realSettings = _G.Settings
+    local realDB = _G.MehloQuestsDB
+    local fake = makeFakeSettings()
+    local installedDB = { settings = { tooltip = false } }
+    _G.Settings = fake
+    _G.MehloQuestsDB = installedDB
+    local category = Quests.RegisterSettings()
+    local savedDB = _G.MehloQuestsDB
+    _G.Settings = realSettings
+    _G.MehloQuestsDB = realDB
+    assert_eq(type(category), "table", "RegisterSettings returns the category")
+    assert_eq(fake.categoryName, "Mehlo Quests", "the category is named for the addon")
+    assert_eq(rawequal(savedDB, installedDB), true, "the saved variable is the EnsureDB'd table")
+    assert_eq(savedDB.version, 1, "the saved variable carries the defaults version")
+    assert_eq(#fake.settingArgs, 1, "one setting is registered")
+    local args = fake.settingArgs[1]
+    assert_eq(args.variable, "MEHLOQUESTS_SHOW_TOOLTIP", "the setting is bound to the saved variable")
+    assert_eq(args.key, "tooltip", "the setting's key is the checkbox key")
+    assert_eq(args.varType, "boolean", "the setting is a boolean")
+    assert_eq(args.label, "Quest line in item tooltips", "the setting's label")
+    assert_eq(args.default, true, "the setting defaults to on")
+    assert_eq(rawequal(args.tbl, installedDB.settings), true, "the setting writes into the saved settings table")
+    assert_eq(args.tbl.tooltip, false, "the saved false survives into the settings table")
+    assert_eq(#fake.checkboxArgs, 1, "one checkbox is built")
+    assert_eq(rawequal(fake.checkboxArgs[1].category, category), true, "the checkbox sits in the category")
+    assert_eq(rawequal(fake.checkboxArgs[1].setting, fake.setting), true, "the checkbox uses the registered setting")
+    assert_eq(fake.checkboxArgs[1].tooltip, Quests.CHECKBOX.tooltip, "the checkbox carries the tooltip text")
+    assert_eq(#fake.registered, 1, "the category is registered once")
+    assert_eq(rawequal(fake.registered[1], category), true, "the category itself is registered")
+end
+
+local function testRegisterSettingsWithoutTheApi(ns, assert_eq)
+    local realSettings = _G.Settings
+    local realDB = _G.MehloQuestsDB
+    _G.Settings = nil
+    _G.MehloQuestsDB = { settings = { tooltip = true } }
+    local ok, result = pcall(Quests.RegisterSettings)
+    _G.Settings = realSettings
+    _G.MehloQuestsDB = realDB
+    assert_eq(ok, true, "RegisterSettings runs without the Settings API")
+    assert_eq(result, nil, "no Settings API, no category")
+end
+
+local function testLoginRegistersSettings(ns, assert_eq)
+    local registered = {}
+    for _, event in ipairs(frameCalls.events) do
+        registered[event] = true
+    end
+    assert_eq(registered.PLAYER_LOGIN, true, "login is among the registered events")
+
+    local realSettings = _G.Settings
+    local realDB = _G.MehloQuestsDB
+    local fake = makeFakeSettings()
+    _G.Settings = fake
+    _G.MehloQuestsDB = { settings = { tooltip = false } }
+    frameCalls.scripts.OnEvent(frameCalls, "PLAYER_LOGIN")
+    assert_eq(#fake.registered, 1, "login registers the category once")
+    -- The quest-log events only clear the index, they never touch the
+    -- settings panel.
+    frameCalls.scripts.OnEvent(frameCalls, "QUEST_LOG_UPDATE")
+    assert_eq(#fake.registered, 1, "another event registers nothing")
+    _G.Settings = realSettings
+    _G.MehloQuestsDB = realDB
+end
+
+-- The tooltip callback is exposed for the tests, so it can be called
+-- directly with a fake tooltip instead of through Blizzard's post
+-- call machinery.
+local function makeHoverTooltip(lines)
+    return {
+        GetOwner = function()
+            return {
+                GetBagID = function()
+                    return 0
+                end,
+                GetID = function()
+                    return 3
+                end,
+            }
+        end,
+        AddLine = function(_, text, r, g, b)
+            lines[#lines + 1] = { text = text, r = r, g = g, b = b }
+        end,
+    }
+end
+
+-- The callback reads the game globals through buildApi, so every
+-- global it may touch is swapped here and put back afterwards. The
+-- quest-log index is cached inside Core.lua, so the log event fires
+-- once to clear it before fn runs.
+local function withTooltipGlobals(fn)
+    local saved = {
+        container = _G.C_Container,
+        item = _G.C_Item,
+        questLog = _G.C_QuestLog,
+        difficultyColor = _G.GetQuestDifficultyColor,
+        bindingKey = _G.GetBindingKey,
+        gameTooltip = _G.GameTooltip,
+        db = _G.MehloQuestsDB,
+    }
+    _G.C_Container = {
+        GetContainerItemQuestInfo = function()
+            return { questID = 101 }
+        end,
+    }
+    _G.C_Item = {
+        GetItemNameByID = function()
+            return "Linen Cloth"
+        end,
+    }
+    _G.C_QuestLog = {
+        GetNumQuestLogEntries = function()
+            return 2
+        end,
+        GetInfo = function(i)
+            return ({
+                { questID = 303, title = "A Header", isHeader = true },
+                { questID = 101, title = "Cloth Quota", isHeader = false, level = 12 },
+            })[i]
+        end,
+        GetQuestObjectives = function()
+            return { { type = "item", text = "3/10 Linen Cloth", finished = false } }
+        end,
+        GetTitleForQuestID = function()
+            return "Cloth Quota"
+        end,
+        GetLogIndexForQuestID = function()
+            return 2
+        end,
+    }
+    _G.GetQuestDifficultyColor = function()
+        return { r = 1, g = 0.5, b = 0.25 }
+    end
+    _G.GetBindingKey = nil
+    frameCalls.scripts.OnEvent(frameCalls, "QUEST_LOG_UPDATE")
+    fn()
+    _G.C_Container = saved.container
+    _G.C_Item = saved.item
+    _G.C_QuestLog = saved.questLog
+    _G.GetQuestDifficultyColor = saved.difficultyColor
+    _G.GetBindingKey = saved.bindingKey
+    _G.GameTooltip = saved.gameTooltip
+    _G.MehloQuestsDB = saved.db
+end
+
+local function testTooltipPostCallIsRegistered(ns, assert_eq)
+    assert_eq(#postCalls, 1, "exactly one post call registered at load")
+    assert_eq(postCalls[1].dataType, 23, "the item tooltip data type")
+    assert_eq(postCalls[1].callback, Quests.OnItemTooltip, "the callback is the exposed handler")
+end
+
+local function testItemTooltipAddsQuestBlock(ns, assert_eq)
+    withTooltipGlobals(function()
+        local lines = {}
+        local tooltip = makeHoverTooltip(lines)
+        _G.GameTooltip = tooltip
+        _G.MehloQuestsDB = { settings = { tooltip = true } }
+        Quests.OnItemTooltip(tooltip, { id = 2320 })
+        assert_eq(#lines, 5, "spacer, title, progress, level and hint")
+        assert_eq(lines[1].text, " ", "a blank spacer first")
+        assert_eq(lines[2].text, "Quest: Cloth Quota", "the quest's title")
+        assert_eq(lines[2].r, 1, "gold title red")
+        assert_eq(lines[2].g, 0.82, "gold title green")
+        assert_eq(lines[2].b, 0, "gold title blue")
+        assert_eq(lines[3].text, "3/10 Linen Cloth", "the objective's own progress")
+        assert_eq(lines[3].r, 1, "white progress red")
+        assert_eq(lines[3].g, 1, "white progress green")
+        assert_eq(lines[3].b, 1, "white progress blue")
+        assert_eq(lines[4].text, "Level 12", "the quest's level")
+        assert_eq(lines[4].r, 1, "difficulty red")
+        assert_eq(lines[4].g, 0.5, "difficulty green")
+        assert_eq(lines[4].b, 0.25, "difficulty blue")
+        assert_eq(lines[5].text, "Waypoint: bind a key, or use the minimap menu", "the unbound hint")
+        local questID, title = Quests.LastHovered()
+        assert_eq(questID, 101, "the hovered quest id is remembered")
+        assert_eq(title, "Cloth Quota", "the hovered title is remembered")
+    end)
+end
+
+local function testItemTooltipSettingOffAddsNothingButRemembers(ns, assert_eq)
+    withTooltipGlobals(function()
+        local lines = {}
+        local tooltip = makeHoverTooltip(lines)
+        _G.GameTooltip = tooltip
+        _G.MehloQuestsDB = { settings = { tooltip = false } }
+        Quests.RememberHovered(nil, nil)
+        Quests.OnItemTooltip(tooltip, { id = 2320 })
+        assert_eq(#lines, 0, "the setting off adds no line")
+        local questID, title = Quests.LastHovered()
+        assert_eq(questID, 101, "the key still has a quest to use")
+        assert_eq(title, "Cloth Quota", "the key still has a title to use")
+    end)
+end
+
+local function testItemTooltipIgnoresOtherTooltips(ns, assert_eq)
+    withTooltipGlobals(function()
+        Quests.RememberHovered(nil, nil)
+        local lines = {}
+        local tooltip = makeHoverTooltip(lines)
+        _G.GameTooltip = tooltip
+        _G.MehloQuestsDB = { settings = { tooltip = true } }
+        -- A tooltip that is not GameTooltip is ignored entirely.
+        local other = makeHoverTooltip({})
+        Quests.OnItemTooltip(other, { id = 2320 })
+        assert_eq(#lines, 0, "a foreign tooltip adds nothing")
+        local questID, title = Quests.LastHovered()
+        assert_eq(questID, nil, "a foreign tooltip remembers nothing")
+        assert_eq(title, nil, "no title from a foreign tooltip either")
+        -- Data without a numeric id is no item hover at all.
+        Quests.OnItemTooltip(tooltip, { title = "no id here" })
+        assert_eq(#lines, 0, "data without an id adds nothing")
+        questID, title = Quests.LastHovered()
+        assert_eq(questID, nil, "data without an id remembers nothing")
+        assert_eq(title, nil, "and no title either")
+    end)
+end
+
+local function testItemTooltipRepairsACorruptedSave(ns, assert_eq)
+    withTooltipGlobals(function()
+        local lines = {}
+        local tooltip = makeHoverTooltip(lines)
+        _G.GameTooltip = tooltip
+        _G.MehloQuestsDB = "junk"
+        local ok = pcall(Quests.OnItemTooltip, tooltip, { id = 2320 })
+        assert_eq(ok, true, "a corrupted save does not break the callback")
+        assert_eq(#lines, 5, "the default-on block still shows")
+        local db = _G.MehloQuestsDB
+        assert_eq(type(db), "table", "the save was repaired in place")
+        assert_eq(db.settings.tooltip, true, "the repaired tooltip defaults to on")
+    end)
 end
 
 return {
@@ -656,28 +1509,51 @@ return {
     FindQuestsOrder = testFindQuestsOrdersUnfinishedFirst,
     FindQuestsContainer = testFindQuestsContainerAnswerIsExact,
     BuildIndexNames = testBuildIndexMapsObjectiveNames,
+    BuildIndexText = testBuildIndexKeepsObjectiveText,
+    ObjectiveFor = testObjectiveFor,
     IndexBuiltOnce = testIndexBuiltOnceAndReused,
     QuestFrameEvents = testQuestFrameRegistersLogEvents,
     PlainItemFound = testPlainItemFoundByObjective,
-    DescribeReady = testDescribeReady,
-    DescribeNextZone = testDescribeNextZone,
+    DescribeLevel = testDescribeLevel,
+    DescribeWithoutColor = testDescribeWithoutColor,
     DescribeNotInLog = testDescribeNotInLog,
-    LinesReady = testTooltipLinesReady,
-    LinesNextZone = testTooltipLinesNextZone,
-    LinesNoKey = testTooltipLinesNoKey,
+    LinesProgressLevel = testTooltipLinesProgressAndLevel,
+    LinesFinishedGreen = testTooltipLinesFinishedProgressIsGreen,
+    LinesNoProgressNoColor = testTooltipLinesWithoutProgressOrColor,
     LinesNotInLog = testTooltipLinesNotInLog,
     LinesSeveralQuests = testTooltipLinesForSeveralQuests,
-    ShowOnMapCombat = testShowOnMapInCombat,
-    ShowOnMapOk = testShowOnMapOk,
-    ShowOnMapNowaypoint = testShowOnMapNowaypoint,
+    LinesCountFirst = testTooltipLinesForCountFirstObjective,
+    SendWaypointCombat = testSendWaypointInCombat,
+    SendWaypointTomTom = testSendWaypointTomTom,
+    SendWaypointBlizzard = testSendWaypointBlizzard,
+    SendWaypointTomTomBroken = testSendWaypointBlizzardWhenTomTomIsBroken,
+    SendWaypointNoWaypoint = testSendWaypointNoWaypoint,
+    SendWaypointNoPin = testSendWaypointNoPin,
     CompartmentLinesWithoutHover = testCompartmentLinesWithoutHover,
     CompartmentLinesWithHover = testCompartmentLinesWithHover,
     RememberHovered = testRememberHovered,
     CompartmentClickWithoutHover = testCompartmentClickWithoutHover,
     CompartmentClickAfterHover = testCompartmentClickAfterHover,
     CompartmentEnterAndLeave = testCompartmentEnterAndLeave,
+    CompartmentEnterBoundKey = testCompartmentEnterNamesTheBoundKey,
     QuestTurnedInForgetsHover = testQuestTurnedInForgetsHover,
     QuestRemovedKeepsOrForgetsHover = testQuestRemovedKeepsOrForgetsHover,
     CompartmentClickWhenQuestGone = testCompartmentClickWhenQuestGone,
+    CompartmentClickTomTom = testCompartmentClickSetsWaypointThroughTomTom,
+    CompartmentClickBlizzardPin = testCompartmentClickSetsBlizzardPin,
+    KeyHandlerSilentWithoutHover = testKeyHandlerWithoutHoverIsSilent,
     CompartmentEnterWhenQuestGone = testCompartmentEnterWhenQuestGone,
+    EnsureDBRepairs = testEnsureDBRepairsAndDefaults,
+    EnsureDBIdempotent = testEnsureDBIsIdempotent,
+    CorruptedSave = testCorruptedSaveStillRepairs,
+    TooltipEnabled = testTooltipEnabled,
+    CheckboxLabel = testCheckboxLabelFitsThePanel,
+    RegisterSettings = testRegisterSettingsBuildsOneCheckbox,
+    RegisterSettingsNoApi = testRegisterSettingsWithoutTheApi,
+    LoginRegistersSettings = testLoginRegistersSettings,
+    PostCallRegistered = testTooltipPostCallIsRegistered,
+    ItemTooltipBlock = testItemTooltipAddsQuestBlock,
+    ItemTooltipSettingOff = testItemTooltipSettingOffAddsNothingButRemembers,
+    ItemTooltipIgnoresOthers = testItemTooltipIgnoresOtherTooltips,
+    ItemTooltipCorruptedSave = testItemTooltipRepairsACorruptedSave,
 }
