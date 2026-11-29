@@ -11,7 +11,7 @@ local FRAME_NAME = "MehloBagsFrame"
 -- The character column on the left side; the Inset and everything in it
 -- keep their size and move right by this much.
 local SIDEBAR_WIDTH = 170
-local SIDEBAR_ROW_HEIGHT = 30
+local SIDEBAR_ROW_HEIGHT = 24
 -- The column runs from under the portrait to just above the bottom edge.
 local SIDEBAR_TOP = -64
 local SIDEBAR_BOTTOM = 8
@@ -20,8 +20,6 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
--- Room on a row's second line for its bag count, "123/456" at most.
-local SIDEBAR_USAGE_WIDTH = 44
 local FRAME_WIDTH = 760 + SIDEBAR_WIDTH
 -- 20px taller than the plain template: the character header line under
 -- the window title takes the Inset's top row.
@@ -599,6 +597,9 @@ local sidebarChild
 local sidebarRows = {}
 local rowGuids = {}
 local rowRecords = {}
+-- Whether the row at this index lists a character known only through a
+-- sibling save; rowOnEnter reads it for that row's how-to-record tooltip.
+local rowUnrecorded = {}
 -- Whether the grid being drawn is the logged-in character's own, the only
 -- one whose new-item state the client knows.
 local drawingCurrent = false
@@ -635,6 +636,53 @@ end
 
 local function currentGuid()
     return UnitGUID and UnitGUID("player") or nil
+end
+
+-- A wrapper embedding text in the character's class color: the color code
+-- travels inside the string, so a FontString set once carries it without a
+-- SetTextColor call. The color is resolved per record, since every class
+-- has its own.
+local function classWrap(class)
+    local color = C_ClassColor and C_ClassColor.GetClassColor
+        and C_ClassColor.GetClassColor(class or "UNKNOWN")
+    return function(text)
+        if color and color.WrapTextInColorCode then
+            return color:WrapTextInColorCode(text)
+        end
+        return text
+    end
+end
+
+-- A wrapper in the game's disabled grey, for characters and ages with no
+-- data behind them; the raw text when the client lacks the color object.
+local function grayWrap(text)
+    if _G.GRAY_FONT_COLOR and _G.GRAY_FONT_COLOR.WrapTextInColorCode then
+        return _G.GRAY_FONT_COLOR:WrapTextInColorCode(text)
+    end
+    return text
+end
+
+-- Sibling addons' saves whose characters the column lists too. A nil save
+-- is skipped rather than appended, so the list stays dense and ipairs-style
+-- iteration in Data.KnownCharacters sees every entry.
+local function siblingDBs()
+    local list = {}
+    if _G.MehloGearDB then
+        list[#list + 1] = _G.MehloGearDB
+    end
+    if _G.MehloSkillsDB then
+        list[#list + 1] = _G.MehloSkillsDB
+    end
+    return list
+end
+
+-- The client's monotonic clock, or 0 where it is absent, so age math in
+-- the header line degrades to "not recorded yet" instead of erroring.
+local function nowSeconds()
+    if type(_G.time) == "function" then
+        return _G.time()
+    end
+    return 0
 end
 
 local function clearSearch()
@@ -1047,12 +1095,22 @@ local function showAllSections(record)
     grid:SetSize(columns * stride, totalHeight)
 end
 
--- Hovering a character row: the full display name in the class color and
--- the last seen stamp under it.
+-- Hovering a character row: for a character with data, the full display
+-- name in the class color and the last seen stamp under it; for a
+-- sibling-only one, what is missing and how to record it.
 local function rowOnEnter(row)
     local tooltip = _G.GameTooltip
     local record = rowRecords[row.index]
     if not tooltip or not record then
+        return
+    end
+    if rowUnrecorded[row.index] then
+        local first, second = UI.UnrecordedTooltip(record)
+        tooltip:SetOwner(row, "ANCHOR_RIGHT")
+        tooltip:AddLine(Data.DisplayName(record))
+        tooltip:AddLine(first, 0.5, 0.5, 0.5)
+        tooltip:AddLine(second)
+        tooltip:Show()
         return
     end
     local name = Data.DisplayName(record)
@@ -1077,9 +1135,9 @@ local function rowOnClick(row)
     end
 end
 
--- One row per character: class icon, first name in the class color and the
--- surname under it. Both lines are anchored on the left and the right, so
--- a name too long for the column ends in "..." instead of running out.
+-- One row per character: a class icon and a single name line, anchored on
+-- the left and the right, so a name too long for the column ends in "..."
+-- instead of running out.
 local function ensureSidebarRows(count)
     for index = #sidebarRows + 1, count do
         local row = CreateFrame("Button", nil, sidebarChild)
@@ -1099,41 +1157,21 @@ local function ensureSidebarRows(count)
         icon:SetPoint("LEFT", row, "LEFT", SIDEBAR_PAD, 0)
         row.icon = icon
         local textLeft = SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD
-        local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        -- One FontString per row: Highlight shows embedded color codes, so
+        -- the class color and the grey travel inside the text; a single
+        -- line that clips to "..." when the name runs out of room.
+        local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
+        name:SetMaxLines(1)
+        name:SetPoint("LEFT", row, "LEFT", textLeft, 0)
+        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
         row.nameLine = name
-        local surname = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        surname:SetJustifyH("LEFT")
-        surname:SetWordWrap(false)
-        surname:SetPoint("TOPLEFT", row, "TOPLEFT", textLeft, -17)
-        surname:SetPoint("TOPRIGHT", row, "TOPRIGHT", -(SIDEBAR_PAD + SIDEBAR_USAGE_WIDTH), -17)
-        row.surnameLine = surname
-        -- Bag slots used out of the total, at the end of the second line.
-        local usage = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        usage:SetJustifyH("RIGHT")
-        usage:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -17)
-        usage:SetWidth(SIDEBAR_USAGE_WIDTH)
-        row.usageLine = usage
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
         row:SetScript("OnLeave", itemOnLeave)
         sidebarRows[index] = row
-    end
-end
-
--- The name line sits in the row's top half above a surname, or centred in
--- the row without one; both forms keep a left and a right anchor.
-local function placeNameLine(row, hasSurname)
-    local name = row.nameLine
-    name:ClearAllPoints()
-    if hasSurname then
-        name:SetPoint("TOPLEFT", row, "TOPLEFT", row.textLeft, -3)
-        name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -3)
-    else
-        name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
-        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
     end
 end
 
@@ -1158,7 +1196,7 @@ end
 -- Fill the character column. A refresh never scrolls it: the scroll frame
 -- keeps its own offset, so a click or a wheel scroll stays where it is.
 local function refreshCharacters()
-    local characters = Data.Characters(ns.db)
+    local characters = Data.KnownCharacters(ns.db, siblingDBs())
     ensureSidebarRows(#characters)
 
     -- Default to the current character, then to the first one listed.
@@ -1171,20 +1209,15 @@ local function refreshCharacters()
     for index, entry in ipairs(characters) do
         local row = sidebarRows[index]
         local record = entry.record
-        local name, surname = UI.SidebarRowText(record)
-        row.nameLine:SetText(name)
-        local color = C_ClassColor and C_ClassColor.GetClassColor
-            and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
-        if color and color.r then
-            row.nameLine:SetTextColor(color.r, color.g, color.b)
-        else
-            row.nameLine:SetTextColor(1, 1, 1)
-        end
-        row.surnameLine:SetText(surname or "")
-        row.usageLine:SetText(UI.UsageText(UI.BagUsage(record)) or "")
-        placeNameLine(row, surname ~= nil)
+        local isCurrent = entry.guid == currentGuid()
+        -- The color is embedded in the text: class color for characters
+        -- with data, grey for the sibling-only ones.
+        row.nameLine:SetText(UI.SidebarRowLine(record, isCurrent, entry.unrecorded,
+            classWrap(record.class), grayWrap))
+        -- A sibling-only character has no scan behind it, so it draws no
+        -- class icon either.
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
-        if atlasName then
+        if atlasName and entry.unrecorded ~= true then
             row.icon:SetAtlas(atlasName)
             row.icon:Show()
         else
@@ -1194,11 +1227,13 @@ local function refreshCharacters()
         row:Show()
         rowGuids[index] = entry.guid
         rowRecords[index] = record
+        rowUnrecorded[index] = entry.unrecorded == true
     end
     for index = #characters + 1, #sidebarRows do
         sidebarRows[index]:Hide()
         rowGuids[index] = nil
         rowRecords[index] = nil
+        rowUnrecorded[index] = nil
     end
     sidebarChild:SetHeight(math.max(#characters, 1) * SIDEBAR_ROW_HEIGHT)
 end
@@ -1218,13 +1253,18 @@ local function scrollToSelected()
     end
 end
 
--- Title, header line and portrait name who the window is looking at,
--- the way Blizzard's Character window does. Everything is guarded: the
--- atlas lookup and the template's portrait texture can be missing.
+-- The header line and portrait name who the window is looking at, the
+-- way Blizzard's Character window does; the window title itself is set
+-- once in buildFrame and never changes. Everything is guarded: the atlas
+-- lookup and the template's portrait texture can be missing.
 local function refreshHeader()
     local record = selectedEntry and selectedEntry.record or nil
-    frame:SetTitle(Data.DisplayName(record))
-    headerText:SetText(UI.HeaderText(record))
+    local unrecorded = selectedEntry ~= nil and selectedEntry.unrecorded == true
+    local isCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
+    -- A sibling-only record carries no lastSeen stamp, so its age reads
+    -- "not recorded yet" on its own.
+    headerText:SetText(UI.HeaderLine(record, isCurrent, nowSeconds(),
+        classWrap(record and record.class), grayWrap))
     local atlasName = record and GetClassAtlas
         and GetClassAtlas(record.class or "UNKNOWN") or nil
     local portrait = frame.PortraitContainer and frame.PortraitContainer.portrait or nil
@@ -1446,7 +1486,7 @@ local function buildFrame()
     -- The character header line takes the top of the Inset, under the
     -- window title; the view buttons row starts below it.
     headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    headerText:SetPoint("TOP", inset, "TOP", 0, -8)
+    headerText:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -8)
 
     local previousViewButton
     for index, view in ipairs(VIEWS) do
