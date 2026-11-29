@@ -35,8 +35,20 @@ local COLUMN_NAME = ROW_ICON_SIZE + 6
 local COLUMN_RANK = 230
 local COLUMN_LEVEL = 310
 local COLUMN_RIGHT = 370
--- Section titles take a little more room than a row so groups read apart.
+-- Section titles take a little more room than a row so groups read apart;
+-- each starts with its open or closed mark.
 local TITLE_HEIGHT = 22
+local TITLE_MARK_SIZE = 14
+local MARK_OPEN = "Interface\\Buttons\\UI-MinusButton-Up"
+local MARK_CLOSED = "Interface\\Buttons\\UI-PlusButton-Up"
+-- Groups that start closed: long lists that are rarely the point.
+local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true }
+-- The controls row under the view buttons: spell book tabs on the left,
+-- the sort and group buttons on the right.
+local TAB_SIZE = 24
+local TAB_GAP = 4
+local ALL_TAB_ICON = "Interface\\Icons\\INV_Misc_Book_09"
+local OTHER_GROUP = "Other"
 
 -- Header line under the window title: the level follows this separator.
 local HEADER_SEPARATOR = "  ·  "
@@ -48,7 +60,7 @@ local TRAINER_MESSAGE = "Visit your class trainer on this character to record it
 local PROFESSIONS_MESSAGE = "Open a profession window on this character to record it."
 local SPELLS_MESSAGE = "Open your spellbook on this character to record it."
 local NO_MATCH_FORMAT = "Nothing matches \"%s\"."
-local NOTHING_TO_TRAIN = "Nothing to train right now."
+local NOTHING_TO_TRAIN = "Nothing to train right now"
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
 -- Right-hand detail colors: green when the character can train it now,
 -- grey while it waits for a level.
@@ -197,21 +209,48 @@ function UI.GroupTitle(group, level)
 end
 
 -- The trainer view's summary line: what can be trained now and what the
--- next level brings, each with its cost.
+-- next level brings, each with its cost. When the next level brings
+-- nothing, the first level that does is named instead.
 function UI.TrainerSummary(groups, level)
     local parts = {}
     local now, nextGroup = groups[1], groups[2]
     if #now.services > 0 then
         parts[#parts + 1] = #now.services .. " ready now for " .. groupCostText(now)
+    else
+        parts[#parts + 1] = NOTHING_TO_TRAIN
     end
     if #nextGroup.services > 0 then
         local at = type(level) == "number" and (" at level " .. (level + 1)) or " next level"
         parts[#parts + 1] = #nextGroup.services .. " more" .. at .. " for " .. groupCostText(nextGroup)
-    end
-    if #parts == 0 then
-        return NOTHING_TO_TRAIN
+    else
+        local unlock = Skills.NextUnlock(groups)
+        if unlock then
+            parts[#parts + 1] = "Next at level " .. unlock.level .. ": " .. unlock.count
+                .. " for " .. UI.MoneyText(unlock.cost)
+        end
     end
     return table.concat(parts, PART_SEPARATOR)
+end
+
+-- The sort and group buttons' labels.
+function UI.SortLabel(sort)
+    return sort == "name" and "Sort: Name" or "Sort: Level"
+end
+
+function UI.GroupLabel(group)
+    return group == "none" and "Group: None" or "Group: School"
+end
+
+-- Whether a group is closed: the player's last click, else its default.
+function UI.IsClosed(closed, key)
+    local state
+    if type(closed) == "table" then
+        state = closed[key]
+    end
+    if state == nil then
+        return CLOSED_BY_DEFAULT[key] == true
+    end
+    return state
 end
 
 -- The spells view's summary line: how many spells, and how many of them
@@ -280,21 +319,27 @@ local function noMatch(query)
     return { { message = string.format(NO_MATCH_FORMAT, query) } }
 end
 
-local function trainerEntries(record, query)
+local function titleEntry(text, key, closed)
+    return { title = text, key = key, closed = UI.IsClosed(closed, key) }
+end
+
+local function trainerEntries(record, options)
+    local query = options.query
     local message = UI.TrainerEmptyMessage(record)
     if message then
         return { { message = message } }, ""
     end
     local level = record.level
-    local groups = Skills.TrainerGroups(record, query)
+    local groups = Skills.TrainerGroups(record, query, options.sort)
     local entries = {}
     for index = 1, #groups do
         local group = groups[index]
         -- An empty group is left out; the summary line says when nothing
-        -- is ready to train.
+        -- is ready to train. A closed group keeps only its title.
         if #group.services > 0 then
-            entries[#entries + 1] = { title = UI.GroupTitle(group, level) }
-            for serviceIndex = 1, #group.services do
+            local title = titleEntry(UI.GroupTitle(group, level), "trainer:" .. group.key, options.closed)
+            entries[#entries + 1] = title
+            for serviceIndex = 1, title.closed and 0 or #group.services do
                 local service = group.services[serviceIndex]
                 entries[#entries + 1] = {
                     icon = service.icon,
@@ -313,33 +358,86 @@ local function trainerEntries(record, query)
     return entries, UI.TrainerSummary(Skills.TrainerGroups(record), level)
 end
 
-local function spellEntries(record, query)
+local function spellEntry(row)
+    local nextRank = row.nextRank
+    return {
+        icon = row.icon,
+        name = row.name,
+        spellID = row.spellID,
+        rank = UI.RankText(row.rank, row.maxRank),
+        level = UI.LevelText(row.level),
+        right = UI.NextRankText(nextRank),
+        color = (nextRank and nextRank.ready) and READY_COLOR or WAITING_COLOR,
+    }
+end
+
+local function inTab(row, tab)
+    return tab == nil or (row.line or OTHER_GROUP) == tab
+end
+
+-- The Spells view: one tab's spells as a flat list, or every spell,
+-- grouped under its spell book tab (book order, "Other" last for spells
+-- saved before tabs were) or flat with group "none".
+local function spellEntries(record, options)
     local message = UI.SpellsEmptyMessage(record)
     if message then
         return { { message = message } }, ""
     end
-    local rows = Skills.SpellRows(record, query)
+    local tab = options.tab
+    local rows = {}
+    local all = Skills.SpellRows(record, options.query, options.sort)
+    for index = 1, #all do
+        if inTab(all[index], tab) then
+            rows[#rows + 1] = all[index]
+        end
+    end
     if #rows == 0 then
-        return noMatch(query), ""
+        return noMatch(options.query), ""
     end
+    local tabRows = {}
+    local unfiltered = Skills.SpellRows(record)
+    for index = 1, #unfiltered do
+        if inTab(unfiltered[index], tab) then
+            tabRows[#tabRows + 1] = unfiltered[index]
+        end
+    end
+    local summary = UI.SpellsSummary(tabRows)
     local entries = {}
-    for index = 1, #rows do
-        local row = rows[index]
-        local nextRank = row.nextRank
-        entries[index] = {
-            icon = row.icon,
-            name = row.name,
-            spellID = row.spellID,
-            rank = UI.RankText(row.rank, row.maxRank),
-            level = UI.LevelText(row.level),
-            right = UI.NextRankText(nextRank),
-            color = (nextRank and nextRank.ready) and READY_COLOR or WAITING_COLOR,
-        }
+    local lines = Skills.SpellLines(record)
+    -- A save from before tabs were recorded has none: a single "Other"
+    -- heading would say nothing, so it lists flat.
+    if tab ~= nil or options.group == "none" or #lines == 0 then
+        for index = 1, #rows do
+            entries[index] = spellEntry(rows[index])
+        end
+        return entries, summary
     end
-    return entries, UI.SpellsSummary(Skills.SpellRows(record))
+    local order = {}
+    for index = 1, #lines do
+        order[#order + 1] = lines[index].name
+    end
+    order[#order + 1] = OTHER_GROUP
+    for index = 1, #order do
+        local name = order[index]
+        local members = {}
+        for rowIndex = 1, #rows do
+            if (rows[rowIndex].line or OTHER_GROUP) == name then
+                members[#members + 1] = rows[rowIndex]
+            end
+        end
+        if #members > 0 then
+            local title = titleEntry(name .. " (" .. #members .. ")", "spells:" .. name, options.closed)
+            entries[#entries + 1] = title
+            for rowIndex = 1, title.closed and 0 or #members do
+                entries[#entries + 1] = spellEntry(members[rowIndex])
+            end
+        end
+    end
+    return entries, summary
 end
 
-local function professionEntries(record, query)
+local function professionEntries(record, options)
+    local query = options.query
     local message = UI.ProfessionsEmptyMessage(record)
     if message then
         return { { message = message } }, ""
@@ -371,17 +469,27 @@ local function professionEntries(record, query)
 end
 
 -- What a view draws for a character: a list of entries and the summary
--- line above it. An entry is a group title ({ title }), a placeholder
--- line ({ message }) or a row ({ icon, name, rank, level, right, color,
--- spellID }); query keeps only matching names.
-function UI.ViewEntries(record, view, query)
-    query = type(query) == "string" and query or ""
+-- line above it. An entry is a group title ({ title, key, closed }), a
+-- placeholder line ({ message }) or a row ({ icon, name, rank, level,
+-- right, color, spellID }). options: query keeps only matching names,
+-- sort is "level" or "name", group is "school" or "none" (Spells), tab
+-- is a spell book tab name or nil for all (Spells), closed maps a group
+-- key to the player's open or closed choice.
+function UI.ViewEntries(record, view, options)
+    options = type(options) == "table" and options or {}
+    local resolved = {
+        query = type(options.query) == "string" and options.query or "",
+        sort = options.sort,
+        group = options.group,
+        tab = options.tab,
+        closed = options.closed,
+    }
     if view == "Trainer" then
-        return trainerEntries(record, query)
+        return trainerEntries(record, resolved)
     elseif view == "Professions" then
-        return professionEntries(record, query)
+        return professionEntries(record, resolved)
     end
-    return spellEntries(record, query)
+    return spellEntries(record, resolved)
 end
 
 -- One entry per saved character, in display name order.
@@ -461,6 +569,10 @@ local list
 local headerText
 local summaryText
 local viewButtons = {}
+local tabButtons = {}
+local controlsRow
+local sortButton
+local groupButton
 local sidebarScroll
 local sidebarChild
 local sidebarRows = {}
@@ -476,6 +588,10 @@ local selectedEntry
 -- while the trainer and profession lists depend on visits.
 local selectedView = "Spells"
 local searchQuery = ""
+-- The Spells view's spell book tab (nil is all), and which groups the
+-- player opened or closed; both last for the session.
+local selectedTab
+local closedGroups = {}
 
 -- Template helpers exist only in the client; skip them under fake frames.
 local function optionalCall(fn, ...)
@@ -755,11 +871,29 @@ local function listRow(index)
     return row
 end
 
+-- A click on a group title opens or closes it.
+local function titleOnClick(title)
+    if title.key then
+        closedGroups[title.key] = not UI.IsClosed(closedGroups, title.key)
+        UI.Refresh()
+    end
+end
+
 local function titleLine(index)
     local line = titleLines[index]
     if not line then
-        line = list:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        line:SetJustifyH("LEFT")
+        line = CreateFrame("Button", nil, list)
+        line:SetSize(LIST_WIDTH, TITLE_HEIGHT)
+        line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        local mark = line:CreateTexture(nil, "ARTWORK")
+        mark:SetSize(TITLE_MARK_SIZE, TITLE_MARK_SIZE)
+        mark:SetPoint("LEFT", line, "LEFT", 2, 0)
+        line.mark = mark
+        local text = line:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        text:SetJustifyH("LEFT")
+        text:SetPoint("LEFT", line, "LEFT", TITLE_MARK_SIZE + 6, 0)
+        line.text = text
+        line:SetScript("OnClick", titleOnClick)
         titleLines[index] = line
     end
     return line
@@ -776,9 +910,11 @@ local function drawEntries(entries)
         if entry.title then
             titleIndex = titleIndex + 1
             local line = titleLine(titleIndex)
-            line:SetText(entry.title)
+            line.text:SetText(entry.title)
+            line.mark:SetTexture(entry.closed and MARK_CLOSED or MARK_OPEN)
+            line.key = entry.key
             line:ClearAllPoints()
-            line:SetPoint("TOPLEFT", list, "TOPLEFT", 0, y - 4)
+            line:SetPoint("TOPLEFT", list, "TOPLEFT", 0, y)
             line:Show()
             y = y - TITLE_HEIGHT
         else
@@ -812,15 +948,104 @@ local function drawEntries(entries)
         listRows[index]:Hide()
     end
     for index = titleIndex + 1, #titleLines do
-        titleLines[index]:SetText("")
+        titleLines[index].text:SetText("")
+        titleLines[index].key = nil
         titleLines[index]:Hide()
     end
     return -y
 end
 
+-- The saved sort and group choices; Data.lua's repair fills them, and a
+-- db set up some other way still gets a table to write to.
+local function settings()
+    if type(ns.db.settings) ~= "table" then
+        ns.db.settings = {}
+    end
+    return ns.db.settings
+end
+
+local function tabOnEnter(button)
+    local tooltip = _G.GameTooltip
+    if not tooltip then
+        return
+    end
+    tooltip:SetOwner(button, "ANCHOR_RIGHT")
+    tooltip:AddLine(button.tabName or "All")
+    tooltip:Show()
+end
+
+local function tabOnClick(button)
+    selectedTab = button.tabName
+    UI.Refresh()
+end
+
+local function tabButton(index)
+    local button = tabButtons[index]
+    if button then
+        return button
+    end
+    button = CreateFrame("Button", nil, controlsRow)
+    button:SetSize(TAB_SIZE, TAB_SIZE)
+    button:SetPoint("LEFT", controlsRow, "LEFT", (index - 1) * (TAB_SIZE + TAB_GAP), 0)
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints(button)
+    button.icon = icon
+    button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    local selected = button:CreateTexture(nil, "OVERLAY")
+    selected:SetTexture("Interface\\Buttons\\CheckButtonHilight")
+    selected:SetBlendMode("ADD")
+    selected:SetAllPoints(button)
+    button.selected = selected
+    button:SetScript("OnClick", tabOnClick)
+    button:SetScript("OnEnter", tabOnEnter)
+    button:SetScript("OnLeave", hideTooltip)
+    tabButtons[index] = button
+    return button
+end
+
+-- The controls row: the spell book tabs (All first) and the group button
+-- show on the Spells view only, the sort button on Spells and Trainer.
+-- A tab the selected character does not have falls back to All.
+local function refreshControls()
+    local record = selectedEntry and selectedEntry.record or nil
+    local spells = selectedView == "Spells"
+    local lines = spells and Skills.SpellLines(record) or {}
+    local known = false
+    for index = 1, #lines do
+        if lines[index].name == selectedTab then
+            known = true
+        end
+    end
+    if not known then
+        selectedTab = nil
+    end
+    local count = spells and (#lines + 1) or 0
+    for index = 1, count do
+        local button = tabButton(index)
+        local line = lines[index - 1]
+        button.tabName = line and line.name or nil
+        button.icon:SetTexture(line and line.icon or ALL_TAB_ICON)
+        button.selected:SetShown(button.tabName == selectedTab)
+        button:Show()
+    end
+    for index = count + 1, #tabButtons do
+        tabButtons[index]:Hide()
+    end
+    sortButton:SetText(UI.SortLabel(settings().sort))
+    sortButton:SetShown(selectedView ~= "Professions")
+    groupButton:SetText(UI.GroupLabel(settings().group))
+    groupButton:SetShown(spells and selectedTab == nil)
+end
+
 local function refreshList()
     local record = selectedEntry and selectedEntry.record or nil
-    local entries, summary = UI.ViewEntries(record, selectedView, searchQuery)
+    local entries, summary = UI.ViewEntries(record, selectedView, {
+        query = searchQuery,
+        sort = settings().sort,
+        group = settings().group,
+        tab = selectedTab,
+        closed = closedGroups,
+    })
     summaryText:SetText(summary or "")
     local height = drawEntries(entries)
     list:SetSize(LIST_WIDTH, math.max(height, ROW_HEIGHT))
@@ -832,6 +1057,7 @@ function UI.Refresh()
     end
     refreshCharacters()
     refreshHeader()
+    refreshControls()
     refreshList()
 end
 
@@ -924,13 +1150,35 @@ local function buildFrame()
         UI.Refresh()
     end)
 
+    -- The controls row: spell book tabs on the left, sort and group on
+    -- the right; refreshControls shows what the current view uses.
+    controlsRow = CreateFrame("Frame", nil, inset)
+    controlsRow:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -54)
+    controlsRow:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -12, -54)
+    controlsRow:SetHeight(TAB_SIZE)
+    tabButtons = {}
+    groupButton = CreateFrame("Button", FRAME_NAME .. "Group", controlsRow, "UIPanelButtonTemplate")
+    groupButton:SetSize(110, 22)
+    groupButton:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
+    groupButton:SetScript("OnClick", function()
+        settings().group = settings().group == "none" and "school" or "none"
+        UI.Refresh()
+    end)
+    sortButton = CreateFrame("Button", FRAME_NAME .. "Sort", controlsRow, "UIPanelButtonTemplate")
+    sortButton:SetSize(100, 22)
+    sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", -116, 0)
+    sortButton:SetScript("OnClick", function()
+        settings().sort = settings().sort == "name" and "level" or "name"
+        UI.Refresh()
+    end)
+
     summaryText = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     summaryText:SetJustifyH("LEFT")
-    summaryText:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -56)
-    summaryText:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -10, -56)
+    summaryText:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -84)
+    summaryText:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -10, -84)
 
     local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -74)
+    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -102)
     scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -28, 8)
     list = CreateFrame("Frame", FRAME_NAME .. "List", scroll)
     list:SetSize(LIST_WIDTH, ROW_HEIGHT)

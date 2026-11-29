@@ -41,7 +41,7 @@ end
 -- Three spell book lines: one real line, plus a guild line and an
 -- off-spec line that must never reach the saved spells.
 local LINES = {
-    { name = "Core Spells", itemIndexOffset = 0, numSpellBookItems = 3 },
+    { name = "Core Spells", itemIndexOffset = 0, numSpellBookItems = 3, iconID = 777 },
     { name = "Guild Spells", itemIndexOffset = 3, numSpellBookItems = 1, isGuild = true },
     { name = "Off Spec", itemIndexOffset = 4, numSpellBookItems = 2, offSpecID = 7 },
 }
@@ -267,6 +267,45 @@ function tests.SpellReadKeepsRankIconAndLevel(_, assert_eq)
     assert_eq(spells[1].level, 6, "level learned kept")
     assert_eq(spells[3].rank, nil, "an empty rank line is saved as missing")
     assert_eq(spells[3].level, nil, "level 0 is saved as missing")
+    assert_eq(spells[1].line, "Core Spells", "the spell book tab is kept")
+    local _, _, tabs = Scan.ReadSpells(spellApi())
+    assert_eq(#tabs, 1, "guild and off-spec tabs skipped")
+    assert_eq(tabs[1].name, "Core Spells", "tab name")
+    assert_eq(tabs[1].icon, 777, "tab icon")
+end
+
+function tests.SpellTabsAndSettingsSurviveTwoLoads(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    db = Skills.EnsureDB(Skills.EnsureDB(db))
+    local record = db.characters["guid-mage"]
+    assert_eq(record.spells[1].line, "Core Spells", "spell tab survives")
+    assert_eq(record.spellLines[1].name, "Core Spells", "tab list survives")
+    assert_eq(record.spellLines[1].icon, 777, "tab icon survives")
+    assert_eq(db.settings.sort, "level", "sort defaults to level")
+    assert_eq(db.settings.group, "school", "group defaults to school")
+    db.settings.sort = "name"
+    db.settings.group = "none"
+    db = Skills.EnsureDB(Skills.EnsureDB(db))
+    assert_eq(db.settings.sort, "name", "a chosen sort survives")
+    assert_eq(db.settings.group, "none", "a chosen grouping survives")
+end
+
+function tests.LoadDropsJunkTabsAndSettings(_, assert_eq)
+    local db = Skills.EnsureDB({
+        settings = { sort = "price", group = 7 },
+        characters = { ["guid-mage"] = {
+            spells = { { spellID = 1, name = "Shoot", line = 5 } },
+            spellLines = { { name = "Fire", icon = -1 }, { icon = 2 }, "junk", { name = "" } },
+        } },
+    })
+    local record = db.characters["guid-mage"]
+    assert_eq(record.spells[1].line, nil, "a non-string tab is dropped")
+    assert_eq(#record.spellLines, 1, "only the named tab stays")
+    assert_eq(record.spellLines[1].icon, nil, "a bad icon is dropped")
+    assert_eq(db.settings.sort, "level", "an unknown sort falls back")
+    assert_eq(db.settings.group, "school", "an unknown grouping falls back")
+    assert_eq(Skills.EnsureDB({ settings = "x" }).settings.sort, "level", "a non-table settings is replaced")
 end
 
 -- A scan, a save and two loads: the new spell and service fields must
@@ -415,6 +454,32 @@ function tests.TrainerGroupsMarkAMissingCost(_, assert_eq)
     assert_eq(groups[1].missingCost, true, "ready now lost a cost")
     assert_eq(groups[1].cost, 2000, "the rest still adds up")
     assert_eq(groups[3].missingCost, false, "later has every cost")
+end
+
+function tests.TrainerGroupsSortByName(_, assert_eq)
+    local groups = Skills.TrainerGroups(trainedRecord(), nil, "name")
+    assert_eq(namesIn(groups[3].services), "Frostbolt 5, Zephyr 1", "name order")
+    groups = Skills.TrainerGroups(trainedRecord(), nil, "name")
+    assert_eq(namesIn(groups[1].services), "Frostbolt 4, Polymorph 2", "name order in ready now")
+end
+
+function tests.NextUnlockNamesTheFirstLaterLevel(_, assert_eq)
+    local unlock = Skills.NextUnlock(Skills.TrainerGroups(trainedRecord()))
+    assert_eq(unlock.level, 26, "Frostbolt 5 is the first later level")
+    assert_eq(unlock.count, 1, "one service there")
+    assert_eq(unlock.cost, 9100, "its cost")
+    assert_eq(Skills.NextUnlock(Skills.TrainerGroups({})), nil, "nothing waiting")
+end
+
+function tests.SpellLinesAddTabsMissingFromTheList(_, assert_eq)
+    local lines = Skills.SpellLines({
+        spellLines = { { name = "General", icon = 1 } },
+        spells = { { name = "Fireball", line = "Fire" }, { name = "Shoot", line = "General" } },
+    })
+    assert_eq(#lines, 2, "the saved tab and one from a spell")
+    assert_eq(lines[1].name, "General", "saved tabs first")
+    assert_eq(lines[2].name, "Fire", "then tabs only spells name")
+    assert_eq(#Skills.SpellLines(nil), 0, "a nil record is safe")
 end
 
 function tests.TrainerGroupsFilterBySearch(_, assert_eq)
