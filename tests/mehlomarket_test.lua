@@ -260,6 +260,13 @@ function tests.LoadRepairsPricesHistoryAndSettings(ns, assert_eq)
     assert_eq(db.settings.buyout, false, "a switched off line stays off")
     assert_eq(db.settings.market, true, "a junk value falls back to on")
     assert_eq(db.settings.vendor, false, "vendor defaults to off: the game shows its own sell price")
+    -- A save written while vendor defaulted on is switched off once,
+    -- then the player's choice stands across loads.
+    local old = Market.EnsureDB({ settings = { vendor = true } })
+    assert_eq(old.settings.vendor, false, "an old on-by-default vendor is switched off once")
+    old.settings.vendor = true
+    old = Market.EnsureDB(Market.EnsureDB(old))
+    assert_eq(old.settings.vendor, true, "a vendor line switched on later stays on")
     assert_eq(db.settings.advice, true, "other lines default to on")
 end
 
@@ -322,6 +329,12 @@ function tests.MarketLinesFollowTheSettings(ns, assert_eq)
     db = Market.EnsureDB(nil)
     lines = Tooltip.MarketLines(db, 2589, { vendor = 10 }, now)
     assert_eq(#lines, 0, "by default a vendor price alone adds nothing: the game shows it")
+    db.prices[2589] = { unit = 80, seen = now - 60, auctions = 1, quantity = 1, history = { { day = 100, unit = 80 } } }
+    db.settings.buyout = false
+    db.settings.market = false
+    lines = Tooltip.MarketLines(db, 2589, { vendor = 10 }, now)
+    assert_eq(#lines, 1, "advice alone still shows when it compared a listing")
+    assert_eq(lines[1].text, "Mehlo: auction it", "the advice")
 end
 
 function tests.SettingsPanelRegistersOneCheckboxPerLine(ns, assert_eq)

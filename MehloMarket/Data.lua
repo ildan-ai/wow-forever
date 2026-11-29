@@ -133,6 +133,12 @@ Market.LINE_DEFAULTS = { vendor = false, buyout = true, market = true, disenchan
 
 local function sanitizeSettings(source)
     local settings = type(source) == "table" and source or {}
+    -- Saves written while the vendor line defaulted to on are switched
+    -- off once; after that the player's own choice stands.
+    if settings.vendorDefaultOff ~= true then
+        settings.vendor = false
+        settings.vendorDefaultOff = true
+    end
     for _, key in ipairs(Market.LINES) do
         if type(settings[key]) ~= "boolean" then
             settings[key] = Market.LINE_DEFAULTS[key]

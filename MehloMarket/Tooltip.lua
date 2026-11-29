@@ -109,9 +109,10 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         local tag = mine and "" or " (alt)"
         lines[#lines + 1] = line("Disenchant: ~" .. priceText(disenchant, count, moneyText) .. tag, PLAIN)
     end
-    -- Advice with no price line beside it (a vendor price alone, while
-    -- the game's own sell price line covers it) says nothing new.
-    if #lines == 0 then
+    -- With nothing but a vendor price to go on, the advice can only say
+    -- "sell to vendor", which the game's own sell price line already
+    -- implies; it shows only beside a price line of its own.
+    if #lines == 0 and auction == nil and disenchant == nil then
         return lines
     end
     local advice = Market.Advise(vendor, auction, disenchant, mine)
