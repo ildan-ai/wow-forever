@@ -406,6 +406,117 @@ local function testEnsureDBTurnsEmptySlotsOnOnce(ns, assert_eq)
     assert_eq(fresh.settings.showEmpty, true, "a new save starts with empty slots on")
 end
 
+-- KnownCharacters merges this addon's saved characters with characters
+-- known only through sibling addons' saved tables.
+local function testKnownCharactersListsOwnThenSiblingOnly(ns, assert_eq)
+    local Data = ns.Data
+    local db = {
+        characters = {
+            ["guid-mage"] = { name = "Bella", class = "MAGE", lastSeen = 90 },
+            ["guid-rogue"] = { name = "Sila", class = "ROGUE", lastSeen = 100 },
+        },
+    }
+    local siblingA = {
+        characters = {
+            ["guid-paladin"] = { name = "Ada", surname = "Dawn", class = "PALADIN",
+                level = 70, lastSeen = 42, money = 5 },
+        },
+    }
+    local siblingB = {
+        characters = {
+            ["guid-warrior"] = { name = "Korr", class = "WARRIOR", level = 30, lastSeen = 7 },
+        },
+    }
+
+    local list = Data.KnownCharacters(db, { siblingA, siblingB })
+    assert_eq(#list, 4, "own characters first, then sibling-only ones")
+    assert_eq(list[1].guid, "guid-mage", "recorded characters first, sorted by name")
+    assert_eq(list[1].unrecorded, false, "own characters are recorded")
+    assert_eq(list[1].record == db.characters["guid-mage"], true, "record is the saved table")
+    assert_eq(list[2].guid, "guid-rogue", "second recorded character")
+    assert_eq(list[3].guid, "guid-paladin", "unrecorded characters follow, sorted by name")
+    assert_eq(list[3].unrecorded, true, "sibling-only character is unrecorded")
+    assert_eq(list[3].record.name, "Ada", "name copied from the sibling")
+    assert_eq(list[3].record.surname, "Dawn", "surname copied from the sibling")
+    assert_eq(list[3].record.class, "PALADIN", "class copied from the sibling")
+    assert_eq(list[3].record.level, 70, "level copied from the sibling")
+    assert_eq(list[3].record.lastSeen, nil, "lastSeen is not copied")
+    assert_eq(list[3].record.money, nil, "no other sibling field is copied")
+    assert_eq(list[3].record == siblingA.characters["guid-paladin"], false,
+        "unrecorded record is a new table")
+    assert_eq(list[4].guid, "guid-warrior", "second sibling-only character")
+end
+
+local function testKnownCharactersOwnRecordWins(ns, assert_eq)
+    local Data = ns.Data
+    local own = { name = "Sila", class = "ROGUE", level = 70, lastSeen = 100, money = 150 }
+    local db = { characters = { ["guid-rogue"] = own } }
+    local sibling = {
+        characters = {
+            ["guid-rogue"] = { name = "Other", class = "MAGE", level = 10, lastSeen = 1 },
+        },
+    }
+
+    local list = Data.KnownCharacters(db, { sibling })
+    assert_eq(#list, 1, "a guid shared with a sibling is listed once")
+    assert_eq(list[1].guid, "guid-rogue", "the shared guid")
+    assert_eq(list[1].unrecorded, false, "the own record wins")
+    assert_eq(list[1].record == own, true, "the record comes from db")
+    assert_eq(list[1].record.name, "Sila", "own name kept")
+    assert_eq(list[1].record.lastSeen, 100, "own lastSeen kept")
+end
+
+local function testKnownCharactersSkipsMalformedSiblings(ns, assert_eq)
+    local Data = ns.Data
+    local siblingDBs = {
+        5,
+        { characters = 7 },
+        {
+            characters = {
+                g1 = "x",
+                g2 = { class = "MAGE" },
+                g3 = { name = "Ok", class = "MAGE", level = 12, lastSeen = 99 },
+            },
+        },
+    }
+
+    local list = Data.KnownCharacters(nil, siblingDBs)
+    assert_eq(#list, 1, "malformed siblings and records are skipped")
+    assert_eq(list[1].guid, "g3", "only the valid sibling record survives")
+    assert_eq(list[1].unrecorded, true, "known only through a sibling")
+    assert_eq(list[1].record.name, "Ok", "name copied")
+    assert_eq(list[1].record.lastSeen, nil, "lastSeen is not copied")
+    assert_eq(list[1].record.level, 12, "level copied")
+end
+
+-- KnownCharacters only reads: the sibling table must be untouched, and
+-- the returned unrecorded record must be a copy, not a reference.
+local function testKnownCharactersIsReadOnly(ns, assert_eq)
+    local Data = ns.Data
+    local db = { characters = {} }
+    local siblingRecord = { name = "Ada", surname = "Dawn", class = "PALADIN",
+        level = 70, lastSeen = 99, money = 25 }
+    local sibling = { characters = { ["guid-paladin"] = siblingRecord } }
+
+    local list = Data.KnownCharacters(db, { sibling })
+    assert_eq(#list, 1, "the sibling character is listed")
+    list[1].record.name = "Hacked"
+    list[1].record.level = 1
+    assert_eq(siblingRecord.name, "Ada", "editing the returned record leaves the sibling alone")
+    assert_eq(siblingRecord.level, 70, "sibling level unchanged")
+    assert_eq(siblingRecord.surname, "Dawn", "sibling surname unchanged")
+    assert_eq(siblingRecord.class, "PALADIN", "sibling class unchanged")
+    assert_eq(siblingRecord.lastSeen, 99, "sibling lastSeen unchanged")
+    assert_eq(siblingRecord.money, 25, "sibling money unchanged")
+    assert_eq(db.characters["guid-paladin"], nil, "nothing written into db")
+end
+
+local function testKnownCharactersWithNothingIsEmpty(ns, assert_eq)
+    local Data = ns.Data
+    local list = Data.KnownCharacters(nil, nil)
+    assert_eq(#list, 0, "no db and no siblings yield an empty list")
+end
+
 return {
     EnsureDBTurnsEmptySlotsOnOnce = testEnsureDBTurnsEmptySlotsOnOnce,
     CountItem = testCountItem,
@@ -421,4 +532,9 @@ return {
     EnsureDBDropsFractionalBagSizes = testEnsureDBDropsFractionalBagSizes,
     EnsureDBKeepsReplaceBagsField = testEnsureDBKeepsReplaceBagsField,
     TotalMoney = testTotalMoney,
+    KnownCharactersListsOwnThenSiblingOnly = testKnownCharactersListsOwnThenSiblingOnly,
+    KnownCharactersOwnRecordWins = testKnownCharactersOwnRecordWins,
+    KnownCharactersSkipsMalformedSiblings = testKnownCharactersSkipsMalformedSiblings,
+    KnownCharactersIsReadOnly = testKnownCharactersIsReadOnly,
+    KnownCharactersWithNothingIsEmpty = testKnownCharactersWithNothingIsEmpty,
 }
