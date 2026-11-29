@@ -11,7 +11,7 @@ local FRAME_NAME = "MehloSkillsFrame"
 -- The character column on the left side; the Inset and everything in it
 -- keep their size and move right by this much.
 local SIDEBAR_WIDTH = 170
-local SIDEBAR_ROW_HEIGHT = 30
+local SIDEBAR_ROW_HEIGHT = 24
 -- The column runs from under the portrait to just above the bottom edge.
 local SIDEBAR_TOP = -64
 local SIDEBAR_BOTTOM = 8
@@ -43,7 +43,7 @@ local MARK_OPEN = "Interface\\Buttons\\UI-MinusButton-Up"
 local MARK_CLOSED = "Interface\\Buttons\\UI-PlusButton-Up"
 -- Groups that start closed: long lists that are rarely the point.
 local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true }
--- The controls row under the view buttons: spell book tabs on the left,
+-- The controls row under the view tabs: spell book tabs on the left,
 -- the sort and group buttons on the right.
 local TAB_SIZE = 24
 local TAB_GAP = 4
@@ -51,14 +51,15 @@ local ALL_TAB_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 local OTHER_GROUP = "No tab"
 
 -- Header line under the window title: the level follows this separator.
-local HEADER_SEPARATOR = "  ·  "
+local HEADER_SEPARATOR = " · "
 -- Between the parts of a group title or a summary.
 local PART_SEPARATOR = "  ·  "
 
 local VIEWS = { "Spells", "Trainer", "Professions" }
-local TRAINER_MESSAGE = "Visit your class trainer on this character to record it."
-local PROFESSIONS_MESSAGE = "Open a profession window on this character to record it."
-local SPELLS_MESSAGE = "Open your spellbook on this character to record it."
+local NOT_RECORDED = "Not recorded yet."
+local SPELLS_HOW = "Log in on %s."
+local TRAINER_HOW = "Talk to your class trainer on %s."
+local PROFESSIONS_HOW = "Open each profession window on %s."
 local NO_MATCH_FORMAT = "Nothing matches \"%s\"."
 local NOTHING_TO_TRAIN = "Nothing to train right now"
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
@@ -85,17 +86,56 @@ end
 
 -- Pure helpers, shared with the tests.
 
--- The line under the window title: the character's full name, then
--- "  ·  Level <level>" once a level is read; the same rule as Mehlo Gear.
-function UI.HeaderText(record)
+-- How old a record's save is: the current character is fresh by
+-- definition, a usable stamp names its band (just now, minutes, hours,
+-- days) and anything else says it was never recorded.
+function UI.AgeText(record, isCurrent, now)
+    if isCurrent then
+        return "this character"
+    end
+    local lastSeen = type(record) == "table" and record.lastSeen or nil
+    if type(lastSeen) ~= "number" or lastSeen <= 0 then
+        return "not recorded yet"
+    end
+    local delta = math.max(now - lastSeen, 0)
+    if delta < 60 then
+        return "recorded just now"
+    end
+    if delta < 3600 then
+        return "recorded " .. math.floor(delta / 60) .. " min ago"
+    end
+    if delta < 86400 then
+        return "recorded " .. math.floor(delta / 3600) .. " h ago"
+    end
+    local days = math.floor(delta / 86400)
+    if days == 1 then
+        return "recorded 1 day ago"
+    end
+    return "recorded " .. days .. " days ago"
+end
+
+-- A copy known only from another addon's save is not this addon's
+-- record of the logged-in character, so its header must not say
+-- "this character".
+function UI.HeaderIsCurrent(entry, currentGuid)
+    return type(entry) == "table" and entry.recorded == true
+        and currentGuid ~= nil and entry.guid == currentGuid
+end
+
+-- The line under the window title: the title above stays the addon's
+-- name only, so this line names the character, its level and how old
+-- the record is; the name takes the class color and the rest is grey.
+function UI.HeaderText(record, isCurrent, now, paint)
     if type(record) ~= "table" then
         return ""
     end
-    local text = UI.DisplayName(record)
+    paint = paint or function(text) return text end
+    local detail = UI.AgeText(record, isCurrent, now)
     if type(record.level) == "number" and record.level > 0 then
-        text = text .. HEADER_SEPARATOR .. "Level " .. record.level
+        detail = "Level " .. record.level .. HEADER_SEPARATOR .. detail
     end
-    return text
+    return paint(UI.DisplayName(record), "class", record.class)
+        .. paint(HEADER_SEPARATOR .. detail, "grey")
 end
 
 -- Full display name: first name plus surname when there is one.
@@ -120,26 +160,30 @@ function UI.LastSeenText(record, isCurrent, dateFn)
     return dateFn(LAST_SEEN_FORMAT, lastSeen)
 end
 
--- Pure money text: whole copper split into gold, silver and copper.
--- Gold keeps a zero silver ("2g 0s 3c"), plain silver drops a zero
--- copper, so a trainer cost always reads the same way.
+-- Money text: the client's coin string when the client has one, else
+-- the plain split into gold, silver and copper. Nothing is shown for a
+-- zero or non-number cost, and a zero part never stands alone.
 function UI.MoneyText(copper)
-    if type(copper) ~= "number" then
+    if type(copper) ~= "number" or copper <= 0 then
         return nil
+    end
+    if type(_G.GetCoinTextureString) == "function" then
+        return _G.GetCoinTextureString(copper)
     end
     local gold = math.floor(copper / 10000)
     local silver = math.floor((copper % 10000) / 100)
     local coins = copper % 100
+    local parts = {}
     if gold > 0 then
-        return gold .. "g " .. silver .. "s " .. coins .. "c"
+        parts[#parts + 1] = gold .. "g"
     end
-    if silver > 0 then
-        if coins > 0 then
-            return silver .. "s " .. coins .. "c"
-        end
-        return silver .. "s"
+    if silver > 0 or (gold > 0 and coins > 0) then
+        parts[#parts + 1] = silver .. "s"
     end
-    return coins .. "c"
+    if coins > 0 then
+        parts[#parts + 1] = coins .. "c"
+    end
+    return table.concat(parts, " ")
 end
 
 -- "Rank 3/5" when the top rank is known and higher, "Rank 3" otherwise,
@@ -178,24 +222,34 @@ function UI.NextRankText(nextRank)
     return text
 end
 
--- A group's total cost, with a "+" when a service in it had no cost, so a
--- partial sum never reads as the whole one.
+-- Where a trainer row's grey rank text starts: right after the name and
+-- never past the name column.
+function UI.InlineRankLeft(nameWidth)
+    return COLUMN_NAME + math.min(nameWidth, COLUMN_RANK - 4 - COLUMN_NAME) + 6
+end
+
+-- A group's total cost text, with a "+" when a service in it had no
+-- cost, so a partial sum never reads as the whole one. Nothing is
+-- offered when the group had no cost to show.
 local function groupCostText(group)
     local text = UI.MoneyText(group.cost)
+    if not text then
+        return nil
+    end
     if group.missingCost then
         text = text .. "+"
     end
     return text
 end
 
--- A trainer group's title: its name, how many it holds and, for what is
--- still to buy, the total cost.
-function UI.GroupTitle(group, level)
+-- A trainer group's title: what stage it names, how many it holds and,
+-- for what is still to buy, the total cost.
+function UI.GroupTitle(group)
     local name
     if group.key == "now" then
-        name = "Ready now"
+        name = "Can learn now"
     elseif group.key == "next" then
-        name = type(level) == "number" and ("At level " .. (level + 1)) or "Next level"
+        name = "Next few levels"
     elseif group.key == "later" then
         name = "Later"
     else
@@ -203,30 +257,71 @@ function UI.GroupTitle(group, level)
     end
     local text = name .. " (" .. #group.services .. ")"
     if group.key ~= "known" and #group.services > 0 then
-        text = text .. PART_SEPARATOR .. groupCostText(group)
+        local cost = groupCostText(group)
+        if cost then
+            text = text .. PART_SEPARATOR .. cost
+        end
     end
     return text
 end
 
+-- Where the next group's services land: the low and high level among
+-- them when any carry one, else the character's next level.
+local function nextLevelText(group, level)
+    local low, high
+    for index = 1, #group.services do
+        local value = group.services[index].level
+        if type(value) == "number" then
+            if not low then
+                low, high = value, value
+            elseif value < low then
+                low = value
+            elseif value > high then
+                high = value
+            end
+        end
+    end
+    if low then
+        if low == high then
+            return " at level " .. low
+        end
+        return " from level " .. low
+    end
+    return type(level) == "number" and (" at level " .. (level + 1)) or " next level"
+end
+
 -- The trainer view's summary line: what can be trained now and what the
--- next level brings, each with its cost. When the next level brings
--- nothing, the first level that does is named instead.
+-- next levels bring, each with its cost when one is known. When the next
+-- levels bring nothing, the first level that does is named instead.
 function UI.TrainerSummary(groups, level)
     local parts = {}
     local now, nextGroup = groups[1], groups[2]
     if #now.services > 0 then
-        parts[#parts + 1] = #now.services .. " ready now for " .. groupCostText(now)
+        local text = #now.services .. " ready now"
+        local cost = groupCostText(now)
+        if cost then
+            text = text .. " for " .. cost
+        end
+        parts[#parts + 1] = text
     else
         parts[#parts + 1] = NOTHING_TO_TRAIN
     end
     if #nextGroup.services > 0 then
-        local at = type(level) == "number" and (" at level " .. (level + 1)) or " next level"
-        parts[#parts + 1] = #nextGroup.services .. " more" .. at .. " for " .. groupCostText(nextGroup)
+        local text = #nextGroup.services .. " more" .. nextLevelText(nextGroup, level)
+        local cost = groupCostText(nextGroup)
+        if cost then
+            text = text .. " for " .. cost
+        end
+        parts[#parts + 1] = text
     else
         local unlock = Skills.NextUnlock(groups)
         if unlock then
-            parts[#parts + 1] = "Next at level " .. unlock.level .. ": " .. unlock.count
-                .. " for " .. groupCostText(unlock)
+            local text = "Next at level " .. unlock.level .. ": " .. unlock.count
+            local cost = groupCostText(unlock)
+            if cost then
+                text = text .. " for " .. cost
+            end
+            parts[#parts + 1] = text
         end
     end
     return table.concat(parts, PART_SEPARATOR)
@@ -293,35 +388,45 @@ function UI.SortedProfessionNames(record)
     return names
 end
 
--- Message for the Spells view when no spell name was saved; nil once
--- one is.
+-- Message for the Spells view when no spell name was saved: the line
+-- saying how to fill it; nil once one is.
 function UI.SpellsEmptyMessage(record)
     if #Skills.SpellRows(record) == 0 then
-        return SPELLS_MESSAGE
+        return string.format(SPELLS_HOW, UI.DisplayName(record))
     end
     return nil
 end
 
 -- Message for the Trainer view when this character never visited the
--- trainer; nil once a visit was recorded.
+-- trainer: the line saying how to fill it; nil once a visit was recorded.
 function UI.TrainerEmptyMessage(record)
     local trainer = type(record) == "table" and record.trainer or nil
     if not (type(trainer) == "table" and type(trainer.seen) == "number"
         and trainer.seen > 0) then
-        return TRAINER_MESSAGE
+        return string.format(TRAINER_HOW, UI.DisplayName(record))
     end
     return nil
 end
 
--- Message for the Professions view when nothing was recorded yet.
+-- Message for the Professions view when nothing was recorded yet: the
+-- line saying how to fill it.
 function UI.ProfessionsEmptyMessage(record)
     if #UI.SortedProfessionNames(record) == 0 then
-        return PROFESSIONS_MESSAGE
+        return string.format(PROFESSIONS_HOW, UI.DisplayName(record))
     end
     return nil
+end
+
+-- A not-recorded view's placeholder lines: the state, then the line
+-- saying how to fill it, both grey.
+function UI.NotRecordedEntries(how)
+    return { { message = NOT_RECORDED, grey = true }, { message = how, grey = true } }
 end
 
 local function noMatch(query)
+    if query == "" then
+        return { { message = "Empty" } }
+    end
     return { { message = string.format(NO_MATCH_FORMAT, query) } }
 end
 
@@ -333,7 +438,7 @@ local function trainerEntries(record, options)
     local query = options.query
     local message = UI.TrainerEmptyMessage(record)
     if message then
-        return { { message = message } }, ""
+        return UI.NotRecordedEntries(message), ""
     end
     local level = record.level
     local groups = Skills.TrainerGroups(record, query, options.sort)
@@ -343,13 +448,14 @@ local function trainerEntries(record, options)
         -- An empty group is left out; the summary line says when nothing
         -- is ready to train. A closed group keeps only its title.
         if #group.services > 0 then
-            local title = titleEntry(UI.GroupTitle(group, level), "trainer:" .. group.key, options.closed)
+            local title = titleEntry(UI.GroupTitle(group), "trainer:" .. group.key, options.closed)
             entries[#entries + 1] = title
             for serviceIndex = 1, title.closed and 0 or #group.services do
                 local service = group.services[serviceIndex]
                 entries[#entries + 1] = {
                     icon = service.icon,
                     name = service.name,
+                    rankInline = true,
                     rank = UI.RankText(service.rank),
                     level = UI.LevelText(service.level),
                     right = group.key ~= "known" and (UI.MoneyText(service.cost) or "") or "",
@@ -358,10 +464,11 @@ local function trainerEntries(record, options)
             end
         end
     end
-    if #entries == 0 and query ~= "" then
-        return noMatch(query), ""
+    local summary = UI.TrainerSummary(Skills.TrainerGroups(record), level)
+    if #entries == 0 then
+        return noMatch(query), query ~= "" and "" or summary
     end
-    return entries, UI.TrainerSummary(Skills.TrainerGroups(record), level)
+    return entries, summary
 end
 
 local function spellEntry(row)
@@ -387,7 +494,7 @@ end
 local function spellEntries(record, options)
     local message = UI.SpellsEmptyMessage(record)
     if message then
-        return { { message = message } }, ""
+        return UI.NotRecordedEntries(message), ""
     end
     local tab = options.tab
     local rows = {}
@@ -449,9 +556,10 @@ local function professionEntries(record, options)
     local query = options.query
     local message = UI.ProfessionsEmptyMessage(record)
     if message then
-        return { { message = message } }, ""
+        return UI.NotRecordedEntries(message), ""
     end
     local entries = {}
+    local anyUnrecorded = false
     local names = UI.SortedProfessionNames(record)
     for index = 1, #names do
         local name = names[index]
@@ -459,6 +567,18 @@ local function professionEntries(record, options)
             local profession = record.professions[name]
             local known, total = Skills.RecipeCounts(profession)
             local skill = ""
+            local right, color
+            if total > 0 then
+                right = "Recipes " .. known .. "/" .. total
+                color = DETAIL_COLOR
+            elseif type(profession.recipesSeen) == "number" and profession.recipesSeen > 0 then
+                right = "Empty"
+                color = DETAIL_COLOR
+            else
+                right = NOT_RECORDED
+                color = WAITING_COLOR
+                anyUnrecorded = true
+            end
             if type(profession.skill) == "number" and type(profession.max) == "number" then
                 skill = profession.skill .. "/" .. profession.max
             end
@@ -466,24 +586,28 @@ local function professionEntries(record, options)
                 name = name,
                 rank = skill,
                 level = "",
-                right = "Recipes " .. known .. "/" .. total,
-                color = DETAIL_COLOR,
+                right = right,
+                color = color,
             }
         end
     end
     if #entries == 0 then
         return noMatch(query), ""
     end
+    if anyUnrecorded then
+        entries[#entries + 1] = { message = string.format(PROFESSIONS_HOW, UI.DisplayName(record)), grey = true }
+    end
     return entries, ""
 end
 
 -- What a view draws for a character: a list of entries and the summary
 -- line above it. An entry is a group title ({ title, key, closed }), a
--- placeholder line ({ message }) or a row ({ icon, name, rank, level,
--- right, color, spellID }). options: query keeps only matching names,
--- sort is "level" or "name", group is "school" or "none" (Spells), tab
--- is a spell book tab name or nil for all (Spells), closed maps a group
--- key to the player's open or closed choice.
+-- placeholder line ({ message, grey }) or a row ({ icon, name, rank,
+-- level, right, color, spellID, rankInline }); rankInline draws the rank grey
+-- after the name instead of in the rank column. options: query keeps
+-- only matching names, sort is "level" or "name", group is "school" or
+-- "none" (Spells), tab is a spell book tab name or nil for all (Spells),
+-- closed maps a group key to the player's open or closed choice.
 function UI.ViewEntries(record, view, options)
     options = type(options) == "table" and options or {}
     local resolved = {
@@ -501,36 +625,97 @@ function UI.ViewEntries(record, view, options)
     return spellEntries(record, resolved)
 end
 
--- One entry per saved character, in display name order.
-function UI.Characters(db)
+-- One entry per character for the sidebar: this addon's saves first,
+-- then the ones only other addons' dbs know. Own entries carry the
+-- record itself with recorded = true; a sibling entry is a fresh copy
+-- of name, surname, class and level with recorded = false, so the
+-- sibling saves are never touched. A guid is listed once, own ones
+-- always, sibling ones only when not listed before; entries sort by
+-- recorded first, then display name, then guid.
+function UI.Characters(db, siblings)
     local list = {}
+    local listed = {}
     local characters = type(db) == "table" and type(db.characters) == "table"
         and db.characters or nil
     if characters then
         for guid, record in pairs(characters) do
-            if type(record) == "table" then
-                list[#list + 1] = { guid = guid, record = record }
+            if type(guid) == "string" and type(record) == "table" then
+                listed[guid] = true
+                list[#list + 1] = { guid = guid, record = record, recorded = true }
+            end
+        end
+    end
+    if type(siblings) == "table" then
+        for _, sibling in pairs(siblings) do
+            local siblingChars = type(sibling) == "table"
+                and type(sibling.characters) == "table" and sibling.characters or nil
+            if siblingChars then
+                for guid, record in pairs(siblingChars) do
+                    if type(guid) == "string" and type(record) == "table"
+                        and type(record.name) == "string" and not listed[guid] then
+                        listed[guid] = true
+                        list[#list + 1] = {
+                            guid = guid,
+                            record = {
+                                name = record.name,
+                                surname = type(record.surname) == "string"
+                                    and record.surname or nil,
+                                class = type(record.class) == "string"
+                                    and record.class or nil,
+                                level = type(record.level) == "number"
+                                    and record.level or nil,
+                            },
+                            recorded = false,
+                        }
+                    end
+                end
             end
         end
     end
     table.sort(list, function(a, b)
-        return UI.DisplayName(a.record) < UI.DisplayName(b.record)
+        if a.recorded ~= b.recorded then
+            return a.recorded
+        end
+        local aName = UI.DisplayName(a.record)
+        local bName = UI.DisplayName(b.record)
+        if aName ~= bName then
+            return aName < bName
+        end
+        return a.guid < b.guid
     end)
     return list
 end
 
--- A character row shows the first name and, under it, the surname; the
--- same parts UI.DisplayName joins.
-function UI.SidebarRowText(record)
-    local name = type(record) == "table" and record.name or nil
-    if type(name) ~= "string" or name == "" then
-        name = "Unknown"
+-- Other addons' dbs the list also draws from: characters only they
+-- scanned show up unrecorded until this addon scans them too.
+function UI.SiblingDBs()
+    return { _G.MehloBagsDB, _G.MehloGearDB }
+end
+
+-- A sidebar row's label: the display name in the class color when the
+-- row is recorded, grey when it is not, plus " (you)" on the current
+-- character. paint wraps each part; without one the text stays plain.
+-- A nil record is safe: the class is read only on a table.
+function UI.SidebarRowLabel(record, isCurrent, recorded, paint)
+    paint = paint or function(text) return text end
+    local name = UI.DisplayName(record)
+    local text
+    if recorded then
+        text = paint(name, "class", type(record) == "table" and record.class or nil)
+    else
+        text = paint(name, "grey")
     end
-    local surname = type(record) == "table" and record.surname or nil
-    if type(surname) ~= "string" or surname == "" then
-        surname = nil
+    if isCurrent then
+        text = text .. paint(" (you)", "grey")
     end
-    return name, surname
+    return text
+end
+
+-- Hover text for a sidebar row with no save: what state it is in and
+-- how to fill it.
+function UI.NotRecordedTooltip(record)
+    return "Not recorded yet",
+        "Log in on " .. UI.DisplayName(record) .. " to record skills."
 end
 
 -- A row's top offset inside the column's scroll child.
@@ -577,7 +762,7 @@ local frame
 local list
 local headerText
 local summaryText
-local viewButtons = {}
+local viewTabs = {}
 local tabButtons = {}
 local controlsRow
 local sortButton
@@ -587,6 +772,7 @@ local sidebarChild
 local sidebarRows = {}
 local rowGuids = {}
 local rowRecords = {}
+local rowRecorded = {}
 -- The list's pools: rows (icon and four columns) and group titles.
 local listRows = {}
 local titleLines = {}
@@ -630,9 +816,15 @@ local function currentDB()
     return ns.db
 end
 
--- Current view key; the view buttons change it.
+-- Current view key; the view tabs change it.
 function UI.SelectView(view)
     selectedView = view
+    UI.Refresh()
+end
+
+-- The search box's text; it never touches the selected view.
+function UI.SetSearch(text)
+    searchQuery = type(text) == "string" and text or ""
     UI.Refresh()
 end
 
@@ -645,8 +837,9 @@ function UI.SelectedGuid()
     return selectedGuid
 end
 
--- Hovering a character row: the full display name in the class color and
--- the last seen stamp under it.
+-- Hovering a character row: the full display name in the class color
+-- and, for a row with no save of its own, the lines saying so and how
+-- to fill it; otherwise the last seen stamp under it.
 local function rowOnEnter(row)
     local tooltip = _G.GameTooltip
     local record = rowRecords[row.index]
@@ -661,8 +854,14 @@ local function rowOnEnter(row)
     end
     tooltip:SetOwner(row, "ANCHOR_RIGHT")
     tooltip:AddLine(name)
-    local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
-    tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    if not rowRecorded[row.index] then
+        local title, how = UI.NotRecordedTooltip(record)
+        tooltip:AddLine(title)
+        tooltip:AddLine(how)
+    else
+        local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
+        tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    end
     tooltip:Show()
 end
 
@@ -674,9 +873,31 @@ local function rowOnClick(row)
     end
 end
 
--- One row per character: class icon, first name in the class color and the
--- surname under it. Both lines are anchored on the left and the right, so
--- a name too long for the column ends in "..." instead of running out.
+-- Wraps a label part for a sidebar row: the grey tone uses the game's
+-- grey color and the class tone the class color, each only when the
+-- client has it; anything else stays plain text.
+local function paintText(text, tone, class)
+    if tone == "grey" then
+        local grey = _G.GRAY_FONT_COLOR
+        if grey and grey.WrapTextInColorCode then
+            return grey:WrapTextInColorCode(text)
+        end
+        return text
+    end
+    if tone == "class" then
+        local color = C_ClassColor and C_ClassColor.GetClassColor
+            and C_ClassColor.GetClassColor(class or "UNKNOWN")
+        if color and color.WrapTextInColorCode then
+            return color:WrapTextInColorCode(text)
+        end
+        return text
+    end
+    return text
+end
+
+-- One row per character: class icon and one label line naming the
+-- character, anchored left and right so a name too long for the column
+-- ends in "..." instead of running out.
 local function ensureSidebarRows(count)
     for index = #sidebarRows + 1, count do
         local row = CreateFrame("Button", nil, sidebarChild)
@@ -699,32 +920,15 @@ local function ensureSidebarRows(count)
         local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
+        name:SetMaxLines(1)
+        name:SetPoint("LEFT", row, "LEFT", textLeft, 0)
+        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
         row.nameLine = name
-        local surname = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        surname:SetJustifyH("LEFT")
-        surname:SetWordWrap(false)
-        surname:SetPoint("TOPLEFT", row, "TOPLEFT", textLeft, -17)
-        surname:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -17)
-        row.surnameLine = surname
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
         row:SetScript("OnLeave", hideTooltip)
         sidebarRows[index] = row
-    end
-end
-
--- The name line sits in the row's top half above a surname, or centred in
--- the row without one; both forms keep a left and a right anchor.
-local function placeNameLine(row, hasSurname)
-    local name = row.nameLine
-    name:ClearAllPoints()
-    if hasSurname then
-        name:SetPoint("TOPLEFT", row, "TOPLEFT", row.textLeft, -3)
-        name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -3)
-    else
-        name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
-        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
     end
 end
 
@@ -749,7 +953,7 @@ end
 -- Fill the character column. A refresh never scrolls it: the scroll frame
 -- keeps its own offset, so a click or a wheel scroll stays where it is.
 local function refreshCharacters()
-    local characters = UI.Characters(ns.db)
+    local characters = UI.Characters(ns.db, UI.SiblingDBs())
     ensureSidebarRows(#characters)
 
     -- Default to the current character, then to the first one listed.
@@ -762,17 +966,9 @@ local function refreshCharacters()
     for index, entry in ipairs(characters) do
         local row = sidebarRows[index]
         local record = entry.record
-        local name, surname = UI.SidebarRowText(record)
-        row.nameLine:SetText(name)
-        local color = C_ClassColor and C_ClassColor.GetClassColor
-            and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
-        if color and color.r then
-            row.nameLine:SetTextColor(color.r, color.g, color.b)
-        else
-            row.nameLine:SetTextColor(1, 1, 1)
-        end
-        row.surnameLine:SetText(surname or "")
-        placeNameLine(row, surname ~= nil)
+        local isCurrent = entry.guid ~= nil and entry.guid == currentGuid()
+        row.nameLine:SetText(UI.SidebarRowLabel(record, isCurrent, entry.recorded, paintText))
+        row.nameLine:SetTextColor(1, 1, 1)
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
             row.icon:SetAtlas(atlasName)
@@ -784,11 +980,13 @@ local function refreshCharacters()
         row:Show()
         rowGuids[index] = entry.guid
         rowRecords[index] = record
+        rowRecorded[index] = entry.recorded
     end
     for index = #characters + 1, #sidebarRows do
         sidebarRows[index]:Hide()
         rowGuids[index] = nil
         rowRecords[index] = nil
+        rowRecorded[index] = nil
     end
     sidebarChild:SetHeight(math.max(#characters, 1) * SIDEBAR_ROW_HEIGHT)
 end
@@ -813,7 +1011,9 @@ end
 -- atlas lookup and the template's portrait texture can be missing.
 local function refreshHeader()
     local record = selectedEntry and selectedEntry.record or nil
-    headerText:SetText(UI.HeaderText(record))
+    headerText:SetText(UI.HeaderText(record,
+        UI.HeaderIsCurrent(selectedEntry, currentGuid()),
+        time and time() or 0, paintText))
     local atlasName = record and GetClassAtlas
         and GetClassAtlas(record.class or "UNKNOWN") or nil
     local portrait = frame.PortraitContainer and frame.PortraitContainer.portrait or nil
@@ -825,12 +1025,8 @@ local function refreshHeader()
             portrait:Hide()
         end
     end
-    for view, button in pairs(viewButtons) do
-        if view == selectedView then
-            button:LockHighlight()
-        else
-            button:UnlockHighlight()
-        end
+    for view, tab in pairs(viewTabs) do
+        tab:SetSelected(view == selectedView)
     end
 end
 
@@ -941,7 +1137,19 @@ local function drawEntries(entries)
             row.nameText:SetPoint("RIGHT", row, entry.message and "RIGHT" or "LEFT",
                 entry.message and 0 or (COLUMN_RANK - 4), 0)
             row.nameText:SetText(entry.message or entry.name or "")
+            row.nameText:SetTextColor(unpack(entry.grey and WAITING_COLOR or DETAIL_COLOR))
             row.rankText:SetText(entry.rank or "")
+            row.rankText:ClearAllPoints()
+            if entry.rankInline then
+                row.rankText:SetPoint("LEFT", row, "LEFT",
+                    UI.InlineRankLeft(numericGetter(row.nameText, "GetStringWidth") or 0), 0)
+                row.rankText:SetPoint("RIGHT", row, "LEFT", COLUMN_LEVEL - 4, 0)
+                row.rankText:SetTextColor(unpack(WAITING_COLOR))
+            else
+                row.rankText:SetPoint("LEFT", row, "LEFT", COLUMN_RANK, 0)
+                row.rankText:SetPoint("RIGHT", row, "LEFT", COLUMN_LEVEL - 4, 0)
+                row.rankText:SetTextColor(unpack(DETAIL_COLOR))
+            end
             row.levelText:SetText(entry.level or "")
             row.rightText:SetText(entry.right or "")
             local color = entry.color or DETAIL_COLOR
@@ -1109,7 +1317,7 @@ local function buildFrame()
         scrollToSelected()
     end)
 
-    -- The Inset holds the header line, the view buttons and search, the
+    -- The Inset holds the header line, the view tabs and search, the
     -- summary line and the list. It moves right to make room for the
     -- character column and keeps its size.
     local inset = frame.Inset
@@ -1134,22 +1342,30 @@ local function buildFrame()
     headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     headerText:SetPoint("TOP", inset, "TOP", 0, -8)
 
-    local previousViewButton
-    viewButtons = {}
+    -- The view tabs sit on the template Blizzard's Options window uses;
+    -- its own OnLoad ran before the text was known, so the width is set
+    -- here the same way its OnLoad does.
+    local previousTab
+    viewTabs = {}
     for index, view in ipairs(VIEWS) do
-        local button = CreateFrame("Button", FRAME_NAME .. view, inset, "UIPanelButtonTemplate")
-        button:SetSize(96, 22)
-        button:SetText(view)
-        if index == 1 then
-            button:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -26)
-        else
-            button:SetPoint("TOPLEFT", previousViewButton, "TOPRIGHT", 6, 0)
+        local tab = CreateFrame("Button", FRAME_NAME .. view, inset, "MinimalTabTemplate")
+        tab.tabText = view
+        tab.Text:SetText(view)
+        local textWidth = numericGetter(tab.Text, "GetStringWidth")
+        if type(textWidth) == "number" then
+            tab:SetWidth(textWidth + 40)
         end
-        button:SetScript("OnClick", function()
+        tab:SetHeight(37)
+        if index == 1 then
+            tab:SetPoint("BOTTOMLEFT", inset, "TOPLEFT", 6, -2)
+        else
+            tab:SetPoint("LEFT", previousTab, "RIGHT", 5, 0)
+        end
+        tab:SetScript("OnClick", function()
             UI.SelectView(view)
         end)
-        viewButtons[view] = button
-        previousViewButton = button
+        viewTabs[view] = tab
+        previousTab = tab
     end
 
     -- Search narrows every view by name as you type. The template keeps
@@ -1159,9 +1375,7 @@ local function buildFrame()
     search:SetSize(160, 20)
     search:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -12, -27)
     search:HookScript("OnTextChanged", function(self)
-        local text = self:GetText()
-        searchQuery = type(text) == "string" and text or ""
-        UI.Refresh()
+        UI.SetSearch(self:GetText())
     end)
 
     -- The controls row: spell book tabs on the left, sort and group on

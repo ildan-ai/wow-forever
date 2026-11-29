@@ -81,11 +81,26 @@ local tests = {}
 -- Money text: pure, needs no frame.
 function tests.MoneyTextSpansTheCoins(ns, assert_eq)
     assert_eq(SkillsUI.MoneyText(nil), nil, "no cost, no text")
-    assert_eq(SkillsUI.MoneyText(0), "0c", "nothing is still an amount")
+    assert_eq(SkillsUI.MoneyText(0), nil, "a zero cost shows nothing")
     assert_eq(SkillsUI.MoneyText(90), "90c", "copper only")
     assert_eq(SkillsUI.MoneyText(4200), "42s", "plain silver drops a zero copper")
     assert_eq(SkillsUI.MoneyText(9100), "91s", "another silver cost")
     assert_eq(SkillsUI.MoneyText(20003), "2g 0s 3c", "gold keeps a zero silver")
+    assert_eq(SkillsUI.MoneyText(20000), "2g", "whole gold")
+    assert_eq(SkillsUI.MoneyText(10500), "1g 5s", "no zero copper")
+end
+
+function tests.MoneyTextUsesTheClientCoinString(ns, assert_eq)
+    local saved = _G.GetCoinTextureString
+    local calls = 0
+    _G.GetCoinTextureString = function(copper)
+        calls = calls + 1
+        return "COIN:" .. copper
+    end
+    assert_eq(SkillsUI.MoneyText(4200), "COIN:4200", "the client string wins")
+    assert_eq(SkillsUI.MoneyText(0), nil, "zero shows nothing")
+    assert_eq(calls, 1, "not called for zero")
+    _G.GetCoinTextureString = saved
 end
 
 function tests.RankTextShowsTheTopRankWhenHigher(ns, assert_eq)
@@ -99,21 +114,26 @@ function tests.NextRankTextNamesLevelAndCost(ns, assert_eq)
     assert_eq(SkillsUI.NextRankText({ rank = 4, level = 20, cost = 2000 }),
         "Next: Rank 4 at 20, 20s", "rank, level and cost")
     assert_eq(SkillsUI.NextRankText({ rank = 4, level = 20 }), "Next: Rank 4 at 20", "no cost")
+    assert_eq(SkillsUI.NextRankText({ rank = 4, level = 20, cost = 0 }), "Next: Rank 4 at 20", "a zero cost is left out")
     assert_eq(SkillsUI.NextRankText(nil), "", "no next rank")
 end
 
 function tests.GroupTitleCountsAndTotals(ns, assert_eq)
     local two = { { name = "A" }, { name = "B" } }
-    assert_eq(SkillsUI.GroupTitle({ key = "now", services = two, cost = 6200 }, 20),
-        "Ready now (2)  ·  62s", "ready now with its total")
-    assert_eq(SkillsUI.GroupTitle({ key = "next", services = two, cost = 90 }, 20),
-        "At level 21 (2)  ·  90c", "next level names the level")
-    assert_eq(SkillsUI.GroupTitle({ key = "next", services = two, cost = 90 }, nil),
-        "Next level (2)  ·  90c", "without a level")
-    assert_eq(SkillsUI.GroupTitle({ key = "known", services = two, cost = 0 }, 20),
+    assert_eq(SkillsUI.GroupTitle({ key = "now", services = two, cost = 6200 }),
+        "Can learn now (2)  ·  62s", "ready now with its total")
+    assert_eq(SkillsUI.GroupTitle({ key = "next", services = two, cost = 90 }),
+        "Next few levels (2)  ·  90c", "the next group's title")
+    assert_eq(SkillsUI.GroupTitle({ key = "next", services = two, cost = 90 }),
+        "Next few levels (2)  ·  90c", "same title without a level")
+    assert_eq(SkillsUI.GroupTitle({ key = "known", services = two, cost = 0 }),
         "Known (2)", "known has no cost")
-    assert_eq(SkillsUI.GroupTitle({ key = "later", services = two, cost = 90, missingCost = true }, 20),
+    assert_eq(SkillsUI.GroupTitle({ key = "later", services = two, cost = 90, missingCost = true }),
         "Later (2)  ·  90c+", "a missing cost marks the total")
+    assert_eq(SkillsUI.GroupTitle({ key = "later", services = two, cost = 0 }),
+        "Later (2)", "a zero total cost adds nothing")
+    assert_eq(SkillsUI.GroupTitle({ key = "later", services = two, cost = 0, missingCost = true }),
+        "Later (2)", "a zero total cost marks nothing")
 end
 
 function tests.TrainerSummaryTotalsNowAndNext(ns, assert_eq)
@@ -134,6 +154,24 @@ function tests.TrainerSummaryTotalsNowAndNext(ns, assert_eq)
     groups[3].services[2].cost = nil
     assert_eq(SkillsUI.TrainerSummary(groups, 20),
         "Nothing to train right now  ·  Next at level 24: 2 for 45s+", "a missing cost marks the total")
+    local quiet = {
+        { key = "now", services = { {} }, cost = 0 },
+        { key = "next", services = {}, cost = 0 },
+        { key = "later", services = {}, cost = 0 },
+        { key = "known", services = {}, cost = 0 },
+    }
+    assert_eq(SkillsUI.TrainerSummary(quiet, 20), "1 ready now", "a zero cost is left out")
+    local spread = {
+        { key = "now", services = {}, cost = 0 },
+        { key = "next", services = { { level = 23, cost = 100 }, { level = 24, cost = 100 } }, cost = 200 },
+        { key = "later", services = {}, cost = 0 },
+        { key = "known", services = {}, cost = 0 },
+    }
+    assert_eq(SkillsUI.TrainerSummary(spread, 20),
+        "Nothing to train right now  ·  2 more from level 23 for 2s", "mixed levels name a range")
+    spread[2].services = { { level = 23, cost = 100 }, { level = 23, cost = 100 } }
+    assert_eq(SkillsUI.TrainerSummary(spread, 20),
+        "Nothing to train right now  ·  2 more at level 23 for 2s", "equal levels name one level")
 end
 
 function tests.SpellsSummaryCountsReadyRanks(ns, assert_eq)
@@ -154,14 +192,15 @@ end
 function tests.ViewEntriesGroupTheTrainer(ns, assert_eq)
     local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", { closed = { ["trainer:later"] = false } })
     assert_eq(rowNames(entries),
-        "Ready now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s | Flash Heal",
+        "Can learn now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s | Flash Heal",
         "groups with rows, empty groups left out")
     assert_eq(entries[2].rank, "Rank 1", "rank column")
+    assert_eq(entries[2].rankInline, true, "rank draws after the name")
     assert_eq(entries[2].level, "Level 12", "level column")
     assert_eq(entries[2].right, "42s", "cost column")
     assert_eq(summary, "1 ready now for 42s  ·  Next at level 26: 1 for 91s", "summary line")
     local closedEntries = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", {})
-    assert_eq(rowNames(closedEntries), "Ready now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s",
+    assert_eq(rowNames(closedEntries), "Can learn now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s",
         "Later starts closed")
     assert_eq(closedEntries[3].closed, true, "its title says so")
 end
@@ -236,6 +275,48 @@ function tests.ViewEntriesListProfessions(ns, assert_eq)
     assert_eq(entries[1].right, "Recipes 1/2", "recipe counts")
 end
 
+function tests.ViewEntriesListUnrecordedProfessions(ns, assert_eq)
+    local record = {
+        name = "Rook",
+        professions = {
+            ["First Aid"] = { skill = 150, max = 225 },
+            ["Cooking"] = { skill = 10, max = 75, recipesSeen = 5, recipes = { { recipeID = 1, learned = true } } },
+            ["Mining"] = { skill = 5, max = 75, recipesSeen = 5, recipes = {} },
+        },
+    }
+    local entries = SkillsUI.ViewEntries(record, "Professions", {})
+    assert_eq(#entries, 4, "three professions plus the how line")
+    assert_eq(entries[1].name, "Cooking", "name order")
+    assert_eq(entries[1].right, "Recipes 1/1", "a recorded profession keeps its counts")
+    assert_eq(entries[2].name, "First Aid", "second by name")
+    assert_eq(entries[2].right, "Not recorded yet.", "no recipes, no seen count")
+    assert_eq(entries[2].color[1], 0.6, "grey color")
+    assert_eq(entries[3].name, "Mining", "third by name")
+    assert_eq(entries[3].right, "Empty", "seen recipes, none learned")
+    assert_eq(entries[4].message, "Open each profession window on Rook.", "how to fill it")
+    assert_eq(entries[4].grey, true, "the how line is grey")
+    local filtered = SkillsUI.ViewEntries(record, "Professions", { query = "cook" })
+    assert_eq(#filtered, 1, "only the recorded one shows, no how line")
+end
+
+function tests.ViewEntriesSayEmptyNotBlank(ns, assert_eq)
+    local record = {
+        level = 10,
+        spellLines = { { name = "Fire" } },
+        spells = { { spellID = 1, name = "Shoot", line = "General" } },
+    }
+    local entries = SkillsUI.ViewEntries(record, "Spells", { tab = "Fire" })
+    assert_eq(entries[1].message, "Empty", "an empty tab says so")
+    assert_eq(#entries, 1, "only the message row")
+    local rook = { level = 5, name = "Rook", trainer = { seen = 900, services = {} } }
+    local entries, summary = SkillsUI.ViewEntries(rook, "Trainer", {})
+    assert_eq(entries[1].message, "Empty", "a visited trainer with nothing says so")
+    assert_eq(summary, "Nothing to train right now", "the summary stays")
+    entries, summary = SkillsUI.ViewEntries(rook, "Trainer", { query = "zzz" })
+    assert_eq(entries[1].message, "Nothing matches \"zzz\".", "a search still says no match")
+    assert_eq(summary, "", "no summary for a search")
+end
+
 function tests.ViewEntriesSaySoWhenNothingMatches(ns, assert_eq)
     local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", { query = "zzz" })
     assert_eq(entries[1].message, "Nothing matches \"zzz\".", "no match line")
@@ -246,11 +327,35 @@ function tests.ViewEntriesSaySoWhenNothingMatches(ns, assert_eq)
     assert_eq(entries[1].message, "Nothing matches \"zzz\".", "professions search")
 end
 
+function tests.ViewEntriesSayNotRecordedForEachView(ns, assert_eq)
+    local record = { name = "Rook", surname = "Ash", level = 5 }
+    local entries, summary = SkillsUI.ViewEntries(record, "Spells", {})
+    assert_eq(entries[1].message, "Not recorded yet.", "spells not recorded")
+    assert_eq(entries[2].message, "Log in on Rook Ash.", "spells how line")
+    assert_eq(summary, "", "no summary for spells")
+    entries, summary = SkillsUI.ViewEntries(record, "Trainer", {})
+    assert_eq(entries[1].message, "Not recorded yet.", "trainer not recorded")
+    assert_eq(entries[2].message, "Talk to your class trainer on Rook Ash.", "trainer how line")
+    assert_eq(summary, "", "no summary for trainer")
+    entries, summary = SkillsUI.ViewEntries(record, "Professions", {})
+    assert_eq(entries[1].message, "Not recorded yet.", "professions not recorded")
+    assert_eq(entries[2].message, "Open each profession window on Rook Ash.", "professions how line")
+    assert_eq(summary, "", "no summary for professions")
+end
+
+-- Marks up painted text so each paint call shows its tone and class.
+local function mark(text, tone, class)
+    return "<" .. tone .. (class and (":" .. class) or "") .. ">" .. text .. "</>"
+end
+
 function tests.SidebarHelpersSplitNamesAndScroll(ns, assert_eq)
-    local name, surname = SkillsUI.SidebarRowText({ name = "Mehlowyn", surname = "Plainstrider" })
-    assert_eq(name, "Mehlowyn", "first name line")
-    assert_eq(surname, "Plainstrider", "surname line")
-    assert_eq(select(2, SkillsUI.SidebarRowText({ name = "Solo", surname = "" })), nil, "no surname")
+    assert_eq(SkillsUI.SidebarRowLabel({ name = "Mehlowyn", surname = "Plainstrider", class = "MAGE" },
+        false, true, mark), "<class:MAGE>Mehlowyn Plainstrider</>", "recorded row, class tone")
+    assert_eq(SkillsUI.SidebarRowLabel({ name = "Mehlowyn", surname = "Plainstrider", class = "MAGE" },
+        true, true, mark), "<class:MAGE>Mehlowyn Plainstrider</><grey> (you)</>", "current character marked")
+    assert_eq(SkillsUI.SidebarRowLabel({ name = "Solo", class = "MAGE" }, false, false, mark),
+        "<grey>Solo</>", "unrecorded row is grey")
+    assert_eq(SkillsUI.SidebarRowLabel({ name = "Solo" }, true, true), "Solo (you)", "no painter, plain text")
     assert_eq(SkillsUI.SidebarRowOffset(3, 30), -60, "third row offset")
     assert_eq(SkillsUI.SidebarScrollFor(10, 30, 120, 0), 180, "scrolls down to row 10")
     assert_eq(SkillsUI.SidebarScrollFor(1, 30, 120, 90), 0, "scrolls up to row 1")
@@ -259,33 +364,51 @@ end
 
 function tests.TrainerEmptyMessageNeedsAVisit(ns, assert_eq)
     assert_eq(SkillsUI.TrainerEmptyMessage({}),
-        "Visit your class trainer on this character to record it.", "no trainer entry")
+        "Talk to your class trainer on Unknown.", "no trainer entry")
     assert_eq(SkillsUI.TrainerEmptyMessage({ trainer = { services = {} } }),
-        "Visit your class trainer on this character to record it.", "trainer never stamped")
+        "Talk to your class trainer on Unknown.", "trainer never stamped")
     assert_eq(SkillsUI.TrainerEmptyMessage(SAVED_RECORD), nil, "a visit was recorded")
     assert_eq(SkillsUI.TrainerEmptyMessage(nil),
-        "Visit your class trainer on this character to record it.", "no record at all")
+        "Talk to your class trainer on Unknown.", "no record at all")
+    assert_eq(SkillsUI.TrainerEmptyMessage({ name = "Rook", surname = "Ash" }),
+        "Talk to your class trainer on Rook Ash.", "the line names the character")
 end
 
 function tests.ProfessionsEmptyMessageNeedsAProfession(ns, assert_eq)
     assert_eq(SkillsUI.ProfessionsEmptyMessage({}),
-        "Open a profession window on this character to record it.", "no professions")
+        "Open each profession window on Unknown.", "no professions")
     assert_eq(SkillsUI.ProfessionsEmptyMessage(SAVED_RECORD), nil, "a profession was recorded")
     assert_eq(SkillsUI.ProfessionsEmptyMessage(nil),
-        "Open a profession window on this character to record it.", "no record at all")
+        "Open each profession window on Unknown.", "no record at all")
     assert_eq(SkillsUI.ProfessionsEmptyMessage({ professions = { [1] = {} } }),
-        "Open a profession window on this character to record it.", "only malformed entries")
+        "Open each profession window on Unknown.", "only malformed entries")
 end
 
 -- Message for the Spells view when nothing was recorded yet.
 function tests.SpellsEmptyMessageNeedsASpell(ns, assert_eq)
     assert_eq(SkillsUI.SpellsEmptyMessage(SAVED_RECORD), nil, "a spell was recorded")
     assert_eq(SkillsUI.SpellsEmptyMessage({}),
-        "Open your spellbook on this character to record it.", "no spells")
+        "Log in on Unknown.", "no spells")
     assert_eq(SkillsUI.SpellsEmptyMessage({ spells = { { spellID = 1 } } }),
-        "Open your spellbook on this character to record it.", "a nameless entry is no name")
+        "Log in on Unknown.", "a nameless entry is no name")
     assert_eq(SkillsUI.SpellsEmptyMessage(nil),
-        "Open your spellbook on this character to record it.", "no record at all")
+        "Log in on Unknown.", "no record at all")
+end
+
+function tests.NotRecordedEntriesCarryTheHowLine(ns, assert_eq)
+    local entries = SkillsUI.NotRecordedEntries("Log in on Rook.")
+    assert_eq(#entries, 2, "two entries")
+    assert_eq(entries[1].message, "Not recorded yet.", "the first says not recorded")
+    assert_eq(entries[2].message, "Log in on Rook.", "the second says how to fill it")
+    assert_eq(entries[1].grey, true, "the first is grey")
+    assert_eq(entries[2].grey, true, "the second is grey")
+end
+
+-- Hover text for a sidebar row with no save: pure, needs no frame.
+function tests.NotRecordedTooltipNamesTheCharacter(ns, assert_eq)
+    local title, how = SkillsUI.NotRecordedTooltip({ name = "Sib", surname = "Ling" })
+    assert_eq(title, "Not recorded yet", "the first line")
+    assert_eq(how, "Log in on Sib Ling to record skills.", "the how line names the character")
 end
 
 -- Profession names for the list: only string keys with table values.
@@ -303,12 +426,35 @@ function tests.SortedProfessionNamesSkipsMalformedEntries(ns, assert_eq)
     assert_eq(#SkillsUI.SortedProfessionNames(nil), 0, "no record, empty list")
 end
 
+-- Age bands for the seen stamp: pure, needs no frame.
+function tests.AgeTextCoversEveryBand(ns, assert_eq)
+    local now = 1000000
+    assert_eq(SkillsUI.AgeText(SAVED_RECORD, true, now), "this character", "current character")
+    assert_eq(SkillsUI.AgeText(nil, false, now), "not recorded yet", "no record")
+    assert_eq(SkillsUI.AgeText({}, false, now), "not recorded yet", "no lastSeen")
+    assert_eq(SkillsUI.AgeText({ lastSeen = 0 }, false, now), "not recorded yet", "lastSeen 0")
+    assert_eq(SkillsUI.AgeText({ lastSeen = now - 59 }, false, now), "recorded just now", "under a minute")
+    assert_eq(SkillsUI.AgeText({ lastSeen = now - 60 }, false, now), "recorded 1 min ago", "a minute")
+    assert_eq(SkillsUI.AgeText({ lastSeen = now - 3599 }, false, now), "recorded 59 min ago", "the top minute")
+    assert_eq(SkillsUI.AgeText({ lastSeen = now - 3600 }, false, now), "recorded 1 h ago", "an hour")
+    assert_eq(SkillsUI.AgeText({ lastSeen = now - 86399 }, false, now), "recorded 23 h ago", "the top hour")
+    assert_eq(SkillsUI.AgeText({ lastSeen = now - 86400 }, false, now), "recorded 1 day ago", "a day")
+    assert_eq(SkillsUI.AgeText({ lastSeen = now - 3 * 86400 }, false, now), "recorded 3 days ago", "several days")
+    assert_eq(SkillsUI.AgeText({ lastSeen = now + 500 }, false, now), "recorded just now", "the future is now")
+    assert_eq(SkillsUI.AgeText({ lastSeen = "x" }, false, now), "not recorded yet", "a non-number lastSeen")
+end
+
 -- The header line under the window title: pure, needs no frame.
 function tests.HeaderTextNamesTheCharacterAndLevel(ns, assert_eq)
-    assert_eq(SkillsUI.HeaderText({ name = "Mehl", surname = "Om", level = 17 }),
-        "Mehl Om  ·  Level 17", "name, then level")
-    assert_eq(SkillsUI.HeaderText({ name = "Mehl", level = 0 }), "Mehl", "level 0 is not read yet")
-    assert_eq(SkillsUI.HeaderText(nil), "", "no record, empty line")
+    assert_eq(SkillsUI.HeaderText({ name = "Mehl", surname = "Om", level = 17 }, true, 5000),
+        "Mehl Om · Level 17 · this character", "name, level, current")
+    assert_eq(SkillsUI.HeaderText({ name = "Mehl", level = 0 }, false, 5000),
+        "Mehl · not recorded yet", "level 0 is not read yet")
+    assert_eq(SkillsUI.HeaderText(nil, false, 5000), "", "no record, empty line")
+    assert_eq(SkillsUI.HeaderText({ name = "Mehl", level = 3, lastSeen = 4000 }, false, 5000),
+        "Mehl · Level 3 · recorded 16 min ago", "a seen stamp names the age")
+    assert_eq(SkillsUI.HeaderText({ name = "Mehl", class = "MAGE", level = 3, lastSeen = 4990 }, false, 5000, mark),
+        "<class:MAGE>Mehl</><grey> · Level 3 · recorded just now</>", "painted in two tones")
 end
 
 -- Tab hover text: pure, needs no frame.
@@ -333,8 +479,65 @@ function tests.DisplayNameJoinsTheSurname(ns, assert_eq)
     assert_eq(SkillsUI.DisplayName(nil), "Unknown", "no record")
 end
 
+-- The character list for the sidebar: own ones first, sibling-only ones after.
+function tests.CharactersListSiblingOnlyOnesLast(ns, assert_eq)
+    local db = { characters = {
+        g1 = { name = "Zed", class = "MAGE" },
+        g2 = { name = "Amy", class = "PRIEST" },
+        g3 = "junk",
+    } }
+    local bags = { characters = {
+        g2 = { name = "Dup", class = "ROGUE" },
+        g4 = { name = "Sib", surname = "Ling", class = "ROGUE", level = 9, lastSeen = 500, extra = {} },
+        g5 = "junk",
+        g6 = { name = 5 },
+        [7] = { name = "NumKey" },
+    } }
+    local siblings = { bags, "junk", { characters = "x" }, { characters = { g8 = { name = "Ben" } } } }
+    local list = SkillsUI.Characters(db, siblings)
+    assert_eq(#list, 4, "two own, two sibling-only")
+    assert_eq(list[1].guid, "g2", "own first")
+    assert_eq(list[1].recorded, true, "own recorded")
+    assert_eq(list[1].record.name, "Amy", "own wins a guid clash")
+    assert_eq(list[2].guid, "g1", "own sorted by name")
+    assert_eq(list[2].recorded, true, "own recorded")
+    assert_eq(list[3].guid, "g8", "unrecorded after own")
+    assert_eq(list[3].recorded, false, "sibling only")
+    assert_eq(list[3].record.name, "Ben", "sibling name copied")
+    assert_eq(list[4].guid, "g4", "sibling names sort")
+    assert_eq(list[4].record.name, "Sib", "name copied")
+    assert_eq(list[4].record.surname, "Ling", "surname copied")
+    assert_eq(list[4].record.class, "ROGUE", "class copied")
+    assert_eq(list[4].record.level, 9, "level copied")
+    assert_eq(list[4].record.lastSeen, nil, "lastSeen not copied")
+    assert_eq(list[4].record.extra, nil, "extra not copied")
+    list[4].record.name = "Changed"
+    assert_eq(bags.characters.g4.name, "Sib", "the sibling save is untouched")
+    assert_eq(type(bags.characters.g4.extra), "table", "the extra stays a table, never copied")
+    assert_eq(#SkillsUI.Characters(nil, nil), 0, "nil db and siblings")
+end
+
+-- Whether a list entry belongs to the currently logged-in character.
+function tests.HeaderIsCurrentNeedsARecordedEntry(ns, assert_eq)
+    assert_eq(SkillsUI.HeaderIsCurrent({ guid = "g1", recorded = true }, "g1"), true,
+        "own record of the logged-in character")
+    assert_eq(SkillsUI.HeaderIsCurrent({ guid = "g1", recorded = false }, "g1"), false,
+        "a sibling-only copy is not this character's record")
+    assert_eq(SkillsUI.HeaderIsCurrent({ guid = "g2", recorded = true }, "g1"), false,
+        "another character")
+    assert_eq(SkillsUI.HeaderIsCurrent({ guid = "g1", recorded = true }, nil), false,
+        "no logged-in guid")
+    assert_eq(SkillsUI.HeaderIsCurrent(nil, "g1"), false, "no entry")
+end
+
 function tests.DefaultViewIsSpells(ns, assert_eq)
     assert_eq(SkillsUI.SelectedView(), "Spells", "Spells is the default view key")
+end
+
+function tests.InlineRankLeftFollowsTheNameAndStopsAtTheColumn(ns, assert_eq)
+    assert_eq(SkillsUI.InlineRankLeft(40), 70, "a short name leaves a gap")
+    assert_eq(SkillsUI.InlineRankLeft(500), 232, "a wide name stops at the column")
+    assert_eq(SkillsUI.InlineRankLeft(0), 30, "no name, just the offset")
 end
 
 function tests.ToggleDefersTheFrameBuild(ns, assert_eq)
@@ -346,6 +549,9 @@ function tests.ToggleDefersTheFrameBuild(ns, assert_eq)
     assert_eq(_G.SlashCmdList.MEHLOSKILLS, SkillsUI.Toggle, "slash handler")
     assert_eq(_G.MehloSkills_Toggle, SkillsUI.Toggle, "binding global")
     assert_eq(_G.MehloSkills_OnCompartmentClick, _G.MehloSkills_Toggle, "compartment global")
+    assert_eq(contains(capturedTexts, "Spells"), true, "view tab label set")
+    assert_eq(contains(capturedTexts, "Trainer"), true, "view tab label set")
+    assert_eq(contains(capturedTexts, "Professions"), true, "view tab label set")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
@@ -357,7 +563,7 @@ function tests.UIDrawsTrainerGroups(ns, assert_eq)
     SkillsUI.SelectView("Spells")
     assert(ok, err)
     assert_eq(showing, "Trainer", "Trainer view is showing")
-    assert_eq(contains(capturedTexts, "Ready now (1)  ·  42s"), true, "group title drawn")
+    assert_eq(contains(capturedTexts, "Can learn now (1)  ·  42s"), true, "group title drawn")
     assert_eq(contains(capturedTexts, "Power Word: Fortitude"), true, "service name drawn")
     assert_eq(contains(capturedTexts, "Later (1)  ·  91s"), true, "a closed group keeps its title")
     assert_eq(contains(capturedTexts, "Level 26"), false, "Later starts closed")
@@ -375,8 +581,7 @@ function tests.UIDrawsSpellRows(ns, assert_eq)
     assert_eq(contains(capturedTexts, "Smite"), true, "second spell drawn")
     assert_eq(contains(capturedTexts, "Power Word: Fortitude"), false,
         "trainer rows stay in their own view")
-    assert_eq(contains(capturedTexts, "Rook"), true, "character column drawn")
-    assert_eq(contains(capturedTexts, "Ash"), true, "surname line drawn")
+    assert_eq(contains(capturedTexts, "Rook Ash"), true, "character column drawn")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
@@ -389,18 +594,34 @@ function tests.UIDrawsTheEmptyMessages(ns, assert_eq)
     local ok, err = pcall(SkillsUI.Refresh)
     assert(ok, err)
     assert_eq(contains(capturedTexts,
-        "Open your spellbook on this character to record it."), true, "spellbook message")
+        "Not recorded yet."), true, "the spells view says not recorded")
+    assert_eq(contains(capturedTexts,
+        "Log in on Rook."), true, "spells message")
     capturedTexts = {}
     ok, err = pcall(SkillsUI.SelectView, "Trainer")
     assert(ok, err)
     assert_eq(contains(capturedTexts,
-        "Visit your class trainer on this character to record it."), true, "trainer message")
+        "Not recorded yet."), true, "the trainer view says not recorded")
+    assert_eq(contains(capturedTexts,
+        "Talk to your class trainer on Rook."), true, "trainer message")
     capturedTexts = {}
     ok, err = pcall(SkillsUI.SelectView, "Professions")
     SkillsUI.SelectView("Spells")
     assert(ok, err)
     assert_eq(contains(capturedTexts,
-        "Open a profession window on this character to record it."), true, "professions message")
+        "Not recorded yet."), true, "the professions view says not recorded")
+    assert_eq(contains(capturedTexts,
+        "Open each profession window on Rook."), true, "professions message")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsTheTrainerRank(ns, assert_eq)
+    ns2.db = savedDB()
+    capturedTexts = {}
+    local ok, err = pcall(SkillsUI.SelectView, "Trainer")
+    assert(ok, err)
+    SkillsUI.SelectView("Spells")
+    assert_eq(contains(capturedTexts, "Rank 1"), true, "trainer rank drawn")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
@@ -441,8 +662,23 @@ function tests.UIDrawsOnlyWellFormedEntries(ns, assert_eq)
     SkillsUI.SelectView("Spells")
     assert(ok, err)
     assert_eq(contains(capturedTexts, "First Aid"), true, "good profession drawn")
-    assert_eq(contains(capturedTexts, "Recipes 0/0"), true, "its recipe counts")
+    assert_eq(contains(capturedTexts, "Not recorded yet."), true, "an unrecorded profession says so")
+    assert_eq(contains(capturedTexts, "Open each profession window on Rook."), true, "with how to fill it")
     assert_eq(contains(capturedTexts, "not a table"), false, "malformed value gives no row")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UISearchKeepsTheSelectedView(ns, assert_eq)
+    ns2.db = savedDB()
+    SkillsUI.SelectView("Trainer")
+    SkillsUI.SetSearch("flash")
+    assert_eq(SkillsUI.SelectedView(), "Trainer", "typing keeps the tab")
+    SkillsUI.SetSearch("")
+    assert_eq(SkillsUI.SelectedView(), "Trainer", "clearing returns to the same tab")
+    local ok, err = pcall(SkillsUI.SetSearch, nil)
+    assert(ok, err)
+    assert_eq(SkillsUI.SelectedView(), "Trainer", "a nil search keeps the tab")
+    SkillsUI.SelectView("Spells")
 end
 
 return tests

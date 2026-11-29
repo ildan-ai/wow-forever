@@ -296,10 +296,15 @@ local function isKnown(known, service, rank)
     return rank == nil and spell.rank == nil
 end
 
+-- How many levels above the character's a service may require and
+-- still count as coming up soon.
+local NEXT_LEVELS = 4
+
 -- Where a trainer service stands for a character at a level. The saved
 -- service type is from the visit and the character may have levelled
--- since, so the level decides: at or under it is ready now, one over is
--- next level, the rest later. Without a level the saved type stands.
+-- since, so the level decides: at or under it is ready now, up to four
+-- levels over is the next few levels, the rest later. Without a level
+-- the saved type stands.
 local function serviceStatus(service, rank, known, level)
     if service.category == "used" or isKnown(known, service, rank) then
         return "known"
@@ -310,15 +315,15 @@ local function serviceStatus(service, rank, known, level)
     if type(level) == "number" and type(service.level) == "number" then
         if service.level <= level then
             return "now"
-        elseif service.level == level + 1 then
+        elseif service.level <= level + NEXT_LEVELS then
             return "next"
         end
     end
     return "later"
 end
 
--- The trainer's list in four groups, in display order: ready now, next
--- level, later and already known. Each group lists its services by
+-- The trainer's list in four groups, in display order: ready now, the
+-- next few levels, later and already known. Each group lists its services by
 -- level, then name, then rank (or by name with sort "name"), and totals
 -- the copper it costs, with
 -- missingCost set when a service had no cost to add; query
