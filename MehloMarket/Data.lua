@@ -345,6 +345,26 @@ function Market.HasEnchanter(db)
     return false
 end
 
+-- True while a requested snapshot has not arrived yet, so the tooltip can
+-- say prices are loading. The cooldown bound keeps a request that never
+-- delivered from claiming "loading" forever.
+function Market.SnapshotLoading(db, now)
+    if type(db) ~= "table" or type(now) ~= "number" then
+        return false
+    end
+    if type(db.replicateRequested) ~= "number" then
+        return false
+    end
+    local age = now - db.replicateRequested
+    if age < 0 or age >= Market.REPLICATE_COOLDOWN then
+        return false
+    end
+    if type(db.replicateDelivered) == "number" and db.replicateDelivered >= db.replicateRequested then
+        return false
+    end
+    return true
+end
+
 -- The enchanting skill stored under one character's UnitGUID, or nil
 -- when that character has no entry at all.
 function Market.SkillOf(db, guid)

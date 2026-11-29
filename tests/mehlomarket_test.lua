@@ -1066,4 +1066,527 @@ function tests.NonEnchanterRecordsZero(ns, assert_eq)
     end)
 end
 
+-- The bind labels the tests share: which tooltip texts mean bound, and
+-- the "binds when equipped" line that means unbound.
+local bindLabels = {
+    bound = {
+        ["Soulbound"] = true,
+        ["Binds to account"] = true,
+        ["Bind on Pickup"] = true,
+    },
+    equip = "Binds when equipped",
+}
+
+function tests.BindStateReadsABindLine(ns, assert_eq)
+    local lines = { { leftText = "Soulbound" } }
+    assert_eq(Tooltip.BindState(lines, bindLabels, nil), "bound",
+        "a bound label line is bound even with no slot answer")
+    assert_eq(Tooltip.BindState({ { leftText = "Bind on Pickup" }, { leftText = "junk" } },
+        bindLabels, nil), "bound", "a bind line anywhere in the tooltip wins")
+    assert_eq(Tooltip.BindState({ { leftText = "Binds to account" } }, bindLabels, false),
+        "bound", "the tooltip outweighs the slot answer")
+end
+
+function tests.BindStateTrustsTheSlotAnswer(ns, assert_eq)
+    assert_eq(Tooltip.BindState({ { leftText = "junk" } }, bindLabels, true), "bound",
+        "a slot the game says is bound is bound")
+    assert_eq(Tooltip.BindState({ { leftText = "junk" } }, bindLabels, false), "unbound",
+        "a slot the game says is free is unbound")
+end
+
+function tests.BindStateReadsAnEquipLineAsUnbound(ns, assert_eq)
+    local lines = { { leftText = "Binds when equipped" } }
+    assert_eq(Tooltip.BindState(lines, bindLabels, nil), "unbound",
+        "the binds-when-equipped line means unbound")
+    assert_eq(Tooltip.BindState(
+        { { leftText = "junk" }, { leftText = "Binds when equipped" } }, bindLabels, nil),
+        "unbound", "the equip line counts wherever it sits")
+end
+
+function tests.BindStateReadsAPlainTooltipAsUnbound(ns, assert_eq)
+    -- A readable tooltip with no bind line at all: the item is not bound.
+    assert_eq(Tooltip.BindState({ { leftText = "Wool Cloth" }, { leftText = "junk" } },
+        bindLabels, nil), "unbound", "no bind line in a readable tooltip is unbound")
+end
+
+function tests.BindStateStaysUnknownWithoutReadableLines(ns, assert_eq)
+    assert_eq(Tooltip.BindState(nil, bindLabels, nil), "unknown", "no lines at all")
+    assert_eq(Tooltip.BindState("junk", bindLabels, nil), "unknown", "lines not a table")
+    assert_eq(Tooltip.BindState({}, bindLabels, nil), "unknown", "an empty tooltip")
+    assert_eq(Tooltip.BindState({ { }, "junk" }, bindLabels, nil), "unknown",
+        "entries without a string leftText say nothing")
+end
+
+function tests.AllowancesOpenOnlyForUnbound(ns, assert_eq)
+    local unbound = Tooltip.Allowances("unbound")
+    assert_eq(unbound.auction, true, "an unbound item can be auctioned")
+    assert_eq(unbound.altDisenchant, true, "an unbound item can be disenchanted by an alt")
+    assert_eq(Tooltip.Allowances("bound").auction, false, "a bound item cannot be auctioned")
+    assert_eq(Tooltip.Allowances("bound").altDisenchant, false,
+        "a bound item cannot be disenchanted by an alt")
+    assert_eq(Tooltip.Allowances("unknown").auction, false, "unknown holds nothing open")
+    assert_eq(Tooltip.Allowances("unknown").altDisenchant, false, "unknown holds nothing open")
+    assert_eq(Tooltip.Allowances(nil).auction, false, "no answer holds nothing open")
+    assert_eq(Tooltip.Allowances("junk").altDisenchant, false, "a junk answer holds nothing open")
+end
+
+function tests.SnapshotLoadingHoldsOnlyWithinTheCooldown(ns, assert_eq)
+    -- A request made 100s ago, inside the 900s cooldown, with nothing
+    -- delivered yet: the snapshot is still on its way.
+    assert_eq(Market.SnapshotLoading(
+        { replicateRequested = 400, replicateDelivered = nil }, 500), true,
+        "an undelivered request inside the cooldown is loading")
+    assert_eq(Market.SnapshotLoading(
+        { replicateRequested = 400, replicateDelivered = "junk" }, 500), true,
+        "a junk delivery is no delivery")
+
+    assert_eq(Market.SnapshotLoading(
+        { replicateRequested = 400, replicateDelivered = 400 }, 500), false,
+        "a delivered snapshot is not loading")
+    assert_eq(Market.SnapshotLoading(
+        { replicateRequested = 400, replicateDelivered = 450 }, 500), false,
+        "a delivery after the request is not loading")
+    assert_eq(Market.SnapshotLoading(
+        { replicateRequested = 400, replicateDelivered = 399 }, 500), true,
+        "a delivery before the request is not a delivery")
+    assert_eq(Market.SnapshotLoading(
+        { replicateRequested = 500, replicateDelivered = nil }, 1399), true,
+        "899s after the request is still loading")
+    assert_eq(Market.SnapshotLoading(
+        { replicateRequested = 400, replicateDelivered = nil }, 1400), false,
+        "past the cooldown the wait is over")
+    assert_eq(Market.SnapshotLoading(
+        { replicateRequested = 600, replicateDelivered = nil }, 500), false,
+        "a request in the future is not loading")
+    assert_eq(Market.SnapshotLoading({ replicateRequested = 400 }, 500), true,
+        "a missing delivery field is as good as not delivered")
+    assert_eq(Market.SnapshotLoading(nil, 500), false, "no db at all")
+    assert_eq(Market.SnapshotLoading("junk", 500), false, "db not a table")
+    assert_eq(Market.SnapshotLoading({}, 500), false, "no request recorded")
+    assert_eq(Market.SnapshotLoading({ replicateRequested = "junk" }, 500), false,
+        "a junk request time is not loading")
+    assert_eq(Market.SnapshotLoading({ replicateRequested = 400 }, nil), false,
+        "no time known")
+end
+
+function tests.MarketLinesNeverAdviseAuctionOnBoundOrUnknown(ns, assert_eq)
+    local now = 100000
+    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+
+    -- Scan every line's text for the needle in plain mode.
+    local function anyLine(lines, needle)
+        for _, line in ipairs(lines) do
+            if string.find(line.text, needle, 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+
+    -- Unbound: nothing is restricted, so the advice and the alt's tagged
+    -- disenchant line both show, exactly as they did without opts.
+    local unbound = Tooltip.MarketLines(pricedDB(now), 2589, info, now,
+        "guid-me", nil, nil, { bind = "unbound" })
+    assert_eq(anyLine(unbound, "Mehlo: auction it"), true, "an unbound item is still advised to auction")
+    assert_eq(anyLine(unbound, "Disenchant: ~1s 80c (alt)"), true,
+        "an unbound item keeps the alt's tagged disenchant line")
+
+    -- Bound: no auction advice and no alt disenchant; vendor is all
+    -- that is left.
+    local bound = Tooltip.MarketLines(pricedDB(now), 2589, info, now,
+        "guid-me", nil, nil, { bind = "bound" })
+    assert_eq(anyLine(bound, "auction it"), false, "a bound item is never advised to auction")
+    assert_eq(anyLine(bound, "(alt)"), false, "a bound item is never disenchanted by an alt")
+    assert_eq(bound[#bound].text, "Mehlo: sell to vendor", "vendor is the only advice left")
+
+    -- Unknown: held as tightly as bound.
+    local unknown = Tooltip.MarketLines(pricedDB(now), 2589, info, now,
+        "guid-me", nil, nil, { bind = "unknown" })
+    assert_eq(anyLine(unknown, "auction it"), false, "an unknown bind is never advised to auction")
+    assert_eq(anyLine(unknown, "(alt)"), false, "an unknown bind is never disenchanted by an alt")
+    assert_eq(unknown[#unknown].text, "Mehlo: sell to vendor", "vendor is the only advice left")
+
+    -- Bound, but the enchanter is the character at the keyboard: the
+    -- own-skill estimate stays, untagged, and no auction advice shows.
+    local ownBound = Tooltip.MarketLines(pricedDB(now), 2589, info, now,
+        "guid-enchanter", nil, nil, { bind = "bound" })
+    assert_eq(anyLine(ownBound, "Disenchant: ~1s 80c"), true, "the own skill keeps its estimate")
+    assert_eq(anyLine(ownBound, "(alt)"), false, "the own estimate carries no alt tag")
+    assert_eq(anyLine(ownBound, "auction it"), false, "still no auction advice")
+
+    -- Bound, own enchanter, auction at 1s: disenchant beats the vendor,
+    -- so the advice lands on disenchant rather than vendor.
+    local db = pricedDB(now)
+    db.prices[2589] = { unit = 100, seen = now - 60, auctions = 3 }
+    local disenchant = Tooltip.MarketLines(db, 2589, info, now,
+        "guid-enchanter", nil, nil, { bind = "bound" })
+    assert_eq(disenchant[#disenchant].text, "Mehlo: disenchant it",
+        "a bound item can still be advised to disenchant")
+end
+
+function tests.MarketLinesCarryLeftAndRightForMoney(ns, assert_eq)
+    local now = 100 * DAY
+    local db = Market.EnsureDB(nil)
+    db.prices[2589] = { unit = 80, seen = now - 7200, auctions = 3, quantity = 1500, history = {
+        { day = 98, unit = 100 }, { day = 99, unit = 120 }, { day = 100, unit = 80 } } }
+    db.settings.vendor = true
+    local info = { vendor = 10 }
+    local opts = { numberText = function(n) return "N" .. n end }
+
+    -- With a numberText the money splits off the label: the left keeps
+    -- the words, the right keeps the coins.
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, 1, opts)
+    assert_eq(lines[1].left, "Vendor:", "the vendor label sits on the left")
+    assert_eq(lines[1].right, "10c", "the vendor money sits on the right")
+    assert_eq(lines[2].left, "Lowest buyout (2h ago, N1500 listed):",
+        "the buyout label carries the age and the formatted listed count")
+    assert_eq(lines[2].right, "80c", "the buyout money sits on the right")
+    assert_eq(lines[2].text, "Lowest buyout: 80c (2h ago, N1500 listed)",
+        "the legacy text still reads as one string")
+    assert_eq(string.sub(lines[3].left, 1, 14), "Market value (", "the market value label")
+    assert_eq(lines[3].right, "1s", "the market value money sits on the right")
+    assert_eq(lines[4].text, "Mehlo: auction it", "the advice line")
+    assert_eq(lines[4].right, nil, "advice carries no money, so no right")
+
+    -- A stack under the mouse keeps the split: per-item price and stack
+    -- total share the right side, formatted through numberText.
+    lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, 20, opts)
+    assert_eq(lines[1].left, "Vendor:", "the vendor label stands alone with a stack")
+    assert_eq(lines[1].right, "10c each, 2s for N20", "the stack total rides the right too")
+
+    -- A listing price of zero or nothing is no money line: whatever the
+    -- block still shows, no line grows a right.
+    for _, case in ipairs({ { name = "zero", unit = 0 }, { name = "missing", unit = nil } }) do
+        local bare = Market.EnsureDB(nil)
+        bare.prices[2589] = { unit = case.unit, seen = now - 7200, auctions = 3, quantity = 1500 }
+        bare.settings.vendor = true
+        local bareLines = Tooltip.MarketLines(bare, 2589, {}, now, nil, nil, 1, opts)
+        for _, line in ipairs(bareLines) do
+            assert_eq(line.right, nil, "no money line for a " .. case.name .. " listing price")
+        end
+    end
+end
+
+function tests.MarketLinesShowPricesLoadingOnlyWhileASnapshotLoads(ns, assert_eq)
+    local now = 100 * DAY
+    local info = { vendor = 10 }
+
+    -- No prices and no loading flag: the block stays empty, with or
+    -- without opts at all.
+    local db = Market.EnsureDB(nil)
+    assert_eq(#Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil, nil), 0,
+        "opts nil, no lines")
+    assert_eq(#Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { loading = false }), 0, "loading false, no lines")
+
+    -- While the snapshot loads the market answers nothing yet, so the
+    -- block says so in grey instead of showing a market value.
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { loading = true })
+    assert_eq(#lines, 1, "loading, exactly one line")
+    assert_eq(lines[1].text, "Mehlo: prices loading", "the loading line")
+    assert_eq(lines[1].r, 0.6, "loading grey red")
+    assert_eq(lines[1].g, 0.6, "loading grey green")
+    assert_eq(lines[1].b, 0.6, "loading grey blue")
+
+    -- The vendor price comes from the tooltip, not the snapshot, so it
+    -- still shows above the loading line when it is switched on.
+    db.settings.vendor = true
+    lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { loading = true })
+    assert_eq(#lines, 2, "vendor plus loading")
+    assert_eq(lines[1].text, "Vendor: 10c", "the vendor line first")
+    assert_eq(lines[2].text, "Mehlo: prices loading", "the loading line second")
+
+    -- Every market line switched off: the loading line has nothing to
+    -- stand in for, so it goes too.
+    db = Market.EnsureDB(nil)
+    db.settings.buyout = false
+    db.settings.market = false
+    lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { loading = true })
+    assert_eq(#lines, 0, "no market lines on, no loading line either")
+
+    -- A recent price on file is a real answer: it stands in place of
+    -- the loading line while the next snapshot is on its way.
+    db = Market.EnsureDB(nil)
+    db.prices[2589] = { unit = 80, seen = now - 60, auctions = 1, quantity = 1,
+        history = { { day = 100, unit = 80 } } }
+    lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { loading = true })
+    for _, line in ipairs(lines) do
+        assert_eq(string.find(line.text, "prices loading", 1, true), nil,
+            "a recent price is no loading state")
+    end
+end
+
+function tests.ItemTooltipHandlerHonorsBindState(ns, assert_eq)
+    -- The handler reads client globals directly: save them, stub them
+    -- for one tooltip build, and put everything back so the other
+    -- tests see a clean world.
+    local names = { "GameTooltip", "C_Item", "time", "UnitGUID",
+        "ITEM_SOULBOUND", "ITEM_BIND_ON_EQUIP", "BreakUpLargeNumbers" }
+    local saved = {}
+    for _, name in ipairs(names) do
+        saved[name] = _G[name]
+    end
+
+    local ok, err = pcall(function()
+        -- A tooltip that records every line it is handed.
+        local calls = {}
+        local function note(kind, ...)
+            calls[#calls + 1] = { kind = kind, args = { ... } }
+        end
+        _G.GameTooltip = {
+            AddLine = function(_, ...) note("AddLine", ...) end,
+            AddDoubleLine = function(_, ...) note("AddDoubleLine", ...) end,
+            GetOwner = function() return nil end,
+        }
+        _G.C_Item = {
+            GetItemInfo = function()
+                return nil, nil, 2, 25, nil, nil, nil, nil,
+                    "INVTYPE_CHEST", nil, 50
+            end,
+        }
+        _G.time = function() return 100000 end
+        _G.UnitGUID = function() return "guid-me" end
+        _G.ITEM_SOULBOUND = "Soulbound"
+        _G.ITEM_BIND_ON_EQUIP = "Binds when equipped"
+        _G.BreakUpLargeNumbers = function(n) return "N" .. n end
+
+        local function texts()
+            local found = {}
+            for _, call in ipairs(calls) do
+                for _, arg in ipairs(call.args) do
+                    if type(arg) == "string" then
+                        found[#found + 1] = arg
+                    end
+                end
+            end
+            return found
+        end
+        local function has(list, needle)
+            for _, text in ipairs(list) do
+                if string.find(text, needle, 1, true) then return true end
+            end
+            return false
+        end
+
+        marketNs.db = pricedDB(100000)
+        marketNs.db.prices[2589].quantity = 1500
+
+        -- A soulbound chest: the market block shows with its coins on
+        -- the right, but the auction advice is closed off.
+        Tooltip.OnItemTooltip(_G.GameTooltip, { id = 2589,
+            lines = { { leftText = "Soulbound" } } })
+        local buyout
+        for _, call in ipairs(calls) do
+            if call.kind == "AddDoubleLine" and type(call.args[1]) == "string"
+                and string.find(call.args[1], "^Lowest buyout") then
+                buyout = call
+            end
+        end
+        assert_eq(buyout ~= nil, true, "a Lowest buyout double line was added")
+        assert_eq(type(buyout.args[2]) == "string" and buyout.args[2] ~= "", true,
+            "the buyout line carries non-empty coins on the right")
+        assert_eq(string.find(buyout.args[1], "N1500 listed", 1, true) ~= nil, true,
+            "the listed count is formatted through BreakUpLargeNumbers")
+        assert_eq(has(texts(), "auction it"), false,
+            "a soulbound item is never advised to auction")
+
+        -- The same chest before it is equipped: unbound, so the advice
+        -- comes back as an AddLine.
+        calls = {}
+        Tooltip.OnItemTooltip(_G.GameTooltip, { id = 2589,
+            lines = { { leftText = "Binds when equipped" } } })
+        local advised = false
+        for _, call in ipairs(calls) do
+            if call.kind == "AddLine" and type(call.args[1]) == "string"
+                and string.find(call.args[1], "Mehlo: auction it", 1, true) then
+                advised = true
+            end
+        end
+        assert_eq(advised, true, "an unbound item is advised to auction via AddLine")
+
+        -- No readable lines: the bind state is unknown, so nothing is
+        -- advised even with no owner on the tooltip.
+        calls = {}
+        Tooltip.OnItemTooltip(_G.GameTooltip, { id = 2589 })
+        assert_eq(has(texts(), "auction it"), false,
+            "no lines, no auction advice")
+    end)
+
+    for _, name in ipairs(names) do
+        _G[name] = saved[name]
+    end
+    marketNs.db = nil
+    assert(ok, err)
+end
+
+function tests.SettingsLabelsFitAndCarryTooltips(ns, assert_eq)
+    for _, box in ipairs(Settings.CHECKBOXES) do
+        assert_eq(#box.label <= 28, true, box.key .. " label fits one line")
+        assert_eq(type(box.tooltip), "string", box.key .. " tooltip is a string")
+        assert_eq(#box.tooltip > 0, true, box.key .. " tooltip is not empty")
+    end
+end
+
+function tests.SettingsPanelPassesTheCheckboxTooltip(ns, assert_eq)
+    local saved = _G.Settings
+    local savedDB = marketNs.db
+    local tooltips = {}
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function(name) return { name = name } end,
+        RegisterAddOnSetting = function() return {} end,
+        CreateCheckbox = function(_, _, tooltip)
+            tooltips[#tooltips + 1] = tooltip
+        end,
+        RegisterAddOnCategory = function() end,
+    }
+    marketNs.db = Market.EnsureDB(nil)
+    local ok, err = pcall(Settings.RegisterCategory)
+    _G.Settings = saved
+    marketNs.db = savedDB
+    assert(ok, err)
+    assert_eq(#tooltips, #Settings.CHECKBOXES, "one checkbox per box")
+    for i, box in ipairs(Settings.CHECKBOXES) do
+        assert_eq(tooltips[i] ~= nil, true, box.key .. " gets a tooltip")
+        assert_eq(tooltips[i], box.tooltip, box.key .. " tooltip is the third argument")
+    end
+end
+
+function tests.ItemTooltipHandlerAsksTheBagSlot(ns, assert_eq)
+    -- The handler reads the bag slot's own bind answer through
+    -- ItemLocation and C_Item: save the globals, stub them for one
+    -- tooltip build, and put everything back so the other tests see a
+    -- clean world.
+    local names = { "GameTooltip", "C_Item", "ItemLocation", "time",
+        "UnitGUID", "ITEM_SOULBOUND", "ITEM_BIND_ON_EQUIP",
+        "BreakUpLargeNumbers" }
+    local saved = {}
+    for _, name in ipairs(names) do
+        saved[name] = _G[name]
+    end
+
+    local ok, err = pcall(function()
+        -- What the stubbed IsBound answers; flipped per scenario below.
+        local boundAnswer
+
+        -- A tooltip whose owner is a bag slot button: bag 0, slot 1.
+        local calls = {}
+        local function note(kind, ...)
+            calls[#calls + 1] = { kind = kind, args = { ... } }
+        end
+        _G.GameTooltip = {
+            AddLine = function(_, ...) note("AddLine", ...) end,
+            AddDoubleLine = function(_, ...) note("AddDoubleLine", ...) end,
+            GetOwner = function()
+                return {
+                    GetBagID = function() return 0 end,
+                    GetID = function() return 1 end,
+                }
+            end,
+        }
+        _G.C_Item = {
+            GetItemInfo = function()
+                return nil, nil, 2, 25, nil, nil, nil, nil,
+                    "INVTYPE_CHEST", nil, 50
+            end,
+            IsBound = function(location) return boundAnswer end,
+        }
+        _G.ItemLocation = {
+            CreateFromBagAndSlot = function(_, bag, slot)
+                return { bag = bag, slot = slot }
+            end,
+        }
+        _G.time = function() return 100000 end
+        _G.UnitGUID = function() return "guid-me" end
+        _G.ITEM_SOULBOUND = "Soulbound"
+        _G.ITEM_BIND_ON_EQUIP = "Binds when equipped"
+        _G.BreakUpLargeNumbers = function(n) return "N" .. n end
+
+        local function texts()
+            local found = {}
+            for _, call in ipairs(calls) do
+                for _, arg in ipairs(call.args) do
+                    if type(arg) == "string" then
+                        found[#found + 1] = arg
+                    end
+                end
+            end
+            return found
+        end
+        local function has(list, needle)
+            for _, text in ipairs(list) do
+                if string.find(text, needle, 1, true) then return true end
+            end
+            return false
+        end
+
+        marketNs.db = pricedDB(100000)
+
+        -- A tooltip with no lines at all: the bind answer comes only
+        -- from the bag slot.
+        -- Bound in the bag: no auction advice.
+        boundAnswer = true
+        Tooltip.OnItemTooltip(_G.GameTooltip, { id = 2589 })
+        assert_eq(has(texts(), "auction it"), false,
+            "a bound bag slot is never advised to auction")
+
+        -- Unbound in the bag: the auction advice comes back as an
+        -- AddLine.
+        calls = {}
+        boundAnswer = false
+        Tooltip.OnItemTooltip(_G.GameTooltip, { id = 2589 })
+        local advised = false
+        for _, call in ipairs(calls) do
+            if call.kind == "AddLine" and type(call.args[1]) == "string"
+                and string.find(call.args[1], "Mehlo: auction it", 1, true) then
+                advised = true
+            end
+        end
+        assert_eq(advised, true, "an unbound bag slot is advised to auction via AddLine")
+
+        -- IsBound raising: the handler must swallow it and still add no
+        -- auction advice. A call that escaped would fail the test.
+        calls = {}
+        _G.C_Item.IsBound = function() error("x") end
+        Tooltip.OnItemTooltip(_G.GameTooltip, { id = 2589 })
+        assert_eq(has(texts(), "auction it"), false,
+            "a failed bind answer adds no auction advice")
+    end)
+
+    for _, name in ipairs(names) do
+        _G[name] = saved[name]
+    end
+    marketNs.db = nil
+    assert(ok, err)
+end
+
+function tests.ZeroDisenchantEstimateAddsNoLine(ns, assert_eq)
+    local now = 100000
+    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+
+    -- Every disenchant material priced at zero, so the estimate is 0.
+    local db = pricedDB(now)
+    db.prices[11083].unit = 0
+    db.prices[10998].unit = 0
+    db.prices[11084].unit = 0
+    local lines = Tooltip.MarketLines(db, 2589, info, now, "guid-enchanter")
+    for _, line in ipairs(lines) do
+        assert_eq(string.find(line.text, "Disenchant", 1, true), nil,
+            "a zero estimate adds no disenchant line")
+    end
+    assert_eq(lines[#lines].text == "Mehlo: disenchant it", false,
+        "a zero estimate earns no disenchant advice")
+
+    -- A zero vendor price is no price at all, so no vendor line either.
+    info.vendor = 0
+    lines = Tooltip.MarketLines(db, 2589, info, now, "guid-enchanter")
+    for _, line in ipairs(lines) do
+        assert_eq(string.find(line.text, "Vendor:", 1, true), nil,
+            "a zero vendor price adds no vendor line")
+    end
+end
+
 return tests
