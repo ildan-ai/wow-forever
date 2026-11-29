@@ -446,7 +446,7 @@ end
 local function overlayButton()
     local function region()
         local r = { shown = true, text = nil }
-        function r:SetPoint() end
+        function r:SetPoint(point, _, _, x, y) self.anchor = { point = point, x = x, y = y } end
         function r:SetSize() end
         function r:SetAllPoints() end
         function r:SetTexture() end
@@ -471,6 +471,16 @@ function tests.ApplyOverlaysDrawsAndClearsMarks(ns, assert_eq)
     assert_eq(button.mehloJunk.shown, true, "junk coin shown")
     assert_eq(button.mehloBoE.text, "BoE", "BoE shown")
     assert_eq(button.mehloNew.shown, true, "new glow shown")
+    local anchors = ns.UI.OverlayAnchors()
+    assert_eq(button.mehloLevel.anchor.point, "TOPLEFT", "level anchored top left")
+    assert_eq(button.mehloBoE.anchor.point, "BOTTOMLEFT", "BoE anchored bottom left")
+    assert_eq(button.mehloJunk.anchor.point, "TOPRIGHT", "junk anchored top right")
+    assert_eq(button.mehloLevel.anchor.x, anchors.level.x, "level anchor x matches OverlayAnchors")
+    assert_eq(button.mehloLevel.anchor.y, anchors.level.y, "level anchor y matches OverlayAnchors")
+    assert_eq(button.mehloBoE.anchor.x, anchors.boe.x, "BoE anchor x matches OverlayAnchors")
+    assert_eq(button.mehloBoE.anchor.y, anchors.boe.y, "BoE anchor y matches OverlayAnchors")
+    assert_eq(button.mehloJunk.anchor.x, anchors.junk.x, "junk anchor x matches OverlayAnchors")
+    assert_eq(button.mehloJunk.anchor.y, anchors.junk.y, "junk anchor y matches OverlayAnchors")
     -- The same pooled button drawn for an empty slot keeps no marks.
     ns.UI.ApplyOverlays(button, nil)
     assert_eq(button.mehloLevel.text, "", "item level cleared")
@@ -685,6 +695,122 @@ function tests.BagBarNoticeOnlyWhenNothingRecorded(ns, assert_eq)
         "Not recorded yet. Log in on Mehl Ox.", "empty bag containers")
     assert_eq(UI.BagBarNotice({ bagContainers = { [0] = { slots = 16 } } }, "Mehl Ox"),
         nil, "a recorded bag bar needs no notice")
+end
+
+function tests.OverlayAnchorsFollowTheFamilyCorners(ns, assert_eq)
+    local anchors = ns.UI.OverlayAnchors()
+    assert_eq(type(anchors), "table", "one anchor per overlay family")
+    assert_eq(anchors.level.point, "TOPLEFT", "item level at the top left")
+    assert_eq(anchors.boe.point, "BOTTOMLEFT", "BoE tag at the bottom left")
+    assert_eq(anchors.junk.point, "TOPRIGHT", "junk coin at the top right")
+    for _, key in ipairs({ "level", "boe", "junk" }) do
+        local anchor = anchors[key]
+        assert_eq(type(anchor.x), "number", key .. " anchor x is a number")
+        assert_eq(type(anchor.y), "number", key .. " anchor y is a number")
+    end
+end
+
+function tests.TabListHasFourViewsAndOneSelection(ns, assert_eq)
+    local UI = ns.UI
+    local views = { "all", "Bags", "Bank", "Mail" }
+    local expectedLabels = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
+    for _, selectedView in ipairs(views) do
+        local tabs = UI.TabList(selectedView)
+        assert_eq(#tabs, 4, selectedView .. ": four tabs")
+        local selectedCount = 0
+        for index, tab in ipairs(tabs) do
+            assert_eq(tab.view, views[index], selectedView .. ": view " .. index .. " in order")
+            assert_eq(tab.label, expectedLabels[views[index]],
+                selectedView .. ": label " .. index)
+            assert_eq(tab.selected, tab.view == selectedView,
+                selectedView .. ": only " .. tab.view .. " selected")
+            if tab.selected then selectedCount = selectedCount + 1 end
+        end
+        assert_eq(selectedCount, 1, selectedView .. ": exactly one selected")
+    end
+    local tabs = UI.TabList("Nope")
+    assert_eq(#tabs, 4, "an unknown view still lists four tabs")
+    local selectedCount = 0
+    for _, tab in ipairs(tabs) do
+        assert_eq(tab.selected, false, "no tab selected for an unknown view")
+        if tab.selected then selectedCount = selectedCount + 1 end
+    end
+    assert_eq(selectedCount, 0, "an unknown view selects none")
+end
+
+function tests.SidebarRowLineIsOneColoredLine(ns, assert_eq)
+    local UI = ns.UI
+    local function wrapClass(t) return "<C>" .. t .. "</C>" end
+    local function wrapGray(t) return "<G>" .. t .. "</G>" end
+    local line = UI.SidebarRowLine({ name = "Mehl", surname = "Ox" }, true, false,
+        wrapClass, wrapGray)
+    assert_eq(line, "<C>Mehl Ox</C><G> (you)</G>", "current character with a surname")
+    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
+    line = UI.SidebarRowLine({ name = "Mehlowyn" }, false, false, wrapClass, wrapGray)
+    assert_eq(line, "<C>Mehlowyn</C>", "recorded other character")
+    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
+    line = UI.SidebarRowLine({ name = "Zed", class = "MAGE" }, false, true,
+        wrapClass, wrapGray)
+    assert_eq(line, "<G>Zed</G>", "unrecorded sibling-only character")
+    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
+    line = UI.SidebarRowLine({ name = "" }, false, false, wrapClass, wrapGray)
+    assert_eq(line, "<C>Unknown</C>", "a record with no name reads Unknown")
+    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
+end
+
+function tests.UnrecordedTooltipSaysHowToRecord(ns, assert_eq)
+    local UI = ns.UI
+    local line1, line2 = UI.UnrecordedTooltip({ name = "Mehl", surname = "Ox" })
+    assert_eq(line1, "Not recorded yet", "first line")
+    assert_eq(line2, "Log in on Mehl Ox to record bags, bank and mail.",
+        "the surname joins the display name")
+    line1, line2 = UI.UnrecordedTooltip({ name = "Newbie" })
+    assert_eq(line1, "Not recorded yet", "first line without a surname")
+    assert_eq(line2, "Log in on Newbie to record bags, bank and mail.",
+        "the display name alone")
+end
+
+-- A smoke test: Refresh must not error when the sidebar holds a recorded
+-- current character, a sibling with no data at all, and gear/skills-only
+-- characters from the other addons' databases.
+function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor,
+        MehloGearDB = _G.MehloGearDB, MehloSkillsDB = _G.MehloSkillsDB }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function() end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    _G.MehloGearDB = { characters = { ["guid-gear"] = {
+        name = "Gearonly", class = "WARRIOR", level = 20, lastSeen = 5,
+    } } }
+    _G.MehloSkillsDB = nil
+    ns.db = { version = 1, settings = { showEmpty = true }, characters = {
+        ["guid-rogue"] = {
+            name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+            bags = { [2581] = 33 }, bank = { [2592] = 7 }, mail = {}, equipped = {},
+            bagItems = { { itemID = 2581, count = 33, link = "[Heavy Linen Bandage]" } },
+            bankItems = { { itemID = 2592, count = 7, link = "[Copper Ore]" } },
+            mailItems = {},
+            bankSeen = true, mailSeen = true,
+        },
+        ["guid-new"] = { name = "Newbie", class = "MAGE" },
+    } }
+    local ok, err
+    for _, view in ipairs({ "all", "Bags", "Bank", "Mail" }) do
+        ok, err = pcall(ns.UI.SelectView, view)
+        assert(ok, err)
+    end
+    ns.UI.SelectView("Bags")
+    for name, value in pairs(saved) do _G[name] = value end
 end
 
 return tests
