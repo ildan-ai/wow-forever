@@ -591,6 +591,9 @@ local accountMoneyFrame
 local lastSeenText
 local usageText
 local bagBarButtons = {}
+-- The notice line along the bottom when the scan never recorded the bag
+-- bar; it replaces the buttons instead of them.
+local bagBarNotice
 local tabButtons = {}
 local headerText
 local sidebarScroll
@@ -849,6 +852,21 @@ local function clearSections()
     end
 end
 
+-- Grey for a source never read, plain for everything else.
+local function stateColor(state)
+    local gray = _G.GRAY_FONT_COLOR
+    if state == "notrecorded" and gray and gray.GetRGB then
+        return gray:GetRGB()
+    end
+    return 1, 1, 1
+end
+
+-- Set a state line's text and color together.
+local function setStateText(fontString, text, state)
+    fontString:SetText(text)
+    fontString:SetTextColor(stateColor(state))
+end
+
 -- Draw entries into the shared pool starting at pool index startIndex; pool
 -- indexes keep growing across sections. offsetY shifts the whole grid
 -- downwards inside the scroll child and is negative, like GridPosition.
@@ -969,6 +987,7 @@ local function showBagsSections(record)
             line:SetText("")
             nextIndex = drawItemButtons(items[index], nextIndex, place.gridY, columns, stride)
         else
+            line:SetTextColor(1, 1, 1)
             line:SetText(EMPTY_FALLBACK)
         end
         -- Append empty slot buttons to this section, after the items.
@@ -1063,6 +1082,11 @@ local function showAllSections(record)
         end
     end
     for index = 1, #emptyCounts do
+        -- A section with no items draws no empty slots: its placeholder
+        -- line owns the section's single row.
+        if counts[index] == 0 then
+            emptyCounts[index] = 0
+        end
         -- Include empty buttons in the section's item count so the grid
         -- layout has room for them.
         counts[index] = counts[index] + emptyCounts[index]
@@ -1081,6 +1105,9 @@ local function showAllSections(record)
         line:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.gridY)
         if counts[index] > 0 then
             line:SetText("")
+            -- Back to plain: a line may have been grey while the section
+            -- was unrecorded on the previous draw.
+            line:SetTextColor(1, 1, 1)
             nextIndex = drawItemButtons(items[index], nextIndex, place.gridY, columns, stride)
             -- Append this section's empty slot buttons, after the items.
             if emptyCounts[index] > 0 then
@@ -1088,8 +1115,9 @@ local function showAllSections(record)
                     columns, stride, #items[index])
             end
         else
-            line:SetText(UI.EmptyMessage(view, record, counts[index],
-                Data.DisplayName(record)) or EMPTY_FALLBACK)
+            local state = UI.SectionState(view, record, counts[index])
+            setStateText(line, UI.EmptyMessage(view, record, counts[index],
+                Data.DisplayName(record)) or EMPTY_FALLBACK, state)
         end
     end
     hideItemButtonsFrom(nextIndex + 1)
@@ -1311,6 +1339,21 @@ end
 -- Each bag slot of the selected character: the bag's icon with its size
 -- in the corner, the backpack's icon, or the empty slot art.
 local function refreshBagBar(record)
+    local notice = UI.BagBarNotice(record, Data.DisplayName(record))
+    if notice then
+        -- An unrecorded bag bar is a notice: the buttons hide and the
+        -- line explains why, in grey.
+        for index = 1, #bagBarButtons do
+            bagBarButtons[index]:Hide()
+        end
+        setStateText(bagBarNotice, notice, "notrecorded")
+        return
+    end
+    -- Back to the drawn bar: buttons show and the notice clears.
+    for index = 1, #bagBarButtons do
+        bagBarButtons[index]:Show()
+    end
+    setStateText(bagBarNotice, "", "items")
     local entries = UI.BagBarEntries(record)
     for index = 1, #entries do
         local entry = entries[index]
@@ -1379,8 +1422,19 @@ local function refreshGrid()
     drawingCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
     local itemCountForView = (selectedView == "Bags" or selectedView == "Bank"
         or selectedView == "Mail") and #collectViewItems(record, selectedView) or nil
-    emptyText:SetText(UI.EmptyMessage(selectedView, record, itemCountForView,
-        Data.DisplayName(record)) or "")
+    local name = Data.DisplayName(record)
+    -- Single views carry their state on the centre line; the All view
+    -- draws its sections, so it never reads as a state here.
+    local state = (selectedView ~= "all")
+        and UI.SectionState(selectedView, record, itemCountForView) or "items"
+    setStateText(emptyText, UI.EmptyMessage(selectedView, record, itemCountForView,
+        name) or "", state)
+    -- A single view with nothing to draw clears the sections and hides
+    -- every button, so only the centre text shows.
+    if selectedView ~= "all" and state ~= "items" then
+        showItemButtons({})
+        return
+    end
     if selectedView == "all" then
         showAllSections(record)
     elseif selectedView == "Bags" then
@@ -1594,6 +1648,13 @@ local function buildFrame()
         button:SetScript("OnLeave", itemOnLeave)
         bagBarButtons[index] = button
     end
+
+    -- The bag bar's notice sits above the buttons' row, right-aligned, so
+    -- an unrecorded bar still explains itself in the bar's corner.
+    bagBarNotice = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bagBarNotice:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, BAG_BAR_BOTTOM + 8)
+    bagBarNotice:SetJustifyH("RIGHT")
+    bagBarNotice:SetText("")
 
     -- Slots used out of the total, between the money and the last seen line.
     usageText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
