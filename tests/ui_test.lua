@@ -847,6 +847,10 @@ end
 -- Nothing is recorded for either, so no item and no empty-slot button is
 -- drawn in any view.
 function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
+    -- Per-view needles that only the view's own centre/section line can
+    -- satisfy: the newline form never appears in the bag bar notice, which
+    -- uses a space after "Not recorded yet.".
+    local needles = { all = "Visit a banker on", Bags = "Not recorded yet.\nLog in on", Bank = "Not recorded yet.\nVisit a banker on", Mail = "Not recorded yet.\nOpen a mailbox on" }
     local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
         SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
         MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor,
@@ -881,7 +885,7 @@ function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
             assert(viewOk, viewErr)
             assert_eq(textureCalls, 0,
                 view .. ": nothing drawn for the own-but-empty character")
-            assert_eq(sawText(calls, "Not recorded yet."), true,
+            assert_eq(sawText(calls, needles[view]), true,
                 view .. ": the unrecorded sections say Not recorded yet. (own stub pass)")
             calls = nil
         end
@@ -896,7 +900,7 @@ function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
             assert(viewOk, viewErr)
             assert_eq(textureCalls, 0,
                 view .. ": nothing drawn for the sibling-only character")
-            assert_eq(sawText(calls, "Not recorded yet."), true,
+            assert_eq(sawText(calls, needles[view]), true,
                 view .. ": the unrecorded sections say Not recorded yet. (sibling pass)")
             calls = nil
         end
