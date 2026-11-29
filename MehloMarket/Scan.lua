@@ -58,8 +58,12 @@ end
 -- The second answer says whether the snapshot is complete: that is only
 -- true when numItems rows answered with an item id and all their info,
 -- because one row still loading means the market was not fully seen.
--- The generated API docs do not say whether the index starts at 0 or 1,
--- so both ends are read and only answering rows are counted.
+-- The third answer is how many rows carried an item id without an
+-- explicit hasAllInfo = false (the readable rows), and the fourth the
+-- total the client claimed, so a caller can tell a full snapshot from
+-- a thin first wave. The generated API docs do not say whether the
+-- index starts at 0 or 1, so both ends are read and only answering
+-- rows are counted.
 function Scan.ReadReplicateRows(api)
     local rows = {}
     if type(api.GetNumReplicateItems) ~= "function"
@@ -68,6 +72,7 @@ function Scan.ReadReplicateRows(api)
     end
     local numItems = api.GetNumReplicateItems() or 0
     local answered = 0
+    local readable = 0
     for index = 0, numItems do
         local _, _, count, _, _, _, _, _, _, buyoutPrice,
             _, _, _, _, _, _, itemID, hasAllInfo = api.GetReplicateItemInfo(index)
@@ -76,6 +81,12 @@ function Scan.ReadReplicateRows(api)
         if type(itemID) == "number" and itemID > 0 and hasAllInfo == true then
             answered = answered + 1
         end
+        -- The readable test mirrors the row-keeping branch below, minus
+        -- the count and buyout checks: a readable row may still carry
+        -- no price.
+        if type(itemID) == "number" and itemID > 0 and hasAllInfo ~= false then
+            readable = readable + 1
+        end
         if type(itemID) == "number" and itemID > 0
             and type(count) == "number" and count > 0
             and type(buyoutPrice) == "number" and buyoutPrice > 0
@@ -83,7 +94,7 @@ function Scan.ReadReplicateRows(api)
             rows[#rows + 1] = { itemID = itemID, count = count, buyoutPrice = buyoutPrice }
         end
     end
-    return rows, numItems > 0 and answered >= numItems
+    return rows, numItems > 0 and answered >= numItems, readable, numItems
 end
 
 -- Globals are read lazily so loading this file never calls the client
@@ -147,7 +158,7 @@ local function handleEvent(_, event, addonName)
     end
     if event == "REPLICATE_ITEM_LIST_UPDATE" then
         local api = buildApi()
-        local rows, complete = Scan.ReadReplicateRows(api)
+        local rows, complete, readable, numItems = Scan.ReadReplicateRows(api)
         if #rows > 0 or complete then
             -- Whatever priced rows came back always merge; only a scan
             -- where every row was readable speaks for the whole market
@@ -155,7 +166,14 @@ local function handleEvent(_, event, addonName)
             -- rows carried a buyout.
             local now = type(api.time) == "function" and api.time() or 0
             Market.MergePrices(currentDB(), Market.UnitPricesFromRows(rows), now, complete)
-            currentDB().replicateDelivered = now
+            -- A snapshot counts as delivered only when it is complete
+            -- or at least the delivered share of its rows were
+            -- readable: deliveries arrive in waves, and a thin first
+            -- wave must not start the wait.
+            if complete
+                or numItems > 0 and readable >= numItems * Market.DELIVERED_SHARE then
+                currentDB().replicateDelivered = now
+            end
         end
         return
     end

@@ -17,7 +17,7 @@ ns.Market = Market
 --                  each tooltip line shows },
 --     enchanters = { [characterKey] = enchanting skill, 0 without },
 --     replicateRequested = epoch seconds of the last ReplicateItems call,
---     replicateDelivered = epoch seconds of the last snapshot that merged rows }
+--     replicateDelivered = epoch seconds of the last snapshot that counted as delivered }
 -- Prices are read only: this addon never buys, bids, posts or cancels.
 
 -- A price older than this no longer advises anything; the market moves
@@ -37,6 +37,11 @@ Market.LINES = { "vendor", "buyout", "market", "disenchant", "advice" }
 -- Asking Blizzard for a full snapshot is only worth so often: a second
 -- auction house visit inside this window reuses the last request.
 Market.REPLICATE_COOLDOWN = 15 * 60
+
+-- A delivery only counts as arrived once at least this share of the
+-- snapshot's rows were readable: a thin first wave must not start the
+-- wait.
+Market.DELIVERED_SHARE = 0.5
 
 local function positive(value)
     return type(value) == "number" and value > 0 and value < math.huge

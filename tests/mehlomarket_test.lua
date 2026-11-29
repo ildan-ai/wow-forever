@@ -854,6 +854,127 @@ function tests.EmptyDeliveryIsNotADelivery(ns, assert_eq)
     end)
 end
 
+function tests.ThinFirstWaveDoesNotStartTheWait(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        local now = { 500 }
+        _G.time = function() return now[1] end
+        replicateCalls = 0
+
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "the visit asked for a snapshot")
+
+        -- Four rows claimed, only the first readable: the rest still
+        -- carry an item id without all their info. The readable row's
+        -- price still merges, but a wave this thin is no delivery.
+        _G.C_AuctionHouse.GetNumReplicateItems = function() return 4 end
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 0 then
+                return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, 500,
+                    nil, nil, nil, "owner", "owner", 0, 2589, true
+            end
+            return "Linen Cloth", "tex", 10, 1, false, 5, 0, 50, 5, nil,
+                nil, nil, nil, "owner", "owner", 0, 2320, false
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(_G.MehloMarketDB.prices[2589].unit, 100, "the readable row's price merged")
+        assert_eq(_G.MehloMarketDB.replicateDelivered, nil, "a thin first wave records no delivery")
+
+        now[1] = 600
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 2, "a thin first wave asks again on the next visit")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 600, "the new request time is remembered")
+
+        -- The rest of the snapshot lands with every row readable: now
+        -- it counts as a delivery.
+        now[1] = 610
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 0 then
+                return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, 500,
+                    nil, nil, nil, "owner", "owner", 0, 2589, true
+            end
+            if index >= 1 and index <= 3 then
+                return "Linen Cloth", "tex", 10, 1, false, 5, 0, 50, 5, nil,
+                    nil, nil, nil, "owner", "owner", 0, 2320, true
+            end
+            return nil
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(_G.MehloMarketDB.replicateDelivered, 610, "the full snapshot is remembered")
+
+        now[1] = 700
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 2, "a visit after the delivery asks for nothing")
+    end)
+end
+
+function tests.HalfReadableCountsAsDelivered(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        local now = { 500 }
+        _G.time = function() return now[1] end
+        replicateCalls = 0
+
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "the visit asked for a snapshot")
+
+        -- Four rows claimed, exactly half of them readable: that share
+        -- counts as a delivery.
+        _G.C_AuctionHouse.GetNumReplicateItems = function() return 4 end
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 0 or index == 1 then
+                return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, 500,
+                    nil, nil, nil, "owner", "owner", 0, 2589, true
+            end
+            if index == 2 or index == 3 then
+                return "Linen Cloth", "tex", 10, 1, false, 5, 0, 50, 5, nil,
+                    nil, nil, nil, "owner", "owner", 0, 2320, false
+            end
+            return nil
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(_G.MehloMarketDB.replicateDelivered, 500,
+            "half of the rows readable counts as delivered")
+    end)
+end
+
+function tests.ReadReplicateRowsReportsReadableAndTotal(ns, assert_eq)
+    -- A direct call on a fake api: the third answer counts the readable
+    -- rows, the fourth is the total the client claimed.
+    local function row(itemID, hasAllInfo)
+        return nil, nil, 1, nil, nil, nil, nil, nil, nil, nil,
+            nil, nil, nil, nil, nil, nil, itemID, hasAllInfo
+    end
+    local api = {
+        GetNumReplicateItems = function() return 3 end,
+        GetReplicateItemInfo = function(index)
+            if index == 0 then return row(2589, nil) end
+            if index == 1 then return row(2320, false) end
+            if index == 2 then return row(6265, true) end
+            return nil
+        end,
+    }
+    local rows, complete, readable, numItems = Scan.ReadReplicateRows(api)
+    assert_eq(next(rows), nil, "no row carries a buyout here, so none is kept")
+    assert_eq(complete, false, "one row still loading means the market was not fully seen")
+    assert_eq(readable, 2, "a row with hasAllInfo nil reads, an explicit false does not")
+    assert_eq(numItems, 3, "the total the client claimed")
+end
+
+function tests.OldSaveWithoutDeliveryAsksOnFirstVisit(ns, assert_eq)
+    withClient(function()
+        -- A save from before deliveries were counted keeps a request
+        -- time but no delivery time: the first visit must ask again.
+        _G.MehloMarketDB = { version = 1, replicateRequested = 450 }
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        replicateCalls = 0
+
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "a request without a delivery does not block the visit")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 500, "the visit stores the current time")
+    end)
+end
+
 function tests.FutureRequestTimeDoesNotBlock(ns, assert_eq)
     withClient(function()
         -- A clock that moved back (or a bad save) can leave a request
@@ -879,13 +1000,17 @@ function tests.ReplicateTimesSurviveTwoLoadsAndRepairJunk(ns, assert_eq)
         assert_eq(db.replicateRequested, 500, "the request time survives two loads")
         assert_eq(db.replicateDelivered, 500, "the delivery time survives two loads")
 
-        -- A string and a nan are junk: both repaired to nil.
-        db = Market.EnsureDB({ replicateRequested = "x", replicateDelivered = 0 / 0 })
+        -- A string and a nan are junk: both repaired to nil, across two
+        -- loads.
+        db = Market.EnsureDB(Market.EnsureDB(
+            { replicateRequested = "x", replicateDelivered = 0 / 0 }))
         assert_eq(db.replicateRequested, nil, "a string request time is dropped")
         assert_eq(db.replicateDelivered, nil, "a nan delivery time is dropped")
 
-        -- Infinities are not finite numbers: repaired to nil too.
-        db = Market.EnsureDB({ replicateRequested = math.huge, replicateDelivered = -math.huge })
+        -- Infinities are not finite numbers: repaired to nil too,
+        -- across two loads.
+        db = Market.EnsureDB(Market.EnsureDB(
+            { replicateRequested = math.huge, replicateDelivered = -math.huge }))
         assert_eq(db.replicateRequested, nil, "an infinite request time is dropped")
         assert_eq(db.replicateDelivered, nil, "a negative infinite delivery time is dropped")
     end)
