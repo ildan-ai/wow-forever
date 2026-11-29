@@ -162,7 +162,11 @@ local function stackCount(tooltip)
         or type(container.GetContainerItemInfo) ~= "function" then
         return 1
     end
-    local ok, info = pcall(container.GetContainerItemInfo, owner:GetBagID(), owner:GetID())
+    -- The owner's own methods run inside the pcall too: an owner that has
+    -- them without being a bag slot must not break the tooltip.
+    local ok, info = pcall(function()
+        return container.GetContainerItemInfo(owner:GetBagID(), owner:GetID())
+    end)
     if ok and type(info) == "table" and type(info.stackCount) == "number" and info.stackCount > 0 then
         return info.stackCount
     end

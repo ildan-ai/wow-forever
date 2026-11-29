@@ -181,6 +181,16 @@ function tests.MergeRecordsADailyLowAndListing(ns, assert_eq)
     assert_eq(#entry.history, Market.HISTORY_DAYS, "only the newest days stay")
     assert_eq(entry.history[1].day, 17, "the oldest kept day")
     assert_eq(entry.history[#entry.history].day, 30, "the newest day last")
+    -- A late delivery for an earlier day lands on that day, not as a new one.
+    Market.MergePrices(db, { [2589] = { unit = 5, auctions = 1, quantity = 1 } }, 20 * DAY)
+    assert_eq(#entry.history, Market.HISTORY_DAYS, "no duplicate day added")
+    assert_eq(entry.history[4].day, 20, "day 20 in its place")
+    assert_eq(entry.history[4].unit, 5, "with the lower price")
+    -- A late delivery for a day not yet kept goes in by date, and the
+    -- trim drops the oldest day.
+    entry.history = { { day = 10, unit = 1 }, { day = 12, unit = 1 } }
+    Market.MergePrices(db, { [2589] = { unit = 3, auctions = 1, quantity = 1 } }, 11 * DAY)
+    assert_eq(entry.history[2].day, 11, "inserted by date")
 end
 
 function tests.CompleteScanKeepsHistoryAndClearsTheListing(ns, assert_eq)
@@ -204,10 +214,15 @@ function tests.MarketValueIsTheMedianDailyLow(ns, assert_eq)
     local value, days = Market.MarketValue(db, 1, now)
     assert_eq(value, 20, "median of 10, 20, 30; day 80 is out of range")
     assert_eq(days, 3, "three days count")
-    db.prices[1].history[#db.prices[1].history + 1] = { day = 100, unit = 40 }
+    db.prices[1].history[#db.prices[1].history + 1] = { day = 99, unit = 40 }
     value, days = Market.MarketValue(db, 1, now)
     assert_eq(value, 25, "an even count averages the middle two")
-    assert_eq(days, 4, "four entries")
+    assert_eq(days, 4, "four days")
+    db.prices[1].history[#db.prices[1].history + 1] = { day = 99, unit = 50 }
+    db.prices[1].history[#db.prices[1].history + 1] = { day = 105, unit = 1 }
+    value, days = Market.MarketValue(db, 1, now)
+    assert_eq(days, 4, "a repeated day counts once and a future day not at all")
+    assert_eq(value, 25, "the median is unchanged")
     assert_eq(Market.MarketValue(db, 2, now), nil, "no entry, no value")
 end
 
@@ -224,6 +239,9 @@ function tests.LoadRepairsPricesHistoryAndSettings(ns, assert_eq)
             [3] = { unit = -1, seen = 5, auctions = 1, history = { { day = 1, unit = 9 } } },
             -- Nothing usable at all.
             [4] = { unit = math.huge, seen = 5, auctions = 1 },
+            -- Fractional or infinite counts are not a sound listing.
+            [6] = { unit = 50, seen = 5, auctions = 1.5, history = { { day = 1, unit = 9 } } },
+            [7] = { unit = 50, seen = 5, auctions = math.huge, history = { { day = 1, unit = 9 } } },
             [5] = { unit = 50, seen = 5, auctions = 1, history = {} },
         },
     })
@@ -237,6 +255,8 @@ function tests.LoadRepairsPricesHistoryAndSettings(ns, assert_eq)
     assert_eq(db.prices[3].history[1].unit, 9, "its history stays")
     assert_eq(db.prices[4], nil, "nothing usable, entry dropped")
     assert_eq(#db.prices[5].history, 0, "an empty history is not reseeded")
+    assert_eq(db.prices[6].unit, nil, "a fractional auction count is no listing")
+    assert_eq(db.prices[7].unit, nil, "an infinite auction count is no listing")
     assert_eq(db.settings.buyout, false, "a switched off line stays off")
     assert_eq(db.settings.market, true, "a junk value falls back to on")
     assert_eq(db.settings.vendor, true, "lines default to on")

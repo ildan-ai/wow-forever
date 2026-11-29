@@ -80,8 +80,8 @@ local function sanitizePrice(entry)
     if type(entry) ~= "table" or not positive(entry.seen) then
         return nil
     end
-    local listed = positive(entry.unit) and type(entry.auctions) == "number"
-        and entry.auctions >= 1
+    local listed = positive(entry.unit) and positive(entry.auctions)
+        and entry.auctions == math.floor(entry.auctions)
     local history = sanitizeHistory(entry.history)
     if listed and #history == 0 and entry.history == nil then
         history = { { day = Market.Day(entry.seen), unit = entry.unit } }
@@ -92,8 +92,9 @@ local function sanitizePrice(entry)
     local price = { seen = entry.seen, history = history }
     if listed then
         price.unit = entry.unit
-        price.auctions = math.floor(entry.auctions)
-        price.quantity = positive(entry.quantity) and math.floor(entry.quantity) or nil
+        price.auctions = entry.auctions
+        price.quantity = positive(entry.quantity) and entry.quantity == math.floor(entry.quantity)
+            and entry.quantity or nil
     end
     return price
 end
@@ -180,17 +181,20 @@ function Market.UnitPricesFromRows(rows)
     return prices
 end
 
--- Record a day's low in a history, oldest first: a second scan the same
--- day keeps the lower price, and only the newest HISTORY_DAYS stay.
+-- Record a day's low in a history kept oldest first: a second scan of
+-- the same day keeps the lower price wherever that day sits, a new day
+-- goes in its place by date, and only the newest HISTORY_DAYS stay.
 local function recordDay(history, day, unit)
-    local last = history[#history]
-    if last and last.day == day then
-        if unit < last.unit then
-            last.unit = unit
+    for index = 1, #history do
+        if history[index].day == day then
+            if unit < history[index].unit then
+                history[index].unit = unit
+            end
+            return
         end
-    else
-        history[#history + 1] = { day = day, unit = unit }
     end
+    history[#history + 1] = { day = day, unit = unit }
+    table.sort(history, function(a, b) return a.day < b.day end)
     while #history > Market.HISTORY_DAYS do
         table.remove(history, 1)
     end
@@ -253,13 +257,21 @@ function Market.MarketValue(db, itemID, now)
     if type(entry) ~= "table" or type(entry.history) ~= "table" then
         return nil, 0
     end
+    -- One price per day, the lower if a day repeats, from today back
+    -- through the window; a day after today is not counted.
     local today = Market.Day(now)
-    local units = {}
+    local byDay = {}
     for index = 1, #entry.history do
         local day = entry.history[index]
-        if type(day) == "table" and positive(day.unit) and today - day.day < Market.HISTORY_DAYS then
-            units[#units + 1] = day.unit
+        if type(day) == "table" and type(day.day) == "number" and positive(day.unit)
+            and day.day <= today and today - day.day < Market.HISTORY_DAYS
+            and (byDay[day.day] == nil or day.unit < byDay[day.day]) then
+            byDay[day.day] = day.unit
         end
+    end
+    local units = {}
+    for _, unit in pairs(byDay) do
+        units[#units + 1] = unit
     end
     if #units == 0 then
         return nil, 0
