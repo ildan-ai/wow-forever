@@ -56,12 +56,22 @@ local BAG_SLOT_KEYS = { [1] = "Bag0Slot", [2] = "Bag1Slot", [3] = "Bag2Slot",
 local TITLE_HEIGHT = 18
 local SECTION_GAP = 8
 -- Item overlays, the way the default bags and the leading bag addons mark
--- an icon: item level bottom left (the count keeps bottom right), the junk
--- coin top left, "BoE" top right, and a glow on new items.
+-- an icon: item level top left in its quality color, "BoE" bottom left, the
+-- junk coin top right, the stack count bottom right (the item button's
+-- own), and a glow on new items.
 local JUNK_ICON = "Interface\\Buttons\\UI-GroupLoot-Coin-Up"
 local JUNK_ICON_SIZE = 14
 local NEW_ITEM_ATLAS = "bags-glow-white"
 local BOE_COLOR = { 0.1, 1.0, 0.1 }
+-- Where each overlay family sits on the icon: the item level at the top
+-- left, the BoE tag at the bottom left, and the junk coin at the top
+-- right; the stack count keeps its spot at the bottom right on the item
+-- button itself.
+local OVERLAY_ANCHORS = {
+    level = { point = "TOPLEFT", x = 2, y = -2 },
+    boe = { point = "BOTTOMLEFT", x = 2, y = 2 },
+    junk = { point = "TOPRIGHT", x = -1, y = -1 },
+}
 local ITEM_CLASS_WEAPON = 2
 local ITEM_CLASS_ARMOR = 4
 -- Armor and weapon equip locations that are not gear worth a level.
@@ -79,7 +89,9 @@ local TOOL_WEAPON_SUBCLASSES = { [14] = true, [20] = true }
 -- parts with spaces and the zone follows this separator.
 local HEADER_SEPARATOR = "  ·  "
 
-local VIEWS = { "Bags", "Bank", "Mail", "all" }
+-- View tabs left to right: the combined All view first, then one tab per
+-- source.
+local VIEWS = { "all", "Bags", "Bank", "Mail" }
 local VIEW_LABELS = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
 local VIEW_LISTS = { Bags = "bagItems", Bank = "bankItems", Mail = "mailItems" }
 -- Bag sub-group display labels.
@@ -92,8 +104,6 @@ local BAGS_GROUPS = { "bags", "reagent", "keyring" }
 local KEYRING_GROUP = "keyring"
 local EMPTY_FALLBACK = "Empty"
 
-local BANK_MESSAGE = "Visit the bank on this character to record it."
-local MAIL_MESSAGE = "Open the mailbox on this character to record it."
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
 local REFRESH_THROTTLE = 0.2
 
@@ -141,20 +151,31 @@ function UI.GridPosition(index, perRow, size, stride, rowHeight)
     return column * stride + (stride - size) / 2, -row * rowHeight
 end
 
--- Message for the view's centre line: how to record a source never read,
--- or "Empty" for a recorded bank with nothing in it and no empty slots
--- drawn, so an empty bank never shows a blank window. nil when items show.
-function UI.EmptyMessage(view, record, itemCount, showEmpty)
-    if view == "Bank" and not (record and record.bankSeen) then
-        return BANK_MESSAGE
+-- Message for the view's centre line, chosen by SectionState: how to
+-- record a source never read, or "No mail"/"Empty" for a recorded source
+-- with nothing in it. nil when items show or the view is not a single
+-- source (the All view draws its sections instead).
+local HOW_TO_RECORD = {
+    Bags = "Log in on %s.",
+    Bank = "Visit a banker on %s.",
+    Mail = "Open a mailbox on %s.",
+}
+
+function UI.EmptyMessage(view, record, itemCount, name)
+    if view ~= "Bags" and view ~= "Bank" and view ~= "Mail" then
+        return nil
     end
-    if view == "Mail" and not (record and record.mailSeen) then
-        return MAIL_MESSAGE
+    local state = UI.SectionState(view, record, itemCount)
+    if state == "items" then
+        return nil
     end
-    if view == "Bank" and itemCount == 0 and not showEmpty then
-        return EMPTY_FALLBACK
+    if state == "empty" then
+        return view == "Mail" and "No mail" or "Empty"
     end
-    return nil
+    if type(name) ~= "string" then
+        name = "this character"
+    end
+    return "Not recorded yet.\n" .. string.format(HOW_TO_RECORD[view], name)
 end
 
 -- Item level on the icon: armor and weapons only, minus the slots that
@@ -417,6 +438,135 @@ function UI.HeaderText(record)
     return text
 end
 
+-- How long ago a character was last seen, in words a list of characters
+-- reads at a glance; the current character needs no stamp, and a missing
+-- or zero stamp was never seen.
+function UI.AgeText(lastSeen, isCurrent, now)
+    if isCurrent then
+        return "this character"
+    end
+    if type(lastSeen) ~= "number" or lastSeen <= 0 then
+        return "not recorded yet"
+    end
+    local d = math.max(now - lastSeen, 0)
+    if d < 60 then
+        return "recorded just now"
+    end
+    if d < 3600 then
+        return "recorded " .. math.floor(d / 60) .. " min ago"
+    end
+    if d < 86400 then
+        return "recorded " .. math.floor(d / 3600) .. " h ago"
+    end
+    local days = math.floor(d / 86400)
+    if days == 1 then
+        return "recorded 1 day ago"
+    end
+    return "recorded " .. days .. " days ago"
+end
+
+-- One line for the window title area: the display name in its class
+-- color, then the level and age in grey after a space-dot-space
+-- separator, so a stale character still reads as one line. Empty with no
+-- record.
+function UI.HeaderLine(record, isCurrent, now, wrapClass, wrapGray)
+    if type(record) ~= "table" then
+        return ""
+    end
+    local rest = " · " .. UI.AgeText(record.lastSeen, isCurrent, now)
+    if type(record.level) == "number" then
+        rest = " · Level " .. record.level .. rest
+    end
+    return wrapClass(Data.DisplayName(record)) .. wrapGray(rest)
+end
+
+-- Whether a view's source was ever read on a character: the bags when the
+-- save holds any bag slot or bag item, bank and mail by their seen flags.
+-- Unknown views were never recorded.
+function UI.IsRecorded(view, record)
+    if type(record) ~= "table" then
+        return false
+    end
+    if view == "Bags" then
+        local bagSlots = type(record.bagSlots) == "table" and record.bagSlots or nil
+        if bagSlots and next(bagSlots) ~= nil then
+            return true
+        end
+        local bagItems = type(record.bagItems) == "table" and record.bagItems or nil
+        return bagItems ~= nil and next(bagItems) ~= nil
+    end
+    if view == "Bank" then
+        return record.bankSeen == true
+    end
+    if view == "Mail" then
+        return record.mailSeen == true
+    end
+    return false
+end
+
+-- A view's state for its centre line: a source never read needs its how
+-- line, a read-but-empty source its empty line, and items draw themselves.
+function UI.SectionState(view, record, itemCount)
+    if not UI.IsRecorded(view, record) then
+        return "notrecorded"
+    end
+    if itemCount == nil or itemCount == 0 then
+        return "empty"
+    end
+    return "items"
+end
+
+-- Where each overlay family anchors, for code that places overlays
+-- without drawing them.
+function UI.OverlayAnchors()
+    return OVERLAY_ANCHORS
+end
+
+-- The view tabs in display order, each marked with whether it is the one
+-- selected view.
+function UI.TabList(selectedView)
+    local tabs = {}
+    for index, view in ipairs(VIEWS) do
+        tabs[index] = {
+            view = view, label = VIEW_LABELS[view], selected = view == selectedView,
+        }
+    end
+    return tabs
+end
+
+-- The bag bar's notice when the scan never recorded the character's bags;
+-- nil once bag containers exist.
+function UI.BagBarNotice(record, name)
+    local containers = type(record) == "table" and record.bagContainers or nil
+    if type(containers) == "table" and next(containers) ~= nil then
+        return nil
+    end
+    if type(name) ~= "string" then
+        name = "this character"
+    end
+    return "Not recorded yet. Log in on " .. name .. "."
+end
+
+-- A sidebar row as one line: the display name in its class color, or grey
+-- when the character has no data, with a "(you)" marker on the current
+-- character.
+function UI.SidebarRowLine(record, isCurrent, unrecorded, wrapClass, wrapGray)
+    local name, surname = UI.SidebarRowText(record)
+    local text = surname and name .. " " .. surname or name
+    text = unrecorded and wrapGray(text) or wrapClass(text)
+    if isCurrent then
+        text = text .. wrapGray(" (you)")
+    end
+    return text
+end
+
+-- A tooltip for a character with no data: what is missing and how to fix
+-- it, in two lines.
+function UI.UnrecordedTooltip(record)
+    return "Not recorded yet",
+        "Log in on " .. Data.DisplayName(record) .. " to record bags, bank and mail."
+end
+
 -- Item name for Data.Search: prefer the client's cached name, fall back to
 -- the bracketed text in the link so search works before an item is cached.
 local function nameOf(itemID, link)
@@ -570,7 +720,8 @@ function UI.ApplyOverlays(button, info)
     info = info or {}
     if info.level and not button.mehloLevel then
         button.mehloLevel = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-        button.mehloLevel:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 2, 2)
+        local anchor = OVERLAY_ANCHORS.level
+        button.mehloLevel:SetPoint(anchor.point, button, anchor.point, anchor.x, anchor.y)
     end
     if button.mehloLevel then
         local color = info.color or { 1, 1, 1 }
@@ -581,14 +732,16 @@ function UI.ApplyOverlays(button, info)
         button.mehloJunk = button:CreateTexture(nil, "OVERLAY")
         button.mehloJunk:SetTexture(JUNK_ICON)
         button.mehloJunk:SetSize(JUNK_ICON_SIZE, JUNK_ICON_SIZE)
-        button.mehloJunk:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+        local anchor = OVERLAY_ANCHORS.junk
+        button.mehloJunk:SetPoint(anchor.point, button, anchor.point, anchor.x, anchor.y)
     end
     if button.mehloJunk then
         button.mehloJunk:SetShown(info.junk == true)
     end
     if info.boe and not button.mehloBoE then
         button.mehloBoE = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-        button.mehloBoE:SetPoint("TOPRIGHT", button, "TOPRIGHT", -1, -2)
+        local anchor = OVERLAY_ANCHORS.boe
+        button.mehloBoE:SetPoint(anchor.point, button, anchor.point, anchor.x, anchor.y)
         button.mehloBoE:SetTextColor(BOE_COLOR[1], BOE_COLOR[2], BOE_COLOR[3])
     end
     if button.mehloBoE then
@@ -886,7 +1039,8 @@ local function showAllSections(record)
                     columns, stride, #items[index])
             end
         else
-            line:SetText(UI.EmptyMessage(view, record) or EMPTY_FALLBACK)
+            line:SetText(UI.EmptyMessage(view, record, counts[index],
+                Data.DisplayName(record)) or EMPTY_FALLBACK)
         end
     end
     hideItemButtonsFrom(nextIndex + 1)
@@ -1183,9 +1337,10 @@ local function refreshGrid()
 
     local record = selectedEntry and selectedEntry.record or nil
     drawingCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
-    local showEmpty = type(ns.db.settings) == "table" and ns.db.settings.showEmpty
-    local bankCount = selectedView == "Bank" and #collectViewItems(record, "Bank") or nil
-    emptyText:SetText(UI.EmptyMessage(selectedView, record, bankCount, showEmpty) or "")
+    local itemCountForView = (selectedView == "Bags" or selectedView == "Bank"
+        or selectedView == "Mail") and #collectViewItems(record, selectedView) or nil
+    emptyText:SetText(UI.EmptyMessage(selectedView, record, itemCountForView,
+        Data.DisplayName(record)) or "")
     if selectedView == "all" then
         showAllSections(record)
     elseif selectedView == "Bags" then
