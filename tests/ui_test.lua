@@ -7,11 +7,28 @@ local tests = {}
 -- Permissive fake frame: every field (a child like .Inset or a method) is the
 -- fake itself, and calling it returns the fake, so frame:Method() and
 -- frame.Child:Method() both work.
+-- Set to a table by tests that want to record calls made on the fake frame
+-- (the varargs hold the receiver and the call's arguments); nil otherwise.
+local calls = nil
 local fakeFrame
 fakeFrame = setmetatable({}, {
     __index = function() return fakeFrame end,
-    __call = function() return fakeFrame end,
+    __call = function(_, ...)
+        if calls then calls[#calls + 1] = { ... } end
+        return fakeFrame end,
 })
+
+-- True when any recorded call passed a string argument containing needle.
+local function sawText(recorded, needle)
+    for _, call in ipairs(recorded or {}) do
+        for _, arg in ipairs(call) do
+            if type(arg) == "string" and string.find(arg, needle, 1, true) then
+                return true
+            end
+        end
+    end
+    return false
+end
 
 -- Load UI.lua once, only if the runner has not loaded it yet, and only after
 -- stubbing every global the file touches at load time.
@@ -328,19 +345,26 @@ function tests.UIAllViewShowsEmptyNotSlotsForRecordedEmptySources(ns, assert_eq)
     } } }
     local ok, err = pcall(function()
         textureCalls = 0
+        calls = {}
         local allOk, allErr = pcall(ns.UI.SelectView, "all")
         assert(allOk, allErr)
         assert_eq(textureCalls, 0,
             "all view: a recorded empty source draws no items and no empty slots")
+        assert_eq(sawText(calls, "Empty"), true,
+            "the empty bags and bank sections say Empty")
+        assert_eq(sawText(calls, "No mail"), true,
+            "the empty mail section says No mail")
+        calls = nil
         textureCalls = 0
         ns.db.settings.showEmpty = false
         local offOk, offErr = pcall(ns.UI.Refresh)
         assert(offOk, offErr)
         assert_eq(textureCalls, 0, "no empty-slot grid with showEmpty off either")
     end)
-    ns.UI.SelectView("Bags")
+    pcall(ns.UI.SelectView, "Bags")
     for name, value in pairs(saved) do _G[name] = value end
     ns.db = savedDb
+    calls = nil
     assert(ok, err)
 end
 
@@ -852,10 +876,14 @@ function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
         } }
         for _, view in ipairs({ "all", "Bags", "Bank", "Mail" }) do
             textureCalls = 0
+            calls = {}
             local viewOk, viewErr = pcall(ns.UI.SelectView, view)
             assert(viewOk, viewErr)
             assert_eq(textureCalls, 0,
                 view .. ": nothing drawn for the own-but-empty character")
+            assert_eq(sawText(calls, "Not recorded yet."), true,
+                view .. ": the unrecorded sections say Not recorded yet. (own stub pass)")
+            calls = nil
         end
         -- Pass 2: the current GUID has no MehloBags record at all; it is
         -- known only as a sibling in the gear addon's database.
@@ -863,15 +891,20 @@ function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
         ns.db = { version = 1, settings = { showEmpty = true }, characters = {} }
         for _, view in ipairs({ "all", "Bags", "Bank", "Mail" }) do
             textureCalls = 0
+            calls = {}
             local viewOk, viewErr = pcall(ns.UI.SelectView, view)
             assert(viewOk, viewErr)
             assert_eq(textureCalls, 0,
                 view .. ": nothing drawn for the sibling-only character")
+            assert_eq(sawText(calls, "Not recorded yet."), true,
+                view .. ": the unrecorded sections say Not recorded yet. (sibling pass)")
+            calls = nil
         end
     end)
-    ns.UI.SelectView("Bags")
+    pcall(ns.UI.SelectView, "Bags")
     for name, value in pairs(saved) do _G[name] = value end
     ns.db = savedDb
+    calls = nil
     assert(ok, err)
 end
 
