@@ -591,6 +591,7 @@ local accountMoneyFrame
 local lastSeenText
 local usageText
 local bagBarButtons = {}
+local tabButtons = {}
 local headerText
 local sidebarScroll
 local sidebarChild
@@ -676,7 +677,7 @@ local function siblingDBs()
     return list
 end
 
--- The client's monotonic clock, or 0 where it is absent, so age math in
+-- The client's wall clock, or 0 where it is absent, so age math in
 -- the header line degrades to "not recorded yet" instead of erroring.
 local function nowSeconds()
     if type(_G.time) == "function" then
@@ -1259,7 +1260,6 @@ end
 -- lookup and the template's portrait texture can be missing.
 local function refreshHeader()
     local record = selectedEntry and selectedEntry.record or nil
-    local unrecorded = selectedEntry ~= nil and selectedEntry.unrecorded == true
     local isCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
     -- A sibling-only record carries no lastSeen stamp, so its age reads
     -- "not recorded yet" on its own.
@@ -1392,12 +1392,25 @@ local function refreshGrid()
     end
 end
 
+-- Show which view tab is selected: the template's own selection look,
+-- driven from the shared tab list so the marks always match the view.
+-- Searching never changes selectedView, so the selected tab stays.
+local function refreshTabs()
+    for _, entry in ipairs(UI.TabList(selectedView)) do
+        local tab = tabButtons[entry.view]
+        if tab then
+            tab:SetSelected(entry.selected)
+        end
+    end
+end
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
     end
     refreshCharacters()
     refreshHeader()
+    refreshTabs()
     refreshFooter()
     refreshGrid()
 end
@@ -1488,26 +1501,32 @@ local function buildFrame()
     headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     headerText:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -8)
 
-    local previousViewButton
-    for index, view in ipairs(VIEWS) do
+    -- View tabs, the same template the Options window uses for Game and
+    -- AddOns. Commands would stay on UIPanelButtonTemplate, apart from these.
+    tabButtons = {}
+    local previousTab
+    for _, view in ipairs(VIEWS) do
         local label = VIEW_LABELS[view]
-        local button = CreateFrame("Button", FRAME_NAME .. label, frame, "UIPanelButtonTemplate")
-        button:SetSize(70, 22)
-        button:SetText(label)
-        if index == 1 then
-            button:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -28)
-        else
-            button:SetPoint("TOPLEFT", previousViewButton, "TOPRIGHT", 8, 0)
+        local tab = CreateFrame("Button", FRAME_NAME .. label .. "Tab", frame, "MinimalTabTemplate")
+        tab.tabText = label
+        if tab.OnLoad then
+            tab:OnLoad()
         end
-        button:SetScript("OnClick", function()
+        if previousTab then
+            tab:SetPoint("TOPLEFT", previousTab, "TOPRIGHT", 5, 0)
+        else
+            tab:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -20)
+        end
+        tab:SetScript("OnClick", function()
             UI.SelectView(view)
         end)
-        previousViewButton = button
+        tabButtons[view] = tab
+        previousTab = tab
     end
 
     searchBox = CreateFrame("EditBox", FRAME_NAME .. "Search", frame, "SearchBoxTemplate")
     searchBox:SetSize(160, 22)
-    searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -28)
+    searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -30)
     searchBox:SetAutoFocus(false)
     searchBox:SetScript("OnTextChanged", function(self)
         if SearchBoxTemplate_OnTextChanged then
@@ -1518,7 +1537,7 @@ local function buildFrame()
     end)
 
     scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -56)
+    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -60)
     -- The template hangs its scrollbar off the frame's right edge; 30px
     -- keeps it inside the Inset now that the grid runs the full width.
     -- The grid ends above the bag bar; the scrollbar's down-arrow hangs below
