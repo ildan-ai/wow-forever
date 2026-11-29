@@ -159,21 +159,21 @@ local function handleEvent(_, event, addonName)
     if event == "REPLICATE_ITEM_LIST_UPDATE" then
         local api = buildApi()
         local rows, complete, readable, numItems = Scan.ReadReplicateRows(api)
+        local now = type(api.time) == "function" and api.time() or 0
         if #rows > 0 or complete then
             -- Whatever priced rows came back always merge; only a scan
             -- where every row was readable speaks for the whole market
             -- and may prune what it did not see, even when none of its
             -- rows carried a buyout.
-            local now = type(api.time) == "function" and api.time() or 0
             Market.MergePrices(currentDB(), Market.UnitPricesFromRows(rows), now, complete)
-            -- A snapshot counts as delivered only when it is complete
-            -- or at least the delivered share of its rows were
-            -- readable: deliveries arrive in waves, and a thin first
-            -- wave must not start the wait.
-            if complete
-                or numItems > 0 and readable >= numItems * Market.DELIVERED_SHARE then
-                currentDB().replicateDelivered = now
-            end
+        end
+        -- A snapshot counts as delivered only when it is complete
+        -- or at least the delivered share of its rows were
+        -- readable: deliveries arrive in waves, and a thin first
+        -- wave must not start the wait.
+        if complete
+            or numItems > 0 and readable >= numItems * Market.DELIVERED_SHARE then
+            currentDB().replicateDelivered = now
         end
         return
     end

@@ -938,6 +938,44 @@ function tests.HalfReadableCountsAsDelivered(ns, assert_eq)
     end)
 end
 
+function tests.UnpricedHalfReadableCountsAsDelivered(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        local now = { 500 }
+        _G.time = function() return now[1] end
+        replicateCalls = 0
+
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "the visit asked for a snapshot")
+
+        -- Four rows claimed, exactly half of them readable, and none of
+        -- the readable ones carries a buyout: the delivery share counts
+        -- readable rows whatever their price, so this still counts as a
+        -- delivery even though no price merges.
+        _G.C_AuctionHouse.GetNumReplicateItems = function() return 4 end
+        _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
+            if index == 0 or index == 1 then
+                return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, nil,
+                    nil, nil, nil, "owner", "owner", 0, 2589, true
+            end
+            if index == 2 or index == 3 then
+                return "Linen Cloth", "tex", 10, 1, false, 5, 0, 50, 5, nil,
+                    nil, nil, nil, "owner", "owner", 0, 2320, false
+            end
+            return nil
+        end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(_G.MehloMarketDB.prices[2589], nil, "no readable row carried a buyout")
+        assert_eq(_G.MehloMarketDB.prices[2320], nil, "a row without info prices nothing either")
+        assert_eq(_G.MehloMarketDB.replicateDelivered, 500,
+            "half of the rows readable counts as delivered without prices")
+
+        now[1] = 600
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "a delivery without prices still holds the wait")
+    end)
+end
+
 function tests.ReadReplicateRowsReportsReadableAndTotal(ns, assert_eq)
     -- A direct call on a fake api: the third answer counts the readable
     -- rows, the fourth is the total the client claimed.
