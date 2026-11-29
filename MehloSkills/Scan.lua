@@ -15,12 +15,13 @@ local SPELL_BANK = (_G.Enum and _G.Enum.SpellBookSpellBank
 -- that resolves to a spell id is kept in book order. The second return
 -- says whether the read was complete: true only when every item in
 -- every counted skill line returned info, so a half filled book is
--- never mistaken for the whole one.
+-- never mistaken for the whole one. The third return lists the spell
+-- book's tabs (name and icon) in book order.
 function Scan.ReadSpells(api)
-    local spells = {}
+    local spells, tabs = {}, {}
     if not (api.GetNumSpellBookSkillLines and api.GetSpellBookSkillLineInfo
         and api.GetSpellBookItemInfo) then
-        return spells, false
+        return spells, false, tabs
     end
     local bank = (api.SpellBookSpellBank and api.SpellBookSpellBank.Player) or SPELL_BANK
     local lines = api.GetNumSpellBookSkillLines() or 0
@@ -30,6 +31,9 @@ function Scan.ReadSpells(api)
         if type(lineInfo) ~= "table" then
             complete = false
         elseif lineInfo.isGuild ~= true and lineInfo.offSpecID == nil then
+            if type(lineInfo.name) == "string" and lineInfo.name ~= "" then
+                tabs[#tabs + 1] = { name = lineInfo.name, icon = lineInfo.iconID }
+            end
             local first = (lineInfo.itemIndexOffset or 0) + 1
             local last = first + (lineInfo.numSpellBookItems or 0) - 1
             for slot = first, last do
@@ -55,12 +59,13 @@ function Scan.ReadSpells(api)
                         rank = rank,
                         icon = info.iconID,
                         level = level,
+                        line = lineInfo.name,
                     }
                 end
             end
         end
     end
-    return spells, complete
+    return spells, complete, tabs
 end
 
 -- The trainer's list, one entry per service with its rank line, service
@@ -238,7 +243,7 @@ function Scan.UpdateSpells(db, api)
     if not record then
         return nil
     end
-    local spells, complete = Scan.ReadSpells(api)
+    local spells, complete, tabs = Scan.ReadSpells(api)
     if not complete or #spells == 0 then
         return record
     end
@@ -261,6 +266,7 @@ function Scan.UpdateSpells(db, api)
     end
     record.lastSeen = api.time and api.time() or 0
     record.spells = spells
+    record.spellLines = tabs
     return record
 end
 

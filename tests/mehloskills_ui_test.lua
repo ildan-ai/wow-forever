@@ -127,7 +127,13 @@ function tests.TrainerSummaryTotalsNowAndNext(ns, assert_eq)
         "2 ready now for 62s  ·  1 more at level 21 for 90c", "both parts")
     groups[1].services = {}
     groups[2].services = {}
-    assert_eq(SkillsUI.TrainerSummary(groups, 20), "Nothing to train right now.", "nothing")
+    assert_eq(SkillsUI.TrainerSummary(groups, 20), "Nothing to train right now", "nothing")
+    groups[3].services = { { level = 26, cost = 2000 }, { level = 24, cost = 300 }, { level = 24, cost = 4500 } }
+    assert_eq(SkillsUI.TrainerSummary(groups, 20),
+        "Nothing to train right now  ·  Next at level 24: 2 for 48s", "the first later level is named")
+    groups[3].services[2].cost = nil
+    assert_eq(SkillsUI.TrainerSummary(groups, 20),
+        "Nothing to train right now  ·  Next at level 24: 2 for 45s+", "a missing cost marks the total")
 end
 
 function tests.SpellsSummaryCountsReadyRanks(ns, assert_eq)
@@ -146,37 +152,97 @@ local function rowNames(entries)
 end
 
 function tests.ViewEntriesGroupTheTrainer(ns, assert_eq)
-    local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", "")
+    local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", { closed = { ["trainer:later"] = false } })
     assert_eq(rowNames(entries),
         "Ready now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s | Flash Heal",
         "groups with rows, empty groups left out")
     assert_eq(entries[2].rank, "Rank 1", "rank column")
     assert_eq(entries[2].level, "Level 12", "level column")
     assert_eq(entries[2].right, "42s", "cost column")
-    assert_eq(summary, "1 ready now for 42s", "summary line")
+    assert_eq(summary, "1 ready now for 42s  ·  Next at level 26: 1 for 91s", "summary line")
+    local closedEntries = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", {})
+    assert_eq(rowNames(closedEntries), "Ready now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s",
+        "Later starts closed")
+    assert_eq(closedEntries[3].closed, true, "its title says so")
 end
 
 function tests.ViewEntriesListSpellsByLevel(ns, assert_eq)
-    local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", "")
+    local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", {})
     assert_eq(rowNames(entries), "Lesser Heal | Smite", "named spells, no level falls back to name")
     assert_eq(entries[1].spellID, 1, "spell id for the tooltip")
     assert_eq(summary, "2 spells", "summary line")
 end
 
+-- A mage whose spell book has two tabs, saved after tabs were recorded.
+local MAGE = {
+    name = "Mehl", surname = "Os", class = "MAGE", level = 14,
+    spellLines = { { name = "General", icon = 1 }, { name = "Fire", icon = 2 } },
+    spells = {
+        { spellID = 1, name = "Shoot", level = 1, line = "General" },
+        { spellID = 2, name = "Fireball", rank = "Rank 3", level = 12, line = "Fire" },
+        { spellID = 3, name = "Fire Blast", rank = "Rank 2", level = 14, line = "Fire" },
+        { spellID = 4, name = "Attack", level = 1, line = "General" },
+    },
+}
+
+function tests.SpellsGroupByTabSortAndFilter(ns, assert_eq)
+    assert_eq(rowNames(SkillsUI.ViewEntries(MAGE, "Spells", {})),
+        "General (2) | Attack | Shoot | Fire (2) | Fireball | Fire Blast", "grouped by tab, by level")
+    assert_eq(rowNames(SkillsUI.ViewEntries(MAGE, "Spells", { sort = "name" })),
+        "General (2) | Attack | Shoot | Fire (2) | Fire Blast | Fireball", "sorted by name")
+    assert_eq(rowNames(SkillsUI.ViewEntries(MAGE, "Spells", { group = "none" })),
+        "Attack | Shoot | Fireball | Fire Blast", "flat")
+    local entries, summary = SkillsUI.ViewEntries(MAGE, "Spells", { tab = "Fire" })
+    assert_eq(rowNames(entries), "Fireball | Fire Blast", "one tab, flat")
+    assert_eq(summary, "2 spells", "the summary counts the tab")
+    assert_eq(rowNames(SkillsUI.ViewEntries(MAGE, "Spells", { closed = { ["spells:General"] = true } })),
+        "General (2) | Fire (2) | Fireball | Fire Blast", "a closed tab keeps its title")
+end
+
+function tests.SpellsKeepARealOtherTabApartFromUntabbedSpells(ns, assert_eq)
+    local record = {
+        level = 10,
+        spellLines = { { name = "Other" } },
+        spells = {
+            { spellID = 1, name = "Shoot", level = 1, line = "Other" },
+            { spellID = 2, name = "Attack", level = 1 },
+        },
+    }
+    assert_eq(rowNames(SkillsUI.ViewEntries(record, "Spells", {})),
+        "Other (1) | Shoot | No tab (1) | Attack", "the tab and the untabbed group each list once, apart")
+    assert_eq(rowNames(SkillsUI.ViewEntries(record, "Spells", { tab = "Other" })), "Shoot", "the tab holds only its spell")
+end
+
+function tests.ControlLabelsAndClosedDefaults(ns, assert_eq)
+    assert_eq(SkillsUI.SortLabel("name"), "Sort: Name", "name")
+    assert_eq(SkillsUI.SortLabel(nil), "Sort: Level", "level by default")
+    assert_eq(SkillsUI.GroupLabel("none"), "Group: None", "none")
+    assert_eq(SkillsUI.GroupLabel(nil), "Group: School", "school by default")
+    assert_eq(SkillsUI.IsClosed({}, "trainer:later"), true, "Later starts closed")
+    assert_eq(SkillsUI.IsClosed({}, "trainer:known"), true, "Known starts closed")
+    assert_eq(SkillsUI.IsClosed({}, "trainer:now"), false, "Ready now starts open")
+    assert_eq(SkillsUI.IsClosed({ ["trainer:later"] = false }, "trainer:later"), false, "a click opens it")
+    assert_eq(SkillsUI.IsClosed(nil, "spells:Fire"), false, "tabs start open")
+    assert_eq(SkillsUI.ShowsGroupButton("Spells", nil, 4), true, "All tab with tabs")
+    assert_eq(SkillsUI.ShowsGroupButton("Spells", "Fire", 4), false, "one tab is already a group")
+    assert_eq(SkillsUI.ShowsGroupButton("Spells", nil, 0), false, "an old save has no tabs")
+    assert_eq(SkillsUI.ShowsGroupButton("Trainer", nil, 4), false, "Trainer groups by status")
+end
+
 function tests.ViewEntriesListProfessions(ns, assert_eq)
-    local entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", "")
+    local entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", {})
     assert_eq(entries[1].name, "First Aid", "profession name")
     assert_eq(entries[1].rank, "150/225", "skill column")
     assert_eq(entries[1].right, "Recipes 1/2", "recipe counts")
 end
 
 function tests.ViewEntriesSaySoWhenNothingMatches(ns, assert_eq)
-    local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", "zzz")
+    local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", { query = "zzz" })
     assert_eq(entries[1].message, "Nothing matches \"zzz\".", "no match line")
     assert_eq(summary, "", "no summary for an empty search")
-    entries = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", "flash")
+    entries = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", { query = "flash", closed = { ["trainer:later"] = false } })
     assert_eq(rowNames(entries), "Later (1)  ·  91s | Flash Heal", "trainer search")
-    entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", "zzz")
+    entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", { query = "zzz" })
     assert_eq(entries[1].message, "Nothing matches \"zzz\".", "professions search")
 end
 
@@ -293,8 +359,10 @@ function tests.UIDrawsTrainerGroups(ns, assert_eq)
     assert_eq(showing, "Trainer", "Trainer view is showing")
     assert_eq(contains(capturedTexts, "Ready now (1)  ·  42s"), true, "group title drawn")
     assert_eq(contains(capturedTexts, "Power Word: Fortitude"), true, "service name drawn")
-    assert_eq(contains(capturedTexts, "Level 26"), true, "level column drawn")
-    assert_eq(contains(capturedTexts, "1 ready now for 42s"), true, "summary drawn")
+    assert_eq(contains(capturedTexts, "Later (1)  ·  91s"), true, "a closed group keeps its title")
+    assert_eq(contains(capturedTexts, "Level 26"), false, "Later starts closed")
+    assert_eq(contains(capturedTexts, "Sort: Level"), true, "sort button drawn")
+    assert_eq(contains(capturedTexts, "1 ready now for 42s  ·  Next at level 26: 1 for 91s"), true, "summary drawn")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
@@ -345,7 +413,7 @@ function tests.UIDrawsAVisitedTrainerWithNothingToTrain(ns, assert_eq)
     local ok, err = pcall(SkillsUI.SelectView, "Trainer")
     SkillsUI.SelectView("Spells")
     assert(ok, err)
-    assert_eq(contains(capturedTexts, "Nothing to train right now."), true, "summary says so")
+    assert_eq(contains(capturedTexts, "Nothing to train right now"), true, "summary says so")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.

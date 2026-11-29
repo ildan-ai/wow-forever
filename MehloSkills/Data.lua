@@ -25,6 +25,7 @@ local function sanitizeSpells(source)
                     rank = type(entry.rank) == "string" and entry.rank or nil,
                     icon = numberAtLeast(entry.icon, 1),
                     level = numberAtLeast(entry.level, 1),
+                    line = type(entry.line) == "string" and entry.line or nil,
                 }
             end
         end
@@ -121,6 +122,37 @@ local function sanitizeProfessions(source)
     return professions
 end
 
+-- The spell book's tabs in book order, each a name and an icon; entries
+-- without a string name are dropped.
+local function sanitizeSpellLines(source)
+    local lines = {}
+    if type(source) == "table" then
+        for index = 1, #source do
+            local entry = source[index]
+            if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= "" then
+                lines[#lines + 1] = { name = entry.name, icon = numberAtLeast(entry.icon, 1) }
+            end
+        end
+    end
+    return lines
+end
+
+-- How the lists sort and whether the Spells view groups by spell book
+-- tab. Unknown values fall back to level order, grouped.
+local SORTS = { level = true, name = true }
+local GROUPINGS = { school = true, none = true }
+
+local function sanitizeSettings(source)
+    local settings = type(source) == "table" and source or {}
+    if not SORTS[settings.sort] then
+        settings.sort = "level"
+    end
+    if not GROUPINGS[settings.group] then
+        settings.group = "school"
+    end
+    return settings
+end
+
 local function sanitizeRecord(record)
     if type(record) ~= "table" then
         record = {}
@@ -141,6 +173,7 @@ local function sanitizeRecord(record)
         record.lastSeen = 0
     end
     record.spells = sanitizeSpells(record.spells)
+    record.spellLines = sanitizeSpellLines(record.spellLines)
     record.trainer = sanitizeTrainer(record.trainer)
     record.professions = sanitizeProfessions(record.professions)
     return record
@@ -158,6 +191,7 @@ function Skills.EnsureDB(db)
     for guid, record in pairs(db.characters) do
         db.characters[guid] = sanitizeRecord(record)
     end
+    db.settings = sanitizeSettings(db.settings)
     if type(db.version) ~= "number" then
         db.version = 1
     end
@@ -186,6 +220,13 @@ function Skills.MatchesSearch(name, query)
     return string.find(string.lower(name), string.lower(query), 1, true) ~= nil
 end
 
+local function byNameThenRank(a, b)
+    if (a.name or "") ~= (b.name or "") then
+        return (a.name or "") < (b.name or "")
+    end
+    return (a.rank or 0) < (b.rank or 0)
+end
+
 local function byLevelThenName(a, b)
     local aLevel = a.level or math.huge
     local bLevel = b.level or math.huge
@@ -196,6 +237,13 @@ local function byLevelThenName(a, b)
         return (a.name or "") < (b.name or "")
     end
     return (a.rank or 0) < (b.rank or 0)
+end
+
+local function comparator(sort)
+    if sort == "name" then
+        return byNameThenRank
+    end
+    return byLevelThenName
 end
 
 local function trainerServices(record)
@@ -226,6 +274,7 @@ local function knownSpells(record)
                     rank = rank,
                     icon = entry.icon,
                     level = entry.level,
+                    line = entry.line,
                 }
             end
         end
@@ -270,10 +319,11 @@ end
 
 -- The trainer's list in four groups, in display order: ready now, next
 -- level, later and already known. Each group lists its services by
--- level, then name, then rank, and totals the copper it costs, with
+-- level, then name, then rank (or by name with sort "name"), and totals
+-- the copper it costs, with
 -- missingCost set when a service had no cost to add; query
 -- keeps only matching names. A service without a string name is skipped.
-function Skills.TrainerGroups(record, query)
+function Skills.TrainerGroups(record, query, sort)
     local level = type(record) == "table" and record.level or nil
     local groups = {
         { key = "now", services = {}, cost = 0, missingCost = false },
@@ -309,7 +359,7 @@ function Skills.TrainerGroups(record, query)
         end
     end
     for index = 1, #groups do
-        table.sort(groups[index].services, byLevelThenName)
+        table.sort(groups[index].services, comparator(sort))
     end
     return groups
 end
@@ -318,8 +368,9 @@ end
 -- the highest rank the trainer listed (so "Rank 3/5" when it is known),
 -- and the next rank the trainer sells with its level and cost, ready
 -- when the character's level reaches it. Rows sort by the known rank's
--- level, then name; query keeps only matching names.
-function Skills.SpellRows(record, query)
+-- level, then name (or by name with sort "name"), and carry their spell
+-- book tab; query keeps only matching names.
+function Skills.SpellRows(record, query, sort)
     local level = type(record) == "table" and record.level or nil
     local known = knownSpells(record)
     local topRank, nextRank = {}, {}
@@ -358,12 +409,72 @@ function Skills.SpellRows(record, query)
                 rank = spell.rank,
                 maxRank = maxRank,
                 level = spell.level,
+                line = spell.line,
                 nextRank = upcoming,
             }
         end
     end
-    table.sort(rows, byLevelThenName)
+    table.sort(rows, comparator(sort))
     return rows
+end
+
+-- The spell book tabs to show for a character, in book order: the saved
+-- tab list, then any tab a spell names that the list lacks, so an older
+-- save still shows its spells somewhere.
+function Skills.SpellLines(record)
+    local lines, seen = {}, {}
+    local saved = type(record) == "table" and record.spellLines or nil
+    if type(saved) == "table" then
+        for index = 1, #saved do
+            local entry = saved[index]
+            if type(entry) == "table" and type(entry.name) == "string" and not seen[entry.name] then
+                seen[entry.name] = true
+                lines[#lines + 1] = { name = entry.name, icon = entry.icon }
+            end
+        end
+    end
+    local spells = type(record) == "table" and record.spells or nil
+    if type(spells) == "table" then
+        for index = 1, #spells do
+            local line = type(spells[index]) == "table" and spells[index].line or nil
+            if type(line) == "string" and not seen[line] then
+                seen[line] = true
+                lines[#lines + 1] = { name = line }
+            end
+        end
+    end
+    return lines
+end
+
+-- What a trainer visit unlocks first after the groups shown: the lowest
+-- required level among the later services, how many unlock there and
+-- what they cost together, with missingCost set when one had no cost.
+-- nil when nothing is waiting.
+function Skills.NextUnlock(groups)
+    local later = groups[3]
+    local first
+    for index = 1, #later.services do
+        local level = later.services[index].level
+        if type(level) == "number" and (not first or level < first) then
+            first = level
+        end
+    end
+    if not first then
+        return nil
+    end
+    local count, cost, missingCost = 0, 0, false
+    for index = 1, #later.services do
+        local service = later.services[index]
+        if service.level == first then
+            count = count + 1
+            if type(service.cost) == "number" then
+                cost = cost + service.cost
+            else
+                missingCost = true
+            end
+        end
+    end
+    return { level = first, count = count, cost = cost, missingCost = missingCost }
 end
 
 -- How many of the profession's recipes are known, and how many the
