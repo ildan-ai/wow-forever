@@ -65,6 +65,22 @@ local function sanitizeSlots(source)
     return slots
 end
 
+-- enchantMark draws the missing enchant mark and its tooltip line;
+-- tooltipLine is the upgrade verdict line on item tooltips.
+Gear.SETTING_DEFAULTS = { enchantMark = true, tooltipLine = true }
+
+-- Repairs the settings in place, so a registered Settings panel keeps a
+-- live table; a non-boolean value falls back to its default.
+local function sanitizeSettings(source)
+    local settings = type(source) == "table" and source or {}
+    for key, default in pairs(Gear.SETTING_DEFAULTS) do
+        if type(settings[key]) ~= "boolean" then
+            settings[key] = default
+        end
+    end
+    return settings
+end
+
 local function sanitizeRecord(record)
     if type(record) ~= "table" then
         record = {}
@@ -105,6 +121,7 @@ function Gear.EnsureDB(db)
     for guid, record in pairs(db.characters) do
         db.characters[guid] = sanitizeRecord(record)
     end
+    db.settings = sanitizeSettings(db.settings)
     if type(db.version) ~= "number" then
         db.version = 1
     end

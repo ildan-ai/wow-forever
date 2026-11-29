@@ -629,4 +629,55 @@ function tests.EnsureDBKeepsStringEquipLoc(ns, assert_eq)
     assert_eq(record.slots[17].equipLoc, nil, "a non-string equip loc dropped")
 end
 
+function tests.EnsureDBFillsSettingDefaults(ns, assert_eq)
+    local fresh = Gear.EnsureDB(nil)
+    assert_eq(type(fresh.settings), "table", "nil db gains a settings table")
+    assert_eq(fresh.settings.enchantMark, true, "fresh db defaults enchantMark to true")
+    assert_eq(fresh.settings.tooltipLine, true, "fresh db defaults tooltipLine to true")
+
+    local db = Gear.EnsureDB({ characters = {} })
+    assert_eq(type(db.settings), "table", "a db without settings gains one")
+    assert_eq(db.settings.enchantMark, true, "existing db defaults enchantMark to true")
+    assert_eq(db.settings.tooltipLine, true, "existing db defaults tooltipLine to true")
+end
+
+function tests.EnsureDBKeepsSwitchedOffSettings(ns, assert_eq)
+    local db = Gear.EnsureDB({
+        characters = {},
+        settings = { enchantMark = false, tooltipLine = false },
+    })
+    assert_eq(db.settings.enchantMark, false, "a saved false enchantMark stays off")
+    assert_eq(db.settings.tooltipLine, false, "a saved false tooltipLine stays off")
+end
+
+function tests.EnsureDBTwoLoadsKeepSettings(ns, assert_eq)
+    local db = Gear.EnsureDB({ characters = {}, settings = { enchantMark = false } })
+    local settings = db.settings
+    db.settings.tooltipLine = false
+
+    local again = Gear.EnsureDB(Gear.EnsureDB(db))
+    assert_eq(again == db, true, "the second load repairs the same db in place")
+    assert_eq(again.settings == settings, true, "the settings table identity survives two loads")
+    assert_eq(again.settings.enchantMark, false, "the saved enchantMark off switch survives")
+    assert_eq(again.settings.tooltipLine, false, "the saved tooltipLine off switch survives")
+end
+
+function tests.EnsureDBRepairsCorruptedSettings(ns, assert_eq)
+    local junk = Gear.EnsureDB({ characters = {}, settings = "junk" })
+    assert_eq(type(junk.settings), "table", "a string settings value becomes a table")
+    assert_eq(junk.settings.enchantMark, true, "repaired settings default enchantMark to true")
+    assert_eq(junk.settings.tooltipLine, true, "repaired settings default tooltipLine to true")
+
+    local mixed = { enchantMark = "no", tooltipLine = 5 }
+    local db = Gear.EnsureDB({ characters = {}, settings = mixed })
+    assert_eq(db.settings == mixed, true, "a settings table is repaired in place")
+    assert_eq(db.settings.enchantMark, true, "a non-boolean enchantMark gets the default")
+    assert_eq(db.settings.tooltipLine, true, "a non-boolean tooltipLine gets the default")
+
+    local number = Gear.EnsureDB({ characters = {}, settings = 42 })
+    assert_eq(type(number.settings), "table", "a numeric settings value becomes a table")
+    assert_eq(number.settings.enchantMark, true, "repaired settings default enchantMark to true")
+    assert_eq(number.settings.tooltipLine, true, "repaired settings default tooltipLine to true")
+end
+
 return tests
