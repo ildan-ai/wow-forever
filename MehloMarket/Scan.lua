@@ -110,11 +110,11 @@ local function currentDB()
 end
 
 -- Opening the auction house asks Blizzard for a full price snapshot
--- (read only: nothing is ever bought, bid, posted or cancelled here),
--- but at most once per cooldown: the time of the last request lives in
--- the saved data, so an early second visit skips the ask. The update
--- event later delivers the snapshot, possibly more than once, and each
--- delivery merges whatever priced rows it carries.
+-- (read only: nothing is bought, bid, posted or cancelled here), at
+-- most once per cooldown, and only once the last request's snapshot
+-- has arrived: a snapshot that never came must not block the next
+-- visit. The update event later delivers the snapshot, possibly more
+-- than once, and each delivery merges whatever priced rows it carries.
 local function handleEvent(_, event, addonName)
     if event == "ADDON_LOADED" then
         if addonName == ADDON_NAME then
@@ -130,7 +130,15 @@ local function handleEvent(_, event, addonName)
         local db = currentDB()
         local now = type(api.time) == "function" and api.time() or 0
         local last = db.replicateRequested
-        if type(last) == "number" and now - last < Market.REPLICATE_COOLDOWN then
+        -- The wait holds only while a snapshot that arrived is fresh:
+        -- a request time later than now (a clock that moved back, or a
+        -- bad save) does not block, and neither does a request whose
+        -- snapshot never arrived.
+        if type(last) == "number"
+            and 0 <= now - last
+            and now - last < Market.REPLICATE_COOLDOWN
+            and type(db.replicateDelivered) == "number"
+            and db.replicateDelivered >= last then
             return
         end
         api.ReplicateItems()
@@ -147,6 +155,7 @@ local function handleEvent(_, event, addonName)
             -- rows carried a buyout.
             local now = type(api.time) == "function" and api.time() or 0
             Market.MergePrices(currentDB(), Market.UnitPricesFromRows(rows), now, complete)
+            currentDB().replicateDelivered = now
         end
         return
     end

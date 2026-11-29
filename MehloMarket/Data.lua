@@ -16,7 +16,8 @@ ns.Market = Market
 --     settings = { vendor, buyout, market, disenchant, advice = whether
 --                  each tooltip line shows },
 --     enchanters = { [characterKey] = enchanting skill, 0 without },
---     replicateRequested = epoch seconds of the last ReplicateItems call }
+--     replicateRequested = epoch seconds of the last ReplicateItems call,
+--     replicateDelivered = epoch seconds of the last snapshot that merged rows }
 -- Prices are read only: this addon never buys, bids, posts or cancels.
 
 -- A price older than this no longer advises anything; the market moves
@@ -147,6 +148,16 @@ local function sanitizeSettings(source)
     return settings
 end
 
+-- A replicate time is kept only when it is a finite number; a string,
+-- a nan or an infinity (a bad save) is repaired to nil.
+local function sanitizeReplicateTime(value)
+    if type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge then
+        return value
+    end
+    return nil
+end
+
 function Market.EnsureDB(db)
     if type(db) ~= "table" then
         db = {}
@@ -154,6 +165,8 @@ function Market.EnsureDB(db)
     db.prices = sanitizePrices(db.prices)
     db.enchanters = sanitizeEnchanters(db.enchanters)
     db.settings = sanitizeSettings(db.settings)
+    db.replicateRequested = sanitizeReplicateTime(db.replicateRequested)
+    db.replicateDelivered = sanitizeReplicateTime(db.replicateDelivered)
     if type(db.version) ~= "number" then
         db.version = 1
     end

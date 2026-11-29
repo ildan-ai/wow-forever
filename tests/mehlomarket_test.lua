@@ -775,7 +775,8 @@ function tests.ReplicateItemsWaitsOutTheCooldown(ns, assert_eq)
     withClient(function()
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
         -- Fake clock: the saved db holds the last request time, and an
-        -- auction house visit inside 900 seconds of it asks for nothing.
+        -- auction house visit inside 900 seconds of it asks for nothing
+        -- once the snapshot it asked for has arrived.
         local now = { 500 }
         _G.time = function() return now[1] end
         replicateCalls = 0
@@ -783,6 +784,9 @@ function tests.ReplicateItemsWaitsOutTheCooldown(ns, assert_eq)
         frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
         assert_eq(replicateCalls, 1, "first visit asks for a snapshot")
         assert_eq(_G.MehloMarketDB.replicateRequested, 500, "request time remembered in the saved data")
+
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(_G.MehloMarketDB.replicateDelivered, 500, "the snapshot's arrival is remembered")
 
         now[1] = 600
         frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
@@ -796,6 +800,94 @@ function tests.ReplicateItemsWaitsOutTheCooldown(ns, assert_eq)
         frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
         assert_eq(replicateCalls, 2, "900s after the request the market is asked again")
         assert_eq(_G.MehloMarketDB.replicateRequested, 1400, "the new request time is remembered")
+    end)
+end
+
+function tests.LostSnapshotAsksAgainOnTheNextVisit(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        -- The snapshot asked for at the first visit never arrives: the
+        -- next visit must ask again rather than wait out the cooldown
+        -- on a snapshot that never landed.
+        local now = { 500 }
+        _G.time = function() return now[1] end
+        replicateCalls = 0
+
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "first visit asks for a snapshot")
+
+        now[1] = 600
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 2, "a lost snapshot asks again on the next visit")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 600, "the new request time is remembered")
+
+        -- The snapshot finally lands; the cooldown then holds again.
+        now[1] = 610
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(_G.MehloMarketDB.replicateDelivered, 610, "the late snapshot is remembered")
+
+        now[1] = 700
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 2, "a visit 90s after the delivery asks for nothing")
+    end)
+end
+
+function tests.EmptyDeliveryIsNotADelivery(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        local now = { 500 }
+        _G.time = function() return now[1] end
+        replicateCalls = 0
+
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "the visit asked for a snapshot")
+
+        -- An answer with no rows and no completeness is not a snapshot:
+        -- it records no delivery, so the next visit asks again.
+        _G.C_AuctionHouse.GetNumReplicateItems = function() return 0 end
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        assert_eq(_G.MehloMarketDB.replicateDelivered, nil, "an empty answer records no delivery")
+
+        now[1] = 600
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 2, "the next visit asks again after an empty answer")
+    end)
+end
+
+function tests.FutureRequestTimeDoesNotBlock(ns, assert_eq)
+    withClient(function()
+        -- A clock that moved back (or a bad save) can leave a request
+        -- time later than now: such a time does not block the visit.
+        _G.MehloMarketDB = { version = 1, replicateRequested = 5000, replicateDelivered = 5000 }
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        replicateCalls = 0
+
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 1, "a request time later than now does not block")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 500, "the visit stores the current time")
+    end)
+end
+
+function tests.ReplicateTimesSurviveTwoLoadsAndRepairJunk(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        replicateCalls = 0
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+
+        local db = Market.EnsureDB(Market.EnsureDB(_G.MehloMarketDB))
+        assert_eq(db.replicateRequested, 500, "the request time survives two loads")
+        assert_eq(db.replicateDelivered, 500, "the delivery time survives two loads")
+
+        -- A string and a nan are junk: both repaired to nil.
+        db = Market.EnsureDB({ replicateRequested = "x", replicateDelivered = 0 / 0 })
+        assert_eq(db.replicateRequested, nil, "a string request time is dropped")
+        assert_eq(db.replicateDelivered, nil, "a nan delivery time is dropped")
+
+        -- Infinities are not finite numbers: repaired to nil too.
+        db = Market.EnsureDB({ replicateRequested = math.huge, replicateDelivered = -math.huge })
+        assert_eq(db.replicateRequested, nil, "an infinite request time is dropped")
+        assert_eq(db.replicateDelivered, nil, "a negative infinite delivery time is dropped")
     end)
 end
 
