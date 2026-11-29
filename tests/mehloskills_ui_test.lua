@@ -223,6 +223,10 @@ function tests.ControlLabelsAndClosedDefaults(ns, assert_eq)
     assert_eq(SkillsUI.IsClosed({}, "trainer:now"), false, "Ready now starts open")
     assert_eq(SkillsUI.IsClosed({ ["trainer:later"] = false }, "trainer:later"), false, "a click opens it")
     assert_eq(SkillsUI.IsClosed(nil, "spells:Fire"), false, "tabs start open")
+    assert_eq(SkillsUI.ShowsGroupButton("Spells", nil, 4), true, "All tab with tabs")
+    assert_eq(SkillsUI.ShowsGroupButton("Spells", "Fire", 4), false, "one tab is already a group")
+    assert_eq(SkillsUI.ShowsGroupButton("Spells", nil, 0), false, "an old save has no tabs")
+    assert_eq(SkillsUI.ShowsGroupButton("Trainer", nil, 4), false, "Trainer groups by status")
 end
 
 function tests.ViewEntriesListProfessions(ns, assert_eq)

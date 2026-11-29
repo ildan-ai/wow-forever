@@ -241,6 +241,12 @@ function UI.GroupLabel(group)
     return group == "none" and "Group: None" or "Group: School"
 end
 
+-- The Group button shows on the Spells view's All tab, for a character
+-- whose spells have tabs to group by.
+function UI.ShowsGroupButton(view, tab, tabCount)
+    return view == "Spells" and tab == nil and tabCount > 0
+end
+
 -- Whether a group is closed: the player's last click, else its default.
 function UI.IsClosed(closed, key)
     local state
@@ -1037,7 +1043,12 @@ local function refreshControls()
     sortButton:SetText(UI.SortLabel(settings().sort))
     sortButton:SetShown(selectedView ~= "Professions")
     groupButton:SetText(UI.GroupLabel(settings().group))
-    groupButton:SetShown(spells and selectedTab == nil)
+    -- Grouping needs tabs to group by and the All tab to show them; when
+    -- it hides, Sort moves into its place so the row keeps no gap.
+    local showGroup = UI.ShowsGroupButton(selectedView, selectedTab, #lines)
+    groupButton:SetShown(showGroup)
+    sortButton:ClearAllPoints()
+    sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", showGroup and -116 or 0, 0)
 end
 
 local function refreshList()
