@@ -30,6 +30,21 @@ local function sawText(recorded, needle)
     return false
 end
 
+-- Counts the recorded calls having at least one string argument that
+-- contains needle (plain find).
+local function countText(recorded, needle)
+    local hits = 0
+    for _, call in ipairs(recorded or {}) do
+        for _, arg in ipairs(call) do
+            if type(arg) == "string" and string.find(arg, needle, 1, true) then
+                hits = hits + 1
+                break
+            end
+        end
+    end
+    return hits
+end
+
 -- Load UI.lua once, only if the runner has not loaded it yet, and only after
 -- stubbing every global the file touches at load time.
 local function ensureUI()
@@ -323,6 +338,7 @@ function tests.UIAllViewShowsEmptyNotSlotsForRecordedEmptySources(ns, assert_eq)
     local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
         SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
         MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    local names = { "C_Item", "UnitGUID", "SetItemButtonTexture", "SetItemButtonCount", "MoneyFrame_Update", "C_ClassColor" }
     _G.C_Item = {
         GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
         GetItemInfo = function() return nil end,
@@ -350,8 +366,8 @@ function tests.UIAllViewShowsEmptyNotSlotsForRecordedEmptySources(ns, assert_eq)
         assert(allOk, allErr)
         assert_eq(textureCalls, 0,
             "all view: a recorded empty source draws no items and no empty slots")
-        assert_eq(sawText(calls, "Empty"), true,
-            "the empty bags and bank sections say Empty")
+        assert_eq(countText(calls, "Empty") >= 2, true,
+            "the empty bags and the empty bank section each say Empty")
         assert_eq(sawText(calls, "No mail"), true,
             "the empty mail section says No mail")
         calls = nil
@@ -362,7 +378,7 @@ function tests.UIAllViewShowsEmptyNotSlotsForRecordedEmptySources(ns, assert_eq)
         assert_eq(textureCalls, 0, "no empty-slot grid with showEmpty off either")
     end)
     pcall(ns.UI.SelectView, "Bags")
-    for name, value in pairs(saved) do _G[name] = value end
+    for _, name in ipairs(names) do _G[name] = saved[name] end
     ns.db = savedDb
     calls = nil
     assert(ok, err)
@@ -850,11 +866,12 @@ function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
     -- Per-view needles that only the view's own centre/section line can
     -- satisfy: the newline form never appears in the bag bar notice, which
     -- uses a space after "Not recorded yet.".
-    local needles = { all = "Visit a banker on", Bags = "Not recorded yet.\nLog in on", Bank = "Not recorded yet.\nVisit a banker on", Mail = "Not recorded yet.\nOpen a mailbox on" }
+    local needles = { all = "Not recorded yet.\nVisit a banker on", Bags = "Not recorded yet.\nLog in on", Bank = "Not recorded yet.\nVisit a banker on", Mail = "Not recorded yet.\nOpen a mailbox on" }
     local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
         SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
         MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor,
         MehloGearDB = _G.MehloGearDB, MehloSkillsDB = _G.MehloSkillsDB }
+    local names = { "C_Item", "UnitGUID", "SetItemButtonTexture", "SetItemButtonCount", "MoneyFrame_Update", "C_ClassColor", "MehloGearDB", "MehloSkillsDB" }
     local savedDb = ns.db
     local textureCalls = 0
     _G.C_Item = {
@@ -906,7 +923,7 @@ function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
         end
     end)
     pcall(ns.UI.SelectView, "Bags")
-    for name, value in pairs(saved) do _G[name] = value end
+    for _, name in ipairs(names) do _G[name] = saved[name] end
     ns.db = savedDb
     calls = nil
     assert(ok, err)
