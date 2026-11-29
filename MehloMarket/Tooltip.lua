@@ -80,7 +80,7 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
     end
 
     local lines = {}
-    if vendor ~= nil and shows.vendor ~= false then
+    if vendor ~= nil and shows.vendor == true then
         lines[#lines + 1] = line("Vendor: " .. priceText(vendor, count, moneyText), PLAIN)
     end
     -- The lowest buyout with its scan age and how many are listed; past
@@ -108,6 +108,11 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
     if disenchant ~= nil and shows.disenchant ~= false then
         local tag = mine and "" or " (alt)"
         lines[#lines + 1] = line("Disenchant: ~" .. priceText(disenchant, count, moneyText) .. tag, PLAIN)
+    end
+    -- Advice with no price line beside it (a vendor price alone, while
+    -- the game's own sell price line covers it) says nothing new.
+    if #lines == 0 then
+        return lines
     end
     local advice = Market.Advise(vendor, auction, disenchant, mine)
     if advice and shows.advice ~= false then

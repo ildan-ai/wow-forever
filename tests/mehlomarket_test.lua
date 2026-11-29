@@ -259,7 +259,8 @@ function tests.LoadRepairsPricesHistoryAndSettings(ns, assert_eq)
     assert_eq(db.prices[7].unit, nil, "an infinite auction count is no listing")
     assert_eq(db.settings.buyout, false, "a switched off line stays off")
     assert_eq(db.settings.market, true, "a junk value falls back to on")
-    assert_eq(db.settings.vendor, true, "lines default to on")
+    assert_eq(db.settings.vendor, false, "vendor defaults to off: the game shows its own sell price")
+    assert_eq(db.settings.advice, true, "other lines default to on")
 end
 
 function tests.ReplicateHistorySurvivesTwoLoads(ns, assert_eq)
@@ -290,6 +291,7 @@ function tests.MarketLinesShowValueConfidenceAndStacks(ns, assert_eq)
     local db = Market.EnsureDB(nil)
     db.prices[2589] = { unit = 80, seen = now - 7200, auctions = 3, quantity = 12, history = {
         { day = 98, unit = 100 }, { day = 99, unit = 120 }, { day = 100, unit = 80 } } }
+    db.settings.vendor = true
     local info = { vendor = 10 }
     local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, 20)
     assert_eq(lines[1].text, "Vendor: 10c each, 2s for 20", "vendor with the stack total")
@@ -307,6 +309,7 @@ function tests.MarketLinesFollowTheSettings(ns, assert_eq)
     local now = 100 * DAY
     local db = Market.EnsureDB(nil)
     db.prices[2589] = { unit = 80, seen = now - 60, auctions = 1, quantity = 1, history = { { day = 100, unit = 80 } } }
+    db.settings.vendor = true
     db.settings.buyout = false
     db.settings.advice = false
     local lines = Tooltip.MarketLines(db, 2589, { vendor = 10 }, now)
@@ -316,6 +319,9 @@ function tests.MarketLinesFollowTheSettings(ns, assert_eq)
     db.prices[2589].unit = nil
     lines = Tooltip.MarketLines(Market.EnsureDB({ prices = db.prices }), 2589, {}, now)
     assert_eq(#lines, 1, "a market value alone still makes a block")
+    db = Market.EnsureDB(nil)
+    lines = Tooltip.MarketLines(db, 2589, { vendor = 10 }, now)
+    assert_eq(#lines, 0, "by default a vendor price alone adds nothing: the game shows it")
 end
 
 function tests.SettingsPanelRegistersOneCheckboxPerLine(ns, assert_eq)
@@ -342,6 +348,7 @@ function tests.SettingsPanelRegistersOneCheckboxPerLine(ns, assert_eq)
     assert_eq(registered[2].tbl, marketNs.db.settings, "into the saved settings")
     assert_eq(registered[2].variable, "MEHLOMARKET_SHOW_BUYOUT", "a prefixed variable")
     assert_eq(registered[2].default, true, "on by default")
+    assert_eq(registered[1].default, false, "vendor off by default")
 end
 
 -- Collect the material ids of one outcome list, checking there are no
@@ -483,6 +490,7 @@ local function pricedDB(now)
             [11084] = { unit = 900, seen = now - 60, auctions = 1 },
         },
         enchanters = { ["guid-enchanter"] = 225 },
+        settings = { vendor = true },
     }
 end
 
@@ -538,6 +546,7 @@ function tests.MarketLinesShowNothingWithoutPrices(ns, assert_eq)
             [2589] = { unit = 200, seen = now - Market.RECENT_SECONDS - 1, auctions = 3 },
         },
         enchanters = { ["guid-enchanter"] = 225 },
+        settings = { vendor = true },
     }
     local lines = Tooltip.MarketLines(stale, 2589,
         { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }, now)

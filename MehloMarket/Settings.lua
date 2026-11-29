@@ -11,7 +11,7 @@ local VAR_TYPE_BOOLEAN = "boolean"
 -- variables carry the addon prefix: the settings system needs them
 -- unique across every addon.
 Settings.CHECKBOXES = {
-    { key = "vendor", variable = "MEHLOMARKET_SHOW_VENDOR", label = "Show the vendor price" },
+    { key = "vendor", variable = "MEHLOMARKET_SHOW_VENDOR", label = "Show the vendor price (the game shows its own sell price)" },
     { key = "buyout", variable = "MEHLOMARKET_SHOW_BUYOUT", label = "Show the lowest buyout" },
     { key = "market", variable = "MEHLOMARKET_SHOW_MARKET", label = "Show the market value" },
     { key = "disenchant", variable = "MEHLOMARKET_SHOW_DISENCHANT", label = "Show the disenchant estimate" },
@@ -38,7 +38,7 @@ function Settings.RegisterCategory()
     local category = api.RegisterVerticalLayoutCategory("Mehlo Market")
     for _, box in ipairs(Settings.CHECKBOXES) do
         local setting = api.RegisterAddOnSetting(category, box.variable, box.key,
-            db.settings, VAR_TYPE_BOOLEAN, box.label, true)
+            db.settings, VAR_TYPE_BOOLEAN, box.label, Market.LINE_DEFAULTS[box.key])
         if setting then
             api.CreateCheckbox(category, setting, nil)
         end

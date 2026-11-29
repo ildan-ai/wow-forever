@@ -126,12 +126,16 @@ local function sanitizeEnchanters(source)
     return enchanters
 end
 
--- Every tooltip line shows unless it was switched off.
+-- Every tooltip line shows unless it was switched off, except the vendor
+-- price: the game's own tooltip already has a "Sell Price" line, stack
+-- total included, so Mehlo's repeats it only when switched on.
+Market.LINE_DEFAULTS = { vendor = false, buyout = true, market = true, disenchant = true, advice = true }
+
 local function sanitizeSettings(source)
     local settings = type(source) == "table" and source or {}
     for _, key in ipairs(Market.LINES) do
-        if settings[key] ~= false then
-            settings[key] = true
+        if type(settings[key]) ~= "boolean" then
+            settings[key] = Market.LINE_DEFAULTS[key]
         end
     end
     return settings
