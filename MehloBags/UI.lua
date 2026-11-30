@@ -2465,6 +2465,12 @@ function UI.CloseFor(reason)
     if openedFor ~= reason then
         return false
     end
+    -- Hiding a window that holds protected buttons waits until combat ends,
+    -- so the guard lives here and not only in the caller.
+    if inCombat() then
+        pendingClose = reason
+        return false
+    end
     openedFor = nil
     pendingClose = nil
     if frame and frame:IsShown() then
