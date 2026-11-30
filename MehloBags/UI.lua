@@ -647,6 +647,14 @@ local itemButtons = {}
 -- All view: one title FontString and one small empty line per section.
 local sectionTitles = {}
 local sectionEmptyLines = {}
+-- The last note text the plan produced; it explains why a secure action
+-- was held back instead of silently doing nothing.
+local secureNote = ""
+-- The note's FontString; buildFrame creates it, so nothing to write to
+-- until the window exists.
+local secureNoteLine
+-- Whether a deferred plan must run again once combat ends.
+local pendingAfterCombat = false
 
 local selectedGuid
 local selectedEntry
@@ -1263,6 +1271,106 @@ local function selectedIndexIn(characters)
         return 1
     end
     return nil
+end
+
+-- Pure: one entry per live bag group, each shaped as
+-- { group = "bags", bags = { { bag = id, slots = n }, ... }, total = n }.
+-- Bags with 0 slots drop out and groups whose total is 0 drop out, so the
+-- plan never names an empty pool.
+function UI.LiveGroups(view, slotsFn, showKeyring)
+    local names = {}
+    if ns.Secure == nil then
+        return names
+    end
+    if view == "Bags" then
+        names[1] = "bags"
+        names[2] = "reagent"
+        -- Strict == true because the caller's value can be any type and
+        -- only a deliberate show must reveal the keyring.
+        if showKeyring == true then
+            names[3] = "keyring"
+        end
+    elseif view == "Bank" then
+        names[1] = "bank"
+    else
+        return {}
+    end
+    local groups = {}
+    for _, name in ipairs(names) do
+        local bags = {}
+        local total = 0
+        for _, bagID in ipairs(ns.Secure.BagIDs(name)) do
+            local slots = ns.Secure.PoolSize(slotsFn and slotsFn(bagID) or nil)
+            if slots > 0 then
+                bags[#bags + 1] = { bag = bagID, slots = slots }
+                total = total + slots
+            end
+        end
+        if total > 0 then
+            groups[#groups + 1] = { group = name, bags = bags, total = total }
+        end
+    end
+    return groups
+end
+
+function UI.SecureNote()
+    return secureNote
+end
+
+local function setSecureNote(text)
+    secureNote = text or ""
+    if secureNoteLine then
+        secureNoteLine:SetText(secureNote)
+    end
+end
+
+local function inCombat()
+    return _G.InCombatLockdown ~= nil and _G.InCombatLockdown() == true
+end
+
+local function liveSlots(bagID)
+    local container = _G.C_Container
+    local getter = container and container.GetContainerNumSlots
+    if not getter then
+        return nil
+    end
+    return getter(bagID)
+end
+
+local function keyringShown()
+    local actionBar = _G.C_ActionBar
+    local shouldShow = actionBar and actionBar.ShouldShowKeyring
+    return shouldShow ~= nil and shouldShow() == true
+end
+
+-- The plan for the current refresh without drawing anything: what the
+-- secure layer may do, the note explaining a held back action, and the
+-- live bag groups a secure pass would draw.
+local function currentPlan()
+    if ns.Secure == nil or not ns.Secure.Available() then
+        return "view", nil, {}
+    end
+    -- Resolve the selection the same way refreshCharacters does, minus
+    -- every draw and sidebar write.
+    local characters = Data.KnownCharacters(ns.db, siblingDBs())
+    local entry = characters[selectedIndexIn(characters) or 0]
+    local isCurrent = entry ~= nil and entry.guid == currentGuid()
+    local kind = ns.Secure.ButtonKind({
+        isCurrent = isCurrent,
+        view = selectedView,
+        bankOpen = ns.Scan and ns.Scan.IsBankOpen and ns.Scan.IsBankOpen() or false,
+        searching = searchText ~= "",
+    })
+    local groups = {}
+    if kind == "secure" then
+        groups = UI.LiveGroups(selectedView, liveSlots, keyringShown())
+        if #groups == 0 then
+            -- Nothing live to draw yet, so a secure pass has no work.
+            kind = "view"
+        end
+    end
+    local action, note = ns.Secure.Plan(kind, inCombat(), ns.Secure.HostShown())
+    return action, note, groups
 end
 
 -- Fill the character column. A refresh never scrolls it: the scroll frame
