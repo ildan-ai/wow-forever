@@ -427,6 +427,57 @@ function tests.UIRefreshSelectsTheCurrentCharacterFirst(_, assert_eq)
     assert_eq(drawn, 19, "every slot of the sheet is drawn")
 end
 
+-- The ammo slot joins the sheet only for a character that uses or
+-- carries ammo: with it the refresh draws 20 slot buttons, without it
+-- only the 19 sheet slots.
+
+function tests.UIRefreshDrawsTheAmmoSlotOnlyForAmmoUsers(_, assert_eq)
+    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
+        SetItemButtonTexture = _G.SetItemButtonTexture }
+    _G.UnitGUID = function() return "guid-h" end
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    local drawn = 0
+    _G.SetItemButtonTexture = function() drawn = drawn + 1 end
+    local hunter = {
+        guid = "guid-h", name = "Sila", class = "HUNTER", level = 40, lastSeen = 1,
+        slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } },
+    }
+
+    -- Case 1: a HUNTER that uses ammo, with a saved arrow in slot 0.
+    hunter.usesAmmo = true
+    hunter.slots[0] = { itemID = 2512, link = "[Rough Arrow]", itemLevel = 1 }
+    ns.db = { version = 1, characters = { ["guid-h"] = hunter } }
+    drawn = 0
+    local ok1, err1 = pcall(ns.UI.Refresh)
+    local case1 = drawn
+
+    -- Case 2: the same HUNTER recorded without ammo.
+    hunter.usesAmmo = false
+    hunter.slots[0] = nil
+    ns.db = { version = 1, characters = { ["guid-h"] = hunter } }
+    drawn = 0
+    local ok2, err2 = pcall(ns.UI.Refresh)
+    local case2 = drawn
+
+    -- Case 3: a record from before the field existed at all.
+    hunter.usesAmmo = nil
+    ns.db = { version = 1, characters = { ["guid-h"] = hunter } }
+    drawn = 0
+    local ok3, err3 = pcall(ns.UI.Refresh)
+    local case3 = drawn
+    for name, value in pairs(saved) do _G[name] = value end
+
+    assert(ok1, err1)
+    assert_eq(case1, 20, "case 1: the 19 sheet slots plus the ammo slot")
+    assert(ok2, err2)
+    assert_eq(case2, 19, "case 2: no ammo, the 19 sheet slots alone")
+    assert(ok3, err3)
+    assert_eq(case3, 19, "case 3: an old save shows no ammo slot and does not crash")
+end
+
 -- How old a saved character is, in words, for the header line.
 
 function tests.AgeTextCoversEveryAgeBand(_, assert_eq)
