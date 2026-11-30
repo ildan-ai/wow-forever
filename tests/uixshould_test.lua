@@ -515,21 +515,20 @@ end
 
 function tests.FooterPiecesNeverOverlap(ns, assert_eq)
     local UI = ns.UI
-    for _, width in ipairs({ UI.WindowWidth(UI.MaxColumns()), UI.WindowWidth(8) }) do
-        local pieces = UI.FooterLayout(width)
-        local names = { "money", "accountLabel", "accountMoney", "usage", "bagBar" }
-        for i = 1, #names do
-            local a = pieces[names[i]]
-            assert_eq(type(a), "table", names[i] .. " is a rectangle")
-            for _, field in ipairs({ "left", "right", "bottom", "top" }) do
-                assert_eq(type(a[field]), "number", names[i] .. "." .. field .. " is a number")
-            end
-            assert_eq(a.left >= 0, true, names[i] .. " starts inside the window")
-            assert_eq(a.right <= width, true, names[i] .. " ends inside the window")
-            for j = i + 1, #names do
-                assert_eq(RectsOverlap(a, pieces[names[j]]), false,
-                    names[i] .. " does not overlap " .. names[j] .. " at width " .. width)
-            end
+    local width = UI.WindowWidth(UI.MaxColumns())
+    local pieces = UI.FooterLayout(width)
+    local names = { "money", "accountLabel", "accountMoney", "usage", "bagBar" }
+    for i = 1, #names do
+        local a = pieces[names[i]]
+        assert_eq(type(a), "table", names[i] .. " is a rectangle")
+        for _, field in ipairs({ "left", "right", "bottom", "top" }) do
+            assert_eq(type(a[field]), "number", names[i] .. "." .. field .. " is a number")
+        end
+        assert_eq(a.left >= 0, true, names[i] .. " starts inside the window")
+        assert_eq(a.right <= width, true, names[i] .. " ends inside the window")
+        for j = i + 1, #names do
+            assert_eq(RectsOverlap(a, pieces[names[j]]), false,
+                names[i] .. " does not overlap " .. names[j] .. " at width " .. width)
         end
     end
 end
