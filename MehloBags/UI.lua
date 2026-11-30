@@ -10,8 +10,8 @@ local FRAME_NAME = "MehloBagsFrame"
 
 -- The character column on the left side; the Inset and everything in it
 -- keep their size and move right by this much.
-local SIDEBAR_WIDTH = 170
-local SIDEBAR_ROW_HEIGHT = 24
+local SIDEBAR_WIDTH = 200
+local SIDEBAR_ROW_HEIGHT = 30
 -- The column runs from under the portrait to just above the bottom edge.
 local SIDEBAR_TOP = -64
 local SIDEBAR_BOTTOM = 8
@@ -20,6 +20,11 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
+-- The row spans the scroll frame (its left edge 2*SIDEBAR_PAD in, its
+-- right edge SIDEBAR_SCROLLBAR short of the column), minus the icon and
+-- its padding and a right pad.
+local SIDEBAR_TEXT_ROOM = SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR - 2 * SIDEBAR_PAD
+    - (SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD) - SIDEBAR_PAD
 -- 20px taller than the plain template: the character header line under
 -- the window title takes the Inset's top row.
 local FRAME_HEIGHT = 540
@@ -46,10 +51,11 @@ local SLOT_TEXTURE = "Interface\\Buttons\\UI-EmptySlot"
 local BAG_BAR_IDS = { 5, 4, 3, 2, 1, 0 }
 local BAG_BAR_SIZE = 30
 local BAG_BAR_GAP = 4
--- The bar sits above the money and last seen line; the grid ends above it,
--- high enough that the scrollbar's down arrow, which hangs about 16 px
--- below the scroll frame, clears the bar.
-local BAG_BAR_BOTTOM = 40
+-- The bar sits above the money row; the grid ends above it, high enough that
+-- the scrollbar's down arrow, which hangs about 16 px below the scroll
+-- frame, clears the bar. The inset's bottom edge is 26 above the window
+-- bottom, so 26 + 44 = 70 matches FooterLayout().bagBar.bottom.
+local BAG_BAR_BOTTOM = 44
 local SCROLL_ARROW_HANG = 20
 local GRID_BOTTOM = BAG_BAR_BOTTOM + BAG_BAR_SIZE + SCROLL_ARROW_HANG
 local BACKPACK_ICON = "Interface\\Buttons\\Button-Backpack-Up"
@@ -172,10 +178,9 @@ function UI.WindowAnchor()
     }
 end
 
--- The money line, the Account line, the slot counts and the bag bar share a
--- window only 12 columns wide, so each gets its own place and a test keeps
--- them apart. The Sort command sits at the left end of the bag bar row so it
--- reads as a command of the bags, apart from the tabs and search.
+-- The money row sits below the bag bar and the Auto-Sort button; the
+-- account total is right-justified to the bag bar's right edge. There is
+-- no slot-count line: the section titles carry the counts.
 --
 -- x is measured from the window's left edge and y from its bottom edge; each
 -- piece is a { left, right, bottom, top } rectangle built from estimated text
@@ -183,7 +188,6 @@ end
 local FOOTER_MONEY_WIDTH = 150
 local FOOTER_ACCOUNT_MONEY_WIDTH = 150
 local FOOTER_LABEL_WIDTH = 55
-local FOOTER_USAGE_WIDTH = 160
 local FOOTER_BAG_BAR_WIDTH = 200
 local FOOTER_BAG_BAR_HEIGHT = 30
 local FOOTER_SORT_WIDTH = 80
@@ -193,7 +197,7 @@ local FOOTER_SORT_GAP = 8
 UI.SORT_LABEL = "Auto-Sort"
 UI.SORT_BUTTON_WIDTH = FOOTER_SORT_WIDTH
 local FOOTER_TEXT_HEIGHT = 14
-local FOOTER_GAP = 10
+local FOOTER_ROW_GAP = 6
 
 function UI.FooterLayout(windowWidth)
     local money = {
@@ -202,29 +206,11 @@ function UI.FooterLayout(windowWidth)
         right = SIDEBAR_WIDTH + 16 + FOOTER_MONEY_WIDTH,
         top = 50 + FOOTER_TEXT_HEIGHT,
     }
-    local accountLabel = {
-        left = money.right + 10,
-        bottom = 50,
-        right = money.right + 10 + FOOTER_LABEL_WIDTH,
-        top = 50 + FOOTER_TEXT_HEIGHT,
-    }
-    local accountMoney = {
-        left = accountLabel.right,
-        bottom = 50,
-        right = accountLabel.right + FOOTER_ACCOUNT_MONEY_WIDTH,
-        top = 50 + FOOTER_TEXT_HEIGHT,
-    }
-    local usage = {
-        left = SIDEBAR_WIDTH + 16,
-        bottom = 68,
-        right = SIDEBAR_WIDTH + 16 + FOOTER_USAGE_WIDTH,
-        top = 68 + FOOTER_TEXT_HEIGHT,
-    }
     local bagBar = {
         right = windowWidth - 14,
-        bottom = 66,
+        bottom = money.top + FOOTER_ROW_GAP,
         left = windowWidth - 14 - FOOTER_BAG_BAR_WIDTH,
-        top = 66 + FOOTER_BAG_BAR_HEIGHT,
+        top = money.top + FOOTER_ROW_GAP + FOOTER_BAG_BAR_HEIGHT,
     }
     local sort = {
         right = bagBar.left - FOOTER_SORT_GAP,
@@ -232,11 +218,22 @@ function UI.FooterLayout(windowWidth)
         bottom = bagBar.bottom + 4,
         top = bagBar.bottom + 4 + FOOTER_SORT_HEIGHT,
     }
+    local accountMoney = {
+        right = bagBar.right,
+        left = bagBar.right - FOOTER_ACCOUNT_MONEY_WIDTH,
+        bottom = 50,
+        top = 50 + FOOTER_TEXT_HEIGHT,
+    }
+    local accountLabel = {
+        right = accountMoney.left,
+        left = accountMoney.left - FOOTER_LABEL_WIDTH,
+        bottom = 50,
+        top = 50 + FOOTER_TEXT_HEIGHT,
+    }
     return {
         money = money,
         accountLabel = accountLabel,
         accountMoney = accountMoney,
-        usage = usage,
         bagBar = bagBar,
         sort = sort,
     }
@@ -622,21 +619,6 @@ function UI.UsageText(used, total)
     return used .. "/" .. total
 end
 
--- The footer's slot line: "Bags 52/80  ·  Bank 27/48", each part only
--- when its sizes are known.
-function UI.FooterUsage(record)
-    local parts = {}
-    local bags = UI.UsageText(UI.BagUsage(record))
-    if bags then
-        parts[#parts + 1] = "Bags " .. bags
-    end
-    local bank = UI.UsageText(UI.BankUsage(record))
-    if bank then
-        parts[#parts + 1] = "Bank " .. bank
-    end
-    return table.concat(parts, HEADER_SEPARATOR)
-end
-
 -- The bag bar's entries, left to right: for each bag slot its bag ID and
 -- what the save holds there ({ slots, itemID, link }), or no bag.
 function UI.BagBarEntries(record)
@@ -870,17 +852,36 @@ function UI.BagBarNotice(record, name)
     return "Not recorded yet. Log in on " .. name .. "."
 end
 
--- A sidebar row as one line: the display name in its class color, or grey
--- when the character has no data, with a "(you)" marker on the current
--- character.
+-- A sidebar row as two strings: nameText is the display name (name, plus
+-- " " plus surname when there is one) in its class color, or grey when the
+-- character has no data; suffixText is the level in " (level)" form and,
+-- on the current character, a " (you)" marker, so the name can be clipped
+-- without ever cutting the suffix.
 function UI.SidebarRowLine(record, isCurrent, unrecorded, wrapClass, wrapGray)
     local name, surname = UI.SidebarRowText(record)
-    local text = surname and name .. " " .. surname or name
-    text = unrecorded and wrapGray(text) or wrapClass(text)
-    if isCurrent then
-        text = text .. wrapGray(" (you)")
+    local nameText = surname and name .. " " .. surname or name
+    nameText = unrecorded and wrapGray(nameText) or wrapClass(nameText)
+    local suffixText = ""
+    if type(record) == "table" and type(record.level) == "number" then
+        suffixText = suffixText .. wrapGray(" (" .. record.level .. ")")
     end
-    return text
+    if isCurrent then
+        suffixText = suffixText .. wrapGray(" (you)")
+    end
+    return nameText, suffixText
+end
+
+-- The name is clipped to the room left after the level suffix, so the level
+-- is never the part cut; an unmeasured name is treated as unbounded and an
+-- unmeasured suffix as taking no room.
+function UI.SidebarNameWidth(nameWidth, suffixWidth, available)
+    if type(nameWidth) ~= "number" then
+        nameWidth = math.huge
+    end
+    if type(suffixWidth) ~= "number" then
+        suffixWidth = 0
+    end
+    return math.min(nameWidth, math.max(available - suffixWidth, 0))
 end
 
 -- A tooltip for a character with no data: what is missing and how to fix
@@ -915,7 +916,6 @@ local stateLine
 local moneyFrame
 local accountLabel
 local accountMoneyFrame
-local usageText
 local bagBarButtons = {}
 -- The notice line along the bottom when the scan never recorded the bag
 -- bar; it replaces the buttons instead of them.
@@ -1577,9 +1577,9 @@ local function rowOnClick(row)
     end
 end
 
--- One row per character: a class icon and a single name line, anchored on
--- the left and the right, so a name too long for the column ends in "..."
--- instead of running out.
+-- One row per character: a class icon plus a name line and the level
+-- suffix after it, anchored from the left, so a name too long for the
+-- column ends in "..." instead of running out.
 local function ensureSidebarRows(count)
     for index = #sidebarRows + 1, count do
         local row = CreateFrame("Button", nil, sidebarChild)
@@ -1599,16 +1599,22 @@ local function ensureSidebarRows(count)
         icon:SetPoint("LEFT", row, "LEFT", SIDEBAR_PAD, 0)
         row.icon = icon
         local textLeft = SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD
-        -- One FontString per row: Highlight shows embedded color codes, so
-        -- the class color and the grey travel inside the text; a single
-        -- line that clips to "..." when the name runs out of room.
+        -- Two FontStrings per row: Highlight shows embedded color codes,
+        -- so the class color and the grey travel inside the text. The
+        -- name clips to "..." when it runs out of room; the level suffix
+        -- trails the name and is never clipped.
         local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
         name:SetMaxLines(1)
         name:SetPoint("LEFT", row, "LEFT", textLeft, 0)
-        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
         row.nameLine = name
+        local level = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        level:SetJustifyH("LEFT")
+        level:SetWordWrap(false)
+        level:SetMaxLines(1)
+        level:SetPoint("LEFT", name, "RIGHT", 0, 0)
+        row.levelLine = level
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
@@ -1776,8 +1782,16 @@ local function refreshCharacters()
         local isCurrent = entry.guid == currentGuid()
         -- The color is embedded in the text: class color for characters
         -- with data, grey for the sibling-only ones.
-        row.nameLine:SetText(UI.SidebarRowLine(record, isCurrent, entry.unrecorded,
-            classWrap(record.class), grayWrap))
+        local nameText, suffixText = UI.SidebarRowLine(record, isCurrent,
+            entry.unrecorded, classWrap(record.class), grayWrap)
+        row.levelLine:SetText(suffixText)
+        -- Measure the name unclipped, then give it the room it needs: the
+        -- suffix starts right after the name and never gets clipped.
+        row.nameLine:SetWidth(4096)
+        row.nameLine:SetText(nameText)
+        local nameWidth = row.nameLine:GetStringWidth()
+        local suffixWidth = row.levelLine:GetStringWidth()
+        row.nameLine:SetWidth(UI.SidebarNameWidth(nameWidth, suffixWidth, SIDEBAR_TEXT_ROOM))
         -- A sibling-only character has no scan behind it, so it draws no
         -- class icon either.
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
@@ -1926,7 +1940,6 @@ end
 
 local function refreshFooter()
     local record = selectedEntry and selectedEntry.record or nil
-    usageText:SetText(UI.FooterUsage(record))
     refreshBagBar(record)
     -- A zero (or missing) amount reads as no money: the lines hide rather
     -- than being updated with 0.
@@ -2413,18 +2426,21 @@ local function buildFrame()
     secureNoteLine:SetText(secureNote)
 
     -- The footer sits above the frame's bottom edge, right of the
-    -- character column; the shared layout keeps the money line, the
-    -- Account line, the slot counts and the bag bar out of each other.
+    -- character column; the shared layout keeps the money line and the
+    -- bag bar out of each other. The money line is left-justified and the
+    -- Account total is right-justified to the bag bar's right edge, below
+    -- the bag bar and the sort button.
     local footer = UI.FooterLayout(width)
     moneyFrame = CreateFrame("Frame", FRAME_NAME .. "Money", frame, "SmallMoneyFrameTemplate")
     moneyFrame:ClearAllPoints()
     moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", footer.money.left, footer.money.bottom)
-    accountLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    accountLabel:SetText("Account: ")
-    accountLabel:SetPoint("BOTTOMLEFT", moneyFrame, "BOTTOMRIGHT", 10, 2)
     accountMoneyFrame = CreateFrame("Frame", FRAME_NAME .. "AccountMoney", frame, "SmallMoneyFrameTemplate")
     accountMoneyFrame:ClearAllPoints()
-    accountMoneyFrame:SetPoint("BOTTOMLEFT", accountLabel, "BOTTOMRIGHT", 0, -2)
+    accountMoneyFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT",
+        -(width - footer.accountMoney.right), footer.accountMoney.bottom)
+    accountLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    accountLabel:SetText("Account: ")
+    accountLabel:SetPoint("BOTTOMRIGHT", accountMoneyFrame, "BOTTOMLEFT", 0, 2)
 
     -- The bag bar, right-aligned along the bottom like the game's bag buttons.
     bagBarButtons = {}
@@ -2444,12 +2460,6 @@ local function buildFrame()
     bagBarNotice:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, BAG_BAR_BOTTOM + 8)
     bagBarNotice:SetJustifyH("RIGHT")
     bagBarNotice:SetText("")
-
-    -- Slots used out of the total, on their own row above the money line,
-    -- left-aligned so the slot counts never draw over the money.
-    usageText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    usageText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", footer.usage.left, footer.usage.bottom)
-    usageText:SetJustifyH("LEFT")
 
     MehloBagsFrame = frame
 end

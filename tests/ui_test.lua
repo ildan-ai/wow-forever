@@ -758,12 +758,6 @@ function tests.SlotUsageTextShowsUsedOverTotal(ns, assert_eq)
     assert_eq(UI.UsageText(nil, nil), nil, "unknown")
     assert_eq(UI.SectionTitle("Bags", 52, 80), "Bags  52/80", "title with count")
     assert_eq(UI.SectionTitle("Mail", nil, nil), "Mail", "title without count")
-    assert_eq(UI.FooterUsage({
-        bagSlots = { bags = 16 }, bagItems = { { itemID = 1, count = 1, group = "bags" } },
-        bankTabs = { [6] = { slots = 28, items = {} } },
-    }), "Bags 1/16  ·  Bank 0/28", "bags and bank")
-    assert_eq(UI.FooterUsage({ bagSlots = { bags = 16 }, bagItems = {} }), "Bags 0/16", "bank never seen")
-    assert_eq(UI.FooterUsage(nil), "", "no record")
 end
 
 function tests.ShowsMoneyOnlyForPositiveAmounts(ns, assert_eq)
@@ -1011,24 +1005,60 @@ function tests.TabListHasFourViewsAndOneSelection(ns, assert_eq)
     assert_eq(selectedCount, 0, "an unknown view selects none")
 end
 
-function tests.SidebarRowLineIsOneColoredLine(ns, assert_eq)
+function tests.SidebarRowLineSplitsNameAndSuffix(ns, assert_eq)
     local UI = ns.UI
     local function wrapClass(t) return "<C>" .. t .. "</C>" end
     local function wrapGray(t) return "<G>" .. t .. "</G>" end
-    local line = UI.SidebarRowLine({ name = "Mehl", surname = "Ox" }, true, false,
+    local function noNewline(name, suffix)
+        assert_eq(string.find(name, "\n", 1, true), nil, name .. ": no newline")
+        assert_eq(string.find(suffix, "\n", 1, true), nil, suffix .. ": no newline")
+    end
+    local nameText, suffixText = UI.SidebarRowLine({ name = "Mehl", surname = "Ox", level = 25 },
+        true, false, wrapClass, wrapGray)
+    assert_eq(nameText, "<C>Mehl Ox</C>", "current character with a surname and level: name")
+    assert_eq(suffixText, "<G> (25)</G><G> (you)</G>", "current character with a level: suffix")
+    noNewline(nameText, suffixText)
+    nameText, suffixText = UI.SidebarRowLine({ name = "Mehlowyn", level = 60 }, false, false,
         wrapClass, wrapGray)
-    assert_eq(line, "<C>Mehl Ox</C><G> (you)</G>", "current character with a surname")
-    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
-    line = UI.SidebarRowLine({ name = "Mehlowyn" }, false, false, wrapClass, wrapGray)
-    assert_eq(line, "<C>Mehlowyn</C>", "recorded other character")
-    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
-    line = UI.SidebarRowLine({ name = "Zed", class = "MAGE" }, false, true,
+    assert_eq(nameText, "<C>Mehlowyn</C>", "recorded other character with a level: name")
+    assert_eq(suffixText, "<G> (60)</G>", "level without being current: suffix")
+    noNewline(nameText, suffixText)
+    nameText, suffixText = UI.SidebarRowLine({ name = "Mehlowyn" }, false, false,
         wrapClass, wrapGray)
-    assert_eq(line, "<G>Zed</G>", "unrecorded sibling-only character")
-    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
-    line = UI.SidebarRowLine({ name = "" }, false, false, wrapClass, wrapGray)
-    assert_eq(line, "<C>Unknown</C>", "a record with no name reads Unknown")
-    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
+    assert_eq(nameText, "<C>Mehlowyn</C>", "recorded other character: name")
+    assert_eq(suffixText, "", "no level, not current: empty suffix")
+    noNewline(nameText, suffixText)
+    nameText, suffixText = UI.SidebarRowLine({ name = "Mehlowyn" }, true, false,
+        wrapClass, wrapGray)
+    assert_eq(suffixText, "<G> (you)</G>", "no level, current: you suffix")
+    noNewline(nameText, suffixText)
+    nameText, suffixText = UI.SidebarRowLine({ name = "Mehlowyn", level = "x" }, false, false,
+        wrapClass, wrapGray)
+    assert_eq(suffixText, "", "a non-numeric level gives no level text")
+    nameText, suffixText = UI.SidebarRowLine({ name = "Zed", class = "MAGE" }, false, true,
+        wrapClass, wrapGray)
+    assert_eq(nameText, "<G>Zed</G>", "unrecorded sibling-only character: name in gray")
+    assert_eq(suffixText, "", "unrecorded without a level: empty suffix")
+    noNewline(nameText, suffixText)
+    nameText, suffixText = UI.SidebarRowLine({ name = "Zed", class = "MAGE", level = 12 }, false,
+        true, wrapClass, wrapGray)
+    assert_eq(nameText, "<G>Zed</G>", "unrecorded with a level: name in gray")
+    assert_eq(suffixText, "<G> (12)</G>", "unrecorded with a level: level suffix")
+    noNewline(nameText, suffixText)
+    nameText, suffixText = UI.SidebarRowLine({ name = "" }, false, false, wrapClass, wrapGray)
+    assert_eq(nameText, "<C>Unknown</C>", "a record with no name reads Unknown")
+    assert_eq(suffixText, "", "no name, no level, not current: empty suffix")
+    noNewline(nameText, suffixText)
+end
+
+function tests.SidebarNameWidthClipsTheNameNeverTheSuffix(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.SidebarNameWidth(50, 30, 140), 50, "the measured name fits")
+    assert_eq(UI.SidebarNameWidth(200, 30, 140), 110, "a wide name is clipped to the room left")
+    assert_eq(UI.SidebarNameWidth(200, 200, 140), 0, "the suffix eats the whole row")
+    assert_eq(UI.SidebarNameWidth(nil, 30, 140), 110, "an unmeasured name uses the room left")
+    assert_eq(UI.SidebarNameWidth(50, nil, 140), 50, "an unmeasured suffix counts as zero")
+    assert_eq(UI.SidebarNameWidth(nil, nil, 140), 140, "nothing measured: the whole row")
 end
 
 function tests.UnrecordedTooltipSaysHowToRecord(ns, assert_eq)

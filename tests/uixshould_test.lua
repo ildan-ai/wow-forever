@@ -517,7 +517,7 @@ function tests.FooterPiecesNeverOverlap(ns, assert_eq)
     local UI = ns.UI
     local width = UI.WindowWidth(UI.MaxColumns())
     local pieces = UI.FooterLayout(width)
-    local names = { "money", "accountLabel", "accountMoney", "usage", "bagBar" }
+    local names = { "money", "accountLabel", "accountMoney", "bagBar", "sort" }
     for i = 1, #names do
         local a = pieces[names[i]]
         assert_eq(type(a), "table", names[i] .. " is a rectangle")
@@ -526,6 +526,8 @@ function tests.FooterPiecesNeverOverlap(ns, assert_eq)
         end
         assert_eq(a.left >= 0, true, names[i] .. " starts inside the window")
         assert_eq(a.right <= width, true, names[i] .. " ends inside the window")
+        assert_eq(a.bottom >= 0, true, names[i] .. " starts inside the window")
+        assert_eq(a.top <= 540, true, names[i] .. " ends inside the window") -- 540 is the window height
         for j = i + 1, #names do
             assert_eq(RectsOverlap(a, pieces[names[j]]), false,
                 names[i] .. " does not overlap " .. names[j] .. " at width " .. width)
@@ -533,16 +535,19 @@ function tests.FooterPiecesNeverOverlap(ns, assert_eq)
     end
 end
 
-function tests.FooterUsageSitsBelowTheAccountMoneyAtTheWindowWidth(ns, assert_eq)
+function tests.MoneyRowSitsBelowTheBagBarAndSortWithAGap(ns, assert_eq)
     local UI = ns.UI
     local width = UI.WindowWidth(UI.MaxColumns())
     local pieces = UI.FooterLayout(width)
-    assert_eq(pieces.usage.bottom > pieces.money.top, true,
-        "the usage row sits above the money row's top edge")
-    -- usage may share x space with the account money only because they are
-    -- on different rows; but it must never touch the bag bar.
-    assert_eq(RectsOverlap(pieces.usage, pieces.bagBar), false,
-        "the usage text does not overlap the bag bar")
+    assert_eq(pieces.bagBar.bottom - pieces.money.top >= 6, true,
+        "the bag bar sits at least 6 above the money row's top edge")
+    assert_eq(pieces.sort.bottom - pieces.money.top >= 6, true,
+        "the sort button sits at least 6 above the money row's top edge")
+    assert_eq(pieces.bagBar.bottom - pieces.accountMoney.top >= 6, true,
+        "the bag bar sits at least 6 above the account money's top edge")
+    assert_eq(pieces.sort.bottom - pieces.accountLabel.top >= 6, true,
+        "the sort button sits at least 6 above the account label's top edge")
+    assert_eq(pieces.usage, nil, "there is no usage field any more")
 end
 
 function tests.SortSitsLeftOfTheBagBarAndAwayFromTheOtherPieces(ns, assert_eq)
@@ -556,7 +561,7 @@ function tests.SortSitsLeftOfTheBagBarAndAwayFromTheOtherPieces(ns, assert_eq)
     end
     assert_eq(layout.sort.right + 8 <= layout.bagBar.left, true,
         "the sort button leaves a clear gap before the bag bar")
-    for _, name in ipairs({ "bagBar", "usage", "money", "accountLabel", "accountMoney" }) do
+    for _, name in ipairs({ "bagBar", "money", "accountLabel", "accountMoney" }) do
         assert_eq(RectsOverlap(layout.sort, layout[name]), false,
             "sort does not overlap " .. name)
     end
@@ -566,11 +571,25 @@ function tests.SortSitsLeftOfTheBagBarAndAwayFromTheOtherPieces(ns, assert_eq)
         "sort sits in the footer, not up on the tabs/search row")
 end
 
+function tests.AccountTotalIsRightJustifiedToTheBagBar(ns, assert_eq)
+    local UI = ns.UI
+    local width = UI.WindowWidth(UI.MaxColumns())
+    local layout = UI.FooterLayout(width)
+    assert_eq(layout.accountMoney.right == layout.bagBar.right, true,
+        "the account money is right-justified to the bag bar")
+    assert_eq(layout.accountLabel.right == layout.accountMoney.left, true,
+        "the account label ends where the account money starts")
+    assert_eq(layout.money.left < layout.accountLabel.left, true,
+        "the money stays to the left of the account label")
+    assert_eq(layout.money.right <= layout.accountLabel.left, true,
+        "the money does not run into the account label")
+end
+
 function tests.FooterLayoutIsStable(ns, assert_eq)
     local UI = ns.UI
     local first = UI.FooterLayout(UI.WindowWidth(UI.MaxColumns()))
     local second = UI.FooterLayout(UI.WindowWidth(UI.MaxColumns()))
-    for _, name in ipairs({ "money", "accountLabel", "accountMoney", "usage", "bagBar" }) do
+    for _, name in ipairs({ "money", "accountLabel", "accountMoney", "bagBar" }) do
         for _, field in ipairs({ "left", "right", "bottom", "top" }) do
             assert_eq(first[name][field], second[name][field],
                 name .. "." .. field .. " is the same on every call")
