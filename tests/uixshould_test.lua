@@ -210,4 +210,68 @@ function tests.SearchSectionsTooltipLine(ns, assert_eq)
     end
 end
 
+function tests.RowTooltipAnchorIsLeft(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.RowTooltipAnchor(), "ANCHOR_LEFT", "the row tooltip opens to the left, outside the window")
+end
+
+function tests.MaxSectionsIsFive(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.MaxSections(), 5, "the All view can stack five sections")
+    local record = { bagSlots = { bags = 16, reagent = 4, keyring = 32 } }
+    assert_eq(#UI.AllSections(record), UI.MaxSections(), "the fullest record matches the cap")
+end
+
+function tests.AllSectionsSplitsTheBagGroups(ns, assert_eq)
+    local UI = ns.UI
+    local record = { bagSlots = { bags = 16, reagent = 4, keyring = 32 } }
+    local sections = UI.AllSections(record)
+    local labels = { "Bags", "Reagent bag", "Keyring", "Bank", "Mail" }
+    local groups = { "bags", "reagent", "keyring", nil, nil }
+    local views = { "Bags", "Bags", "Bags", "Bank", "Mail" }
+    assert_eq(#sections, 5, "three bag groups plus bank and mail")
+    for i = 1, 5 do
+        assert_eq(sections[i].label, labels[i], "section " .. i .. " label")
+        assert_eq(sections[i].group, groups[i], "section " .. i .. " group")
+        assert_eq(sections[i].view, views[i], "section " .. i .. " view")
+    end
+end
+
+function tests.AllSectionsSkipsAbsentGroups(ns, assert_eq)
+    local UI = ns.UI
+    local sections = UI.AllSections({ bagSlots = { bags = 16 } })
+    assert_eq(#sections, 3, "only the bags group gives three sections")
+    assert_eq(sections[1].label, "Bags", "the bags section stays")
+    assert_eq(sections[1].group, "bags", "the bags section keeps its group")
+    assert_eq(sections[1].view, "Bags", "the bags section keeps its view")
+    assert_eq(sections[2].label, "Bank", "bank follows")
+    assert_eq(sections[3].label, "Mail", "mail follows bank")
+    sections = UI.AllSections({ bagSlots = { bags = 16, reagent = 0 } })
+    assert_eq(#sections, 3, "a zero-slot group has no section")
+    assert_eq(sections[1].label, "Bags", "only the bags group shows")
+end
+
+function tests.AllSectionsOldSaveKeepsOneBagsSection(ns, assert_eq)
+    local UI = ns.UI
+    local sections = UI.AllSections({ bagSlots = {} })
+    assert_eq(#sections, 3, "an empty bagSlots still gives three sections")
+    assert_eq(sections[1].label, "Bags", "the single bags section stays")
+    assert_eq(sections[1].group, nil, "the single bags section has no group")
+    assert_eq(sections[1].view, "Bags", "the single bags section keeps its view")
+    assert_eq(sections[2].label, "Bank", "bank follows")
+    assert_eq(sections[3].label, "Mail", "mail follows bank")
+
+    sections = UI.AllSections({})
+    assert_eq(#sections, 3, "a record with no bagSlots gives three sections")
+    assert_eq(sections[1].label, "Bags", "the single bags section stays")
+    assert_eq(sections[1].group, nil, "the single bags section has no group")
+
+    sections = UI.AllSections(nil)
+    assert_eq(#sections, 3, "a nil record gives three sections")
+    assert_eq(sections[1].label, "Bags", "the single bags section stays")
+    assert_eq(sections[1].group, nil, "the single bags section has no group")
+    assert_eq(sections[2].label, "Bank", "bank follows")
+    assert_eq(sections[3].label, "Mail", "mail follows bank")
+end
+
 return tests
