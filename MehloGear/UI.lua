@@ -757,15 +757,22 @@ local function ensureSidebarRows(count)
         name:SetWordWrap(false)
         name:SetMaxLines(1)
         row.nameLine = name
-        -- The "(you)" mark keeps its own line at the row's right edge,
-        -- outside the name's right anchor, so the suffix itself is
-        -- never truncated.
+        -- The "(you)" mark is one of the row's right-edge suffixes;
+        -- placeNameLine anchors it beside the level line each refresh, so
+        -- the suffixes themselves are never truncated.
         local youLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         youLine:SetWordWrap(false)
         youLine:SetMaxLines(1)
-        youLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
         youLine:SetText("(you)")
         row.youLine = youLine
+        -- The average item level sits at the row's right edge as a quiet
+        -- grey suffix; shown only for recorded characters.
+        local levelLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        levelLine:SetWordWrap(false)
+        levelLine:SetMaxLines(1)
+        levelLine:SetTextColor(greyRGB())
+        levelLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
+        row.levelLine = levelLine
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
@@ -775,16 +782,30 @@ local function ensureSidebarRows(count)
 end
 
 -- The name line is one line per character, vertically centred in the
--- row; when the row is the logged-in character its right anchor stops
--- before the "(you)" mark. Both forms keep a left and a right anchor,
--- so a name too long for the column ends in "..." instead of running
--- out.
-local function placeNameLine(row, isCurrent)
+-- row. The "(you)" mark and the level are right-edge suffixes, and the
+-- name's right anchor stops before the leftmost visible one: the mark
+-- when the row is the logged-in character, else the level, else the
+-- row's right edge. The suffixes are never truncated, only the name is.
+-- Both anchors are set per refresh, so a name too long for the column
+-- ends in "..." instead of running out.
+local function placeNameLine(row, isCurrent, hasLevel)
     local name = row.nameLine
     name:ClearAllPoints()
     name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
+    -- The mark sits left of the level when a level is shown, else at the
+    -- row's right edge; re-anchored every call because the level comes
+    -- and goes between refreshes.
+    local youLine = row.youLine
+    youLine:ClearAllPoints()
+    if hasLevel then
+        youLine:SetPoint("RIGHT", row.levelLine, "LEFT", -SIDEBAR_PAD, 0)
+    else
+        youLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
+    end
     if isCurrent then
         name:SetPoint("RIGHT", row.youLine, "LEFT", -SIDEBAR_PAD, 0)
+    elseif hasLevel then
+        name:SetPoint("RIGHT", row.levelLine, "LEFT", -SIDEBAR_PAD, 0)
     else
         name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
     end
@@ -844,8 +865,14 @@ local function refreshCharacters()
             end
         end
         row.icon:SetDesaturated(entry.unrecorded == true)
+        -- A recorded entry shows the sheet's average item level as a grey
+        -- suffix; one known only from another addon's save shows nothing,
+        -- since it was never measured here.
+        local levelText = entry.unrecorded ~= true and UI.SidebarLevelText(record) or nil
+        row.levelLine:SetText(levelText or "")
+        row.levelLine:SetShown(levelText ~= nil)
         row.youLine:SetShown(isCurrent)
-        placeNameLine(row, isCurrent)
+        placeNameLine(row, isCurrent, levelText ~= nil)
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
             row.icon:SetAtlas(atlasName)
