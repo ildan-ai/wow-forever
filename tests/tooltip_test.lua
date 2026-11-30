@@ -73,7 +73,7 @@ local function testSinglePartHasNoParentheses(ns, assert_eq)
     }
     local lines = Tooltip.Lines(db, 2320, stubColorOf)
     assert_eq(#lines, 1, "one holder, no total line")
-    assert_eq(lines[1].right, "7", "single nonzero part is just the total")
+    assert_eq(lines[1].right, "7 (bags 7)", "single nonzero part still names the place")
 end
 
 local function testTotalLineOnlyWithTwoHolders(ns, assert_eq)
@@ -93,7 +93,7 @@ local function testTotalLineOnlyWithTwoHolders(ns, assert_eq)
     }
     local lines = Tooltip.Lines(db, 2320, stubColorOf)
     assert_eq(#lines, 3, "two holders plus a total line")
-    assert_eq(lines[2].right, "1", "single equipped part has no parentheses")
+    assert_eq(lines[2].right, "1 (equipped 1)", "single equipped part names the place")
     assert_eq(lines[3].left, "Total", "total line label")
     assert_eq(lines[3].right, "8", "grand total from every holder")
 
@@ -139,10 +139,73 @@ local function testClassColorAndWhiteFallback(ns, assert_eq)
     assert_eq(lines[mageIndex].b, 1, "nil color falls back to white blue")
 end
 
+local function testThousandsSeparator(ns, assert_eq)
+    local previous = _G.BreakUpLargeNumbers
+    _G.BreakUpLargeNumbers = function(value)
+        local formatted = tostring(value)
+        local reversed = formatted:reverse()
+        local grouped = reversed:gsub("(%d%d%d)", "%1,")
+        grouped = grouped:reverse():gsub("^,", "")
+        return grouped
+    end
+    local db = {
+        version = 1,
+        characters = {
+            ["guid-mage"] = {
+                name = "Bella", class = "MAGE", money = 0, lastSeen = 1,
+                bags = { [2320] = 1113 },
+                bank = { [2320] = 40 },
+            },
+        },
+    }
+    local lines = Tooltip.Lines(db, 2320, stubColorOf)
+    assert_eq(#lines, 1, "one holder, no total line")
+    assert_eq(lines[1].right, "1,153 (bags 1,113, bank 40)", "per-place and character totals use the separator")
+    if previous then
+        _G.BreakUpLargeNumbers = previous
+    else
+        _G.BreakUpLargeNumbers = nil
+    end
+end
+
+local function testPlainWithoutSeparatorFunction(ns, assert_eq)
+    local previous = _G.BreakUpLargeNumbers
+    _G.BreakUpLargeNumbers = nil
+    local db = {
+        version = 1,
+        characters = {
+            ["guid-mage"] = {
+                name = "Bella", class = "MAGE", money = 0, lastSeen = 1,
+                bags = { [2320] = 1113 },
+                bank = { [2320] = 40 },
+            },
+        },
+    }
+    local lines = Tooltip.Lines(db, 2320, stubColorOf)
+    assert_eq(#lines, 1, "one holder, no total line")
+    assert_eq(lines[1].right, "1153 (bags 1113, bank 40)", "counts stay plain without the global")
+    if previous then
+        _G.BreakUpLargeNumbers = previous
+    else
+        _G.BreakUpLargeNumbers = nil
+    end
+end
+
+local function testNoMehloPrefix(ns, assert_eq)
+    local lines = Tooltip.Lines(makeDB(), 2320, stubColorOf)
+    for index, line in ipairs(lines) do
+        assert_eq(line.left:sub(1, 5) ~= "Mehlo", true, "line " .. index .. " left has no Mehlo prefix")
+        assert_eq(line.right:sub(1, 5) ~= "Mehlo", true, "line " .. index .. " right has no Mehlo prefix")
+    end
+end
+
 return {
     Breakdown = testBreakdownWithSeveralParts,
     SinglePart = testSinglePartHasNoParentheses,
     TotalLine = testTotalLineOnlyWithTwoHolders,
     Empty = testEmptyWhenNobodyHolds,
     Colors = testClassColorAndWhiteFallback,
+    ThousandsSeparator = testThousandsSeparator,
+    PlainWithoutSeparatorFunction = testPlainWithoutSeparatorFunction,
+    NoMehloPrefix = testNoMehloPrefix,
 }
