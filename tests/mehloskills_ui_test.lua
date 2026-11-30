@@ -644,7 +644,7 @@ function tests.UIDrawsTrainerGroups(ns, assert_eq)
     assert_eq(contains(capturedTexts, "Power Word: Fortitude"), true, "service name drawn")
     assert_eq(contains(capturedTexts, "Later (1)  ·  91s"), true, "a closed group keeps its title")
     assert_eq(contains(capturedTexts, "Level 26"), false, "Later starts closed")
-    assert_eq(contains(capturedTexts, "Sort: Level"), true, "sort button drawn")
+    assert_eq(SkillsUI.SortLabel("level"), "Sort: Level", "the sort dropdown's closed text")
     assert_eq(contains(capturedTexts, "1 ready now for 42s  ·  Next at level 26: 1 for 91s"), true, "summary drawn")
 end
 
