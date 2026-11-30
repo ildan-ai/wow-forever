@@ -615,4 +615,83 @@ function tests.FooterGapIsWiderAndTheBagBarStaysPut(ns, assert_eq)
     assert_eq(layout.money.bottom >= 30, true, "the money row stays inside the inset")
 end
 
+function tests.FooterPiecesNeverOverlapAtEveryAllowedWidth(ns, assert_eq)
+    local UI = ns.UI
+    local names = { "money", "accountLabel", "accountMoney", "bagBar", "sort" }
+    for n = UI.MinColumns(), UI.MaxWindowColumns() do
+        local width = UI.WindowWidth(n)
+        local pieces = UI.FooterLayout(width)
+        for i = 1, #names do
+            local a = pieces[names[i]]
+            assert_eq(type(a), "table", names[i] .. " is a rectangle at width " .. width)
+            for _, field in ipairs({ "left", "right", "bottom", "top" }) do
+                assert_eq(type(a[field]), "number",
+                    names[i] .. "." .. field .. " is a number at width " .. width)
+            end
+            assert_eq(a.left >= 0, true,
+                names[i] .. ".left >= 0 at width " .. width)
+            assert_eq(a.right <= width, true,
+                names[i] .. ".right <= width at width " .. width)
+            assert_eq(a.bottom >= 0, true,
+                names[i] .. ".bottom >= 0 at width " .. width)
+            assert_eq(a.top <= UI.MinHeight(), true,
+                names[i] .. ".top <= MinHeight at width " .. width)
+            for j = i + 1, #names do
+                assert_eq(RectsOverlap(a, pieces[names[j]]), false,
+                    names[i] .. " does not overlap " .. names[j] .. " at width " .. width)
+            end
+        end
+    end
+end
+
+function tests.FooterKeepsItsOffsetsFromTheRightEdgeAtAnyWidth(ns, assert_eq)
+    local UI = ns.UI
+    local minWidth = UI.WindowWidth(UI.MinColumns())
+    local minPieces = UI.FooterLayout(minWidth)
+    local sortOffset = minWidth - minPieces.sort.right
+    local bagBarOffset = minWidth - minPieces.bagBar.right
+    local accountMoneyOffset = minWidth - minPieces.accountMoney.right
+    local moneyLeft = minPieces.money.left
+    local moneyBottom = minPieces.money.bottom
+    for n = UI.MinColumns(), UI.MaxWindowColumns() do
+        local width = UI.WindowWidth(n)
+        local pieces = UI.FooterLayout(width)
+        assert_eq(width - pieces.sort.right, sortOffset,
+            "sort keeps its right-edge offset at width " .. width)
+        assert_eq(width - pieces.bagBar.right, bagBarOffset,
+            "bagBar keeps its right-edge offset at width " .. width)
+        assert_eq(width - pieces.accountMoney.right, accountMoneyOffset,
+            "accountMoney keeps its right-edge offset at width " .. width)
+        assert_eq(pieces.money.left, moneyLeft,
+            "money keeps its left-edge position at width " .. width)
+        assert_eq(pieces.money.bottom, moneyBottom,
+            "money keeps its bottom at width " .. width)
+    end
+end
+
+function tests.FooterStaysAboveTheWindowBottomAtAnyHeight(ns, assert_eq)
+    local UI = ns.UI
+    -- FooterLayout takes only a width, so nothing in the footer measures
+    -- from the top: heights 540 and 918 give the same pieces.
+    local minPieces = UI.FooterLayout(UI.WindowWidth(UI.MinColumns()))
+    local maxPieces = UI.FooterLayout(UI.WindowWidth(UI.MaxWindowColumns()))
+    assert_eq(minPieces.bagBar.bottom, 70,
+        "the bag bar sits at 70 above the bottom at the minimum width")
+    assert_eq(maxPieces.bagBar.bottom, 70,
+        "the bag bar sits at 70 above the bottom at the maximum width")
+    assert_eq(minPieces.money.bottom, minPieces.accountMoney.bottom,
+        "the money row and account money share a bottom at the minimum width")
+    assert_eq(maxPieces.money.bottom, maxPieces.accountMoney.bottom,
+        "the money row and account money share a bottom at the maximum width")
+end
+
+function tests.MinimumWindowIsWideEnoughForTheFooterRow(ns, assert_eq)
+    local UI = ns.UI
+    local pieces = UI.FooterLayout(UI.WindowWidth(UI.MinColumns()))
+    assert_eq(pieces.money.right <= pieces.accountLabel.left, true,
+        "the money row ends before the account label at the minimum width")
+    assert_eq(pieces.sort.right + 8 <= pieces.bagBar.left, true,
+        "the sort button keeps its gap before the bag bar at the minimum width")
+end
+
 return tests
