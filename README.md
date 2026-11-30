@@ -26,21 +26,33 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 
 Open with `/mbags`, the key binding "Toggle Mehlo Bags" (Options, Keybindings, AddOns), or the addon menu by the minimap. Pick a character on the left; tabs show All, Bags, Bank and Mail. Hover an item anywhere to see which characters hold it. Search box (try "linen"). Auto-Sort sorts the bags, or the bank when it is open. Drag the bottom right corner to resize; right-click it to fit the window to its contents. Settings (Options, AddOns, Mehlo Bags): "Open instead of default bags" (the bag keys, and opening a mailbox, vendor or bank, show Mehlo Bags for the character you are playing) and "Show empty slots". A character's bags, bank and mail are recorded when you play that character and visit the bank or mailbox.
 
+![Mehlo Bags window with the character list, bags, reagent bag and keyring](docs/screenshots/mehlo-bags-window.png)
+
+![Item tooltip with Mehlo Bags counts per character and Mehlo Market prices and advice](docs/screenshots/mehlo-bags-market-tooltip.png)
+
 ### Mehlo Gear
 
 Open with `/mgear` or the addon menu by the minimap. Settings (Options, AddOns, Mehlo Gear): "Mark missing enchants" and "Show upgrade tooltip line". Uses Pawn for upgrade answers when Pawn is installed, and its own judgment otherwise.
+
+![Mehlo Gear window with each slot's item level](docs/screenshots/mehlo-gear-window.png)
 
 ### Mehlo Market
 
 Tooltip lines only. Prices come from your own auction house visits; the market value needs a few visits on different days before it is confident. Settings turn each line on or off: "Show vendor price", "Show lowest buyout", "Show market value", "Show disenchant estimate", "Show advice line". Read-only: it never buys, bids, posts or cancels.
 
+![Item tooltip with Mehlo Market's lowest buyout, market value and advice](docs/screenshots/mehlo-bags-market-tooltip.png)
+
 ### Mehlo Quests
 
 Hover a quest item in your bags to see its quest, your progress and the quest level. Bind "Set waypoint for hovered quest item" (Options, Keybindings, AddOns), or click Mehlo Quests in the addon menu by the minimap, to set a waypoint for the last hovered quest item.
 
+![Quest item tooltip with its quest, progress, level and waypoint hint](docs/screenshots/mehlo-quests-tooltip.png)
+
 ### Mehlo Skills
 
 Open with `/mskills` or the addon menu by the minimap. Spells with ranks, the trainer's list from your last visit (what to train next and its cost), and professions with recipes, per character.
+
+![Mehlo Skills Spells view grouped by school with ranks and levels](docs/screenshots/mehlo-skills-spells.png)
 
 ## Support
 
