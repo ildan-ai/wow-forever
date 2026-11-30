@@ -55,6 +55,7 @@ class FakeWorld:
         self.archived = set()
         self.messages = {}         # tid -> list of message dicts, oldest first
         self.issues = {}           # number -> issue dict
+        self.repo_labels = set()
         self.comments = {}         # number -> list of comment dicts
         self.timeline = {}         # number -> list of event dicts
         self.next_issue = 1
@@ -180,24 +181,40 @@ class FakeWorld:
         return None
 
     def _github(self, method, path, query, payload):
+        if path == f"/repos/{REPO}/labels" and method == "POST":
+            name = payload.get("name")
+            color = payload.get("color")
+            if name in self.repo_labels:
+                body = json.dumps({"message": "Validation Failed"}).encode()
+                return 422, body
+            self.repo_labels.add(name)
+            label = {"name": name, "color": color}
+            return 201, json.dumps(label).encode()
         prefix = f"/repos/{REPO}/issues"
         if not path.startswith(prefix):
             return 404, b"{}"
         rest = path[len(prefix):]
         if method == "GET" and rest == "":
             page = int(query.get("page", ["1"])[0])
-            matched = [
-                issue
-                for issue in self.issues.values()
-                if any(l.get("name") == "support" for l in issue["labels"])
-            ]
+            if "labels" in query:
+                matched = [
+                    issue
+                    for issue in self.issues.values()
+                    if any(l.get("name") == "support" for l in issue["labels"])
+                ]
+            else:
+                matched = sorted(self.issues.values(), key=lambda i: i["number"])
             start = (page - 1) * 100
             batch = matched[start : start + 100]
             return 200, json.dumps(batch).encode()
         if method == "POST" and rest == "":
+            requested = payload.get("labels") or []
+            if any(name not in self.repo_labels for name in requested):
+                body = json.dumps({"message": "Validation Failed"}).encode()
+                return 422, body
             number = self.next_issue
             self.next_issue += 1
-            labels = [{"name": name} for name in payload.get("labels") or []]
+            labels = [{"name": name} for name in requested]
             issue = {
                 "number": number,
                 "html_url": f"https://github.com/{REPO}/issues/{number}",
@@ -212,7 +229,11 @@ class FakeWorld:
         tail = rest.lstrip("/")
         if method == "POST" and "/" in tail and tail.endswith("/labels"):
             number = int(tail[: -len("/labels")])
-            for name in payload.get("labels") or []:
+            requested = payload.get("labels") or []
+            if any(name not in self.repo_labels for name in requested):
+                body = json.dumps({"message": "Validation Failed"}).encode()
+                return 422, body
+            for name in requested:
                 self.issues[number]["labels"].append({"name": name})
             return 200, json.dumps(self.issues[number]).encode()
         if method == "GET" and "/" in tail and tail.endswith("/comments"):
