@@ -866,6 +866,11 @@ local pendingAfterCombat = false
 local securePlacedView
 
 local selectedGuid
+-- The interaction that opened the window (a mailbox, vendor or bank); nil
+-- when the player opened it themselves.
+local openedFor
+-- A close requested while in combat, waiting for combat to end.
+local pendingClose
 local selectedEntry
 -- Bags stays the default: it is always current, while bank and mail can be
 -- older, so the combined All view is one click away rather than the start.
@@ -2135,7 +2140,13 @@ local function buildFrame()
     end)
     -- Hooking our own window, not a Blizzard frame, keeps the template's
     -- own OnHide.
-    frame:HookScript("OnHide", function() UI.ReleaseSecureHost() end)
+    frame:HookScript("OnHide", function()
+        -- A window hidden any other way forgets why it was opened, so a
+        -- later CloseFor for that interaction cannot match anymore.
+        openedFor = nil
+        pendingClose = nil
+        UI.ReleaseSecureHost()
+    end)
     frame:SetScript("OnEvent", function(self, event)
         if event == "GET_ITEM_INFO_RECEIVED" and self:IsShown() then
             scheduleRefresh()
@@ -2386,6 +2397,11 @@ end
 
 -- Combat ended: whatever the plan held back can run now.
 function UI.OnCombatEnd()
+    local closing = pendingClose
+    pendingClose = nil
+    if closing then
+        UI.CloseFor(closing)
+    end
     pendingAfterCombat = false
     -- A window closed during combat could not release its host then.
     if frame and not frame:IsShown() then
@@ -2393,6 +2409,60 @@ function UI.OnCombatEnd()
     end
     UI.PrepareSecure()
     UI.RefreshIfShown()
+end
+
+-- Whether the window is on screen, as a strict boolean: the fake frames
+-- the tests use answer IsShown with themselves, so only a true counts.
+function UI.IsShown()
+    return frame ~= nil and frame:IsShown() == true
+end
+
+-- The interaction the window was opened for; nil when the player opened it.
+function UI.OpenedFor()
+    return openedFor
+end
+
+-- Opening a mailbox, vendor or bank shows the window for the logged-in
+-- character (the one you can sell from), never in combat, and it remembers
+-- why so closing the interaction closes it again.
+function UI.OpenFor(reason, view)
+    if inCombat() or UI.IsShown() then
+        return false
+    end
+    if not frame then
+        buildFrame()
+    end
+    if not frame then
+        return false
+    end
+    selectedGuid = currentGuid()
+    selectedView = view
+    clearSearch()
+    openedFor = reason
+    pendingClose = nil
+    frame:Show()
+    return true
+end
+
+-- Only the interaction that opened the window may close it again.
+function UI.CloseFor(reason)
+    if openedFor ~= reason then
+        return false
+    end
+    openedFor = nil
+    pendingClose = nil
+    if frame and frame:IsShown() then
+        frame:Hide()
+    end
+    return true
+end
+
+-- Hiding a window that holds protected buttons waits until combat ends,
+-- so the close is only marked here and runs from OnCombatEnd.
+function UI.CloseWhenOutOfCombat(reason)
+    if openedFor == reason then
+        pendingClose = reason
+    end
 end
 
 function UI.Toggle()
