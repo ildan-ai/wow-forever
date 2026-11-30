@@ -160,15 +160,15 @@ function UI.LastSeenText(record, isCurrent, dateFn)
     return dateFn(LAST_SEEN_FORMAT, lastSeen)
 end
 
--- Money text: the client's coin string when the client has one, else
+-- Money text: the client's money string when the client has one, else
 -- the plain split into gold, silver and copper. Nothing is shown for a
 -- zero or non-number cost, and a zero part never stands alone.
 function UI.MoneyText(copper)
     if type(copper) ~= "number" or copper <= 0 then
         return nil
     end
-    if type(_G.GetCoinTextureString) == "function" then
-        return _G.GetCoinTextureString(copper)
+    if type(_G.GetMoneyString) == "function" then
+        return _G.GetMoneyString(copper, true)
     end
     local gold = math.floor(copper / 10000)
     local silver = math.floor((copper % 10000) / 100)
