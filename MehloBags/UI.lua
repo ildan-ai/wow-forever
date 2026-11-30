@@ -2437,7 +2437,7 @@ local function buildFrame()
     accountMoneyFrame = CreateFrame("Frame", FRAME_NAME .. "AccountMoney", frame, "SmallMoneyFrameTemplate")
     accountMoneyFrame:ClearAllPoints()
     accountMoneyFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT",
-        -(width - footer.accountMoney.right), footer.accountMoney.bottom - 2)
+        -(width - footer.accountMoney.right), footer.accountMoney.bottom)
     accountLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     accountLabel:SetText("Account: ")
     accountLabel:SetPoint("BOTTOMRIGHT", accountMoneyFrame, "BOTTOMLEFT", 0, 2)
