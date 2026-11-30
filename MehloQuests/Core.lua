@@ -300,7 +300,6 @@ function Quests.SendWaypoint(api, questID)
             persistent = false,
             minimap = true,
             world = true,
-            crazy = true,
         })
         return "tomtom"
     end
