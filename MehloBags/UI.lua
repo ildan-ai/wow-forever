@@ -230,6 +230,81 @@ function UI.IsJunk(quality)
     return quality == 0
 end
 
+-- A stack count's text on the icon and in tooltips: counts from a
+-- thousand on go through the client's separator when it exists, read at
+-- call time so tests can stub it; anything else stays plain.
+function UI.CountText(count)
+    if type(count) == "number" and count >= 1000
+        and type(_G.BreakUpLargeNumbers) == "function" then
+        return tostring(_G.BreakUpLargeNumbers(count))
+    end
+    return tostring(count)
+end
+
+-- Whether the stack count is too wide to print whole on the item
+-- button's face: only a thousand and up.
+function UI.AbbreviatesCount(count)
+    return type(count) == "number" and count >= 1000
+end
+
+-- The search box's empty-state text: the example hint.
+function UI.SearchHint()
+    return "Search, try linen"
+end
+
+-- The grid's text when a search answers nothing: a non-empty query with
+-- no results (or an unknown count) explains itself; anything else, an
+-- empty query or matches, leaves the line blank.
+function UI.SearchEmptyText(text, resultCount)
+    if type(text) == "string" and text ~= ""
+        and (resultCount == nil or resultCount == 0) then
+        return "No items match"
+    end
+    return ""
+end
+
+-- The places search results group into, in display order; other `where`
+-- values are ignored.
+local SEARCH_PLACES = {
+    { where = "bags", label = "Bags" },
+    { where = "bank", label = "Bank" },
+    { where = "mail", label = "Mail" },
+}
+
+-- Search results grouped into one section per place that holds any, in
+-- the fixed SEARCH_PLACES order. Each entry carries the fields the grid
+-- draws plus a tooltip line naming the place and the count.
+function UI.SearchSections(results)
+    if type(results) ~= "table" then
+        return {}
+    end
+    local sections = {}
+    for index = 1, #SEARCH_PLACES do
+        local place = SEARCH_PLACES[index]
+        local entries = {}
+        for r = 1, #results do
+            local result = results[r]
+            if type(result) == "table" and result.where == place.where then
+                entries[#entries + 1] = {
+                    itemID = result.itemID,
+                    count = result.count,
+                    link = result.link,
+                    tooltipLine = result.name .. " (" .. result.where
+                        .. " " .. UI.CountText(result.count) .. ")",
+                }
+            end
+        end
+        -- Places with no results drop out, so the All-style stacking
+        -- shows only places that answer the search.
+        if #entries > 0 then
+            sections[#sections + 1] = {
+                where = place.where, label = place.label, entries = entries,
+            }
+        end
+    end
+    return sections
+end
+
 -- "BoE" for gear whose slot reports it unbound; unknown (nil)
 -- bound status never marks.
 function UI.ShowsBoE(classID, equipLoc, unbound)
