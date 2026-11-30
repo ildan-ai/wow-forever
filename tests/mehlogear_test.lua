@@ -212,6 +212,46 @@ function tests.JudgeRingComparesLowerRing(ns, assert_eq)
     assert_eq(verdict.delta, -2, "negative against the weaker ring")
 end
 
+function tests.JudgeWornItemGetsNoVerdict(ns, assert_eq)
+    local record = savedRecord()
+    record.slots[2] = { itemID = 7100, link = "[Old Neck]", itemLevel = 12, equipLoc = "INVTYPE_NECK" }
+    local verdict = Gear.Judge(judgeApi(), record,
+        { itemID = 7100, link = "[Old Neck]", itemLevel = 12, equipLoc = "INVTYPE_NECK" })
+    assert_eq(verdict, nil, "the worn neck itself gets no verdict")
+
+    verdict = Gear.Judge(judgeApi(), record,
+        { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" })
+    assert_eq(verdict, nil, "the worn helm itself gets no verdict")
+end
+
+function tests.JudgeDifferentItemStillGetsVerdict(ns, assert_eq)
+    local record = savedRecord()
+    record.slots[2] = { itemID = 7100, link = "[Old Neck]", itemLevel = 12, equipLoc = "INVTYPE_NECK" }
+    local verdict = Gear.Judge(judgeApi(), record,
+        { itemID = 7101, link = "[New Neck]", itemLevel = 20, equipLoc = "INVTYPE_NECK" })
+    assert_eq(verdict.verdict, "upgrade", "a different neck is still an upgrade")
+    assert_eq(verdict.slot, 2, "compared against the neck slot")
+
+    verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
+    assert_eq(verdict.verdict, "upgrade", "no itemID means no self-check")
+end
+
+function tests.JudgeRingWornInEitherSlotGetsNoVerdict(ns, assert_eq)
+    local record = savedRecord()
+    local verdict = Gear.Judge(judgeApi(), record,
+        { itemID = 7300, link = "[Old Ring]", itemLevel = 20, equipLoc = "INVTYPE_FINGER" })
+    assert_eq(verdict, nil, "the ring worn in slot 11 gets no verdict")
+
+    verdict = Gear.Judge(judgeApi(), record,
+        { itemID = 7301, link = "[Plain Ring]", itemLevel = 25, equipLoc = "INVTYPE_FINGER" })
+    assert_eq(verdict, nil, "the ring worn in slot 12 gets no verdict")
+
+    verdict = Gear.Judge(judgeApi(), record,
+        { itemID = 7302, link = "[Bright Ring]", itemLevel = 30, equipLoc = "INVTYPE_FINGER" })
+    assert_eq(verdict.verdict, "upgrade", "a different ring still gets a verdict")
+end
+
 function tests.JudgePawnUpgradePercent(ns, assert_eq)
     local upgradeInfo = {
         { ScaleName = "HeadScale", LocalizedScaleName = "Head Scale",
