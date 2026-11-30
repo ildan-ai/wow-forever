@@ -20,12 +20,17 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
-local FRAME_WIDTH = 760 + SIDEBAR_WIDTH
 -- 20px taller than the plain template: the character header line under
 -- the window title takes the Inset's top row.
 local FRAME_HEIGHT = 540
 -- Columns when the scroll frame cannot be measured yet (tests, first build).
 local PER_ROW = 8
+-- The grid never grows past this many columns, however wide the window.
+local MAX_COLUMNS = 12
+-- Where the window sits: it opens in the bottom right corner where the
+-- default bags open, above the action bars.
+local WINDOW_ANCHOR_X = -10
+local WINDOW_ANCHOR_Y = 90
 local BUTTON_SIZE = 37
 -- A small gap around every slot; the grid lays out cells of button plus gap.
 local SLOT_GAP = 3
@@ -128,13 +133,44 @@ end
 -- under one button (0 before the first layout pass) is not a measurement,
 -- so the grid keeps PER_ROW columns at the button size until the scroll
 -- frame's size change redraws it.
-function UI.GridColumns(width, size)
+function UI.GridColumns(width, size, maxColumns)
     size = size or BUTTON_SIZE
     if type(width) ~= "number" or width < size then
-        return PER_ROW, size
+        -- No usable measurement: the fallback column count, still capped
+        -- when a cap was given.
+        local fallback = type(maxColumns) == "number"
+            and math.min(PER_ROW, maxColumns) or PER_ROW
+        return fallback, size
     end
     local columns = math.floor(width / size)
+    -- A cap shrinks the count and spreads the width over the capped count,
+    -- so the grid still spans the window.
+    if type(maxColumns) == "number" and columns > maxColumns then
+        columns = maxColumns
+    end
     return columns, width / columns
+end
+
+-- The hard cap on the grid's column count.
+function UI.MaxColumns()
+    return MAX_COLUMNS
+end
+
+-- Full window width for a given column count: the character column plus
+-- the Inset's own margins (4 left, 6 right) and the scroll frame's extra
+-- 8 left and 30 right, which leave room for the scrollbar, plus the grid.
+function UI.WindowWidth(columns)
+    return SIDEBAR_WIDTH + 48 + columns * CELL_SIZE
+end
+
+-- Where the window anchors: bottom right, where the default bags open.
+function UI.WindowAnchor()
+    return {
+        point = "BOTTOMRIGHT",
+        relPoint = "BOTTOMRIGHT",
+        x = WINDOW_ANCHOR_X,
+        y = WINDOW_ANCHOR_Y,
+    }
 end
 
 -- Button offset inside the grid: columns sit one stride apart, each button
@@ -980,7 +1016,7 @@ end
 
 -- Flat grid for one view or for search results.
 local function gridColumns()
-    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), CELL_SIZE)
+    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), CELL_SIZE, MAX_COLUMNS)
 end
 
 local function showItemButtons(entries)
@@ -1820,8 +1856,13 @@ local function buildFrame()
     end
 
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
-    frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
-    frame:SetPoint("CENTER")
+    -- Width comes from the helper so the grid and the window share one
+    -- source of truth; the window fits the capped column count.
+    local width = UI.WindowWidth(MAX_COLUMNS)
+    frame:SetSize(width, FRAME_HEIGHT)
+    -- Open where the default bags open: bottom right, above the bars.
+    local anchor = UI.WindowAnchor()
+    frame:SetPoint(anchor.point, UIParent, anchor.relPoint, anchor.x, anchor.y)
     frame:SetTitle("Mehlo Bags")
     -- The portrait shows the selected character's class icon, set on
     -- every refresh; every template piece is guarded where it is used.
