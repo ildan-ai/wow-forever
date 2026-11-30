@@ -99,8 +99,7 @@ local VIEW_LABELS = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
 local VIEW_LISTS = { Bags = "bagItems", Bank = "bankItems", Mail = "mailItems" }
 -- Bag sub-group display labels.
 local BAGS_LABELS = { bags = "Bags", reagent = "Reagent bag", keyring = "Keyring" }
--- Sections stacked inside the All view, in display order.
-local ALL_SECTIONS = { "Bags", "Bank", "Mail" }
+-- Bag groups, in the All view's display order.
 local BAGS_GROUPS = { "bags", "reagent", "keyring" }
 -- The keyring holds only keys: its slots are not bag space, so it draws
 -- no empty slots and stays out of the used and total counts.
@@ -1282,16 +1281,16 @@ end
 
 -- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
 -- scroll child, sharing one item button pool. Empty sections show their
--- placeholder line instead of a grid. The Bags section includes all
--- bag groups (bags, reagent, keyring). With showEmpty, the Bags section
--- appends the empty slots of every bag group and the Bank section the
+-- placeholder line instead of a grid. Each Bags section follows the
+-- Bags view's groups (bags, reagent, keyring). With showEmpty, a Bags
+-- section appends the empty slots of its group and the Bank section the
 -- empty slots of every bank tab; Mail has no empty slots.
--- The All view's section counts: bags across every group, the bank's
+-- The All view's section counts: each bag group on its own, the bank's
 -- tabs; mail has no slots.
-local function sectionUsage(view, record)
-    if view == "Bags" then
-        return UI.BagUsage(record)
-    elseif view == "Bank" then
+local function sectionUsage(section, record)
+    if section.view == "Bags" then
+        return UI.BagUsage(record, section.group)
+    elseif section.view == "Bank" then
         return UI.BankUsage(record)
     end
     return nil, nil
@@ -1301,39 +1300,64 @@ local function showAllSections(record)
     local counts = {}
     local items = {}
     local emptyCounts = {}
-    for index, view in ipairs(ALL_SECTIONS) do
-        items[index] = collectViewItems(record, view)
+    local sections = UI.AllSections(record)
+    for index, section in ipairs(sections) do
+        items[index] = collectViewItems(record, section.view, section.group)
         counts[index] = #items[index]
         emptyCounts[index] = 0
     end
     local showEmpty = type(ns.db) == "table" and ns.db.settings and ns.db.settings.showEmpty
     if showEmpty then
-        -- Bags: the empty slots of every bag group; occupied is the number
-        -- of raw bagItems entries tagged with that group.
+        -- Bags: the empty slots of each section's bag group; occupied is
+        -- the number of raw bagItems entries tagged with that group.
         local bagSlots = type(record) == "table" and record.bagSlots or nil
-        if type(bagSlots) == "table" then
-            local bagItems = type(record) == "table" and record.bagItems or nil
-            for name, slots in pairs(bagSlots) do
-                local occupied = 0
-                if not UI.IsBagSpace(name) then
-                    slots = 0
-                end
-                if type(bagItems) == "table" then
-                    for i = 1, #bagItems do
-                        if bagItems[i].group == name then
-                            occupied = occupied + 1
+        local bagItems = type(record) == "table" and record.bagItems or nil
+        for index, section in ipairs(sections) do
+            if section.view == "Bags" then
+                if section.group == nil then
+                    -- A whole-bags section sums over every bag group with
+                    -- bag space.
+                    if type(bagSlots) == "table" then
+                        for name, slots in pairs(bagSlots) do
+                            local occupied = 0
+                            if not UI.IsBagSpace(name) then
+                                slots = 0
+                            end
+                            if type(bagItems) == "table" then
+                                for i = 1, #bagItems do
+                                    if bagItems[i].group == name then
+                                        occupied = occupied + 1
+                                    end
+                                end
+                            end
+                            emptyCounts[index] = emptyCounts[index]
+                                + UI.EmptySlotCount(slots, occupied)
                         end
                     end
+                elseif UI.IsBagSpace(section.group) then
+                    -- Keyring has no empty slot count.
+                    local slots = bagSlots and bagSlots[section.group] or nil
+                    local occupied = 0
+                    if type(bagItems) == "table" then
+                        for i = 1, #bagItems do
+                            if bagItems[i].group == section.group then
+                                occupied = occupied + 1
+                            end
+                        end
+                    end
+                    emptyCounts[index] = emptyCounts[index]
+                        + UI.EmptySlotCount(slots or 0, occupied)
                 end
-                emptyCounts[1] = emptyCounts[1] + UI.EmptySlotCount(slots, occupied)
-            end
-        end
-        -- Bank: the empty slots of every bank tab.
-        local bankTabs = type(record) == "table" and record.bankTabs or nil
-        if type(bankTabs) == "table" then
-            for _, tab in pairs(bankTabs) do
-                local occupied = type(tab.items) == "table" and #tab.items or 0
-                emptyCounts[2] = emptyCounts[2] + UI.EmptySlotCount(tab.slots or 0, occupied)
+            elseif section.view == "Bank" then
+                -- Bank: the empty slots of every bank tab.
+                local bankTabs = type(record) == "table" and record.bankTabs or nil
+                if type(bankTabs) == "table" then
+                    for _, tab in pairs(bankTabs) do
+                        local occupied = type(tab.items) == "table" and #tab.items or 0
+                        emptyCounts[index] = emptyCounts[index]
+                            + UI.EmptySlotCount(tab.slots or 0, occupied)
+                    end
+                end
             end
         end
     end
@@ -1343,7 +1367,7 @@ local function showAllSections(record)
         -- loses them this way; a recorded empty one keeps its slots, since
         -- counts then includes them and the grid draws.
         if counts[index] == 0
-            and UI.SectionState(ALL_SECTIONS[index], record, 0) ~= "empty" then
+            and UI.SectionState(sections[index].view, record, 0) ~= "empty" then
             emptyCounts[index] = 0
         end
         -- Include empty buttons in the section's item count so the grid
@@ -1353,14 +1377,15 @@ local function showAllSections(record)
     local columns, stride = gridColumns()
     local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
     local nextIndex = 0
-    for index, view in ipairs(ALL_SECTIONS) do
+    local sections = UI.AllSections(record)
+    for index, section in ipairs(sections) do
         local place = layout[index]
         local title = sectionTitles[index]
         -- A recorded empty section keeps its slots in counts but has no
         -- items, so its title carries the "Empty" note.
-        local used, total = sectionUsage(view, record)
+        local used, total = sectionUsage(section, record)
         local note = (#items[index] == 0 and counts[index] > 0) and "Empty" or nil
-        title:SetText(UI.SectionTitle(view, used, total, note))
+        title:SetText(UI.SectionTitle(section.label, used, total, note))
         title:ClearAllPoints()
         title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
         local line = sectionEmptyLines[index]
@@ -1378,8 +1403,8 @@ local function showAllSections(record)
                     columns, stride, #items[index])
             end
         else
-            local state = UI.SectionState(view, record, counts[index])
-            setStateText(line, UI.EmptyMessage(view, record, counts[index],
+            local state = UI.SectionState(section.view, record, counts[index])
+            setStateText(line, UI.EmptyMessage(section.view, record, counts[index],
                 Data.DisplayName(record)) or EMPTY_FALLBACK, state)
         end
     end
@@ -2185,9 +2210,9 @@ local function buildFrame()
     -- a gold GameFontNormal title and a small highlight line for placeholders.
     sectionTitles = {}
     sectionEmptyLines = {}
-    for index = 1, #ALL_SECTIONS do
+    for index = 1, UI.MaxSections() do
         local title = grid:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        title:SetText(ALL_SECTIONS[index])
+        title:SetText("")
         title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, 0)
         sectionTitles[index] = title
         local line = grid:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
