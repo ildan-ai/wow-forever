@@ -186,9 +186,12 @@ local FOOTER_LABEL_WIDTH = 55
 local FOOTER_USAGE_WIDTH = 160
 local FOOTER_BAG_BAR_WIDTH = 200
 local FOOTER_BAG_BAR_HEIGHT = 30
-local FOOTER_SORT_WIDTH = 60
+local FOOTER_SORT_WIDTH = 80
 local FOOTER_SORT_HEIGHT = 22
 local FOOTER_SORT_GAP = 8
+-- The sort button's label and tooltip title.
+UI.SORT_LABEL = "Auto-Sort"
+UI.SORT_BUTTON_WIDTH = FOOTER_SORT_WIDTH
 local FOOTER_TEXT_HEIGHT = 14
 local FOOTER_GAP = 10
 
@@ -2329,8 +2332,8 @@ local function buildFrame()
     -- The command button sits in the footer at the left end of the bag bar
     -- row, apart from the view tabs and the search box.
     sortButton = CreateFrame("Button", FRAME_NAME .. "Sort", frame, "UIPanelButtonTemplate")
-    sortButton:SetSize(60, 22)
-    sortButton:SetText("Sort")
+    sortButton:SetSize(FOOTER_SORT_WIDTH, FOOTER_SORT_HEIGHT)
+    sortButton:SetText(UI.SORT_LABEL)
     local sortSpot = UI.FooterLayout(width).sort
     sortButton:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", sortSpot.left, sortSpot.bottom)
     sortButton:SetScript("OnClick", function()
@@ -2345,7 +2348,7 @@ local function buildFrame()
         local tooltip = _G.GameTooltip
         if tooltip then
             tooltip:SetOwner(sortButton, "ANCHOR_TOP")
-            tooltip:SetText("Sort")
+            tooltip:SetText(UI.SORT_LABEL)
             tooltip:AddLine(UI.SortTip(sortButton.sortCall), 1, 1, 1)
             tooltip:Show()
         end

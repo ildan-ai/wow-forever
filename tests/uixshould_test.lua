@@ -578,4 +578,14 @@ function tests.FooterLayoutIsStable(ns, assert_eq)
     end
 end
 
+function tests.SortButtonIsLabelledAutoSortAndFitsIt(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.SORT_LABEL, "Auto-Sort", "the sort button is labelled Auto-Sort")
+    assert_eq(UI.SORT_BUTTON_WIDTH >= 80, true,
+        "the button is wide enough for the Auto-Sort label")
+    local layout = UI.FooterLayout(UI.WindowWidth(UI.MaxColumns()))
+    assert_eq(layout.sort.right - layout.sort.left, UI.SORT_BUTTON_WIDTH,
+        "the layout gives the sort button exactly its width")
+end
+
 return tests
