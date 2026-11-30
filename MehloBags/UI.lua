@@ -20,12 +20,17 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
-local FRAME_WIDTH = 760 + SIDEBAR_WIDTH
 -- 20px taller than the plain template: the character header line under
 -- the window title takes the Inset's top row.
 local FRAME_HEIGHT = 540
 -- Columns when the scroll frame cannot be measured yet (tests, first build).
 local PER_ROW = 8
+-- The grid never grows past this many columns, however wide the window.
+local MAX_COLUMNS = 12
+-- Where the window sits: it opens in the bottom right corner where the
+-- default bags open, above the action bars.
+local WINDOW_ANCHOR_X = -10
+local WINDOW_ANCHOR_Y = 90
 local BUTTON_SIZE = 37
 -- A small gap around every slot; the grid lays out cells of button plus gap.
 local SLOT_GAP = 3
@@ -94,8 +99,7 @@ local VIEW_LABELS = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
 local VIEW_LISTS = { Bags = "bagItems", Bank = "bankItems", Mail = "mailItems" }
 -- Bag sub-group display labels.
 local BAGS_LABELS = { bags = "Bags", reagent = "Reagent bag", keyring = "Keyring" }
--- Sections stacked inside the All view, in display order.
-local ALL_SECTIONS = { "Bags", "Bank", "Mail" }
+-- Bag groups, in the All view's display order.
 local BAGS_GROUPS = { "bags", "reagent", "keyring" }
 -- The keyring holds only keys: its slots are not bag space, so it draws
 -- no empty slots and stays out of the used and total counts.
@@ -128,16 +132,112 @@ end
 -- under one button (0 before the first layout pass) is not a measurement,
 -- so the grid keeps PER_ROW columns at the button size until the scroll
 -- frame's size change redraws it.
-function UI.GridColumns(width, size)
+function UI.GridColumns(width, size, maxColumns)
     size = size or BUTTON_SIZE
     if type(width) ~= "number" or width < size then
-        return PER_ROW, size
+        -- No usable measurement: the fallback column count, still capped
+        -- when a cap was given.
+        local fallback = type(maxColumns) == "number"
+            and math.min(PER_ROW, maxColumns) or PER_ROW
+        return fallback, size
     end
     local columns = math.floor(width / size)
+    -- A cap shrinks the count and spreads the width over the capped count,
+    -- so the grid still spans the window.
+    if type(maxColumns) == "number" and columns > maxColumns then
+        columns = maxColumns
+    end
     return columns, width / columns
 end
 
--- Button offset inside the grid: columns sit one stride apart, each button
+-- The hard cap on the grid's column count.
+function UI.MaxColumns()
+    return MAX_COLUMNS
+end
+
+-- Full window width for a given column count: the character column plus
+-- the Inset's own margins (4 left, 6 right) and the scroll frame's extra
+-- 8 left and 30 right, which leave room for the scrollbar, plus the grid.
+function UI.WindowWidth(columns)
+    return SIDEBAR_WIDTH + 48 + columns * CELL_SIZE
+end
+
+-- Where the window anchors: bottom right, where the default bags open.
+function UI.WindowAnchor()
+    return {
+        point = "BOTTOMRIGHT",
+        relPoint = "BOTTOMRIGHT",
+        x = WINDOW_ANCHOR_X,
+        y = WINDOW_ANCHOR_Y,
+    }
+end
+
+-- The money line, the Account line, the slot counts and the bag bar share a
+-- window only 12 columns wide, so each gets its own place and a test keeps
+-- them apart. The Sort command sits at the left end of the bag bar row so it
+-- reads as a command of the bags, apart from the tabs and search.
+--
+-- x is measured from the window's left edge and y from its bottom edge; each
+-- piece is a { left, right, bottom, top } rectangle built from estimated text
+-- sizes so layout decisions can be tested without a running client.
+local FOOTER_MONEY_WIDTH = 150
+local FOOTER_ACCOUNT_MONEY_WIDTH = 150
+local FOOTER_LABEL_WIDTH = 55
+local FOOTER_USAGE_WIDTH = 160
+local FOOTER_BAG_BAR_WIDTH = 200
+local FOOTER_BAG_BAR_HEIGHT = 30
+local FOOTER_SORT_WIDTH = 60
+local FOOTER_SORT_HEIGHT = 22
+local FOOTER_SORT_GAP = 8
+local FOOTER_TEXT_HEIGHT = 14
+local FOOTER_GAP = 10
+
+function UI.FooterLayout(windowWidth)
+    local money = {
+        left = SIDEBAR_WIDTH + 16,
+        bottom = 50,
+        right = SIDEBAR_WIDTH + 16 + FOOTER_MONEY_WIDTH,
+        top = 50 + FOOTER_TEXT_HEIGHT,
+    }
+    local accountLabel = {
+        left = money.right + 10,
+        bottom = 50,
+        right = money.right + 10 + FOOTER_LABEL_WIDTH,
+        top = 50 + FOOTER_TEXT_HEIGHT,
+    }
+    local accountMoney = {
+        left = accountLabel.right,
+        bottom = 50,
+        right = accountLabel.right + FOOTER_ACCOUNT_MONEY_WIDTH,
+        top = 50 + FOOTER_TEXT_HEIGHT,
+    }
+    local usage = {
+        left = SIDEBAR_WIDTH + 16,
+        bottom = 68,
+        right = SIDEBAR_WIDTH + 16 + FOOTER_USAGE_WIDTH,
+        top = 68 + FOOTER_TEXT_HEIGHT,
+    }
+    local bagBar = {
+        right = windowWidth - 14,
+        bottom = 66,
+        left = windowWidth - 14 - FOOTER_BAG_BAR_WIDTH,
+        top = 66 + FOOTER_BAG_BAR_HEIGHT,
+    }
+    local sort = {
+        right = bagBar.left - FOOTER_SORT_GAP,
+        left = bagBar.left - FOOTER_SORT_GAP - FOOTER_SORT_WIDTH,
+        bottom = bagBar.bottom + 4,
+        top = bagBar.bottom + 4 + FOOTER_SORT_HEIGHT,
+    }
+    return {
+        money = money,
+        accountLabel = accountLabel,
+        accountMoney = accountMoney,
+        usage = usage,
+        bagBar = bagBar,
+        sort = sort,
+    }
+end
 -- centred in its cell; rows stay one button high.
 function UI.GridPosition(index, perRow, size, stride, rowHeight)
     perRow = perRow or PER_ROW
@@ -194,10 +294,197 @@ function UI.IsJunk(quality)
     return quality == 0
 end
 
+-- A stack count's text on the icon and in tooltips: counts from a
+-- thousand on go through the client's separator when it exists, read at
+-- call time so tests can stub it; anything else stays plain.
+function UI.CountText(count)
+    if type(count) == "number" and count >= 1000
+        and type(_G.BreakUpLargeNumbers) == "function" then
+        return tostring(_G.BreakUpLargeNumbers(count))
+    end
+    return tostring(count)
+end
+
+-- Whether the stack count is too wide to print whole on the item
+-- button's face: only a thousand and up.
+function UI.AbbreviatesCount(count)
+    return type(count) == "number" and count >= 1000
+end
+
+-- The search box's empty-state text: the example hint.
+function UI.SearchHint()
+    return "Search, try linen"
+end
+
+-- The grid's text when a search answers nothing: a non-empty query with
+-- no results (or an unknown count) explains itself; anything else, an
+-- empty query or matches, leaves the line blank.
+function UI.SearchEmptyText(text, resultCount)
+    if type(text) == "string" and text ~= ""
+        and (resultCount == nil or resultCount == 0) then
+        return "No items match"
+    end
+    return ""
+end
+
+-- The places search results group into, in display order; other `where`
+-- values are ignored.
+local SEARCH_PLACES = {
+    { where = "bags", label = "Bags" },
+    { where = "bank", label = "Bank" },
+    { where = "mail", label = "Mail" },
+}
+
+-- Search results grouped into one section per place that holds any, in
+-- the fixed SEARCH_PLACES order. Each entry carries the fields the grid
+-- draws plus a tooltip line naming the place and the count.
+function UI.SearchSections(results)
+    if type(results) ~= "table" then
+        return {}
+    end
+    local sections = {}
+    for index = 1, #SEARCH_PLACES do
+        local place = SEARCH_PLACES[index]
+        local entries = {}
+        for r = 1, #results do
+            local result = results[r]
+            if type(result) == "table" and result.where == place.where then
+                entries[#entries + 1] = {
+                    itemID = result.itemID,
+                    count = result.count,
+                    link = result.link,
+                    tooltipLine = result.name .. " (" .. result.where
+                        .. " " .. UI.CountText(result.count) .. ")",
+                }
+            end
+        end
+        -- Places with no results drop out, so the All-style stacking
+        -- shows only places that answer the search.
+        if #entries > 0 then
+            sections[#sections + 1] = {
+                where = place.where, label = place.label, entries = entries,
+            }
+        end
+    end
+    return sections
+end
+
+-- The "No items match" text must reflect what the grid draws, not the
+-- raw result count, so it sums the entries actually shown per section.
+function UI.SearchShownCount(sections)
+    if type(sections) ~= "table" then
+        return 0
+    end
+    local total = 0
+    for i = 1, #sections do
+        local section = sections[i]
+        if type(section) == "table" and type(section.entries) == "table" then
+            total = total + #section.entries
+        end
+    end
+    return total
+end
+
+-- The character column sits at the window's left edge, so a tooltip
+-- opened to the left lands outside the window instead of over the view
+-- tabs.
+function UI.RowTooltipAnchor()
+    return "ANCHOR_LEFT"
+end
+
+-- The All view can stack at most these sections: bags, reagent bag,
+-- keyring, bank, mail.
+local MAX_SECTIONS = 5
+
+function UI.MaxSections()
+    return MAX_SECTIONS
+end
+
+-- The All view's sections for a character record: one Bags section per
+-- bag group with usable slot space in the record, then Bank and Mail.
+-- A record with no usable groups (not a table, bagSlots missing or
+-- empty) falls back to a single Bags section for the whole bags view.
+function UI.AllSections(record)
+    local sections = {}
+    local bagSlots = type(record) == "table" and record.bagSlots or nil
+    for index = 1, #BAGS_GROUPS do
+        local name = BAGS_GROUPS[index]
+        local slots = type(bagSlots) == "table" and bagSlots[name] or nil
+        if type(slots) == "number" and slots > 0 then
+            sections[#sections + 1] = {
+                view = "Bags", group = name, label = BAGS_LABELS[name],
+            }
+        end
+    end
+    if #sections == 0 then
+        sections[1] = { view = "Bags", group = nil, label = "Bags" }
+    end
+    sections[#sections + 1] = { view = "Bank", group = nil, label = "Bank" }
+    sections[#sections + 1] = { view = "Mail", group = nil, label = "Mail" }
+    return sections
+end
+
+-- The sort acts on the logged-in character's real bags, never on a saved
+-- view of another character, and the bank sort only works while the bank
+-- is open, so the button hides otherwise.
+function UI.SortAction(ctx)
+    if type(ctx) ~= "table" then
+        return { show = false, enabled = false, call = nil }
+    end
+    local show = ctx.isCurrent == true and ctx.searching ~= true
+        and (ctx.view == "Bags"
+            or (ctx.view == "Bank" and ctx.bankOpen == true))
+    local call = nil
+    if show then
+        call = ctx.view == "Bags" and "SortBags" or "SortBankBags"
+    end
+    return {
+        show = show,
+        enabled = show and ctx.inCombat ~= true,
+        call = call,
+    }
+end
+
+-- What the sort button says it does.
+function UI.SortTip(call)
+    if call == "SortBags" then
+        return "Sort the items in your bags."
+    elseif call == "SortBankBags" then
+        return "Sort the items in your bank."
+    end
+    return ""
+end
+
+-- Runs the context's sort through the container, called with a dot and
+-- no arguments the way the Blizzard bag sort button calls
+-- C_Container.SortBags(); nothing runs when the sort must not show or
+-- the container lacks the function.
+function UI.SortNow(ctx, container)
+    local action = UI.SortAction(ctx)
+    if action.show and action.enabled
+        and type(container) == "table"
+        and type(container[action.call]) == "function" then
+        container[action.call]()
+        return true
+    end
+    return false
+end
+
 -- "BoE" for gear whose slot reports it unbound; unknown (nil)
 -- bound status never marks.
 function UI.ShowsBoE(classID, equipLoc, unbound)
     return unbound == true and UI.ShowsItemLevel(classID, equipLoc, nil)
+end
+
+-- An item with no bind line must not read as BoE, and the save's
+-- isBound==false alone cannot tell the two apart, so the mark needs the
+-- bind type from the client's item data.
+function UI.ShowsBoEMark(classID, equipLoc, unbound, bindType)
+    local onEquip = (_G.Enum and _G.Enum.ItemBind and _G.Enum.ItemBind.OnEquip) or 2
+    if type(bindType) ~= "number" or bindType ~= onEquip then
+        return false
+    end
+    return UI.ShowsBoE(classID, equipLoc, unbound)
 end
 
 -- The client tracks new items only in the logged-in character's own bags:
@@ -619,12 +906,12 @@ local frame
 local grid
 local scroll
 local searchBox
+local sortButton
 local emptyText
 local stateLine
 local moneyFrame
 local accountLabel
 local accountMoneyFrame
-local lastSeenText
 local usageText
 local bagBarButtons = {}
 -- The notice line along the bottom when the scan never recorded the bag
@@ -660,6 +947,11 @@ local pendingAfterCombat = false
 local securePlacedView
 
 local selectedGuid
+-- The interaction that opened the window (a mailbox, vendor or bank); nil
+-- when the player opened it themselves.
+local openedFor
+-- A close requested while in combat, waiting for combat to end.
+local pendingClose
 local selectedEntry
 -- Bags stays the default: it is always current, while bank and mail can be
 -- older, so the combined All view is one click away rather than the start.
@@ -870,7 +1162,8 @@ local function overlayInfo(entry, quality)
             info.color = { r, g, b }
         end
     end
-    info.boe = UI.ShowsBoE(classID, equipLoc, entry.unbound)
+    local bindType = select(14, C_Item.GetItemInfo(entry.link or entry.itemID))
+    info.boe = UI.ShowsBoEMark(classID, equipLoc, entry.unbound, bindType)
     if UI.ChecksNewItem(drawingCurrent, entry)
         and C_NewItems and C_NewItems.IsNewItem then
         info.new = C_NewItems.IsNewItem(entry.bag, entry.slot) == true
@@ -925,7 +1218,8 @@ local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
         local _, _, _, _, icon = C_Item.GetItemInfoInstant(entry.itemID)
         local _, link, quality = C_Item.GetItemInfo(entry.link or entry.itemID)
         SetItemButtonTexture(button, icon)
-        SetItemButtonCount(button, entry.count or 1)
+        -- Abbreviate wide stack counts, so 10000 reads "10.0k" and fits.
+        SetItemButtonCount(button, entry.count or 1, UI.AbbreviatesCount(entry.count))
         -- A nil quality clears the border a reused button may still carry.
         optionalCall(SetItemButtonQuality, button, quality, entry.link or link)
         if not entry.link and link then
@@ -968,7 +1262,7 @@ end
 
 -- Flat grid for one view or for search results.
 local function gridColumns()
-    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), CELL_SIZE)
+    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), CELL_SIZE, MAX_COLUMNS)
 end
 
 local function showItemButtons(entries)
@@ -1046,9 +1340,11 @@ local function showBagsSections(record)
     grid:SetSize(columns * stride, totalHeight)
 end
 
--- The Bank view: one flat grid, as before. With showEmpty, the empty slots
--- of every bank tab follow the items. Bank tabs can number up to nine, more
--- than the section title pool holds, so tabs get no titled sections.
+-- The Bank view: one titled section for the whole bank, like the Bags
+-- sections. With showEmpty, the empty slots of every bank tab follow the
+-- items. Bank tabs can number up to nine, more than the section title
+-- pool holds, so the tabs get no titled sections of their own; the whole
+-- bank shares one title.
 local function showBankSections(record)
     local items = collectViewItems(record, "Bank")
     local empty = 0
@@ -1060,29 +1356,33 @@ local function showBankSections(record)
             empty = empty + UI.EmptySlotCount(tab.slots or 0, occupied)
         end
     end
-    clearSections()
     local columns, stride = gridColumns()
-    local nextIndex = drawItemButtons(items, 0, 0, columns, stride)
+    local layout, totalHeight = UI.SectionLayout({ #items + empty }, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    clearSections()
+    local title = sectionTitles[1]
+    title:SetText(UI.SectionTitle("Bank", UI.BankUsage(record)))
+    title:ClearAllPoints()
+    title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, layout[1].titleY)
+    local nextIndex = drawItemButtons(items, 0, layout[1].gridY, columns, stride)
     if empty > 0 then
-        nextIndex = drawEmptyButtons(empty, nextIndex, 0, columns, stride, #items)
+        nextIndex = drawEmptyButtons(empty, nextIndex, layout[1].gridY, columns, stride, #items)
     end
     hideItemButtonsFrom(nextIndex + 1)
-    local rows = math.ceil(math.max(#items + empty, 1) / columns)
-    grid:SetSize(columns * stride, rows * CELL_SIZE)
+    grid:SetSize(columns * stride, totalHeight)
 end
 
 -- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
 -- scroll child, sharing one item button pool. Empty sections show their
--- placeholder line instead of a grid. The Bags section includes all
--- bag groups (bags, reagent, keyring). With showEmpty, the Bags section
--- appends the empty slots of every bag group and the Bank section the
+-- placeholder line instead of a grid. Each Bags section follows the
+-- Bags view's groups (bags, reagent, keyring). With showEmpty, a Bags
+-- section appends the empty slots of its group and the Bank section the
 -- empty slots of every bank tab; Mail has no empty slots.
--- The All view's section counts: bags across every group, the bank's
+-- The All view's section counts: each bag group on its own, the bank's
 -- tabs; mail has no slots.
-local function sectionUsage(view, record)
-    if view == "Bags" then
-        return UI.BagUsage(record)
-    elseif view == "Bank" then
+local function sectionUsage(section, record)
+    if section.view == "Bags" then
+        return UI.BagUsage(record, section.group)
+    elseif section.view == "Bank" then
         return UI.BankUsage(record)
     end
     return nil, nil
@@ -1092,39 +1392,64 @@ local function showAllSections(record)
     local counts = {}
     local items = {}
     local emptyCounts = {}
-    for index, view in ipairs(ALL_SECTIONS) do
-        items[index] = collectViewItems(record, view)
+    local sections = UI.AllSections(record)
+    for index, section in ipairs(sections) do
+        items[index] = collectViewItems(record, section.view, section.group)
         counts[index] = #items[index]
         emptyCounts[index] = 0
     end
     local showEmpty = type(ns.db) == "table" and ns.db.settings and ns.db.settings.showEmpty
     if showEmpty then
-        -- Bags: the empty slots of every bag group; occupied is the number
-        -- of raw bagItems entries tagged with that group.
+        -- Bags: the empty slots of each section's bag group; occupied is
+        -- the number of raw bagItems entries tagged with that group.
         local bagSlots = type(record) == "table" and record.bagSlots or nil
-        if type(bagSlots) == "table" then
-            local bagItems = type(record) == "table" and record.bagItems or nil
-            for name, slots in pairs(bagSlots) do
-                local occupied = 0
-                if not UI.IsBagSpace(name) then
-                    slots = 0
-                end
-                if type(bagItems) == "table" then
-                    for i = 1, #bagItems do
-                        if bagItems[i].group == name then
-                            occupied = occupied + 1
+        local bagItems = type(record) == "table" and record.bagItems or nil
+        for index, section in ipairs(sections) do
+            if section.view == "Bags" then
+                if section.group == nil then
+                    -- A whole-bags section sums over every bag group with
+                    -- bag space.
+                    if type(bagSlots) == "table" then
+                        for name, slots in pairs(bagSlots) do
+                            local occupied = 0
+                            if not UI.IsBagSpace(name) then
+                                slots = 0
+                            end
+                            if type(bagItems) == "table" then
+                                for i = 1, #bagItems do
+                                    if bagItems[i].group == name then
+                                        occupied = occupied + 1
+                                    end
+                                end
+                            end
+                            emptyCounts[index] = emptyCounts[index]
+                                + UI.EmptySlotCount(slots, occupied)
                         end
                     end
+                elseif UI.IsBagSpace(section.group) then
+                    -- Keyring has no empty slot count.
+                    local slots = bagSlots and bagSlots[section.group] or nil
+                    local occupied = 0
+                    if type(bagItems) == "table" then
+                        for i = 1, #bagItems do
+                            if bagItems[i].group == section.group then
+                                occupied = occupied + 1
+                            end
+                        end
+                    end
+                    emptyCounts[index] = emptyCounts[index]
+                        + UI.EmptySlotCount(slots or 0, occupied)
                 end
-                emptyCounts[1] = emptyCounts[1] + UI.EmptySlotCount(slots, occupied)
-            end
-        end
-        -- Bank: the empty slots of every bank tab.
-        local bankTabs = type(record) == "table" and record.bankTabs or nil
-        if type(bankTabs) == "table" then
-            for _, tab in pairs(bankTabs) do
-                local occupied = type(tab.items) == "table" and #tab.items or 0
-                emptyCounts[2] = emptyCounts[2] + UI.EmptySlotCount(tab.slots or 0, occupied)
+            elseif section.view == "Bank" then
+                -- Bank: the empty slots of every bank tab.
+                local bankTabs = type(record) == "table" and record.bankTabs or nil
+                if type(bankTabs) == "table" then
+                    for _, tab in pairs(bankTabs) do
+                        local occupied = type(tab.items) == "table" and #tab.items or 0
+                        emptyCounts[index] = emptyCounts[index]
+                            + UI.EmptySlotCount(tab.slots or 0, occupied)
+                    end
+                end
             end
         end
     end
@@ -1134,7 +1459,7 @@ local function showAllSections(record)
         -- loses them this way; a recorded empty one keeps its slots, since
         -- counts then includes them and the grid draws.
         if counts[index] == 0
-            and UI.SectionState(ALL_SECTIONS[index], record, 0) ~= "empty" then
+            and UI.SectionState(sections[index].view, record, 0) ~= "empty" then
             emptyCounts[index] = 0
         end
         -- Include empty buttons in the section's item count so the grid
@@ -1144,14 +1469,14 @@ local function showAllSections(record)
     local columns, stride = gridColumns()
     local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
     local nextIndex = 0
-    for index, view in ipairs(ALL_SECTIONS) do
+    for index, section in ipairs(sections) do
         local place = layout[index]
         local title = sectionTitles[index]
         -- A recorded empty section keeps its slots in counts but has no
         -- items, so its title carries the "Empty" note.
-        local used, total = sectionUsage(view, record)
+        local used, total = sectionUsage(section, record)
         local note = (#items[index] == 0 and counts[index] > 0) and "Empty" or nil
-        title:SetText(UI.SectionTitle(view, used, total, note))
+        title:SetText(UI.SectionTitle(section.label, used, total, note))
         title:ClearAllPoints()
         title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
         local line = sectionEmptyLines[index]
@@ -1169,10 +1494,41 @@ local function showAllSections(record)
                     columns, stride, #items[index])
             end
         else
-            local state = UI.SectionState(view, record, counts[index])
-            setStateText(line, UI.EmptyMessage(view, record, counts[index],
+            local state = UI.SectionState(section.view, record, counts[index])
+            setStateText(line, UI.EmptyMessage(section.view, record, counts[index],
                 Data.DisplayName(record)) or EMPTY_FALLBACK, state)
         end
+    end
+    hideItemButtonsFrom(nextIndex + 1)
+    grid:SetSize(columns * stride, totalHeight)
+end
+
+-- Search results: titled sections, one per place that holds matches,
+-- stacked like the All view. The pool holds three titles, matching the
+-- three places a search can answer.
+local function showSearchSections(sections)
+    if #sections == 0 then
+        showItemButtons({})
+        return
+    end
+    local counts = {}
+    for index = 1, #sections do
+        counts[index] = #sections[index].entries
+    end
+    local columns, stride = gridColumns()
+    local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    -- Blank every title first: a reused pool slot may still show the
+    -- previous draw's label.
+    clearSections()
+    local nextIndex = 0
+    for index = 1, #sections do
+        local section = sections[index]
+        local place = layout[index]
+        local title = sectionTitles[index]
+        title:SetText(section.label)
+        title:ClearAllPoints()
+        title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
+        nextIndex = drawItemButtons(section.entries, nextIndex, place.gridY, columns, stride)
     end
     hideItemButtonsFrom(nextIndex + 1)
     grid:SetSize(columns * stride, totalHeight)
@@ -1189,7 +1545,7 @@ local function rowOnEnter(row)
     end
     if rowUnrecorded[row.index] then
         local first, second = UI.UnrecordedTooltip(record)
-        tooltip:SetOwner(row, "ANCHOR_RIGHT")
+        tooltip:SetOwner(row, UI.RowTooltipAnchor())
         tooltip:AddLine(Data.DisplayName(record))
         tooltip:AddLine(first, 0.5, 0.5, 0.5)
         tooltip:AddLine(second)
@@ -1202,7 +1558,7 @@ local function rowOnEnter(row)
     if color and color.WrapTextInColorCode then
         name = color:WrapTextInColorCode(name)
     end
-    tooltip:SetOwner(row, "ANCHOR_RIGHT")
+    tooltip:SetOwner(row, UI.RowTooltipAnchor())
     tooltip:AddLine(name)
     local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
     tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
@@ -1383,6 +1739,19 @@ local function currentPlan()
     end
     local action, note = ns.Secure.Plan(kind, inCombat(), ns.Secure.HostShown())
     return action, note, groups
+end
+
+-- What the sort command needs to know right now: which character's view is
+-- shown, which view it is, whether the bank is open, and whether a search
+-- or combat blocks the sort.
+local function sortContext()
+    return {
+        isCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid(),
+        view = selectedView,
+        bankOpen = ns.Scan ~= nil and ns.Scan.IsBankOpen ~= nil and ns.Scan.IsBankOpen() or false,
+        searching = searchText ~= "",
+        inCombat = inCombat(),
+    }
 end
 
 -- Fill the character column. A refresh never scrolls it: the scroll frame
@@ -1574,8 +1943,6 @@ local function refreshFooter()
         accountLabel:Hide()
         accountMoneyFrame:Hide()
     end
-    local isCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
-    lastSeenText:SetText("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
 end
 
 -- Overlay pass for one secure host button: the fill hands over the raw
@@ -1657,14 +2024,21 @@ local function showSecureGrid(action, groups)
             end
             grid:SetSize(columns * stride, totalHeight)
         else
-            -- The Bank view has no section titles, so every cell runs in
-            -- one flat grid sized by its row count.
+            -- The Bank view gets one section title for the whole bank,
+            -- like the Bags sections; the tabs get none of their own.
             clearSections()
+            local layout, totalHeight = UI.SectionLayout({ #cells }, columns, CELL_SIZE,
+                TITLE_HEIGHT, SECTION_GAP)
+            local title = sectionTitles[1]
+            title:SetText(UI.SectionTitle("Bank",
+                UI.BankUsage(selectedEntry and selectedEntry.record)))
+            title:ClearAllPoints()
+            title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, layout[1].titleY)
             positionFn = function(index)
-                return UI.GridPosition(index, columns, BUTTON_SIZE, stride, CELL_SIZE)
+                local x, y = UI.GridPosition(index, columns, BUTTON_SIZE, stride, CELL_SIZE)
+                return x, y + layout[1].gridY
             end
-            grid:SetSize(columns * stride,
-                math.ceil(math.max(#cells, 1) / columns) * CELL_SIZE)
+            grid:SetSize(columns * stride, totalHeight)
         end
         ns.Secure.Place(cells, grid, positionFn)
         -- The host now carries this view's layout, so a later combat
@@ -1693,20 +2067,11 @@ local function refreshGrid(action, groups)
     end
     if searchText ~= "" then
         local results = Data.Search(ns.db, searchText, nameOf)
-        local entries = {}
-        for index = 1, #results do
-            local result = results[index]
-            entries[#entries + 1] = {
-                itemID = result.itemID,
-                count = result.count,
-                link = result.link,
-                tooltipLine = result.name .. " (" .. result.where .. ")",
-            }
-        end
-        emptyText:SetText("")
+        local sections = UI.SearchSections(results)
+        setStateText(emptyText, UI.SearchEmptyText(searchText, UI.SearchShownCount(sections)), "items")
         setStateText(stateLine, "", "items")
         drawingCurrent = false
-        showItemButtons(entries)
+        showSearchSections(sections)
         return
     end
 
@@ -1763,6 +2128,20 @@ local function refreshTabs()
     end
 end
 
+-- This only changes our own addon button, so it is safe in combat: the
+-- button hides for another character's view, for the All and Mail views,
+-- while searching, and for the bank until the bank is open, and is
+-- disabled in combat.
+function UI.RefreshSortButton()
+    if sortButton == nil then
+        return
+    end
+    local action = UI.SortAction(sortContext())
+    sortButton:SetShown(action.show)
+    sortButton.sortCall = action.call
+    sortButton:SetEnabled(action.enabled)
+end
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
@@ -1779,6 +2158,7 @@ function UI.Refresh()
     refreshCharacters()
     refreshHeader()
     refreshTabs()
+    UI.RefreshSortButton()
     refreshFooter()
     refreshGrid(action, groups)
 end
@@ -1808,8 +2188,13 @@ local function buildFrame()
     end
 
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
-    frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
-    frame:SetPoint("CENTER")
+    -- Width comes from the helper so the grid and the window share one
+    -- source of truth; the window fits the capped column count.
+    local width = UI.WindowWidth(MAX_COLUMNS)
+    frame:SetSize(width, FRAME_HEIGHT)
+    -- Open where the default bags open: bottom right, above the bars.
+    local anchor = UI.WindowAnchor()
+    frame:SetPoint(anchor.point, UIParent, anchor.relPoint, anchor.x, anchor.y)
     frame:SetTitle("Mehlo Bags")
     -- The portrait shows the selected character's class icon, set on
     -- every refresh; every template piece is guarded where it is used.
@@ -1836,7 +2221,13 @@ local function buildFrame()
     end)
     -- Hooking our own window, not a Blizzard frame, keeps the template's
     -- own OnHide.
-    frame:HookScript("OnHide", function() UI.ReleaseSecureHost() end)
+    frame:HookScript("OnHide", function()
+        -- A window hidden any other way forgets why it was opened, so a
+        -- later CloseFor for that interaction cannot match anymore.
+        openedFor = nil
+        pendingClose = nil
+        UI.ReleaseSecureHost()
+    end)
     frame:SetScript("OnEvent", function(self, event)
         if event == "GET_ITEM_INFO_RECEIVED" and self:IsShown() then
             scheduleRefresh()
@@ -1853,11 +2244,17 @@ local function buildFrame()
         if event == "PLAYER_REGEN_ENABLED" then
             UI.OnCombatEnd()
         end
+        -- The sort button disables on entering combat; the rest of the
+        -- window needs no redraw for that.
+        if event == "PLAYER_REGEN_DISABLED" then
+            UI.RefreshSortButton()
+        end
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     frame:RegisterEvent("ITEM_LOCK_CHANGED")
     frame:RegisterEvent("BAG_UPDATE_COOLDOWN")
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    frame:RegisterEvent("PLAYER_REGEN_DISABLED")
 
     -- The Inset holds everything below the title: the character header
     -- line on its top row, then the view buttons and search, the grid
@@ -1879,6 +2276,9 @@ local function buildFrame()
             sidebarChild:SetWidth(width)
         end
     end
+    -- The template's own range handler hides the bar and its arrows when
+    -- the content fits, so the column only shows a scrollbar it needs.
+    sidebarScroll.scrollBarHideable = true
     sidebarScroll:SetScript("OnSizeChanged", fitSidebarChild)
     fitSidebarChild()
 
@@ -1914,6 +2314,10 @@ local function buildFrame()
     searchBox:SetSize(160, 22)
     searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -30)
     searchBox:SetAutoFocus(false)
+    -- The empty box teaches by example: the hint names what a query looks like.
+    if searchBox.Instructions then
+        searchBox.Instructions:SetText(UI.SearchHint())
+    end
     searchBox:SetScript("OnTextChanged", function(self)
         if SearchBoxTemplate_OnTextChanged then
             SearchBoxTemplate_OnTextChanged(self)
@@ -1922,7 +2326,36 @@ local function buildFrame()
         UI.Refresh()
     end)
 
+    -- The command button sits in the footer at the left end of the bag bar
+    -- row, apart from the view tabs and the search box.
+    sortButton = CreateFrame("Button", FRAME_NAME .. "Sort", frame, "UIPanelButtonTemplate")
+    sortButton:SetSize(60, 22)
+    sortButton:SetText("Sort")
+    local sortSpot = UI.FooterLayout(width).sort
+    sortButton:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", sortSpot.left, sortSpot.bottom)
+    sortButton:SetScript("OnClick", function()
+        if _G.PlaySound and _G.SOUNDKIT and _G.SOUNDKIT.UI_BAG_SORTING_01 then
+            _G.PlaySound(_G.SOUNDKIT.UI_BAG_SORTING_01)
+        end
+        -- Sorting always goes through SortNow, so another character's
+        -- saved view can never reach the real container API.
+        UI.SortNow(sortContext(), _G.C_Container)
+    end)
+    sortButton:SetScript("OnEnter", function()
+        local tooltip = _G.GameTooltip
+        if tooltip then
+            tooltip:SetOwner(sortButton, "ANCHOR_TOP")
+            tooltip:SetText("Sort")
+            tooltip:AddLine(UI.SortTip(sortButton.sortCall), 1, 1, 1)
+            tooltip:Show()
+        end
+    end)
+    sortButton:SetScript("OnLeave", itemOnLeave)
+
     scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
+    -- The template's own range handler hides the bar and its arrows when
+    -- the content fits, so a short grid draws without a dead scrollbar.
+    scroll.scrollBarHideable = true
     -- The state line takes the Inset's row under the tabs, so the grid
     -- starts below it.
     scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -78)
@@ -1945,9 +2378,9 @@ local function buildFrame()
     -- a gold GameFontNormal title and a small highlight line for placeholders.
     sectionTitles = {}
     sectionEmptyLines = {}
-    for index = 1, #ALL_SECTIONS do
+    for index = 1, UI.MaxSections() do
         local title = grid:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        title:SetText(ALL_SECTIONS[index])
+        title:SetText("")
         title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, 0)
         sectionTitles[index] = title
         local line = grid:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1977,10 +2410,12 @@ local function buildFrame()
     secureNoteLine:SetText(secureNote)
 
     -- The footer sits above the frame's bottom edge, right of the
-    -- character column.
+    -- character column; the shared layout keeps the money line, the
+    -- Account line, the slot counts and the bag bar out of each other.
+    local footer = UI.FooterLayout(width)
     moneyFrame = CreateFrame("Frame", FRAME_NAME .. "Money", frame, "SmallMoneyFrameTemplate")
     moneyFrame:ClearAllPoints()
-    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", SIDEBAR_WIDTH + 16, 50)
+    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", footer.money.left, footer.money.bottom)
     accountLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     accountLabel:SetText("Account: ")
     accountLabel:SetPoint("BOTTOMLEFT", moneyFrame, "BOTTOMRIGHT", 10, 2)
@@ -2007,12 +2442,11 @@ local function buildFrame()
     bagBarNotice:SetJustifyH("RIGHT")
     bagBarNotice:SetText("")
 
-    -- Slots used out of the total, between the money and the last seen line.
+    -- Slots used out of the total, on their own row above the money line,
+    -- left-aligned so the slot counts never draw over the money.
     usageText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    usageText:SetPoint("BOTTOM", frame, "BOTTOM", SIDEBAR_WIDTH / 2, 52)
-
-    lastSeenText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 52)
+    usageText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", footer.usage.left, footer.usage.bottom)
+    usageText:SetJustifyH("LEFT")
 
     MehloBagsFrame = frame
 end
@@ -2049,6 +2483,11 @@ end
 
 -- Combat ended: whatever the plan held back can run now.
 function UI.OnCombatEnd()
+    local closing = pendingClose
+    pendingClose = nil
+    if closing then
+        UI.CloseFor(closing)
+    end
     pendingAfterCombat = false
     -- A window closed during combat could not release its host then.
     if frame and not frame:IsShown() then
@@ -2056,6 +2495,66 @@ function UI.OnCombatEnd()
     end
     UI.PrepareSecure()
     UI.RefreshIfShown()
+end
+
+-- Whether the window is on screen, as a strict boolean: the fake frames
+-- the tests use answer IsShown with themselves, so only a true counts.
+function UI.IsShown()
+    return frame ~= nil and frame:IsShown() == true
+end
+
+-- The interaction the window was opened for; nil when the player opened it.
+function UI.OpenedFor()
+    return openedFor
+end
+
+-- Opening a mailbox, vendor or bank shows the window for the logged-in
+-- character (the one you can sell from), never in combat, and it remembers
+-- why so closing the interaction closes it again.
+function UI.OpenFor(reason, view)
+    if inCombat() or UI.IsShown() then
+        return false
+    end
+    if not frame then
+        buildFrame()
+    end
+    if not frame then
+        return false
+    end
+    selectedGuid = currentGuid()
+    selectedView = view
+    clearSearch()
+    openedFor = reason
+    pendingClose = nil
+    frame:Show()
+    return true
+end
+
+-- Only the interaction that opened the window may close it again.
+function UI.CloseFor(reason)
+    if openedFor ~= reason then
+        return false
+    end
+    -- Hiding a window that holds protected buttons waits until combat ends,
+    -- so the guard lives here and not only in the caller.
+    if inCombat() then
+        pendingClose = reason
+        return false
+    end
+    openedFor = nil
+    pendingClose = nil
+    if frame and frame:IsShown() then
+        frame:Hide()
+    end
+    return true
+end
+
+-- Hiding a window that holds protected buttons waits until combat ends,
+-- so the close is only marked here and runs from OnCombatEnd.
+function UI.CloseWhenOutOfCombat(reason)
+    if openedFor == reason then
+        pendingClose = reason
+    end
 end
 
 function UI.Toggle()
