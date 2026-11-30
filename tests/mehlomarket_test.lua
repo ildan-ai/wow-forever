@@ -258,7 +258,12 @@ function tests.LoadRepairsPricesHistoryAndSettings(ns, assert_eq)
     assert_eq(db.prices[6].unit, nil, "a fractional auction count is no listing")
     assert_eq(db.prices[7].unit, nil, "an infinite auction count is no listing")
     assert_eq(db.settings.buyout, false, "a switched off line stays off")
-    assert_eq(db.settings.market, true, "a junk value falls back to on")
+    assert_eq(db.settings.market, false, "a junk value falls back to the default, off")
+    assert_eq(Market.EnsureDB(nil).settings.market, false, "a new save has the market line off")
+    assert_eq(Market.EnsureDB({ settings = { market = true } }).settings.market, true,
+        "an existing saved choice is kept")
+    assert_eq(Market.EnsureDB(Market.EnsureDB({ settings = { market = true } })).settings.market, true,
+        "the saved choice survives two loads")
     assert_eq(db.settings.vendor, false, "vendor defaults to off: the game shows its own sell price")
     -- A save written while vendor defaulted on is switched off once,
     -- then the player's choice stands across loads.
@@ -299,17 +304,22 @@ function tests.MarketLinesShowValueConfidenceAndStacks(ns, assert_eq)
     db.prices[2589] = { unit = 80, seen = now - 7200, auctions = 3, quantity = 12, history = {
         { day = 98, unit = 100 }, { day = 99, unit = 120 }, { day = 100, unit = 80 } } }
     db.settings.vendor = true
+    db.settings.market = true
     local info = { vendor = 10 }
     local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, 20)
     assert_eq(lines[1].text, "Vendor: 10c each, 2s for 20", "vendor with the stack total")
-    assert_eq(lines[2].text, "Lowest buyout: 80c each, 16s for 20 (2h ago, 12 listed)", "buyout, age and listed")
-    assert_eq(lines[3].text, "Market value: 1s each, 20s for 20 (3 days)", "a confident market value")
+    assert_eq(lines[2].text, "Lowest buyout: 80c each, 16s for 20 (2h ago)", "buyout and age")
+    assert_eq(lines[3].text, "Market value: 1s each, 20s for 20", "a confident market value reads without a suffix")
     assert_eq(lines[3].g, 1, "reads plain")
     assert_eq(lines[4].text, "Mehlo: auction it", "advice")
     db.prices[2589].history = { { day = 100, unit = 80 } }
     lines = Tooltip.MarketLines(db, 2589, info, now)
-    assert_eq(lines[3].text, "Market value: 80c (1 day, low confidence)", "one day is low confidence")
+    assert_eq(lines[3].text, "Market value: 80c (1 day of data)", "one day of data says so")
     assert_eq(lines[3].g, 0.6, "and reads grey")
+    db.prices[2589].history = { { day = 99, unit = 90 }, { day = 100, unit = 80 } }
+    lines = Tooltip.MarketLines(db, 2589, info, now)
+    assert_eq(lines[3].text, "Market value: 85c (2 days of data)", "two days average the middle two")
+    assert_eq(lines[3].g, 0.6, "and still reads grey")
 end
 
 function tests.MarketLinesFollowTheSettings(ns, assert_eq)
@@ -317,6 +327,7 @@ function tests.MarketLinesFollowTheSettings(ns, assert_eq)
     local db = Market.EnsureDB(nil)
     db.prices[2589] = { unit = 80, seen = now - 60, auctions = 1, quantity = 1, history = { { day = 100, unit = 80 } } }
     db.settings.vendor = true
+    db.settings.market = true
     db.settings.buyout = false
     db.settings.advice = false
     local lines = Tooltip.MarketLines(db, 2589, { vendor = 10 }, now)
@@ -324,7 +335,7 @@ function tests.MarketLinesFollowTheSettings(ns, assert_eq)
     assert_eq(lines[1].text, "Vendor: 10c", "vendor")
     assert_eq(string.sub(lines[2].text, 1, 13), "Market value:", "market value")
     db.prices[2589].unit = nil
-    lines = Tooltip.MarketLines(Market.EnsureDB({ prices = db.prices }), 2589, {}, now)
+    lines = Tooltip.MarketLines(Market.EnsureDB({ prices = db.prices, settings = { market = true } }), 2589, {}, now)
     assert_eq(#lines, 1, "a market value alone still makes a block")
     db = Market.EnsureDB(nil)
     lines = Tooltip.MarketLines(db, 2589, { vendor = 10 }, now)
@@ -362,6 +373,7 @@ function tests.SettingsPanelRegistersOneCheckboxPerLine(ns, assert_eq)
     assert_eq(registered[2].variable, "MEHLOMARKET_SHOW_BUYOUT", "a prefixed variable")
     assert_eq(registered[2].default, true, "on by default")
     assert_eq(registered[1].default, false, "vendor off by default")
+    assert_eq(registered[3].default, false, "market value off by default")
 end
 
 -- Collect the material ids of one outcome list, checking there are no
@@ -1230,6 +1242,7 @@ function tests.MarketLinesCarryLeftAndRightForMoney(ns, assert_eq)
     db.prices[2589] = { unit = 80, seen = now - 7200, auctions = 3, quantity = 1500, history = {
         { day = 98, unit = 100 }, { day = 99, unit = 120 }, { day = 100, unit = 80 } } }
     db.settings.vendor = true
+    db.settings.market = true
     local info = { vendor = 10 }
     local opts = { numberText = function(n) return "N" .. n end }
 
@@ -1238,12 +1251,12 @@ function tests.MarketLinesCarryLeftAndRightForMoney(ns, assert_eq)
     local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, 1, opts)
     assert_eq(lines[1].left, "Vendor:", "the vendor label sits on the left")
     assert_eq(lines[1].right, "10c", "the vendor money sits on the right")
-    assert_eq(lines[2].left, "Lowest buyout (2h ago, N1500 listed):",
-        "the buyout label carries the age and the formatted listed count")
+    assert_eq(lines[2].left, "Lowest buyout (2h ago):",
+        "the buyout label carries the age only")
     assert_eq(lines[2].right, "80c", "the buyout money sits on the right")
-    assert_eq(lines[2].text, "Lowest buyout: 80c (2h ago, N1500 listed)",
+    assert_eq(lines[2].text, "Lowest buyout: 80c (2h ago)",
         "the legacy text still reads as one string")
-    assert_eq(string.sub(lines[3].left, 1, 14), "Market value (", "the market value label")
+    assert_eq(lines[3].left, "Market value:", "a confident market value label has no suffix")
     assert_eq(lines[3].right, "1s", "the market value money sits on the right")
     assert_eq(lines[4].text, "Mehlo: auction it", "the advice line")
     assert_eq(lines[4].right, nil, "advice carries no money, so no right")
@@ -1284,7 +1297,7 @@ function tests.MarketLinesShowPricesLoadingOnlyWhileASnapshotLoads(ns, assert_eq
     local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { loading = true })
     assert_eq(#lines, 1, "loading, exactly one line")
-    assert_eq(lines[1].text, "Mehlo: prices loading", "the loading line")
+    assert_eq(lines[1].text, "Prices loading", "the loading line")
     assert_eq(lines[1].r, 0.6, "loading grey red")
     assert_eq(lines[1].g, 0.6, "loading grey green")
     assert_eq(lines[1].b, 0.6, "loading grey blue")
@@ -1296,7 +1309,7 @@ function tests.MarketLinesShowPricesLoadingOnlyWhileASnapshotLoads(ns, assert_eq
         { loading = true })
     assert_eq(#lines, 2, "vendor plus loading")
     assert_eq(lines[1].text, "Vendor: 10c", "the vendor line first")
-    assert_eq(lines[2].text, "Mehlo: prices loading", "the loading line second")
+    assert_eq(lines[2].text, "Prices loading", "the loading line second")
 
     -- Every market line switched off: the loading line has nothing to
     -- stand in for, so it goes too.
@@ -1315,7 +1328,7 @@ function tests.MarketLinesShowPricesLoadingOnlyWhileASnapshotLoads(ns, assert_eq
     lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { loading = true })
     for _, line in ipairs(lines) do
-        assert_eq(string.find(line.text, "prices loading", 1, true), nil,
+        assert_eq(string.find(line.text, "Prices loading", 1, true), nil,
             "a recent price is no loading state")
     end
 end
@@ -1389,8 +1402,8 @@ function tests.ItemTooltipHandlerHonorsBindState(ns, assert_eq)
         assert_eq(buyout ~= nil, true, "a Lowest buyout double line was added")
         assert_eq(type(buyout.args[2]) == "string" and buyout.args[2] ~= "", true,
             "the buyout line carries non-empty coins on the right")
-        assert_eq(string.find(buyout.args[1], "N1500 listed", 1, true) ~= nil, true,
-            "the listed count is formatted through BreakUpLargeNumbers")
+        assert_eq(string.find(buyout.args[1], "listed", 1, true), nil,
+            "the buyout label does not count listings")
         assert_eq(has(texts(), "auction it"), false,
             "a soulbound item is never advised to auction")
 
@@ -1669,6 +1682,258 @@ function tests.ItemTooltipHandlerRendersMoneyWithGetMoneyString(ns, assert_eq)
         _G[name] = saved[name]
     end
     marketNs.db = nil
+    assert(ok, err)
+end
+
+function tests.MarketValueLabelSaysDaysOfDataOnlyWhenThin(ns, assert_eq)
+    local now = 100 * DAY
+    local db = Market.EnsureDB(nil)
+    db.settings.market = true
+    db.settings.advice = false
+    db.prices[2589] = { unit = 80, seen = now - 60, auctions = 1, quantity = 1, history = {
+        { day = 99, unit = 90 }, { day = 100, unit = 80 } } }
+
+    local function marketLine(lines)
+        for _, line in ipairs(lines) do
+            if string.find(line.text, "Market value", 1, true) then
+                return line
+            end
+        end
+        return nil
+    end
+    local function noJunk(lines, message)
+        for _, line in ipairs(lines) do
+            assert_eq(string.find(line.text, "confidence", 1, true), nil, message)
+            assert_eq(string.find(line.text, "listed", 1, true), nil, message)
+        end
+    end
+
+    -- Two days of data: thin, so the label and the text both say how
+    -- many days the value rests on.
+    local lines = Tooltip.MarketLines(db, 2589, {}, now)
+    assert_eq(marketLine(lines) ~= nil, true, "a market line shows")
+    assert_eq(marketLine(lines).left, "Market value (2 days of data):",
+        "a thin market value label says its days of data")
+    assert_eq(string.find(marketLine(lines).text, "(2 days of data)", 1, true) ~= nil, true,
+        "the thin market value text says its days of data")
+    noJunk(lines, "the thin label mentions neither confidence nor listings")
+
+    -- Three days of data: confident, so no suffix anywhere.
+    db.prices[2589].history = {
+        { day = 98, unit = 100 }, { day = 99, unit = 120 }, { day = 100, unit = 80 } }
+    lines = Tooltip.MarketLines(db, 2589, {}, now)
+    assert_eq(marketLine(lines).left, "Market value:",
+        "a confident market value label stands alone")
+    assert_eq(string.find(marketLine(lines).text, "(", 1, true), nil,
+        "a confident market value text carries no suffix")
+    noJunk(lines, "the confident label mentions neither confidence nor listings")
+end
+
+function tests.TooltipHasAtMostOneMehloPrefix(ns, assert_eq)
+    local now = 100 * DAY
+    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+
+    local function mehloLines(lines)
+        local found = {}
+        for _, line in ipairs(lines) do
+            if string.sub(line.text, 1, 6) == "Mehlo:" then
+                found[#found + 1] = line
+            end
+        end
+        return found
+    end
+
+    -- Vendor, a recent auction price, a confident market value and the
+    -- disenchant estimate: exactly one advice line, and it closes the
+    -- block.
+    local db = Market.EnsureDB(nil)
+    db.settings.vendor = true
+    db.settings.market = true
+    db.prices[2589] = { unit = 100, seen = now - 7200, auctions = 3, history = {
+        { day = 98, unit = 100 }, { day = 99, unit = 120 }, { day = 100, unit = 80 } } }
+    db.prices[11083] = { unit = 40, seen = now - 60, auctions = 2 }
+    db.prices[10998] = { unit = 150, seen = now - 60, auctions = 1 }
+    db.prices[11084] = { unit = 900, seen = now - 60, auctions = 1 }
+    db.enchanters = { ["guid-enchanter"] = 225 }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, "guid-enchanter")
+    local mehlo = mehloLines(lines)
+    assert_eq(#mehlo, 1, "exactly one line carries the Mehlo prefix")
+    assert_eq(lines[#lines].text, "Mehlo: disenchant it", "the advice line is the last")
+
+    -- While a snapshot loads over a db with no price on file, the
+    -- loading line stands in for every market line and no advice shows.
+    local empty = Market.EnsureDB(nil)
+    empty.settings.vendor = true
+    empty.settings.market = true
+    lines = Tooltip.MarketLines(empty, 2589, info, now, "guid-enchanter", nil, nil,
+        { loading = true })
+    mehlo = mehloLines(lines)
+    assert_eq(#mehlo, 0, "a loading block carries no Mehlo line")
+    assert_eq(lines[#lines].text, "Prices loading", "the loading line closes the block")
+end
+
+function tests.StatusTextNamesTheStateOfPrices(ns, assert_eq)
+    assert_eq(Market.StatusText(Market.EnsureDB(nil), 1000),
+        "Open the auction house once to load prices",
+        "no snapshot yet points at the auction house")
+
+    -- A request inside the cooldown with nothing delivered: the
+    -- snapshot is still on its way.
+    assert_eq(Market.StatusText(
+        { replicateRequested = 900, replicateDelivered = nil }, 1000),
+        "Prices loading", "a waiting snapshot is loading")
+
+    -- Otherwise the age of the newest delivered snapshot, in the age
+    -- buckets.
+    local now = 100000
+    assert_eq(Market.StatusText(
+        { replicateRequested = now - 8 * 3600 - 5, replicateDelivered = now - 8 * 3600 }, now),
+        "Prices from 8h ago", "an hours old delivery")
+    assert_eq(Market.StatusText(
+        { replicateDelivered = now - 30 }, now),
+        "Prices from just now", "a seconds old delivery")
+    assert_eq(Market.StatusText(
+        { replicateDelivered = now - 5 * 60 }, now),
+        "Prices from 5m ago", "a minutes old delivery")
+    assert_eq(Market.StatusText(
+        { replicateDelivered = now - 3 * DAY }, now),
+        "Prices from 3d ago", "a days old delivery")
+
+    -- A request newer than the older delivery: a new wait has begun.
+    assert_eq(Market.StatusText(
+        { replicateRequested = now - 10, replicateDelivered = now - 3600 }, now),
+        "Prices loading", "a newer request is loading again")
+
+    -- Junk answers all fall back to the auction house hint.
+    assert_eq(Market.StatusText(nil, 1000),
+        "Open the auction house once to load prices", "no db at all")
+    assert_eq(Market.StatusText("x", 1000),
+        "Open the auction house once to load prices", "db not a table")
+    assert_eq(Market.StatusText({ replicateDelivered = "junk" }, 1000),
+        "Open the auction house once to load prices", "a junk delivery is no delivery")
+    assert_eq(Market.StatusText({ replicateDelivered = 1000 }, nil),
+        "Open the auction house once to load prices", "no time known")
+end
+
+function tests.CompartmentLinesNameTheAddonThenTheStatus(ns, assert_eq)
+    -- Pure: the lines the compartment hover shows can be read straight
+    -- off without any client globals.
+    local lines = Settings.CompartmentLines(Market.EnsureDB(nil), 1000)
+    assert_eq(#lines, 2, "the addon's name plus one status line")
+    assert_eq(lines[1].text, "Mehlo Market", "the addon's name leads")
+    assert_eq(lines[2].text, "Open the auction house once to load prices",
+        "no snapshot yet points at the auction house")
+    assert_eq(lines[2].r, 0.6, "the status reads grey")
+
+    -- With a delivery on file the status says how old the prices are.
+    lines = Settings.CompartmentLines(
+        { replicateDelivered = 100000 - 8 * 3600 }, 100000)
+    assert_eq(lines[2].text, "Prices from 8h ago", "an hours old delivery says its age")
+end
+
+function tests.CompartmentEnterShowsTheTooltipAndLeaveHidesIt(ns, assert_eq)
+    -- The handlers read the client globals directly: save them, stub
+    -- them for one hover, and put everything back so the other tests
+    -- see a clean world.
+    local names = { "GameTooltip", "time" }
+    local saved = {}
+    for _, name in ipairs(names) do
+        saved[name] = _G[name]
+    end
+
+    local ok, err = pcall(function()
+        -- A tooltip that records every call it is handed.
+        local calls = {}
+        local function note(kind, ...)
+            calls[#calls + 1] = { kind = kind, args = { ... } }
+        end
+        _G.GameTooltip = {
+            SetOwner = function(_, ...) note("SetOwner", ...) end,
+            SetText = function(_, ...) note("SetText", ...) end,
+            AddLine = function(_, ...) note("AddLine", ...) end,
+            Show = function() note("Show") end,
+            Hide = function() note("Hide") end,
+        }
+        _G.time = function() return 100000 end
+        marketNs.db = Market.EnsureDB({ replicateDelivered = 100000 - 3600 })
+
+        _G.MehloMarket_OnCompartmentEnter("MehloMarket", "button")
+        assert_eq(#calls, 4, "owner, title, status, show")
+        assert_eq(calls[1].kind, "SetOwner", "the tooltip is owned first")
+        assert_eq(calls[1].args[1], "button", "anchored to the compartment button")
+        assert_eq(calls[1].args[2], "ANCHOR_LEFT", "to the left of it")
+        assert_eq(calls[2].kind, "SetText", "the title is the text")
+        assert_eq(calls[2].args[1], "Mehlo Market", "the addon's name")
+        assert_eq(calls[3].kind, "AddLine", "the status is one added line")
+        assert_eq(calls[3].args[1], "Prices from 1h ago", "an hours old delivery says its age")
+        assert_eq(calls[3].args[2], 0.6, "the status reads grey")
+        assert_eq(calls[4].kind, "Show", "then the tooltip shows")
+
+        calls = {}
+        _G.MehloMarket_OnCompartmentLeave()
+        assert_eq(#calls, 1, "leaving hides the tooltip only")
+        assert_eq(calls[1].kind, "Hide", "hidden")
+
+        -- No tooltip at all: both handlers return without touching one.
+        _G.GameTooltip = nil
+        _G.MehloMarket_OnCompartmentEnter("MehloMarket", "button")
+        _G.MehloMarket_OnCompartmentLeave()
+    end)
+
+    for _, name in ipairs(names) do
+        _G[name] = saved[name]
+    end
+    marketNs.db = nil
+    assert(ok, err)
+end
+
+function tests.CompartmentClickOpensTheSettingsPageOnlyOutOfCombat(ns, assert_eq)
+    -- The click reads the client globals directly: save them, stub them
+    -- for one click, and put everything back so the other tests see a
+    -- clean world. The category lives on the addon's own Settings
+    -- table, not on the global one.
+    local names = { "Settings", "InCombatLockdown" }
+    local saved = {}
+    for _, name in ipairs(names) do
+        saved[name] = _G[name]
+    end
+    local savedCategory = Settings.category
+
+    local ok, err = pcall(function()
+        local opened = {}
+        _G.Settings = {
+            OpenToCategory = function(id) opened[#opened + 1] = id end,
+        }
+        _G.InCombatLockdown = function() return false end
+        Settings.category = { GetID = function() return 42 end }
+
+        _G.MehloMarket_OnCompartmentClick()
+        assert_eq(#opened, 1, "one open per click")
+        assert_eq(opened[1], 42, "the settings category's own id")
+
+        -- In combat nothing is touched at all.
+        _G.InCombatLockdown = function() return true end
+        _G.MehloMarket_OnCompartmentClick()
+        assert_eq(#opened, 1, "combat closes the click off")
+
+        -- Without a registered category there is nothing to open, and
+        -- the click must not raise either.
+        _G.InCombatLockdown = function() return false end
+        Settings.category = nil
+        _G.MehloMarket_OnCompartmentClick()
+        assert_eq(#opened, 1, "no category, no open")
+
+        -- A Blizzard-side failure must never break the click.
+        Settings.category = { GetID = function() return 42 end }
+        _G.Settings.OpenToCategory = function() error("boom") end
+        _G.MehloMarket_OnCompartmentClick()
+        assert_eq(#opened, 1, "an erroring open is swallowed")
+    end)
+
+    for _, name in ipairs(names) do
+        _G[name] = saved[name]
+    end
+    Settings.category = savedCategory
     assert(ok, err)
 end
 

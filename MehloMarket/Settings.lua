@@ -41,6 +41,8 @@ function Settings.RegisterCategory()
     end
     local db = currentDB()
     local category = api.RegisterVerticalLayoutCategory("Mehlo Market")
+    -- Keep the category so the compartment click can open this panel.
+    Settings.category = category
     for _, box in ipairs(Settings.CHECKBOXES) do
         local setting = api.RegisterAddOnSetting(category, box.variable, box.key,
             db.settings, VAR_TYPE_BOOLEAN, box.label, Market.LINE_DEFAULTS[box.key])
@@ -50,6 +52,58 @@ function Settings.RegisterCategory()
     end
     api.RegisterAddOnCategory(category)
     return category
+end
+
+-- The minimap compartment menu's tooltip lines: the addon's name as
+-- the title, then the current status. Pure, so tests can read it
+-- directly.
+function Settings.CompartmentLines(db, now)
+    return {
+        { text = "Mehlo Market", r = 1, g = 0.82, b = 0 },
+        { text = Market.StatusText(db, now), r = 0.6, g = 0.6, b = 0.6 },
+    }
+end
+
+-- Minimap addon compartment menu, named by the .toc metadata. The
+-- click opens the settings panel. In combat nothing is touched at
+-- all, and the open runs in a pcall so a Blizzard-side failure never
+-- breaks the click.
+function _G.MehloMarket_OnCompartmentClick()
+    if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() then
+        return
+    end
+    if type(Settings.category) ~= "table" or type(Settings.category.GetID) ~= "function" then
+        return
+    end
+    local api = _G.Settings
+    if api and type(api.OpenToCategory) == "function" then
+        pcall(function() api.OpenToCategory(Settings.category:GetID()) end)
+    end
+end
+
+function _G.MehloMarket_OnCompartmentEnter(addonName, button)
+    local tooltip = _G.GameTooltip
+    if not tooltip then
+        return
+    end
+    local now = 0
+    if type(_G.time) == "function" then
+        now = _G.time()
+    end
+    local lines = Settings.CompartmentLines(currentDB(), now)
+    tooltip:SetOwner(button, "ANCHOR_LEFT")
+    tooltip:SetText(lines[1].text)
+    for lineIndex = 2, #lines do
+        local line = lines[lineIndex]
+        tooltip:AddLine(line.text, line.r, line.g, line.b)
+    end
+    tooltip:Show()
+end
+
+function _G.MehloMarket_OnCompartmentLeave()
+    if _G.GameTooltip then
+        _G.GameTooltip:Hide()
+    end
 end
 
 local function handleEvent(_, event)
