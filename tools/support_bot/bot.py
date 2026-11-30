@@ -71,6 +71,7 @@ def sanitize_text(text, limit=MAX_BODY):
     text = EMOJI_RE.sub("", text)
     text = PING_RE.sub("", text)
     text = html.escape(text, quote=False)
+    text = text.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
     text = text.replace("@", "@" + ZWSP)
     text = CONTROL_RE.sub("", text)
     return text
@@ -154,6 +155,7 @@ class Api:
         self.discord_token = discord_token
         self.github_token = github_token
         self.waited = False
+        self.labels_seen = set()
 
     def _request(self, service, base, token_headers, method, path, payload, allow):
         headers = {"User-Agent": "mehlo-support-bot"}
@@ -222,7 +224,7 @@ def load_issues(api, repo):
     while page <= 30:
         batch = api.github(
             "GET",
-            f"/repos/{repo}/issues?labels=support&state=all&per_page=100&page={page}",
+            f"/repos/{repo}/issues?state=all&per_page=100&page={page}&sort=created&direction=asc",
         )
         batch = batch or []
         for item in batch:
@@ -303,6 +305,14 @@ def build_issue_body(config, thread_id, author, first_message):
     return "\n".join(lines)
 
 
+def ensure_label(api, repo, name, seen):
+    """Create the repo label once per run; 422 means it already exists."""
+    if name in seen:
+        return
+    api.github("POST", f"/repos/{repo}/labels", {"name": name, "color": "ededed"}, allow=(422,))
+    seen.add(name)
+
+
 def create_issue(api, config, thread, tags):
     thread_id = require_id(thread["id"], "thread id")
     names = applied_tag_names(thread, tags)
@@ -320,6 +330,8 @@ def create_issue(api, config, thread, tags):
     if first_message is not None:
         author = (first_message.get("author") or {}).get("username") or ""
     body = build_issue_body(config, thread_id, author, first_message)
+    for label in labels:
+        ensure_label(api, config.repo, label, api.labels_seen)
     issue = api.github(
         "POST",
         f"/repos/{config.repo}/issues",
@@ -359,6 +371,7 @@ def post_message(api, thread_id, text):
 
 
 def add_label(api, repo, number, label):
+    ensure_label(api, repo, label, api.labels_seen)
     api.github(
         "POST",
         f"/repos/{repo}/issues/{number}/labels",
