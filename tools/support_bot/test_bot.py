@@ -216,6 +216,52 @@ class SupportBotTests(unittest.TestCase):
             {"support", "bags", "discord-replied"}.issubset(self.world.repo_labels)
         )
 
+    # 14
+    def test_reply_found_even_after_many_newer_messages(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.world.fail_next(
+            lambda method, path: method == "POST" and path.startswith("/repos/o/r/issues/") and path.endswith("/labels"),
+            fakes.Crash(),
+        )
+        with self.assertRaises(fakes.Crash):
+            self.run_bot()
+        replies = [p for p in self.world.bot_posts("301") if p.startswith("Thanks for the report")]
+        self.assertEqual(len(replies), 1)
+        self.world.add_player_messages("301", 250)
+        self.run_bot()
+        replies = [p for p in self.world.bot_posts("301") if p.startswith("Thanks for the report")]
+        self.assertEqual(len(replies), 1)
+        self.assertIn("discord-replied", self.labels(self.issue()))
+
+    # 15
+    def test_author_name_is_markdown_escaped(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.world.messages["301"][0]["author"]["username"] = "[click](http://evil.example)"
+        self.run_bot()
+        body = self.issue()["body"]
+        posted = [line for line in body.split("\n") if line.startswith("Posted by:")]
+        self.assertEqual(len(posted), 1)
+        line = posted[0]
+        for index, char in enumerate(line):
+            if line[index:index + 2] == "](":
+                self.assertGreater(index, 0)
+                self.assertEqual(line[index - 1], "\\")
+
+    # 16
+    def test_issue_closed_before_reply_gets_only_the_closing_notice(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.world.fail_next(
+            lambda method, path: method == "POST" and path.startswith("/channels/"),
+            fakes.Crash(),
+        )
+        with self.assertRaises(fakes.Crash):
+            self.run_bot()
+        self.world.close_issue(self.issue()["number"])
+        self.run_bot()
+        posts = self.world.bot_posts("301")
+        self.assertEqual(len(posts), 1)
+        self.assertTrue(posts[0].startswith("Update:"))
+
 
 if __name__ == "__main__":
     unittest.main()
