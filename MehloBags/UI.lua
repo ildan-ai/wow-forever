@@ -172,7 +172,61 @@ function UI.WindowAnchor()
     }
 end
 
--- Button offset inside the grid: columns sit one stride apart, each button
+-- The money line, the Account line, the slot counts and the bag bar share a
+-- window only 12 columns wide, so each gets its own place and a test keeps
+-- them apart.
+--
+-- x is measured from the window's left edge and y from its bottom edge; each
+-- piece is a { left, right, bottom, top } rectangle built from estimated text
+-- sizes so layout decisions can be tested without a running client.
+local FOOTER_MONEY_WIDTH = 150
+local FOOTER_ACCOUNT_MONEY_WIDTH = 150
+local FOOTER_LABEL_WIDTH = 55
+local FOOTER_USAGE_WIDTH = 160
+local FOOTER_BAG_BAR_WIDTH = 200
+local FOOTER_BAG_BAR_HEIGHT = 30
+local FOOTER_TEXT_HEIGHT = 14
+local FOOTER_GAP = 10
+
+function UI.FooterLayout(windowWidth)
+    local money = {
+        left = SIDEBAR_WIDTH + 16,
+        bottom = 50,
+        right = SIDEBAR_WIDTH + 16 + FOOTER_MONEY_WIDTH,
+        top = 50 + FOOTER_TEXT_HEIGHT,
+    }
+    local accountLabel = {
+        left = money.right + 10,
+        bottom = 50,
+        right = money.right + 10 + FOOTER_LABEL_WIDTH,
+        top = 50 + FOOTER_TEXT_HEIGHT,
+    }
+    local accountMoney = {
+        left = accountLabel.right,
+        bottom = 50,
+        right = accountLabel.right + FOOTER_ACCOUNT_MONEY_WIDTH,
+        top = 50 + FOOTER_TEXT_HEIGHT,
+    }
+    local usage = {
+        left = SIDEBAR_WIDTH + 16,
+        bottom = 68,
+        right = SIDEBAR_WIDTH + 16 + FOOTER_USAGE_WIDTH,
+        top = 68 + FOOTER_TEXT_HEIGHT,
+    }
+    local bagBar = {
+        right = windowWidth - 14,
+        bottom = 66,
+        left = windowWidth - 14 - FOOTER_BAG_BAR_WIDTH,
+        top = 66 + FOOTER_BAG_BAR_HEIGHT,
+    }
+    return {
+        money = money,
+        accountLabel = accountLabel,
+        accountMoney = accountMoney,
+        usage = usage,
+        bagBar = bagBar,
+    }
+end
 -- centred in its cell; rows stay one button high.
 function UI.GridPosition(index, perRow, size, stride, rowHeight)
     perRow = perRow or PER_ROW
@@ -2344,10 +2398,12 @@ local function buildFrame()
     secureNoteLine:SetText(secureNote)
 
     -- The footer sits above the frame's bottom edge, right of the
-    -- character column.
+    -- character column; the shared layout keeps the money line, the
+    -- Account line, the slot counts and the bag bar out of each other.
+    local footer = UI.FooterLayout(width)
     moneyFrame = CreateFrame("Frame", FRAME_NAME .. "Money", frame, "SmallMoneyFrameTemplate")
     moneyFrame:ClearAllPoints()
-    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", SIDEBAR_WIDTH + 16, 50)
+    moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", footer.money.left, footer.money.bottom)
     accountLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     accountLabel:SetText("Account: ")
     accountLabel:SetPoint("BOTTOMLEFT", moneyFrame, "BOTTOMRIGHT", 10, 2)
@@ -2374,9 +2430,11 @@ local function buildFrame()
     bagBarNotice:SetJustifyH("RIGHT")
     bagBarNotice:SetText("")
 
-    -- Slots used out of the total, between the money and the last seen line.
+    -- Slots used out of the total, on their own row above the money line,
+    -- left-aligned so the slot counts never draw over the money.
     usageText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    usageText:SetPoint("BOTTOM", frame, "BOTTOM", SIDEBAR_WIDTH / 2, 52)
+    usageText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", footer.usage.left, footer.usage.bottom)
+    usageText:SetJustifyH("LEFT")
 
     MehloBagsFrame = frame
 end
