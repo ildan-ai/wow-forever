@@ -655,6 +655,9 @@ local secureNote = ""
 local secureNoteLine
 -- Whether a deferred plan must run again once combat ends.
 local pendingAfterCombat = false
+-- The view the host's buttons are laid out for; nil when nothing was
+-- placed through this window yet.
+local securePlacedView
 
 local selectedGuid
 local selectedEntry
@@ -1369,6 +1372,15 @@ local function currentPlan()
             kind = "view"
         end
     end
+    -- Fill never repositions buttons, so a live view switch over a shown
+    -- host laid out for another view would keep the old layout on screen;
+    -- deferring the plan holds the switch until combat can re-place. A nil
+    -- placed view means nothing was placed through this window, so it
+    -- never blocks.
+    if kind == "secure" and inCombat() and ns.Secure.HostShown()
+        and securePlacedView ~= nil and securePlacedView ~= selectedView then
+        kind = "view"
+    end
     local action, note = ns.Secure.Plan(kind, inCombat(), ns.Secure.HostShown())
     return action, note, groups
 end
@@ -1655,6 +1667,9 @@ local function showSecureGrid(action, groups)
                 math.ceil(math.max(#cells, 1) / columns) * CELL_SIZE)
         end
         ns.Secure.Place(cells, grid, positionFn)
+        -- The host now carries this view's layout, so a later combat
+        -- plan can tell when a switch would need a re-place.
+        securePlacedView = selectedView
         ns.Secure.Fill(secureOverlay)
     else
         -- Fill only: overlays and layout catch up after combat.
@@ -1673,6 +1688,8 @@ local function refreshGrid(action, groups)
     -- with a shown host.
     if ns.Secure and ns.Secure.HostShown() then
         ns.Secure.Hide()
+        -- The host is gone, so no placed layout is on screen any more.
+        securePlacedView = nil
     end
     if searchText ~= "" then
         local results = Data.Search(ns.db, searchText, nameOf)
