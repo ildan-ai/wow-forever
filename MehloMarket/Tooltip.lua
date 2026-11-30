@@ -116,10 +116,10 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         and opts.numberText or function(n) return tostring(n) end
 
     -- While a scan snapshot is on its way the market answers nothing
-    -- yet, so the grey loading line stands in for the missing market
-    -- lines instead of an empty block; the vendor price comes from the
-    -- item itself and still shows. A priced item (a listing or market
-    -- value on file) never counts as loading.
+    -- yet, so a grey "Prices loading" line stands in for the missing
+    -- market lines instead of an empty block; the vendor price comes
+    -- from the item itself and still shows. A priced item (a listing or
+    -- market value on file) never counts as loading.
     if loading and not listed and marketValue == nil
         and (shows.buyout ~= false or shows.market ~= false) then
         local lines = {}
@@ -127,7 +127,7 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
             local money = priceText(vendor, count, moneyText, numberText)
             lines[#lines + 1] = line("Vendor: " .. money, PLAIN, "Vendor:", money)
         end
-        lines[#lines + 1] = line("Mehlo: prices loading", DOUBTFUL)
+        lines[#lines + 1] = line("Prices loading", DOUBTFUL)
         return lines
     end
 
@@ -165,36 +165,42 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         local money = priceText(vendor, count, moneyText, numberText)
         lines[#lines + 1] = line("Vendor: " .. money, PLAIN, "Vendor:", money)
     end
-    -- The lowest buyout with its scan age and how many are listed; past
-    -- the recent window it reads grey and "old", and no advice uses it.
-    -- The money splits off to the right so the game can show the label
-    -- and the coins on their own sides.
+    -- The lowest buyout with its scan age; past the recent window it
+    -- reads grey and says "old", and no advice uses it. The money
+    -- splits off to the right so the game can show the label and the
+    -- coins on their own sides.
     if listed and shows.buyout ~= false then
-        local parts = { Market.AgeText(now, entry.seen) or "" }
-        if type(entry.quantity) == "number" then
-            parts[#parts + 1] = numberText(entry.quantity) .. " listed"
+        local parts = {}
+        local age = Market.AgeText(now, entry.seen)
+        if type(age) == "string" then
+            parts[#parts + 1] = age
         end
         if auction == nil then
             parts[#parts + 1] = "old"
         end
         local money = priceText(entry.unit, count, moneyText, numberText)
         local left = "Lowest buyout:"
+        local text = "Lowest buyout: " .. money
         if #parts > 0 then
-            left = "Lowest buyout (" .. table.concat(parts, ", ") .. "):"
+            local tag = " (" .. table.concat(parts, ", ") .. ")"
+            left = "Lowest buyout" .. tag .. ":"
+            text = "Lowest buyout: " .. money .. tag
         end
-        lines[#lines + 1] = line("Lowest buyout: " .. money
-            .. " (" .. table.concat(parts, ", ") .. ")", auction and PLAIN or DOUBTFUL,
-            left, money)
+        lines[#lines + 1] = line(text, auction and PLAIN or DOUBTFUL, left, money)
     end
-    -- The market value: the median daily low, with the days it rests on;
-    -- under MIN_CONFIDENT_DAYS it reads grey and says so.
+    -- The market value: the median daily low. Until it rests on
+    -- MIN_CONFIDENT_DAYS of data the line says how many days it has and
+    -- reads grey.
     if marketValue ~= nil and shows.market ~= false then
         local confident = marketDays >= Market.MIN_CONFIDENT_DAYS
-        local days = marketDays .. (marketDays == 1 and " day" or " days")
+        local tag = confident and ""
+            or " (" .. marketDays .. (marketDays == 1 and " day" or " days")
+                .. " of data)"
         local money = priceText(marketValue, count, moneyText, numberText)
-        local left = "Market value (" .. days .. (confident and "" or ", low confidence") .. "):"
-        lines[#lines + 1] = line("Market value: " .. money
-            .. " (" .. days .. (confident and "" or ", low confidence") .. ")",
+        local left = confident and "Market value:"
+            or "Market value (" .. marketDays
+                .. (marketDays == 1 and " day" or " days") .. " of data):"
+        lines[#lines + 1] = line("Market value: " .. money .. tag,
             confident and PLAIN or DOUBTFUL, left, money)
     end
     if disenchant ~= nil and shows.disenchant ~= false then

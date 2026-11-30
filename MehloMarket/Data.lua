@@ -134,8 +134,12 @@ end
 
 -- Every tooltip line shows unless it was switched off, except the vendor
 -- price: the game's own tooltip already has a "Sell Price" line, stack
--- total included, so Mehlo's repeats it only when switched on.
-Market.LINE_DEFAULTS = { vendor = false, buyout = true, market = true, disenchant = true, advice = true }
+-- total included, so Mehlo's repeats it only when switched on. The market
+-- value line is off by default too: a new player sees one price (the
+-- lowest buyout) and one advice line. A save that already holds a boolean
+-- for it keeps that choice (sanitizeSettings only fills a missing or
+-- non-boolean value).
+Market.LINE_DEFAULTS = { vendor = false, buyout = true, market = false, disenchant = true, advice = true }
 
 local function sanitizeSettings(source)
     local settings = type(source) == "table" and source or {}
@@ -363,6 +367,22 @@ function Market.SnapshotLoading(db, now)
         return false
     end
     return true
+end
+
+-- One line for the minimap addon compartment tooltip: whether prices are
+-- still loading, how old the newest delivered snapshot is (the newest
+-- delivery time is replicateDelivered), or how to get prices at all.
+function Market.StatusText(db, now)
+    if Market.SnapshotLoading(db, now) then
+        return "Prices loading"
+    end
+    if type(db) == "table" and type(db.replicateDelivered) == "number" then
+        local age = Market.AgeText(now, db.replicateDelivered)
+        if type(age) == "string" then
+            return "Prices from " .. age
+        end
+    end
+    return "Open the auction house once to load prices"
 end
 
 -- The enchanting skill stored under one character's UnitGUID, or nil

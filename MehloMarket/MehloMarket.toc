@@ -3,6 +3,10 @@
 ## Notes: Hover an item and the tooltip says whether to sell, disenchant or auction it.
 ## Author: Mehl
 ## SavedVariables: MehloMarketDB
+## AddonCompartmentFunc: MehloMarket_OnCompartmentClick
+## AddonCompartmentFuncOnEnter: MehloMarket_OnCompartmentEnter
+## AddonCompartmentFuncOnLeave: MehloMarket_OnCompartmentLeave
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## Version: 0.1.0
 
 Data.lua
