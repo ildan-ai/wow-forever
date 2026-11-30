@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0
+
+First release.
+
+- Every character's bags, bank, mail and gold in one window, and item counts across characters in tooltips.
+- Open it with a key binding, `/mbags`, or the minimap addon menu.
+- Blizzard-style character tabs and a side character column, an All view, and each character's bags along the bottom with slots used.
+- Live item buttons on Blizzard's container template, keyring and reagent sections, empty slots, and an option to open instead of the default bags.
+- Item overlays for bind on equip and new items, search, Auto-Sort, and opening at the mailbox, vendor and bank.
+- Empty, unrecorded and recorded states, view tabs and a one-line header.
+- An auto-height window with a resize grip that remembers its size and position.
