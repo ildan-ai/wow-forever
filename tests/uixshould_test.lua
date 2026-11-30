@@ -393,45 +393,29 @@ end
 -- frame's Show/Hide do nothing while IsShown answers with itself, never the
 -- boolean true.
 
--- Stub InCombatLockdown to answer with value; the returned function puts
--- the previous global back, nil included.
-local function stubCombat(value)
-    local previous = _G.InCombatLockdown
-    _G.InCombatLockdown = function()
-        return value
-    end
-    return function()
-        if previous == nil then
-            _G.InCombatLockdown = nil
-        else
-            _G.InCombatLockdown = previous
-        end
-    end
-end
+-- Load the secure fixture once: it stubs the globals the refresh needs,
+-- runs the body, restores everything, and rethrows any error.
+local withFixture = loadfile("tests/uisecure_fixture.lua")()
 
 -- Build the window through Toggle when the fake frame is not there yet,
--- then run body wrapped in pcall; after it, cleanup runs even on failure
--- and a failed body rethrows.
-local function withWindow(ns, body)
+-- then run body under the fixture; inCombat seeds the lockdown answer.
+local function withWindow(ns, inCombat, body)
     if _G.MehloBagsFrame == nil then
         ns.UI.Toggle()
     end
-    local ok, err = pcall(body)
-    if not ok then
-        error(err)
-    end
+    withFixture(ns, inCombat == true, false, body)
 end
 
 function tests.IsShownIsStrictlyBoolean(ns, assert_eq)
     local UI = ns.UI
-    withWindow(ns, function()
+    withWindow(ns, false, function()
         assert_eq(UI.IsShown(), false, "the fake frame is never strictly shown")
     end)
 end
 
 function tests.OpenForRemembersTheReasonAndSelectsTheView(ns, assert_eq)
     local UI = ns.UI
-    withWindow(ns, function()
+    withWindow(ns, false, function()
         assert_eq(UI.OpenFor("bank", "Bank"), true, "out of combat the window opens")
         assert_eq(UI.OpenedFor(), "bank", "the reason is remembered")
         assert_eq(UI.SelectedView(), "Bank", "the view is selected")
@@ -443,62 +427,43 @@ end
 
 function tests.OpenForNeverOpensInCombat(ns, assert_eq)
     local UI = ns.UI
-    withWindow(ns, function()
+    withWindow(ns, true, function()
         local viewBefore = UI.SelectedView()
-        local restore = stubCombat(true)
-        local ok, err = pcall(function()
-            assert_eq(UI.OpenFor("mail", "Bags"), false, "combat blocks the open")
-            assert_eq(UI.OpenedFor(), nil, "a blocked open remembers nothing")
-            assert_eq(UI.SelectedView(), viewBefore, "a blocked open keeps the view")
-        end)
-        restore()
-        if not ok then
-            error(err)
-        end
+        assert_eq(UI.OpenFor("mail", "Bags"), false, "combat blocks the open")
+        assert_eq(UI.OpenedFor(), nil, "a blocked open remembers nothing")
+        assert_eq(UI.SelectedView(), viewBefore, "a blocked open keeps the view")
     end)
 end
 
 function tests.CloseForOnlyClosesItsOwnOpen(ns, assert_eq)
     local UI = ns.UI
-    withWindow(ns, function()
-        local ok, err = pcall(function()
-            assert_eq(UI.OpenFor("mail", "Bags"), true, "the window opens for mail")
-            assert_eq(UI.CloseFor("merchant"), false, "another reason cannot close")
-            assert_eq(UI.OpenedFor(), "mail", "the window stays open for mail")
-            assert_eq(UI.CloseFor("mail"), true, "its own reason closes")
-        end)
+    withWindow(ns, false, function()
+        assert_eq(UI.OpenFor("mail", "Bags"), true, "the window opens for mail")
+        assert_eq(UI.CloseFor("merchant"), false, "another reason cannot close")
+        assert_eq(UI.OpenedFor(), "mail", "the window stays open for mail")
+        assert_eq(UI.CloseFor("mail"), true, "its own reason closes")
         UI.CloseFor("mail")
         UI.SelectView("Bags")
-        if not ok then
-            error(err)
-        end
     end)
 end
 
 function tests.DeferredCloseRunsWhenCombatEnds(ns, assert_eq)
     local UI = ns.UI
-    withWindow(ns, function()
-        local restore = stubCombat(false)
-        local ok, err = pcall(function()
-            assert_eq(UI.OpenFor("mail", "Bags"), true, "the window opens for mail")
-            -- A foreign reason marks no pending close: combat end leaves
-            -- the window open for mail.
-            UI.CloseWhenOutOfCombat("merchant")
-            UI.OnCombatEnd()
-            assert_eq(UI.OpenedFor(), "mail",
-                "a foreign deferred close does nothing")
-            -- Its own reason is deferred: nothing hides until combat ends.
-            UI.CloseWhenOutOfCombat("mail")
-            assert_eq(UI.OpenedFor(), "mail", "the deferred close waits")
-            UI.OnCombatEnd()
-            assert_eq(UI.OpenedFor(), nil, "combat end runs the pending close")
-        end)
-        restore()
+    withWindow(ns, false, function()
+        assert_eq(UI.OpenFor("mail", "Bags"), true, "the window opens for mail")
+        -- A foreign reason marks no pending close: combat end leaves
+        -- the window open for mail.
+        UI.CloseWhenOutOfCombat("merchant")
+        UI.OnCombatEnd()
+        assert_eq(UI.OpenedFor(), "mail",
+            "a foreign deferred close does nothing")
+        -- Its own reason is deferred: nothing hides until combat ends.
+        UI.CloseWhenOutOfCombat("mail")
+        assert_eq(UI.OpenedFor(), "mail", "the deferred close waits")
+        UI.OnCombatEnd()
+        assert_eq(UI.OpenedFor(), nil, "combat end runs the pending close")
         UI.CloseFor("mail")
         UI.SelectView("Bags")
-        if not ok then
-            error(err)
-        end
     end)
 end
 
