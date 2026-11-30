@@ -124,10 +124,10 @@ function tests.SavedSizeIsClampedToTheLimits(ns, assert_eq)
     width = UI.WindowSize({ windowWidth = 800 }, 700, 1080, 700)
     assert_eq(width, 700,
         "the screen width caps a saved width that would not fit")
-    height = UI.WindowSize({ windowHeight = 5000 }, 1920, 1080, 700)
-    assert_eq(height, 1080, "the screen height caps a saved height")
-    height = UI.WindowSize({ windowHeight = 600 }, 1920, 500, 700)
-    assert_eq(height, UI.MinHeight(),
+    local _, cappedHeight = UI.WindowSize({ windowHeight = 5000 }, 1920, 1080, 700)
+    assert_eq(cappedHeight, 1080, "the screen height caps a saved height")
+    local _, minHeight = UI.WindowSize({ windowHeight = 600 }, 1920, 500, 700)
+    assert_eq(minHeight, UI.MinHeight(),
         "the minimum wins when the screen is shorter than the minimum")
 end
 
@@ -194,8 +194,10 @@ function tests.WindowPlacementFallsBackWhenOffScreenOrCorrupted(ns, assert_eq)
         x = 100, y = -9000 } }
     checkDefault(UI.WindowPlacement(offY, 1920, 1080),
         "a y past the screen height gives the default anchor")
-    checkDefault(UI.WindowPlacement("corrupted", 1920, 1080),
+    checkDefault(UI.WindowPlacement({ windowPoint = "corrupted" }, 1920, 1080),
         "a windowPoint that is a string gives the default anchor")
+    checkDefault(UI.WindowPlacement("corrupted", 1920, 1080),
+        "string settings give the default anchor")
     checkDefault(UI.WindowPlacement(
         { windowPoint = { point = "NOT_A_POINT", relPoint = "TOPLEFT",
             x = 100, y = -200 } }, 1920, 1080),
