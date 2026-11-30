@@ -126,6 +126,15 @@ function tests.NextRankTextNamesLevelAndCost(ns, assert_eq)
     assert_eq(SkillsUI.NextRankText(nil), "", "no next rank")
 end
 
+-- A passive row has no level column of its own until level 2.
+function tests.LevelTextSaysPassive(ns, assert_eq)
+    assert_eq(SkillsUI.LevelText(nil, true), "Passive", "passive without a level")
+    assert_eq(SkillsUI.LevelText(1, true), "Passive", "passive at level 1")
+    assert_eq(SkillsUI.LevelText(20, true), "Level 20", "a learned passive keeps its level")
+    assert_eq(SkillsUI.LevelText(1), "Level 1", "not passive, the level stays")
+    assert_eq(SkillsUI.LevelText(nil, false), "", "no level, no text")
+end
+
 function tests.GroupTitleCountsAndTotals(ns, assert_eq)
     local two = { { name = "A" }, { name = "B" } }
     assert_eq(SkillsUI.GroupTitle({ key = "now", services = two, cost = 6200 }),
@@ -220,6 +229,20 @@ function tests.ViewEntriesListSpellsByLevel(ns, assert_eq)
     assert_eq(summary, "2 spells", "summary line")
 end
 
+function tests.SpellRowsShowPassiveInTheLevelColumn(ns, assert_eq)
+    local record = {
+        level = 20,
+        spellLines = { { name = "General" } },
+        spells = {
+            { spellID = 1, name = "Shoot", level = 1, passive = true },
+        },
+    }
+    local entries, summary = SkillsUI.ViewEntries(record, "Spells", {})
+    assert_eq(entries[1].level, "Passive", "the passive spell's level column")
+    assert_eq(entries[1].spellID, 1, "spell id for the tooltip")
+    assert_eq(summary, "1 spell", "summary line")
+end
+
 -- A mage whose spell book has two tabs, saved after tabs were recorded.
 local MAGE = {
     name = "Mehl", surname = "Os", class = "MAGE", level = 14,
@@ -276,6 +299,15 @@ function tests.ControlLabelsAndClosedDefaults(ns, assert_eq)
     assert_eq(SkillsUI.ShowsGroupButton("Trainer", nil, 4), false, "Trainer groups by status")
 end
 
+function tests.SortOptionsListBothChoices(ns, assert_eq)
+    local options = SkillsUI.SortOptions()
+    assert_eq(#options, 2, "both choices")
+    assert_eq(options[1].value, "level", "level first")
+    assert_eq(options[1].label, "Level", "level's label")
+    assert_eq(options[2].value, "name", "name second")
+    assert_eq(options[2].label, "Name", "name's label")
+end
+
 function tests.ViewEntriesListProfessions(ns, assert_eq)
     local entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", {})
     assert_eq(entries[1].name, "First Aid", "profession name")
@@ -321,18 +353,18 @@ function tests.ViewEntriesSayEmptyNotBlank(ns, assert_eq)
     assert_eq(entries[1].message, "Empty", "a visited trainer with nothing says so")
     assert_eq(summary, "Nothing to train right now", "the summary stays")
     entries, summary = SkillsUI.ViewEntries(rook, "Trainer", { query = "zzz" })
-    assert_eq(entries[1].message, "Nothing matches \"zzz\".", "a search still says no match")
+    assert_eq(entries[1].message, "No skills match \"zzz\".", "a search still says no match")
     assert_eq(summary, "", "no summary for a search")
 end
 
 function tests.ViewEntriesSaySoWhenNothingMatches(ns, assert_eq)
     local entries, summary = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", { query = "zzz" })
-    assert_eq(entries[1].message, "Nothing matches \"zzz\".", "no match line")
+    assert_eq(entries[1].message, "No spells match \"zzz\".", "no match line")
     assert_eq(summary, "", "no summary for an empty search")
     entries = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", { query = "flash", closed = { ["trainer:later"] = false } })
     assert_eq(rowNames(entries), "Later (1)  ·  91s | Flash Heal", "trainer search")
     entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", { query = "zzz" })
-    assert_eq(entries[1].message, "Nothing matches \"zzz\".", "professions search")
+    assert_eq(entries[1].message, "No skills match \"zzz\".", "professions search")
 end
 
 function tests.ViewEntriesSayNotRecordedForEachView(ns, assert_eq)
@@ -368,6 +400,43 @@ function tests.SidebarHelpersSplitNamesAndScroll(ns, assert_eq)
     assert_eq(SkillsUI.SidebarScrollFor(10, 30, 120, 0), 180, "scrolls down to row 10")
     assert_eq(SkillsUI.SidebarScrollFor(1, 30, 120, 90), 0, "scrolls up to row 1")
     assert_eq(SkillsUI.SidebarScrollFor(2, 30, 120, 0), 0, "row in view stays")
+end
+
+function tests.ToTrainTextCountsWhatCanBeTrainedNow(ns, assert_eq)
+    assert_eq(SkillsUI.ToTrainText(SAVED_RECORD), "1 to train", "the ready service counts")
+    assert_eq(SkillsUI.ToTrainText({ name = "Rook" }), "", "no trainer, nothing to train")
+    assert_eq(SkillsUI.ToTrainText({ trainer = { seen = 0, services = {
+        { name = "Blink", category = "available", level = 20 } } } }),
+        "", "an unvisited trainer shows no count")
+    assert_eq(SkillsUI.ToTrainText(nil), "", "no record at all")
+end
+
+function tests.SidebarRowLabelShowsToTrain(ns, assert_eq)
+    assert_eq(SkillsUI.SidebarRowLabel(SAVED_RECORD, true, true, mark),
+        "<class:PRIEST>Rook Ash</><grey> 1 to train</><grey> (you)</>",
+        "the count trails the name and leads the (you)")
+    assert_eq(SkillsUI.SidebarRowLabel(SAVED_RECORD, false, true, mark),
+        "<class:PRIEST>Rook Ash</><grey> 1 to train</>",
+        "another character keeps the count")
+    assert_eq(SkillsUI.SidebarRowLabel(
+        { name = "Rook", class = "MAGE", trainer = { seen = 0 } }, false, true, mark),
+        "<class:MAGE>Rook</>", "no count when the trainer was never visited")
+    assert_eq(SkillsUI.SidebarRowLabel(
+        { name = "Sib", trainer = { seen = 900, services = {
+            { name = "Blink", category = "available", level = 12 } } } },
+        true, false, mark), "<grey>Sib</>", "an unrecorded row never shows the count")
+end
+
+-- Whether the list overflows its view: only measured finite sizes count.
+function tests.NeedsScrollbarOnlyWhenTaller(ns, assert_eq)
+    assert_eq(SkillsUI.NeedsScrollbar(400, 300), true, "taller content needs one")
+    assert_eq(SkillsUI.NeedsScrollbar(300, 300), false, "equal sizes fit")
+    assert_eq(SkillsUI.NeedsScrollbar(200, 300), false, "shorter content fits")
+    assert_eq(SkillsUI.NeedsScrollbar(nil, 300), false, "no measured content")
+    assert_eq(SkillsUI.NeedsScrollbar(400, nil), false, "no measured view")
+    assert_eq(SkillsUI.NeedsScrollbar(0 / 0, 300), false, "NaN measures nothing")
+    assert_eq(SkillsUI.NeedsScrollbar(math.huge, 300), false, "infinite content is no measure")
+    assert_eq(SkillsUI.NeedsScrollbar(400, math.huge), false, "an infinite view fits anything")
 end
 
 function tests.TrainerEmptyMessageNeedsAVisit(ns, assert_eq)
@@ -589,7 +658,7 @@ function tests.UIDrawsSpellRows(ns, assert_eq)
     assert_eq(contains(capturedTexts, "Smite"), true, "second spell drawn")
     assert_eq(contains(capturedTexts, "Power Word: Fortitude"), false,
         "trainer rows stay in their own view")
-    assert_eq(contains(capturedTexts, "Rook Ash"), true, "character column drawn")
+    assert_eq(contains(capturedTexts, "Rook Ash 1 to train"), true, "character column drawn")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
