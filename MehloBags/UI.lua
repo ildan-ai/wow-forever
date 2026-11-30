@@ -197,14 +197,17 @@ local FOOTER_SORT_GAP = 8
 UI.SORT_LABEL = "Auto-Sort"
 UI.SORT_BUTTON_WIDTH = FOOTER_SORT_WIDTH
 local FOOTER_TEXT_HEIGHT = 14
-local FOOTER_ROW_GAP = 6
+local FOOTER_ROW_GAP = 14
+-- The money row's baseline sits low enough that the bag bar above it stays at 70 (42 + 14 text + 14 gap).
+local FOOTER_MONEY_BOTTOM = 42
+UI.FOOTER_ROW_GAP = FOOTER_ROW_GAP
 
 function UI.FooterLayout(windowWidth)
     local money = {
         left = SIDEBAR_WIDTH + 16,
-        bottom = 50,
+        bottom = FOOTER_MONEY_BOTTOM,
         right = SIDEBAR_WIDTH + 16 + FOOTER_MONEY_WIDTH,
-        top = 50 + FOOTER_TEXT_HEIGHT,
+        top = FOOTER_MONEY_BOTTOM + FOOTER_TEXT_HEIGHT,
     }
     local bagBar = {
         right = windowWidth - 14,
@@ -221,14 +224,14 @@ function UI.FooterLayout(windowWidth)
     local accountMoney = {
         right = bagBar.right,
         left = bagBar.right - FOOTER_ACCOUNT_MONEY_WIDTH,
-        bottom = 50,
-        top = 50 + FOOTER_TEXT_HEIGHT,
+        bottom = FOOTER_MONEY_BOTTOM,
+        top = FOOTER_MONEY_BOTTOM + FOOTER_TEXT_HEIGHT,
     }
     local accountLabel = {
         right = accountMoney.left,
         left = accountMoney.left - FOOTER_LABEL_WIDTH,
-        bottom = 50,
-        top = 50 + FOOTER_TEXT_HEIGHT,
+        bottom = FOOTER_MONEY_BOTTOM,
+        top = FOOTER_MONEY_BOTTOM + FOOTER_TEXT_HEIGHT,
     }
     return {
         money = money,
