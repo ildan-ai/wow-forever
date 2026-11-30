@@ -24,7 +24,7 @@ verify_zip() {
     tmp_expected="$(mktemp)"
     tmp_actual="$(mktemp)"
 
-    status=0
+    local status=0
 
     if ! unzip -Z1 "$zip" > "$tmp_all"; then
         fail "$addon" "cannot list zip contents: $zip"
@@ -60,7 +60,7 @@ verify_zip() {
 
     # Rule 4: the shipped changelog must byte-match the tracked one.
     if grep -q "^$addon/CHANGELOG\.md\$" "$tmp_entries"; then
-        if ! git -C "$root" ls-files --error-unmatched -- "$addon/CHANGELOG.md" > /dev/null 2>&1; then
+        if ! git -C "$root" ls-files --error-unmatch -- "$addon/CHANGELOG.md" > /dev/null 2>&1; then
             fail "$addon" "$addon/CHANGELOG.md is not tracked in git"
             status=1
         elif ! unzip -p "$zip" "$addon/CHANGELOG.md" | cmp -s - "$root/$addon/CHANGELOG.md"; then
