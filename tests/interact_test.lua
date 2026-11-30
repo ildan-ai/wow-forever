@@ -34,8 +34,10 @@ local function makeUI(recording)
     ui.openedFor = nil
     ui.IsShown = function() return ui.shown end
     ui.OpenedFor = function() return ui.openedFor end
+    ui.openResult = nil
     ui.OpenFor = function(reason, view)
         recording[#recording + 1] = { "OpenFor", reason, view }
+        return ui.openResult
     end
     ui.CloseFor = function(reason)
         recording[#recording + 1] = { "CloseFor", reason }
@@ -277,6 +279,157 @@ function tests.HandlerSurvivesMissingUI(ns, assert_eq)
     local ok, err = pcall(fire, handler, "MAIL_SHOW")
     restoreCombat()
     assert_eq(ok, true, "no error without a UI: " .. tostring(err))
+end
+
+-- Stubs for the Blizzard-side globals the close-on-open needs, and a state
+-- table recording what was called: afterCalls holds { delay = ..., fn = ... },
+-- closeCalls counts CloseAllBags calls and closeArgs the argument count of
+-- the last one. settable is what _G.IsAnyBagOpen returns.
+local function stubBagGlobals(settable)
+    local saved = {
+        timer = _G.C_Timer,
+        close = _G.CloseAllBags,
+        any = _G.IsAnyBagOpen,
+    }
+    local state = { afterCalls = {}, closeCalls = 0, closeArgs = -1,
+                    bagsOpen = settable }
+    _G.C_Timer = { After = function(delay, fn)
+        state.afterCalls[#state.afterCalls + 1] = { delay = delay, fn = fn }
+    end }
+    _G.CloseAllBags = function(...)
+        state.closeCalls = state.closeCalls + 1
+        state.closeArgs = select("#", ...)
+    end
+    _G.IsAnyBagOpen = function() return state.bagsOpen end
+    return state, saved
+end
+
+-- Assign the saved values back (nil stays nil).
+local function restoreBagGlobals(saved)
+    _G.C_Timer = saved.timer
+    _G.CloseAllBags = saved.close
+    _G.IsAnyBagOpen = saved.any
+end
+
+function tests.ShouldCloseBlizzardNeedsEveryCondition(ns, assert_eq)
+    stubBagGlobals(true)
+    local mine = load(false)
+    local should = mine.Interact.ShouldCloseBlizzard
+    assert_eq(type(should), "function", "ShouldCloseBlizzard exists")
+    assert_eq(should({ replace = true, inCombat = false, bagsOpen = true,
+                       openedFor = "mail", reason = "mail" }), true,
+        "every condition met closes")
+    for _, replace in ipairs({ false, nil, "yes" }) do
+        assert_eq(should({ replace = replace, inCombat = false, bagsOpen = true,
+                           openedFor = "mail", reason = "mail" }), false,
+            "replace " .. tostring(replace) .. " must not close")
+    end
+    assert_eq(should({ replace = true, inCombat = true, bagsOpen = true,
+                       openedFor = "mail", reason = "mail" }), false,
+        "combat must not close")
+    for _, bagsOpen in ipairs({ false, nil }) do
+        assert_eq(should({ replace = true, inCombat = false, bagsOpen = bagsOpen,
+                           openedFor = "mail", reason = "mail" }), false,
+            "bagsOpen " .. tostring(bagsOpen) .. " must not close")
+    end
+    assert_eq(should({ replace = true, inCombat = false, bagsOpen = true,
+                       openedFor = nil, reason = "mail" }), false,
+        "no tracked open must not close")
+    assert_eq(should({ replace = true, inCombat = false, bagsOpen = true,
+                       openedFor = "merchant", reason = "mail" }), false,
+        "another window must not close")
+    assert_eq(should(nil), false, "nil ctx must not close")
+    assert_eq(should("open"), false, "non-table ctx must not close")
+    restoreBagGlobals({ timer = nil, close = nil, any = nil })
+end
+
+function tests.HandlerSchedulesTheCloseOnTheNextFrame(ns, assert_eq)
+    stubCombat(false)
+    local state, saved = stubBagGlobals(true)
+    local mine, _, handler = load(true)
+    mine.UI.shown = false
+    mine.UI.openResult = true
+    fire(handler, "MAIL_SHOW")
+    restoreCombat()
+    assert_eq(#state.afterCalls, 1, "exactly one After call")
+    assert_eq(state.afterCalls[1].delay, 0, "delay is 0")
+    assert_eq(type(state.afterCalls[1].fn), "function", "a callback recorded")
+    assert_eq(state.closeCalls, 0, "CloseAllBags not called inside the handler")
+    restoreBagGlobals(saved)
+end
+
+function tests.ScheduledCloseCallsCloseAllBagsOnce(ns, assert_eq)
+    stubCombat(false)
+    local state, saved = stubBagGlobals(true)
+    local mine, _, handler = load(true)
+    mine.UI.shown = false
+    mine.UI.openResult = true
+    fire(handler, "MAIL_SHOW")
+    local fn = state.afterCalls[1].fn
+    mine.UI.openedFor = "mail"
+    fn()
+    assert_eq(state.closeCalls, 1, "CloseAllBags called once")
+    assert_eq(state.closeArgs, 0, "called with no arguments")
+    restoreCombat()
+    restoreBagGlobals(saved)
+end
+
+function tests.ScheduledCloseSkipsInCombatAndForeignOrClosedWindows(ns, assert_eq)
+    stubCombat(false)
+    local state, saved = stubBagGlobals(true)
+    local mine, _, handler = load(true)
+    mine.UI.shown = false
+    mine.UI.openResult = true
+    fire(handler, "MAIL_SHOW")
+    local fn = state.afterCalls[1].fn
+    mine.UI.openedFor = "mail"
+    -- In combat at run time: no close.
+    combatNow = true
+    fn()
+    assert_eq(state.closeCalls, 0, "combat must not close")
+    combatNow = false
+    -- Blizzard's bags not open at run time: no close.
+    state.bagsOpen = false
+    fn()
+    assert_eq(state.closeCalls, 0, "closed bags must not close again")
+    state.bagsOpen = true
+    -- Mehlo Bags was closed meanwhile, so OpenedFor is nil: no close.
+    mine.UI.openedFor = nil
+    fn()
+    assert_eq(state.closeCalls, 0, "closed window must not close")
+    -- The setting was turned off meanwhile: no close.
+    mine.UI.openedFor = "mail"
+    mine.db.settings.replaceBags = false
+    fn()
+    assert_eq(state.closeCalls, 0, "setting off must not close")
+    restoreCombat()
+    restoreBagGlobals(saved)
+end
+
+function tests.HandlerDoesNotScheduleWhenTheOpenWasRefused(ns, assert_eq)
+    stubCombat(false)
+    local state, saved = stubBagGlobals(true)
+    local mine, _, handler = load(true)
+    mine.UI.shown = false
+    mine.UI.openResult = false
+    fire(handler, "MAIL_SHOW")
+    restoreCombat()
+    assert_eq(#state.afterCalls, 0, "refused open schedules nothing")
+    restoreBagGlobals(saved)
+end
+
+function tests.NoTimerNoSchedule(ns, assert_eq)
+    stubCombat(false)
+    local state, saved = stubBagGlobals(true)
+    _G.C_Timer = nil
+    local mine, _, handler = load(true)
+    mine.UI.shown = false
+    mine.UI.openResult = true
+    local ok, err = pcall(fire, handler, "MAIL_SHOW")
+    restoreCombat()
+    assert_eq(ok, true, "no error without C_Timer: " .. tostring(err))
+    assert_eq(state.closeCalls, 0, "CloseAllBags never called")
+    restoreBagGlobals(saved)
 end
 
 return tests
