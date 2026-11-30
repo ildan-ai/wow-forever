@@ -520,6 +520,24 @@ function tests.TrainerGroupsWithoutTrainerAreEmpty(_, assert_eq)
     assert_eq(#Skills.TrainerGroups(nil)[2].services, 0, "a nil record is safe too")
 end
 
+function tests.SpellRowsCarryPassive(_, assert_eq)
+    local record = {
+        level = 20,
+        spells = {
+            { spellID = 11, name = "Frostbolt", rank = "Rank 1", icon = 1, level = 8 },
+            { spellID = 12, name = "Frostbolt", rank = "Rank 2", icon = 2, level = 14,
+                passive = true },
+            { spellID = 13, name = "Blink", icon = 3, level = 20 },
+        },
+    }
+    local rows = Skills.SpellRows(record)
+    assert_eq(#rows, 2, "one row per spell name")
+    assert_eq(rows[1].name, "Frostbolt", "level 14 first")
+    assert_eq(rows[1].passive, true, "the highest rank's flag travels to the row")
+    assert_eq(rows[2].name, "Blink", "level 20 next")
+    assert_eq(rows[2].passive, nil, "a spell without the flag has none")
+end
+
 function tests.SpellRowsCollapseRanksAndShowTheNextOne(_, assert_eq)
     local rows = Skills.SpellRows(trainedRecord())
     assert_eq(#rows, 3, "one row per spell name")
@@ -551,6 +569,25 @@ function tests.RankNumberReadsTheDigits(_, assert_eq)
     assert_eq(Skills.RankNumber("Rank 12"), 12, "two digits")
     assert_eq(Skills.RankNumber("Racial"), nil, "no digits")
     assert_eq(Skills.RankNumber(nil), nil, "nothing")
+end
+
+-- isPassive on the book item decides: only a real true is saved.
+function tests.ReadSpellsSavesPassive(_, assert_eq)
+    local spells = Scan.ReadSpells(spellApi({
+        GetSpellBookItemInfo = function(slot)
+            if slot == 1 then
+                return { spellID = 1001, name = "Fireball", itemType = "spell",
+                    subName = "Rank 2", iconID = 135812, isPassive = true }
+            elseif slot == 2 then
+                return { spellID = 1002, name = "Frost Nova", itemType = "spell",
+                    subName = "Rank 1", iconID = 135848, isPassive = false }
+            end
+            return SPELL_ITEMS[slot]
+        end,
+    }))
+    assert_eq(spells[1].passive, true, "a true isPassive is saved")
+    assert_eq(spells[2].passive, nil, "a false isPassive is saved as missing")
+    assert_eq(spells[3].passive, nil, "no isPassive is saved as missing")
 end
 
 function tests.RecipeSnapshotStoresLearnedFlags(_, assert_eq)
@@ -697,6 +734,29 @@ function tests.EnsureDBKeepsCharacters(_, assert_eq)
     local fresh = Skills.EnsureDB(nil)
     assert_eq(type(fresh.characters), "table", "a nil db becomes usable")
     assert_eq(fresh.version, 1, "version stamped")
+end
+
+function tests.EnsureDBKeepsPassiveTwice(_, assert_eq)
+    local db = Skills.EnsureDB({ characters = { ["guid-mage"] = {
+        name = "Mehl",
+        spells = {
+            { spellID = 1001, name = "Fireball", passive = true },
+            { spellID = 1002, name = "Frost Nova", passive = "yes" },
+            { spellID = 1003, name = "Arcane Intellect", passive = false },
+            { spellID = 1004, name = "Blink", passive = {} },
+        },
+    } } })
+    local record = db.characters["guid-mage"]
+    assert_eq(record.spells[1].passive, true, "a true passive survives one load")
+    assert_eq(record.spells[2].passive, nil, "a string passive is dropped")
+    assert_eq(record.spells[3].passive, nil, "a false passive is dropped")
+    assert_eq(record.spells[4].passive, nil, "a table passive is dropped")
+    db = Skills.EnsureDB(Skills.EnsureDB(db))
+    record = db.characters["guid-mage"]
+    assert_eq(record.spells[1].passive, true, "a true passive survives two loads")
+    assert_eq(record.spells[2].passive, nil, "a string passive stays dropped")
+    assert_eq(record.spells[3].passive, nil, "a false passive stays dropped")
+    assert_eq(record.spells[4].passive, nil, "a table passive stays dropped")
 end
 
 -- Stub just the client globals the wiring reads, run fn, then put the
