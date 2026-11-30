@@ -60,7 +60,7 @@ local NOT_RECORDED = "Not recorded yet."
 local SPELLS_HOW = "Log in on %s."
 local TRAINER_HOW = "Talk to your class trainer on %s."
 local PROFESSIONS_HOW = "Open each profession window on %s."
-local NO_MATCH_FORMAT = "Nothing matches \"%s\"."
+local NO_MATCH_FORMAT = "No %s match \"%s\"."
 local NOTHING_TO_TRAIN = "Nothing to train right now"
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
 -- Right-hand detail colors: green when the character can train it now,
@@ -198,7 +198,12 @@ function UI.RankText(rank, maxRank)
     return "Rank " .. rank
 end
 
-function UI.LevelText(level)
+-- A passive row has no level of its own: until level 2 it reads
+-- "Passive", other rows keep the level column's "Level N".
+function UI.LevelText(level, passive)
+    if passive == true and (type(level) ~= "number" or level <= 1) then
+        return "Passive"
+    end
     if type(level) ~= "number" then
         return ""
     end
@@ -332,6 +337,15 @@ function UI.SortLabel(sort)
     return sort == "name" and "Sort: Name" or "Sort: Level"
 end
 
+-- The Sort dropdown's choices: the dropdown shows both and marks the
+-- current one; the closed button's text stays SortLabel.
+function UI.SortOptions()
+    return {
+        { value = "level", label = "Level" },
+        { value = "name", label = "Name" },
+    }
+end
+
 function UI.GroupLabel(group)
     return group == "none" and "Group: None" or "Group: School"
 end
@@ -423,11 +437,11 @@ function UI.NotRecordedEntries(how)
     return { { message = NOT_RECORDED, grey = true }, { message = how, grey = true } }
 end
 
-local function noMatch(query)
+local function noMatch(query, noun)
     if query == "" then
         return { { message = "Empty" } }
     end
-    return { { message = string.format(NO_MATCH_FORMAT, query) } }
+    return { { message = string.format(NO_MATCH_FORMAT, noun, query) } }
 end
 
 local function titleEntry(text, key, closed)
@@ -466,7 +480,7 @@ local function trainerEntries(record, options)
     end
     local summary = UI.TrainerSummary(Skills.TrainerGroups(record), level)
     if #entries == 0 then
-        return noMatch(query), query ~= "" and "" or summary
+        return noMatch(query, "skills"), query ~= "" and "" or summary
     end
     return entries, summary
 end
@@ -478,7 +492,7 @@ local function spellEntry(row)
         name = row.name,
         spellID = row.spellID,
         rank = UI.RankText(row.rank, row.maxRank),
-        level = UI.LevelText(row.level),
+        level = UI.LevelText(row.level, row.passive),
         right = UI.NextRankText(nextRank),
         color = (nextRank and nextRank.ready) and READY_COLOR or WAITING_COLOR,
     }
@@ -505,7 +519,7 @@ local function spellEntries(record, options)
         end
     end
     if #rows == 0 then
-        return noMatch(options.query), ""
+        return noMatch(options.query, "spells"), ""
     end
     local tabRows = {}
     local unfiltered = Skills.SpellRows(record)
@@ -592,7 +606,7 @@ local function professionEntries(record, options)
         end
     end
     if #entries == 0 then
-        return noMatch(query), ""
+        return noMatch(query, "skills"), ""
     end
     if anyUnrecorded then
         entries[#entries + 1] = { message = string.format(PROFESSIONS_HOW, UI.DisplayName(record)), grey = true }
@@ -692,10 +706,27 @@ function UI.SiblingDBs()
     return { _G.MehloBagsDB, _G.MehloGearDB }
 end
 
+-- How many services a recorded character can train now, as "N to
+-- train"; empty when nothing waits or the trainer was never visited,
+-- so a row without news keeps its label as it is.
+function UI.ToTrainText(record)
+    local trainer = type(record) == "table" and record.trainer or nil
+    if not (type(trainer) == "table" and type(trainer.seen) == "number"
+        and trainer.seen > 0) then
+        return ""
+    end
+    local now = Skills.TrainerGroups(record)[1]
+    if not (type(now) == "table" and now.key == "now" and #now.services > 0) then
+        return ""
+    end
+    return #now.services .. " to train"
+end
+
 -- A sidebar row's label: the display name in the class color when the
--- row is recorded, grey when it is not, plus " (you)" on the current
--- character. paint wraps each part; without one the text stays plain.
--- A nil record is safe: the class is read only on a table.
+-- row is recorded, grey when it is not, plus the to-train count and
+-- " (you)" on the current character. paint wraps each part; without one
+-- the text stays plain. A nil record is safe: the class is read only on
+-- a table.
 function UI.SidebarRowLabel(record, isCurrent, recorded, paint)
     paint = paint or function(text) return text end
     local name = UI.DisplayName(record)
@@ -704,6 +735,15 @@ function UI.SidebarRowLabel(record, isCurrent, recorded, paint)
         text = paint(name, "class", type(record) == "table" and record.class or nil)
     else
         text = paint(name, "grey")
+    end
+    -- The count trails the name and leads the "(you)" suffix, so the
+    -- suffix always reads last.
+    local toTrain
+    if recorded then
+        toTrain = UI.ToTrainText(record)
+    end
+    if toTrain and toTrain ~= "" then
+        text = text .. paint(" " .. toTrain, "grey")
     end
     if isCurrent then
         text = text .. paint(" (you)", "grey")
@@ -736,6 +776,19 @@ function UI.SidebarScrollFor(index, rowHeight, viewHeight, current)
         return math.max(bottom - viewHeight, 0)
     end
     return current
+end
+
+-- Whether the list overflows its view: both sizes must be finite
+-- numbers and the content taller, so anything unmeasured says no.
+function UI.NeedsScrollbar(contentHeight, viewHeight)
+    if type(contentHeight) ~= "number" or type(viewHeight) ~= "number" then
+        return false
+    end
+    local finite = contentHeight == contentHeight
+        and viewHeight == viewHeight
+        and contentHeight ~= math.huge and viewHeight ~= math.huge
+        and contentHeight ~= -math.huge and viewHeight ~= -math.huge
+    return finite and contentHeight > viewHeight
 end
 
 -- Move a region's left-side anchors right by dx and keep the rest, so a
