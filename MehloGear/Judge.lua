@@ -208,8 +208,9 @@ local function isTool(item)
 end
 
 -- Is item better for the character in record? item holds
--- { itemID, link, itemLevel, equipLoc }; the verdict names its
--- source. nil means no verdict.
+-- { itemID, link, itemLevel, equipLoc, minLevel }; the verdict names
+-- its source. nil means no verdict, including when the item requires
+-- a higher level than the character has.
 function Gear.Judge(api, record, item)
     if type(item) ~= "table" then
         return nil
@@ -218,6 +219,12 @@ function Gear.Judge(api, record, item)
         return nil
     end
     record = type(record) == "table" and record or {}
+    -- An item above the character's level cannot be worn, so calling
+    -- it an upgrade would be wrong.
+    if type(record.level) == "number" and type(item.minLevel) == "number"
+        and item.minLevel > record.level then
+        return nil
+    end
     local slots = Gear.SlotFor(item.equipLoc) or {}
     -- A piece is never an upgrade over itself, so the worn item's own
     -- tooltip gets no verdict. Declared trade: two copies of one ring
