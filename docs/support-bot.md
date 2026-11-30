@@ -20,9 +20,9 @@ The list of GitHub issues is the only state. There is no database and no file on
 
 Two labels track progress: `discord-replied` after the first reply, and `discord-announced` after the closure notice.
 
-Before every post, the bot checks the recent messages in the thread. If the bot already posted that text with that issue link, it skips the post. So a crash between the post and the label is harmless. The next run sees the message in the thread and adds the label.
+Before every post, the bot checks the recent messages in the thread. If the bot already posted that text with that issue link, it skips the post. So a crash between the post and the label is harmless. The next run sees the message in the thread and adds the label. If an issue is closed before the first reply could be sent, the thread gets only the closing notice, which carries the issue link.
 
-One honest limit: the bot checks only the 50 newest messages in a thread, and it scans only the first 100 archived public threads for new posts. Older content is invisible to it.
+One honest limit: the bot checks up to the 1000 newest messages of a thread before it posts, and it scans only the first 100 archived public threads for new posts. Older content is invisible to it.
 
 ## What is untrusted and how it is handled
 
