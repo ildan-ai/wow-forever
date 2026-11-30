@@ -97,6 +97,12 @@ class FakeWorld:
     def fail_next(self, predicate, exc_or_status):
         self.faults.append((predicate, exc_or_status))
 
+    def add_player_messages(self, tid, count):
+        for _ in range(count):
+            self.messages.setdefault(tid, []).append(
+                self._new_message("700", "chatter")
+            )
+
     def bot_posts(self, tid):
         return [
             m["content"]
@@ -149,12 +155,12 @@ class FakeWorld:
         if method == "GET" and path == f"/channels/{FORUM}/threads/archived/public":
             threads = [t for t in self.threads.values() if t["id"] in self.archived]
             return 200, json.dumps({"threads": threads}).encode()
-        rest = self._channel_rest(method, path, payload)
+        rest = self._channel_rest(method, path, query, payload)
         if rest is not None:
             return rest
         return 404, b"{}"
 
-    def _channel_rest(self, method, path, payload):
+    def _channel_rest(self, method, path, query, payload):
         prefix = "/channels/"
         if not path.startswith(prefix):
             return None
@@ -162,8 +168,15 @@ class FakeWorld:
         # Listing route first so "{tid}/messages/{mid}" does not shadow it.
         if method == "GET" and after.endswith("/messages") and after.count("/") == 1:
             tid = after[: -len("/messages")]
-            newest_first = list(reversed(self.messages.get(tid, [])))[:50]
-            return 200, json.dumps(newest_first).encode()
+            newest_first = list(reversed(self.messages.get(tid, [])))
+            limit = int(query.get("limit", ["50"])[0])
+            limit = max(1, min(100, limit))
+            if "before" in query:
+                before_id = int(query["before"][0])
+                newest_first = [
+                    m for m in newest_first if int(m["id"]) < before_id
+                ]
+            return 200, json.dumps(newest_first[:limit]).encode()
         if method == "POST" and after.endswith("/messages"):
             tid = after[: -len("/messages")]
             message = self._new_message(BOT_ID, payload.get("content") or "")
