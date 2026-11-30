@@ -239,6 +239,86 @@ function UI.AutoHeight(contentHeight, screenHeight)
     return math.max(FRAME_HEIGHT, math.min(math.ceil(contentHeight), cap))
 end
 
+-- Tip shown on the resize grip.
+UI.GRIP_TIP = "Drag to resize. Right-click to fit to contents."
+
+-- True for a finite number: not NaN and not +/- math.huge.
+local function isFinite(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+-- A validated anchor record, or nil when the points are not anchor point
+-- strings or the offsets are not finite numbers.
+function UI.PlacementRecord(point, relPoint, x, y)
+    if not Data.IsAnchorPoint(point) or not Data.IsAnchorPoint(relPoint) then
+        return nil
+    end
+    if not isFinite(x) or not isFinite(y) then
+        return nil
+    end
+    return { point = point, relPoint = relPoint, x = x, y = y }
+end
+
+-- The window size: a saved size always wins over auto-height. settings
+-- may be any type; windowWidth and windowHeight are read only when it is
+-- a table. Widths clamp to the allowed column range, heights to
+-- FRAME_HEIGHT, and a valid screen measurement caps both, with the
+-- minimum winning on a very small screen.
+function UI.WindowSize(settings, screenWidth, screenHeight, contentHeight)
+    local width, height
+    if type(settings) == "table" then
+        local savedWidth = settings.windowWidth
+        if isFinite(savedWidth) and savedWidth > 0 then
+            width = math.min(math.max(savedWidth,
+                UI.WindowWidth(MIN_COLUMNS)),
+                UI.WindowWidth(MAX_WINDOW_COLUMNS))
+            if isFinite(screenWidth) and screenWidth > 0 then
+                local cap = math.floor(screenWidth)
+                if cap >= UI.WindowWidth(MIN_COLUMNS) then
+                    width = math.min(width, cap)
+                end
+            end
+        end
+        local savedHeight = settings.windowHeight
+        if isFinite(savedHeight) and savedHeight > 0 then
+            height = math.max(savedHeight, FRAME_HEIGHT)
+            if isFinite(screenHeight) and screenHeight > 0 then
+                local cap = math.floor(screenHeight)
+                if cap >= FRAME_HEIGHT then
+                    height = math.min(height, cap)
+                end
+            end
+        end
+    end
+    if width == nil then
+        width = UI.WindowWidth(MAX_COLUMNS)
+    end
+    if height == nil then
+        height = UI.AutoHeight(contentHeight, screenHeight)
+    end
+    return width, height
+end
+
+-- The window anchor: the saved position when it is a valid, on-screen
+-- placement, otherwise the default. An off-screen or corrupted position
+-- falls back to the default.
+function UI.WindowPlacement(settings, screenWidth, screenHeight)
+    if type(settings) == "table"
+        and type(settings.windowPoint) == "table" then
+        local p = settings.windowPoint
+        local record = UI.PlacementRecord(p.point, p.relPoint, p.x, p.y)
+        if record
+            and (not (isFinite(screenWidth) and screenWidth > 0)
+                or math.abs(record.x) <= screenWidth)
+            and (not (isFinite(screenHeight) and screenHeight > 0)
+                or math.abs(record.y) <= screenHeight) then
+            return record
+        end
+    end
+    return UI.WindowAnchor()
+end
+
 -- Where the window anchors: bottom right, where the default bags open.
 function UI.WindowAnchor()
     return {
