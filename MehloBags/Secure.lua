@@ -213,6 +213,8 @@ function Secure.EnsurePool(bagID, slots)
         local button = _G.CreateFrame("ItemButton", nil, pool.parent,
             "ContainerFrameItemButtonTemplate")
         button:SetID(#pool.buttons + 1)
+        -- The template's XML fixes a frame level, which would sit behind the window once the window is raised; follow the bag parent instead.
+        button:SetFrameLevel(pool.parent:GetFrameLevel() + 1)
         pool.buttons[#pool.buttons + 1] = button
     end
     return created
