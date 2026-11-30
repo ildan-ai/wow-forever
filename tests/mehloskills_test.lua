@@ -447,6 +447,26 @@ function tests.TrainerGroupsSortByStatusAndLevel(_, assert_eq)
     assert_eq(namesIn(groups[4].services), "Arcane Missiles 1, Blink", "used and already in the book are known")
 end
 
+function tests.TrainerGroupsNextCoversTheNextFourLevels(_, assert_eq)
+    local record = {
+        level = 20,
+        trainer = {
+            seen = 1,
+            services = {
+                { name = "A", subText = "Rank 1", category = "unavailable", level = 21, cost = 100 },
+                { name = "B", subText = "Rank 1", category = "unavailable", level = 24, cost = 100 },
+                { name = "C", subText = "Rank 1", category = "unavailable", level = 25, cost = 100 },
+                { name = "D", subText = "Rank 1", category = "unavailable", level = 40, cost = 100 },
+                { name = "E", subText = "Rank 1", category = "unavailable", level = 20, cost = 100 },
+            },
+        },
+    }
+    local groups = Skills.TrainerGroups(record)
+    assert_eq(namesIn(groups[1].services), "E 1", "level reached is ready now")
+    assert_eq(namesIn(groups[2].services), "A 1, B 1", "the next group covers the four levels above")
+    assert_eq(namesIn(groups[3].services), "C 1, D 1", "beyond four levels waits in later")
+end
+
 function tests.TrainerGroupsMarkAMissingCost(_, assert_eq)
     local record = trainedRecord()
     record.trainer.services[1].cost = nil
@@ -552,11 +572,13 @@ function tests.EmptyRecipeReadKeepsOld(_, assert_eq)
     local db = { version = 1, characters = {} }
     Scan.UpdateProfessionRecipes(db, recipeApi())
     local tailoring = db.characters["guid-mage"].professions["Tailoring"]
-    Scan.UpdateProfessionRecipes(db, applyOverrides(recipeApi(), {
+    local record = Scan.UpdateProfessionRecipes(db, applyOverrides(recipeApi(), {
+        time = function() return 2500 end,
         GetAllRecipeIDs = function() return {} end,
     }))
-    assert_eq(tailoring.recipesSeen, 2000, "old stamp kept")
-    assert_eq(#tailoring.recipes, 3, "old recipes kept")
+    local after = record.professions["Tailoring"]
+    assert_eq(after.recipesSeen, 2000, "old stamp kept")
+    assert_eq(#after.recipes, 3, "old recipes kept")
 end
 
 function tests.UnreadableRecipeKeepsOldList(_, assert_eq)
@@ -565,15 +587,17 @@ function tests.UnreadableRecipeKeepsOldList(_, assert_eq)
     local tailoring = db.characters["guid-mage"].professions["Tailoring"]
     assert_eq(#tailoring.recipes, 3, "recipes stored on a real read")
     local partial = recipeApi({
+        time = function() return 2500 end,
         GetRecipeInfo = function(recipeID)
             if recipeID == 3002 then return nil end
             return RECIPE_INFO[recipeID]
         end,
     })
-    Scan.UpdateProfessionRecipes(db, partial)
-    assert_eq(tailoring.recipesSeen, 2000, "old stamp kept")
-    assert_eq(#tailoring.recipes, 3, "a half readable window keeps the old recipes")
-    assert_eq(tailoring.recipes[2].name, "Bolt of Linen Cloth",
+    local record = Scan.UpdateProfessionRecipes(db, partial)
+    local after = record.professions["Tailoring"]
+    assert_eq(after.recipesSeen, 2000, "old stamp kept")
+    assert_eq(#after.recipes, 3, "a half readable window keeps the old recipes")
+    assert_eq(after.recipes[2].name, "Bolt of Linen Cloth",
         "the unreadable recipe is still saved")
 end
 
@@ -583,6 +607,7 @@ function tests.RecipeWithoutIDKeepsOldList(_, assert_eq)
     local tailoring = db.characters["guid-mage"].professions["Tailoring"]
     assert_eq(#tailoring.recipes, 3, "recipes stored on a real read")
     local partial = recipeApi({
+        time = function() return 2500 end,
         GetRecipeInfo = function(recipeID)
             if recipeID == 3002 then
                 return { name = "Bolt of Linen Cloth", learned = false }
@@ -590,10 +615,11 @@ function tests.RecipeWithoutIDKeepsOldList(_, assert_eq)
             return RECIPE_INFO[recipeID]
         end,
     })
-    Scan.UpdateProfessionRecipes(db, partial)
-    assert_eq(tailoring.recipesSeen, 2000, "old stamp kept")
-    assert_eq(#tailoring.recipes, 3, "a recipe without an id keeps the old recipes")
-    assert_eq(tailoring.recipes[2].recipeID, 3002, "the idless recipe is still saved")
+    local record = Scan.UpdateProfessionRecipes(db, partial)
+    local after = record.professions["Tailoring"]
+    assert_eq(after.recipesSeen, 2000, "old stamp kept")
+    assert_eq(#after.recipes, 3, "a recipe without an id keeps the old recipes")
+    assert_eq(after.recipes[2].recipeID, 3002, "the idless recipe is still saved")
 end
 
 function tests.RecipeWithoutLearnedFlagKeepsOldList(_, assert_eq)
@@ -612,9 +638,10 @@ function tests.RecipeWithoutLearnedFlagKeepsOldList(_, assert_eq)
             return RECIPE_INFO[recipeID]
         end,
     })
-    Scan.UpdateProfessionRecipes(db, partial)
-    assert_eq(tailoring.recipesSeen, 2000, "a recipe with no learned flag keeps the old stamp")
-    assert_eq(tailoring.recipes[2].learned, false, "the flagless recipe is still saved")
+    local record = Scan.UpdateProfessionRecipes(db, partial)
+    local after = record.professions["Tailoring"]
+    assert_eq(after.recipesSeen, 2000, "a recipe with no learned flag keeps the old stamp")
+    assert_eq(after.recipes[2].learned, false, "the flagless recipe is still saved")
 end
 
 function tests.RecipeCountsKnownAndTotal(_, assert_eq)
