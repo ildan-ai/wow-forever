@@ -312,7 +312,7 @@ local function restoreBagGlobals(saved)
 end
 
 function tests.ShouldCloseBlizzardNeedsEveryCondition(ns, assert_eq)
-    stubBagGlobals(true)
+    local _, saved = stubBagGlobals(true)
     local mine = load(false)
     local should = mine.Interact.ShouldCloseBlizzard
     assert_eq(type(should), "function", "ShouldCloseBlizzard exists")
@@ -340,7 +340,7 @@ function tests.ShouldCloseBlizzardNeedsEveryCondition(ns, assert_eq)
         "another window must not close")
     assert_eq(should(nil), false, "nil ctx must not close")
     assert_eq(should("open"), false, "non-table ctx must not close")
-    restoreBagGlobals({ timer = nil, close = nil, any = nil })
+    restoreBagGlobals(saved)
 end
 
 function tests.HandlerSchedulesTheCloseOnTheNextFrame(ns, assert_eq)
