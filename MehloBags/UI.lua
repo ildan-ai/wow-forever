@@ -1750,8 +1750,9 @@ function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
     end
-    -- The plan decides before anything draws, so the sidebar and header
-    -- still refresh while the grid defers or falls back in combat.
+    -- The plan decides before anything draws. A deferred plan leaves the
+    -- whole window as it is until combat ends, so the sidebar, header and
+    -- grid never disagree.
     local action, note, groups = currentPlan()
     setSecureNote(note)
     if action == "defer" then

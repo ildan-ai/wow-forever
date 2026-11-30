@@ -145,8 +145,8 @@ local hostShown = false
 local pools = {}
 local active = {}
 
--- Strict == true because a stubbed or missing global must count as
--- peace, and only the boolean true counts as combat.
+-- Strict == true: a missing or stubbed global counts as out of combat,
+-- and only the boolean true counts as combat.
 local function inCombat()
     return _G.InCombatLockdown and _G.InCombatLockdown() == true
 end
@@ -180,8 +180,8 @@ function Secure.Init(parent)
     if host then
         return host
     end
-    -- Creation is protected in combat, so a lockdown host would break
-    -- the client; come back after combat instead.
+    -- The addon never creates frames for the secure view in combat: the
+    -- host and the pools are built out of combat, and a later pass retries.
     if inCombat() then
         return nil
     end
