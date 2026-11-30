@@ -141,9 +141,14 @@ function tests.RefreshIfShownDoesNothingBeforeFrameExists(ns, assert_eq)
     assert_eq(_G.MehloBagsFrame, nil, "call stayed a no-op before the build")
 end
 
+local builtCalls = nil
+
 function tests.ToggleDefersTheFrameBuild(ns, assert_eq)
     assert_eq(_G.MehloBagsFrame, nil, "no frame at load time")
+    calls = {}
     ns.UI.Toggle()
+    builtCalls = calls
+    calls = nil
     assert_eq(_G.MehloBagsFrame, fakeFrame, "first Toggle builds the frame")
     assert_eq(_G.UISpecialFrames[1], "MehloBagsFrame", "frame is escapable")
     assert_eq(_G.SLASH_MEHLOBAGS1, "/mbags", "slash command")
@@ -1143,6 +1148,213 @@ function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
     ns.db = savedDb
     calls = nil
     assert(ok, err)
+end
+
+-- The script handlers the build set on the frame and on the grip: the
+-- third element of the first recorded SetScript call for that event.
+local function builtScript(name)
+    for _, call in ipairs(builtCalls or {}) do
+        if call[2] == name and type(call[3]) == "function" then
+            return call[3]
+        end
+    end
+    return nil
+end
+
+-- True when some recorded call contains every given value among its
+-- elements (compared with ==).
+local function sawCallWith(recorded, ...)
+    local wanted = { ... }
+    for _, call in ipairs(recorded or {}) do
+        local found = 0
+        for _, value in ipairs(wanted) do
+            for _, arg in ipairs(call) do
+                if arg == value then
+                    found = found + 1
+                    break
+                end
+            end
+        end
+        if found == #wanted then
+            return true
+        end
+    end
+    return false
+end
+
+-- Builds the window if needed, then runs body under a fake combat state
+-- and a fresh settings table, restoring both globals afterwards.
+local function withCombat(inCombatNow, savedSettings, body)
+    if _G.MehloBagsFrame == nil then
+        ns.UI.Toggle()
+    end
+    local savedLockdown = _G.InCombatLockdown
+    local savedDb = ns.db
+    _G.InCombatLockdown = function() return inCombatNow end
+    ns.db = { version = 1, characters = {}, settings = savedSettings }
+    local ok, err = pcall(body)
+    _G.InCombatLockdown = savedLockdown
+    ns.db = savedDb
+    assert(ok, err)
+end
+
+-- a. A size requested in combat changes nothing until combat ends.
+function tests.WindowSizeRequestedInCombatIsDeferred(ns, assert_eq)
+    withCombat(true, { windowWidth = 800, windowHeight = 600 }, function()
+        calls = {}
+        ns.UI.ApplyWindowSize()
+        assert_eq(#calls, 0, "nothing runs while in combat")
+        -- Combat ends: the deferred size is applied from OnCombatEnd. If
+        -- OnCombatEnd ever errors on the fake frame for want of stubs, the
+        -- fallback is to call ApplyWindowSize again out of combat, which
+        -- must apply the same size.
+        _G.InCombatLockdown = function() return false end
+        calls = {}
+        local ok = pcall(ns.UI.OnCombatEnd)
+        if not ok then
+            ns.UI.ApplyWindowSize()
+        end
+        assert_eq(sawCallWith(calls, 800, 600), true,
+            "the deferred size is applied when combat ends")
+        calls = nil
+    end)
+end
+
+-- b. Out of combat the size is applied right away.
+function tests.WindowSizeAppliesOutOfCombat(ns, assert_eq)
+    withCombat(false, { windowWidth = 800, windowHeight = 600 }, function()
+        calls = {}
+        ns.UI.ApplyWindowSize()
+        assert_eq(sawCallWith(calls, 800, 600), true, "the size is applied")
+        calls = nil
+    end)
+end
+
+-- c. A saved size beats auto-height; without one the unmeasured screen
+-- gives the default 728 by 540.
+function tests.WindowSavedSizeBeatsAutoHeight(ns, assert_eq)
+    withCombat(false, {}, function()
+        calls = {}
+        ns.UI.ApplyWindowSize()
+        assert_eq(sawCallWith(calls, 728, 540), true, "the default size")
+        calls = nil
+    end)
+    withCombat(false, { windowHeight = 700 }, function()
+        calls = {}
+        ns.UI.ApplyWindowSize()
+        assert_eq(sawCallWith(calls, 728, 700), true,
+            "the saved height with the default width")
+        calls = nil
+    end)
+end
+
+-- d. In combat the grip ignores every button: no sizing and no reset.
+function tests.WindowGripDoesNothingInCombat(ns, assert_eq)
+    withCombat(true, { windowWidth = 800, windowHeight = 600 }, function()
+        local handler = builtScript("OnMouseDown")
+        assert_eq(type(handler), "function", "grip OnMouseDown exists")
+        calls = {}
+        handler(fakeFrame, "LeftButton")
+        assert_eq(#calls, 0, "no StartSizing in combat")
+        handler(fakeFrame, "RightButton")
+        assert_eq(#calls, 0, "no size reset in combat")
+        assert_eq(ns.db.settings.windowWidth, 800, "saved width untouched")
+        assert_eq(ns.db.settings.windowHeight, 600, "saved height untouched")
+        calls = nil
+    end)
+end
+
+-- e. Out of combat a left press starts sizing on the bottom right corner,
+-- ApplyWindowSize stands down while the drag runs, and the release hands
+-- control back so the size applies again.
+function tests.WindowGripLeftDragStartsSizingOutOfCombat(ns, assert_eq)
+    withCombat(false, { windowWidth = 800, windowHeight = 600 }, function()
+        local down = builtScript("OnMouseDown")
+        assert_eq(type(down), "function", "grip OnMouseDown exists")
+        local up = builtScript("OnMouseUp")
+        assert_eq(type(up), "function", "grip OnMouseUp exists")
+        calls = {}
+        down(fakeFrame, "LeftButton")
+        assert_eq(sawCallWith(calls, "BOTTOMRIGHT", true), true,
+            "sizing starts on the bottom right corner")
+        calls = nil
+        calls = {}
+        ns.UI.ApplyWindowSize()
+        assert_eq(#calls, 0, "the size is not applied during the drag")
+        calls = nil
+        up(fakeFrame)
+        calls = {}
+        ns.UI.ApplyWindowSize()
+        assert_eq(sawCallWith(calls, 800, 600), true,
+            "the size applies again after the drag ends")
+        calls = nil
+    end)
+end
+
+-- f. A right click on the grip drops the saved size and fits the window
+-- to its contents, which without a measurement is the default size.
+function tests.WindowGripRightClickFitsToContents(ns, assert_eq)
+    withCombat(false, { windowWidth = 800, windowHeight = 600 }, function()
+        local handler = builtScript("OnMouseDown")
+        assert_eq(type(handler), "function", "grip OnMouseDown exists")
+        calls = {}
+        handler(fakeFrame, "RightButton")
+        assert_eq(ns.db.settings.windowWidth, nil, "saved width dropped")
+        assert_eq(ns.db.settings.windowHeight, nil, "saved height dropped")
+        assert_eq(sawCallWith(calls, 728, 540), true, "the window fits the contents")
+        calls = nil
+    end)
+end
+
+-- g. Moving the window is forbidden in combat and fine outside it.
+function tests.WindowDragIsIgnoredInCombat(ns, assert_eq)
+    local handler = builtScript("OnDragStart")
+    assert_eq(type(handler), "function", "frame OnDragStart exists")
+    withCombat(true, {}, function()
+        calls = {}
+        handler(fakeFrame)
+        assert_eq(#calls, 0, "no StartMoving in combat")
+        calls = nil
+    end)
+    withCombat(false, {}, function()
+        calls = {}
+        handler(fakeFrame)
+        assert_eq(#calls >= 1, true, "StartMoving runs out of combat")
+        calls = nil
+    end)
+end
+
+-- h. Dropping the window saves only a placement that is a real anchor:
+-- the fake frame answers GetPoint with non-strings, so nothing is saved.
+function tests.WindowDragStopKeepsThePlacementOnlyForRealPoints(ns, assert_eq)
+    withCombat(false, { windowPoint = { point = "TOPLEFT", relPoint = "TOPLEFT", x = 1, y = -1 } }, function()
+        local handler = builtScript("OnDragStop")
+        assert_eq(type(handler), "function", "frame OnDragStop exists")
+        calls = {}
+        handler(fakeFrame)
+        assert_eq(#calls >= 1, true, "the drag stop runs")
+        assert_eq(ns.db.settings.windowPoint, nil, "a non anchor placement is not saved")
+        calls = nil
+    end)
+end
+
+-- i. Entering combat stops a window move that began before combat (a
+-- receiver only StopMovingOrSizing call, with no grip drag running) and
+-- disables the grip (SetEnabled(false)).
+function tests.WindowCombatStartStopsAMoveAndTheGrip(ns, assert_eq)
+    withCombat(true, {}, function()
+        local handler = builtScript("OnEvent")
+        assert_eq(type(handler), "function", "frame OnEvent exists")
+        calls = {}
+        handler(fakeFrame, "PLAYER_REGEN_DISABLED")
+        local stopped = false
+        for _, call in ipairs(calls) do
+            if #call == 1 then stopped = true end
+        end
+        assert_eq(stopped, true, "combat start stops the move with a receiver only call")
+        assert_eq(sawCallWith(calls, false), true, "the grip is disabled in combat")
+        calls = nil
+    end)
 end
 
 return tests

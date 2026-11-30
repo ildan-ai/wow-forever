@@ -168,6 +168,175 @@ function UI.WindowWidth(columns)
     return SIDEBAR_WIDTH + 48 + columns * CELL_SIZE
 end
 
+-- Auto-height, resizable window sizing helpers (pure; no frame code here).
+
+-- The tabs row, search box and footer need about this much width.
+local MIN_COLUMNS = 10
+-- The widest the player may drag the window.
+local MAX_WINDOW_COLUMNS = 16
+-- The ButtonFrameTemplate inset's offsets from the window top and bottom.
+local INSET_TOP = 60
+local INSET_BOTTOM = 26
+-- The scroll frame's top offset inside the inset (it is anchored at inset
+-- TOPLEFT 8, -78 in buildFrame).
+local GRID_TOP = 78
+-- The tallest the window may grow, as a fraction of the screen height.
+local MAX_HEIGHT_FRACTION = 0.85
+
+-- Narrowest window: the tabs row, search box and footer need about this
+-- much width.
+function UI.MinColumns()
+    return MIN_COLUMNS
+end
+
+-- Widest window the player may drag to, in grid columns.
+function UI.MaxWindowColumns()
+    return MAX_WINDOW_COLUMNS
+end
+
+-- The original fixed window height, the floor for auto-height.
+function UI.MinHeight()
+    return FRAME_HEIGHT
+end
+
+-- Inverse of UI.WindowWidth, so WindowWidth(n) maps back to n. A width
+-- that is not a number (or is NaN) is no measurement: the default columns.
+function UI.ColumnsForWidth(width)
+    if type(width) ~= "number" or width ~= width then
+        return MAX_COLUMNS
+    end
+    local columns = math.floor((width - (SIDEBAR_WIDTH + 48)) / CELL_SIZE)
+    if columns < MIN_COLUMNS then
+        return MIN_COLUMNS
+    end
+    if columns > MAX_WINDOW_COLUMNS then
+        return MAX_WINDOW_COLUMNS
+    end
+    return columns
+end
+
+-- Search box sizing. The widest the box may be, the narrowest that still
+-- shows a useful query, the gap kept clear of the last view tab and the
+-- margin kept between the box and the inset's right edge.
+UI.SEARCH_MAX_WIDTH = 160
+UI.SEARCH_MIN_WIDTH = 100
+local SEARCH_TAB_GAP = 12
+local SEARCH_RIGHT_INSET = 8
+
+-- Width for the search box given the inset's right edge and the right edge
+-- of the last view tab. A missing or NaN measurement is no measurement, so
+-- the full width, the same fallback ColumnsForWidth uses.
+function UI.SearchBoxWidth(insetRight, lastTabRight)
+    if type(insetRight) ~= "number" or insetRight ~= insetRight
+        or type(lastTabRight) ~= "number" or lastTabRight ~= lastTabRight then
+        return UI.SEARCH_MAX_WIDTH
+    end
+    return math.max(UI.SEARCH_MIN_WIDTH,
+        math.min(UI.SEARCH_MAX_WIDTH,
+            insetRight - SEARCH_RIGHT_INSET - lastTabRight - SEARCH_TAB_GAP))
+end
+
+-- Everything in the window that is not the scrolling grid: the inset's
+-- top and bottom margins and the scroll frame's top offset inside it.
+function UI.WindowChromeHeight()
+    return INSET_TOP + GRID_TOP + GRID_BOTTOM + INSET_BOTTOM
+end
+
+-- The window height that fits a view. contentHeight is the whole window
+-- height wanted (chrome plus grid content); screenHeight caps it at
+-- MAX_HEIGHT_FRACTION of the screen, floored. A missing or NaN
+-- contentHeight counts as FRAME_HEIGHT; a missing, NaN or non-positive
+-- screenHeight means no cap measurement, so FRAME_HEIGHT. The minimum
+-- wins over the cap on a very small screen.
+function UI.AutoHeight(contentHeight, screenHeight)
+    if type(contentHeight) ~= "number" or contentHeight ~= contentHeight then
+        contentHeight = FRAME_HEIGHT
+    end
+    if type(screenHeight) ~= "number" or screenHeight ~= screenHeight
+        or screenHeight <= 0 then
+        return FRAME_HEIGHT
+    end
+    local cap = math.floor(screenHeight * MAX_HEIGHT_FRACTION)
+    return math.max(FRAME_HEIGHT, math.min(math.ceil(contentHeight), cap))
+end
+
+-- Tip shown on the resize grip.
+UI.GRIP_TIP = "Drag to resize. Right-click to fit to contents."
+
+-- True for a finite number: not NaN and not +/- math.huge.
+local function isFinite(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+-- A validated anchor record, or nil when the points are not anchor point
+-- strings or the offsets are not finite numbers.
+function UI.PlacementRecord(point, relPoint, x, y)
+    if not Data.IsAnchorPoint(point) or not Data.IsAnchorPoint(relPoint) then
+        return nil
+    end
+    if not isFinite(x) or not isFinite(y) then
+        return nil
+    end
+    return { point = point, relPoint = relPoint, x = x, y = y }
+end
+
+-- The window size: a saved size always wins over auto-height. settings
+-- may be any type; windowWidth and windowHeight are read only when it is
+-- a table. Widths clamp to the allowed column range, heights to
+-- FRAME_HEIGHT, and a valid screen measurement caps both, with the
+-- minimum winning on a very small screen.
+function UI.WindowSize(settings, screenWidth, screenHeight, contentHeight)
+    local width, height
+    if type(settings) == "table" then
+        local savedWidth = settings.windowWidth
+        if isFinite(savedWidth) and savedWidth > 0 then
+            width = math.min(math.max(savedWidth,
+                UI.WindowWidth(MIN_COLUMNS)),
+                UI.WindowWidth(MAX_WINDOW_COLUMNS))
+            if isFinite(screenWidth) and screenWidth > 0 then
+                local cap = math.floor(screenWidth)
+                width = math.max(UI.WindowWidth(MIN_COLUMNS),
+                    math.min(width, cap))
+            end
+        end
+        local savedHeight = settings.windowHeight
+        if isFinite(savedHeight) and savedHeight > 0 then
+            height = math.max(savedHeight, FRAME_HEIGHT)
+            if isFinite(screenHeight) and screenHeight > 0 then
+                local cap = math.floor(screenHeight)
+                height = math.max(FRAME_HEIGHT, math.min(height, cap))
+            end
+        end
+    end
+    if width == nil then
+        width = UI.WindowWidth(MAX_COLUMNS)
+    end
+    if height == nil then
+        height = UI.AutoHeight(contentHeight, screenHeight)
+    end
+    return width, height
+end
+
+-- The window anchor: the saved position when it is a valid, on-screen
+-- placement, otherwise the default. An off-screen or corrupted position
+-- falls back to the default.
+function UI.WindowPlacement(settings, screenWidth, screenHeight)
+    if type(settings) == "table"
+        and type(settings.windowPoint) == "table" then
+        local p = settings.windowPoint
+        local record = UI.PlacementRecord(p.point, p.relPoint, p.x, p.y)
+        if record
+            and (not (isFinite(screenWidth) and screenWidth > 0)
+                or math.abs(record.x) <= screenWidth)
+            and (not (isFinite(screenHeight) and screenHeight > 0)
+                or math.abs(record.y) <= screenHeight) then
+            return record
+        end
+    end
+    return UI.WindowAnchor()
+end
+
 -- Where the window anchors: bottom right, where the default bags open.
 function UI.WindowAnchor()
     return {
@@ -964,6 +1133,16 @@ local selectedEntry
 local selectedView = "Bags"
 local searchText = ""
 local refreshScheduled = false
+-- True while the player is dragging the grip, so the automatic sizing does
+-- not fight the drag.
+local userSizing = false
+-- The window size when a grip drag began; nil otherwise.
+local sizingStartWidth
+local sizingStartHeight
+-- The resize grip; nil until the window is built.
+local gripButton
+-- A size change was requested while in combat and must run after it ends.
+local pendingSize = false
 
 -- Current view key; the All view is the default and the buttons change it.
 function UI.SelectView(view)
@@ -1268,7 +1447,8 @@ end
 
 -- Flat grid for one view or for search results.
 local function gridColumns()
-    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), CELL_SIZE, MAX_COLUMNS)
+    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), CELL_SIZE,
+        UI.ColumnsForWidth(frame and numericGetter(frame, "GetWidth")))
 end
 
 local function showItemButtons(entries)
@@ -1697,6 +1877,53 @@ end
 
 local function inCombat()
     return _G.InCombatLockdown ~= nil and _G.InCombatLockdown() == true
+end
+
+-- True when a measured size is within half a pixel of the wanted one. The
+-- client reports sizes with rounding error, and an exact compare would
+-- re-apply the size on every refresh.
+local function sameSize(measured, wanted)
+    return type(measured) == "number" and math.abs(measured - wanted) < 0.5
+end
+
+-- Sets the window to its wanted size: the saved size when the player chose
+-- one, otherwise the height that fits the shown view. Never in combat: the
+-- request is remembered and runs from OnCombatEnd. Skipped while the player
+-- is dragging the grip.
+function UI.ApplyWindowSize()
+    if not frame or userSizing then
+        return
+    end
+    if inCombat() then
+        pendingSize = true
+        return
+    end
+    pendingSize = false
+    local settings = type(ns.db) == "table" and ns.db.settings or nil
+    local gridHeight = grid and numericGetter(grid, "GetHeight")
+    local content = gridHeight and (UI.WindowChromeHeight() + gridHeight) or nil
+    local width, height = UI.WindowSize(settings,
+        _G.UIParent and numericGetter(_G.UIParent, "GetWidth") or nil,
+        _G.UIParent and numericGetter(_G.UIParent, "GetHeight") or nil,
+        content)
+    if sameSize(numericGetter(frame, "GetWidth"), width)
+        and sameSize(numericGetter(frame, "GetHeight"), height) then
+        return
+    end
+    frame:SetSize(width, height)
+end
+
+-- Remember where the player put the window. Only a placement relative to
+-- the screen is saved; anything else keeps the default next time.
+function UI.SavePlacement()
+    if not frame or type(ns.db) ~= "table" or type(ns.db.settings) ~= "table" then
+        return
+    end
+    local point, relativeTo, relPoint, x, y = frame:GetPoint(1)
+    if relativeTo ~= nil and relativeTo ~= _G.UIParent then
+        return
+    end
+    ns.db.settings.windowPoint = UI.PlacementRecord(point, relPoint, x, y)
 end
 
 local function liveSlots(bagID)
@@ -2180,6 +2407,7 @@ function UI.Refresh()
     UI.RefreshSortButton()
     refreshFooter()
     refreshGrid(action, groups)
+    UI.ApplyWindowSize()
 end
 
 -- Safe entry point for Scan.lua: refresh only when the window exists and is
@@ -2201,31 +2429,72 @@ local function scheduleRefresh()
     end)
 end
 
+-- Ends a grip drag: stop sizing, remember the size and the position the
+-- drag left behind. Safe to call when no drag is running.
+local function endSizing()
+    if not userSizing then
+        return
+    end
+    userSizing = false
+    frame:StopMovingOrSizing()
+    local width = numericGetter(frame, "GetWidth")
+    local height = numericGetter(frame, "GetHeight")
+    if width and height and type(ns.db) == "table" and type(ns.db.settings) == "table" then
+        -- A click that moves nothing keeps auto-height: save only if the
+        -- drag actually changed the size.
+        if width ~= sizingStartWidth or height ~= sizingStartHeight then
+            ns.db.settings.windowWidth = width
+            ns.db.settings.windowHeight = height
+        end
+    end
+    sizingStartWidth = nil
+    sizingStartHeight = nil
+    UI.SavePlacement()
+    UI.ApplyWindowSize()
+end
+
 local function buildFrame()
     if not CreateFrame or not _G.UISpecialFrames then
         return
     end
 
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
-    -- Width comes from the helper so the grid and the window share one
-    -- source of truth; the window fits the capped column count.
-    local width = UI.WindowWidth(MAX_COLUMNS)
-    frame:SetSize(width, FRAME_HEIGHT)
-    -- Open where the default bags open: bottom right, above the bars.
-    local anchor = UI.WindowAnchor()
+    -- Width and height come from the helpers so the grid and the window
+    -- share one source of truth: the saved size, else the default size.
+    local settings = type(ns.db) == "table" and ns.db.settings or nil
+    local screenWidth = _G.UIParent and numericGetter(_G.UIParent, "GetWidth") or nil
+    local screenHeight = _G.UIParent and numericGetter(_G.UIParent, "GetHeight") or nil
+    local width, height = UI.WindowSize(settings, screenWidth, screenHeight, nil)
+    frame:SetSize(width, height)
+    -- The window opens where the player last left it, else where the
+    -- default bags open: bottom right, above the bars.
+    local anchor = UI.WindowPlacement(settings, screenWidth, screenHeight)
     frame:SetPoint(anchor.point, UIParent, anchor.relPoint, anchor.x, anchor.y)
     frame:SetTitle("Mehlo Bags")
     -- The portrait shows the selected character's class icon, set on
     -- every refresh; every template piece is guarded where it is used.
     optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
     frame:SetMovable(true)
+    frame:SetResizable(true)
+    -- Width bounds are the allowed column range, height is free up to the screen.
+    frame:SetResizeBounds(UI.WindowWidth(UI.MinColumns()), UI.MinHeight(),
+        UI.WindowWidth(UI.MaxWindowColumns()), math.max(UI.MinHeight(), screenHeight or UI.MinHeight()))
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
     -- Like the game's own windows: a click brings it in front of others.
     frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    -- Moving re-anchors the secure item buttons, which is forbidden in combat.
+    frame:SetScript("OnDragStart", function()
+        if inCombat() then
+            return
+        end
+        frame:StartMoving()
+    end)
+    frame:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        UI.SavePlacement()
+    end)
     frame:Hide()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
@@ -2261,11 +2530,19 @@ local function buildFrame()
         -- Combat lifting is the one chance the plan waited for, so the
         -- held back work runs here instead of on the next refresh.
         if event == "PLAYER_REGEN_ENABLED" then
+            -- The grip is enabled again once combat ends.
+            gripButton:SetEnabled(true)
             UI.OnCombatEnd()
         end
         -- The sort button disables on entering combat; the rest of the
         -- window needs no redraw for that.
         if event == "PLAYER_REGEN_DISABLED" then
+            -- The grip is disabled while in combat: a drag in progress ends.
+            -- A move that began before combat is stopped here, since moving
+            -- re-anchors the secure item buttons.
+            frame:StopMovingOrSizing()
+            endSizing()
+            gripButton:SetEnabled(false)
             UI.RefreshSortButton()
         end
     end)
@@ -2330,7 +2607,7 @@ local function buildFrame()
     end
 
     searchBox = CreateFrame("EditBox", FRAME_NAME .. "Search", frame, "SearchBoxTemplate")
-    searchBox:SetSize(160, 22)
+    searchBox:SetSize(UI.SEARCH_MAX_WIDTH, 22)
     searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -30)
     searchBox:SetAutoFocus(false)
     -- The empty box teaches by example: the hint names what a query looks like.
@@ -2345,13 +2622,29 @@ local function buildFrame()
         UI.Refresh()
     end)
 
+    -- Fit the search box between the last view tab and the inset's right
+    -- edge, so the Mail tab stays clickable at the narrowest window.
+    -- The box is a plain EditBox, not secure, so resizing in combat is safe.
+    local function fitSearchBox()
+        local insetRight = numericGetter(inset, "GetRight")
+        local lastTabRight = numericGetter(previousTab, "GetRight")
+        searchBox:SetWidth(UI.SearchBoxWidth(insetRight, lastTabRight))
+    end
+    fitSearchBox()
+    -- A live resize moves the inset's right edge, so refit the box then.
+    inset:SetScript("OnSizeChanged", function()
+        fitSearchBox()
+    end)
+
     -- The command button sits in the footer at the left end of the bag bar
     -- row, apart from the view tabs and the search box.
     sortButton = CreateFrame("Button", FRAME_NAME .. "Sort", frame, "UIPanelButtonTemplate")
     sortButton:SetSize(FOOTER_SORT_WIDTH, FOOTER_SORT_HEIGHT)
     sortButton:SetText(UI.SORT_LABEL)
     local sortSpot = UI.FooterLayout(width).sort
-    sortButton:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", sortSpot.left, sortSpot.bottom)
+    -- The right-edge offset does not depend on the window width, so the
+    -- button keeps its place when the window is resized.
+    sortButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(width - sortSpot.right), sortSpot.bottom)
     sortButton:SetScript("OnClick", function()
         if _G.PlaySound and _G.SOUNDKIT and _G.SOUNDKIT.UI_BAG_SORTING_01 then
             _G.PlaySound(_G.SOUNDKIT.UI_BAG_SORTING_01)
@@ -2370,6 +2663,44 @@ local function buildFrame()
         end
     end)
     sortButton:SetScript("OnLeave", itemOnLeave)
+
+    -- The resize grip sits in the bottom right corner, like the chat window's.
+    -- It is a plain button of ours: left drag sizes the window, right click
+    -- drops the saved size so the window fits its contents again.
+    gripButton = CreateFrame("Button", FRAME_NAME .. "Grip", frame)
+    gripButton:SetSize(16, 16)
+    gripButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
+    gripButton:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    gripButton:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    gripButton:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    gripButton:SetScript("OnMouseDown", function(_, button)
+        -- Sizing re-anchors the secure item buttons: never in combat.
+        if inCombat() then
+            return
+        end
+        if button == "RightButton" then
+            if type(ns.db) == "table" and type(ns.db.settings) == "table" then
+                ns.db.settings.windowWidth = nil
+                ns.db.settings.windowHeight = nil
+            end
+            UI.ApplyWindowSize()
+            return
+        end
+        sizingStartWidth = numericGetter(frame, "GetWidth")
+        sizingStartHeight = numericGetter(frame, "GetHeight")
+        userSizing = true
+        frame:StartSizing("BOTTOMRIGHT", true)
+    end)
+    gripButton:SetScript("OnMouseUp", endSizing)
+    gripButton:SetScript("OnEnter", function()
+        local tooltip = _G.GameTooltip
+        if tooltip then
+            tooltip:SetOwner(gripButton, "ANCHOR_TOP")
+            tooltip:SetText(UI.GRIP_TIP)
+            tooltip:Show()
+        end
+    end)
+    gripButton:SetScript("OnLeave", itemOnLeave)
 
     scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
     -- The template's own range handler hides the bar and its arrows when
@@ -2509,6 +2840,7 @@ function UI.OnCombatEnd()
     if frame and not frame:IsShown() then
         UI.ReleaseSecureHost()
     end
+    UI.ApplyWindowSize()
     UI.PrepareSecure()
     UI.RefreshIfShown()
 end
