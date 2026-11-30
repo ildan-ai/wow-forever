@@ -1115,6 +1115,11 @@ local selectedEntry
 local selectedView = "Bags"
 local searchText = ""
 local refreshScheduled = false
+-- True while the player is dragging the grip, so the automatic sizing does
+-- not fight the drag.
+local userSizing = false
+-- A size change was requested while in combat and must run after it ends.
+local pendingSize = false
 
 -- Current view key; the All view is the default and the buttons change it.
 function UI.SelectView(view)
@@ -1419,7 +1424,8 @@ end
 
 -- Flat grid for one view or for search results.
 local function gridColumns()
-    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), CELL_SIZE, MAX_COLUMNS)
+    return UI.GridColumns(scroll and numericGetter(scroll, "GetWidth"), CELL_SIZE,
+        UI.ColumnsForWidth(frame and numericGetter(frame, "GetWidth")))
 end
 
 local function showItemButtons(entries)
@@ -1848,6 +1854,46 @@ end
 
 local function inCombat()
     return _G.InCombatLockdown ~= nil and _G.InCombatLockdown() == true
+end
+
+-- Sets the window to its wanted size: the saved size when the player chose
+-- one, otherwise the height that fits the shown view. Never in combat: the
+-- request is remembered and runs from OnCombatEnd. Skipped while the player
+-- is dragging the grip.
+function UI.ApplyWindowSize()
+    if not frame or userSizing then
+        return
+    end
+    if inCombat() then
+        pendingSize = true
+        return
+    end
+    pendingSize = false
+    local settings = type(ns.db) == "table" and ns.db.settings or nil
+    local gridHeight = grid and numericGetter(grid, "GetHeight")
+    local content = gridHeight and (UI.WindowChromeHeight() + gridHeight) or nil
+    local width, height = UI.WindowSize(settings,
+        _G.UIParent and numericGetter(_G.UIParent, "GetWidth") or nil,
+        _G.UIParent and numericGetter(_G.UIParent, "GetHeight") or nil,
+        content)
+    if numericGetter(frame, "GetWidth") == width
+        and numericGetter(frame, "GetHeight") == height then
+        return
+    end
+    frame:SetSize(width, height)
+end
+
+-- Remember where the player put the window. Only a placement relative to
+-- the screen is saved; anything else keeps the default next time.
+function UI.SavePlacement()
+    if not frame or type(ns.db) ~= "table" or type(ns.db.settings) ~= "table" then
+        return
+    end
+    local point, relativeTo, relPoint, x, y = frame:GetPoint(1)
+    if relativeTo ~= nil and relativeTo ~= _G.UIParent then
+        return
+    end
+    ns.db.settings.windowPoint = UI.PlacementRecord(point, relPoint, x, y)
 end
 
 local function liveSlots(bagID)
@@ -2331,6 +2377,7 @@ function UI.Refresh()
     UI.RefreshSortButton()
     refreshFooter()
     refreshGrid(action, groups)
+    UI.ApplyWindowSize()
 end
 
 -- Safe entry point for Scan.lua: refresh only when the window exists and is
@@ -2660,6 +2707,7 @@ function UI.OnCombatEnd()
     if frame and not frame:IsShown() then
         UI.ReleaseSecureHost()
     end
+    UI.ApplyWindowSize()
     UI.PrepareSecure()
     UI.RefreshIfShown()
 end
