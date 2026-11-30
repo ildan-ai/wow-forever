@@ -1820,8 +1820,23 @@ local function buildFrame()
         if event == "GET_ITEM_INFO_RECEIVED" and self:IsShown() then
             scheduleRefresh()
         end
+        -- Item locks and cooldown ticks churn while the grid is open, so
+        -- the throttled refresh keeps the fill current without a burst
+        -- of redraws.
+        if (event == "ITEM_LOCK_CHANGED" or event == "BAG_UPDATE_COOLDOWN")
+            and self:IsShown() then
+            scheduleRefresh()
+        end
+        -- Combat lifting is the one chance the plan waited for, so the
+        -- held back work runs here instead of on the next refresh.
+        if event == "PLAYER_REGEN_ENABLED" then
+            UI.OnCombatEnd()
+        end
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    frame:RegisterEvent("ITEM_LOCK_CHANGED")
+    frame:RegisterEvent("BAG_UPDATE_COOLDOWN")
+    frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 
     -- The Inset holds everything below the title: the character header
     -- line on its top row, then the view buttons and search, the grid
@@ -1929,6 +1944,17 @@ local function buildFrame()
     stateLine:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -62)
     stateLine:SetText("")
 
+    -- The secure note fills the Inset's empty top right corner, right
+    -- aligned so a held back reason reads away from the header line;
+    -- grey keeps it quieter than the header it sits beside.
+    secureNoteLine = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    secureNoteLine:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -10, -10)
+    secureNoteLine:SetJustifyH("RIGHT")
+    if _G.GRAY_FONT_COLOR then
+        secureNoteLine:SetTextColor(_G.GRAY_FONT_COLOR:GetRGB())
+    end
+    secureNoteLine:SetText(secureNote)
+
     -- The footer sits above the frame's bottom edge, right of the
     -- character column.
     moneyFrame = CreateFrame("Frame", FRAME_NAME .. "Money", frame, "SmallMoneyFrameTemplate")
@@ -1968,6 +1994,33 @@ local function buildFrame()
     lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 52)
 
     MehloBagsFrame = frame
+end
+
+-- Build the host and the Bags pools while it is still safe: nothing
+-- is created, parented, anchored, shown or hidden in combat, so the
+-- pools exist before the first fight.
+function UI.PrepareSecure()
+    if ns.Secure == nil or not ns.Secure.Available() or inCombat() then
+        return
+    end
+    if not frame then
+        buildFrame()
+    end
+    if not frame or not ns.Secure.Init(grid) then
+        return
+    end
+    for _, group in ipairs(UI.LiveGroups("Bags", liveSlots, keyringShown())) do
+        for _, bag in ipairs(group.bags) do
+            ns.Secure.EnsurePool(bag.bag, bag.slots)
+        end
+    end
+end
+
+-- Combat ended: whatever the plan held back can run now.
+function UI.OnCombatEnd()
+    pendingAfterCombat = false
+    UI.PrepareSecure()
+    UI.RefreshIfShown()
 end
 
 function UI.Toggle()
