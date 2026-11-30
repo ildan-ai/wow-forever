@@ -4,7 +4,7 @@ A small program that connects the Discord `#support` forum to GitHub issues. It 
 
 ## What it does
 
-Every 15 minutes, a GitHub Actions run starts the bot. The bot reads the `#support` forum on Discord. For each post, it opens one GitHub issue. The issue title is `[Tag] name`, where `Tag` is the first forum tag and `name` is the post title. A post with no tag gets the title prefix `[Untagged]`. Each issue gets the label `support` plus the addon tag in lowercase.
+Every 15 minutes, a GitHub Actions run starts the bot. Until the `DISCORD_SUPPORT_FORUM_ID` variable is set, the scheduled job is skipped and starts no runner; set that variable only after the repository is public, so the 15-minute runs never use private Actions minutes. The bot reads the `#support` forum on Discord. For each post, it opens one GitHub issue. The issue title is `[Tag] name`, where `Tag` is the first forum tag and `name` is the post title. A post with no tag gets the title prefix `[Untagged]`. Each issue gets the label `support` plus the addon tag in lowercase.
 
 The bot then replies once in the Discord thread. The reply holds the issue link and a four item checklist: the addon and its version, what you did, what you saw, and the output of `/console taintLog 1` if the game said an addon was blocked.
 
