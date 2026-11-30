@@ -1,0 +1,82 @@
+name: release
+
+# Tag pushes only; the packager reads tags and history.
+on:
+  push:
+    tags:
+      - 'Mehlo*-v*.*.*'
+
+# The packager uploads with the CurseForge token only, so no write scope is needed.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Pinned by full SHA; the packager reads tags and history, and no credentials may leak to it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Resolve the addon from the tag and fail closed before any build or upload.
+      - name: Resolve addon and guard
+        env:
+          TAG: ${{ github.ref_name }}
+          VARS_JSON: ${{ toJSON(vars) }}
+        run: |
+          set -euo pipefail
+          # Tag shape fixes both the addon name and the version.
+          if ! [[ "$TAG" =~ ^(Mehlo[A-Za-z]+)-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "tag '$TAG' does not match Mehlo<Thing>-v<semver>" >&2
+            exit 1
+          fi
+          ADDON="${BASH_REMATCH[1]}"
+          TAG_VERSION="${BASH_REMATCH[2]}"
+          # The packager needs the addon directory and its toc.
+          if [ ! -d "$ADDON" ] || [ ! -f "$ADDON/$ADDON.toc" ]; then
+            echo "missing addon directory or toc: $ADDON/$ADDON.toc" >&2
+            exit 1
+          fi
+          # Strip spaces and any CR that Windows line endings leave on the version line.
+          toc_version="$(sed -n 's/^## Version:[[:space:]]*//p' "$ADDON/$ADDON.toc" | head -n 1 | tr -d '[:space:]\r')"
+          if [ "$toc_version" != "$TAG_VERSION" ]; then
+            echo "toc version '$toc_version' does not match tag version '$TAG_VERSION'" >&2
+            exit 1
+          fi
+          # Only release tags that land on main, so the history stays reviewed.
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "tag is not on main" >&2
+            exit 1
+          fi
+          # Each addon has its own numeric CurseForge project id stored as a repo variable.
+          key="CF_PROJECT_ID_${ADDON^^}"
+          project_id="$(printf '%s' "$VARS_JSON" | jq -r --arg k "$key" '.[$k] // empty')"
+          if ! [[ "$project_id" =~ ^[0-9]+$ ]]; then
+            echo "repository variable $key is missing or not a numeric project id" >&2
+            exit 1
+          fi
+          # Hand the resolved values to later steps through the environment.
+          {
+            echo "ADDON=$ADDON"
+            echo "CF_PROJECT_ID=$project_id"
+          } >> "$GITHUB_ENV"
+
+      # Build without credentials and verify the produced zip before uploading.
+      - name: Dry run and verify
+        run: |
+          bash scripts/package.sh "$ADDON"
+          bash scripts/check-packages.sh --verify "$ADDON" "$(ls dist/"$ADDON"/*.zip)"
+
+      # The packager reads CF_API_TOKEN and CF_PROJECT_ID from the environment.
+      - name: Upload to CurseForge
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_KEY }}
+        run: |
+          bash scripts/package.sh "$ADDON" --upload
