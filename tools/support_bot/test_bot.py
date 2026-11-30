@@ -263,7 +263,7 @@ class SupportBotTests(unittest.TestCase):
         self.assertTrue(posts[0].startswith("Update:"))
 
     # 17
-    def test_bot_said_fails_closed_past_the_lookback(self):
+    def test_huge_thread_is_labelled_unconfirmed_and_never_double_posts(self):
         self.world.add_thread("301", "Bags vanish", "t1", "broken")
         self.world.fail_next(
             lambda method, path: method == "POST" and path.startswith("/channels/"),
@@ -273,14 +273,25 @@ class SupportBotTests(unittest.TestCase):
             self.run_bot()
         self.assertEqual(len(self.world.issues), 1)
         calls_before = list(self.world.calls)
-        self.world.add_player_messages("301", 1100)
-        with self.assertRaises(bot.BotError):
-            self.run_bot()
-        posted = [
+        self.world.add_player_messages("301", 10100)
+        self.world.add_thread("302", "Gear lost", "t2", "also broken")
+        self.run_bot()
+        self.assertEqual(len(self.world.issues), 2)
+        posted_301 = [
             c for c in self.world.calls[len(calls_before):]
             if c == ("POST", "/channels/301/messages")
         ]
-        self.assertEqual(posted, [])
+        self.assertEqual(posted_301, [])
+        self.assertIn("discord-reply-unconfirmed", self.labels(self.world.issues[1]))
+        self.assertIn("discord-replied", self.labels(self.world.issues[2]))
+        self.assertEqual(len(self.world.bot_posts("302")), 1)
+        calls_before2 = len(self.world.calls)
+        self.run_bot()
+        new_calls = self.world.calls[calls_before2:]
+        posted_301_2 = [c for c in new_calls if c == ("POST", "/channels/301/messages")]
+        self.assertEqual(posted_301_2, [])
+        get_301_2 = [c for c in new_calls if c[0] == "GET" and "/channels/301/messages" in c[1]]
+        self.assertEqual(get_301_2, [])
 
     # 18
     def test_bot_said_false_when_the_thread_start_is_reached(self):
@@ -319,6 +330,25 @@ class SupportBotTests(unittest.TestCase):
         api = bot.Api(world.send, world.sleep, discord_token="tok", github_token="gh")
         with self.assertRaises(bot.BotError):
             bot.load_issues(api, fakes.REPO)
+
+
+    # 21
+    def test_unconfirmed_label_also_skips_the_closing_notice(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.world.fail_next(
+            lambda method, path: method == "POST" and path.startswith("/channels/"),
+            fakes.Crash(),
+        )
+        with self.assertRaises(fakes.Crash):
+            self.run_bot()
+        self.assertEqual(len(self.world.issues), 1)
+        self.world.add_player_messages("301", 10100)
+        self.run_bot()
+        self.assertIn("discord-reply-unconfirmed", self.labels(self.world.issues[1]))
+        self.assertEqual(self.world.bot_posts("301"), [])
+        self.world.close_issue(1)
+        self.run_bot()
+        self.assertEqual(self.world.bot_posts("301"), [])
 
 
 if __name__ == "__main__":
