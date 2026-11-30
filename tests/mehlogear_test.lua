@@ -680,4 +680,154 @@ function tests.EnsureDBRepairsCorruptedSettings(ns, assert_eq)
     assert_eq(number.settings.tooltipLine, true, "repaired settings default tooltipLine to true")
 end
 
+-- The ammo slot sits below the equipped range at slot 0; the client names
+-- it INVSLOT_AMMO. It is recorded like any other slot, but an all-ammo
+-- read must not count as a filled one, or a still-loading client would
+-- wipe the saved gear.
+function tests.ScanRecordsTheAmmoSlot(ns, assert_eq)
+    local equipped = {
+        [1] = { itemID = 7000, link = "[Old Helm]", level = 10 },
+        [0] = { itemID = 2512, link = "[Rough Arrow]", level = 1 },
+    }
+    local api = fakeGlobals(equipped)
+    api.INVSLOT_AMMO = 0
+    local slots, filled = Scan.ReadSlots(api)
+    assert_eq(filled, 1, "the ammo slot does not count as a filled slot")
+    assert_eq(slots[0].itemID, 2512, "the ammo slot is read")
+    assert_eq(slots[0].link, "[Rough Arrow]", "the ammo slot's link read")
+    assert_eq(slots[0].itemLevel, 1, "the ammo slot's level read")
+    assert_eq(slots[1].itemID, 7000, "the helm slot read as usual")
+
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, api, { identity = true, slots = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.slots[0].itemID, 2512, "the ammo slot recorded")
+    assert_eq(record.slots[1].itemID, 7000, "the helm recorded")
+end
+
+function tests.ScanAmmoAloneDoesNotCountAsAFilledRead(ns, assert_eq)
+    -- Only the ammo slot answers: the client is still loading the rest,
+    -- so nothing in the saved record may be touched.
+    local slots, filled = Scan.ReadSlots(fakeGlobals({
+        [0] = { itemID = 2512, link = "[Rough Arrow]", level = 1 },
+    }))
+    assert_eq(filled, 0, "an ammo-only read counts as an unfilled read")
+    assert_eq(slots[0].itemID, 2512, "the ammo slot itself is still read")
+
+    local db = { version = 1, characters = { ["guid-rogue"] = savedRecord() } }
+    Scan.UpdateCharacter(db, fakeGlobals({
+        [0] = { itemID = 2512, link = "[Rough Arrow]", level = 1 },
+    }), { identity = true, slots = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.slots[1].itemID, 7000, "the saved helm kept")
+    assert_eq(record.slots[11].itemID, 7300, "the saved ring kept")
+    assert_eq(record.slots[0], nil, "an unfilled read stores no ammo slot")
+end
+
+function tests.ScanRecordsUsesAmmo(ns, assert_eq)
+    local api = fakeGlobals({
+        [1] = { itemID = 7000, link = "[Old Helm]", level = 10 },
+    })
+    local db = { version = 1, characters = {} }
+    api.UnitUsesAmmo = function() return true end
+    Scan.UpdateCharacter(db, api, { identity = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.usesAmmo, true, "UnitUsesAmmo's boolean recorded")
+
+    -- A non-boolean answer says nothing: the saved value stays.
+    api.UnitUsesAmmo = function() return "maybe" end
+    Scan.UpdateCharacter(db, api, { identity = true })
+    assert_eq(record.usesAmmo, true, "a non-boolean answer leaves usesAmmo alone")
+
+    -- No UnitUsesAmmo at all (an older client): the value still stays.
+    api.UnitUsesAmmo = nil
+    Scan.UpdateCharacter(db, api, { identity = true })
+    assert_eq(record.usesAmmo, true, "a missing UnitUsesAmmo leaves usesAmmo alone")
+end
+
+function tests.ScanEquipmentChangedClearsTheAmmoSlot(ns, assert_eq)
+    local record = savedRecord()
+    record.slots[0] = { itemID = 2512, link = "[Rough Arrow]", itemLevel = 1 }
+    local db = { version = 1, characters = { ["guid-rogue"] = record } }
+    -- The quiver emptied: no slot 0 item id or link comes back.
+    local api = fakeGlobals({
+        [1] = { itemID = 7000, link = "[Old Helm]", level = 10 },
+    })
+    Scan.UpdateSlot(db, api, 0)
+    assert_eq(db.characters["guid-rogue"].slots[0], nil, "an emptied ammo slot is removed")
+    assert_eq(db.characters["guid-rogue"].slots[1].itemID, 7000, "the helm slot untouched")
+end
+
+function tests.EnsureDBRepairsUsesAmmoAndAmmoSlot(ns, assert_eq)
+    local good = Gear.EnsureDB({
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                usesAmmo = true,
+                slots = {
+                    [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 },
+                    [0] = { itemID = 2512, link = "[Rough Arrow]", itemLevel = 1 },
+                },
+            },
+        },
+    })
+    local record = good.characters["guid-rogue"]
+    assert_eq(record.usesAmmo, true, "a boolean usesAmmo kept")
+    assert_eq(record.slots[0].itemID, 2512, "a well formed ammo slot kept")
+    assert_eq(record.slots[0].itemLevel, 1, "the ammo slot's level kept")
+    assert_eq(record.slots[1].itemID, 7000, "the helm kept")
+
+    local broken = Gear.EnsureDB({
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                usesAmmo = "yes",
+                slots = { [0] = "x" },
+            },
+            ["guid-mage"] = {
+                guid = "guid-mage",
+                name = "Umo", class = "MAGE", level = 20, lastSeen = 2,
+                usesAmmo = 5,
+            },
+        },
+    })
+    assert_eq(broken.characters["guid-rogue"].usesAmmo, false,
+        "a non-boolean usesAmmo becomes false")
+    assert_eq(broken.characters["guid-rogue"].slots[0], nil,
+        "a malformed ammo slot entry dropped")
+    assert_eq(broken.characters["guid-mage"].usesAmmo, false,
+        "a numeric usesAmmo becomes false")
+
+    local absent = Gear.EnsureDB({
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                slots = { [1] = { itemID = 7000, itemLevel = 10 } },
+            },
+        },
+    })
+    assert_eq(absent.characters["guid-rogue"].usesAmmo, false,
+        "an absent usesAmmo defaults to false")
+
+    local db = Gear.EnsureDB({
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                usesAmmo = true,
+                slots = { [0] = { itemID = 2512, link = "[Rough Arrow]", itemLevel = 1 } },
+            },
+        },
+    })
+    local again = Gear.EnsureDB(Gear.EnsureDB(db))
+    assert_eq(again == db, true, "the second load repairs the same db in place")
+    assert_eq(again.characters["guid-rogue"].usesAmmo, true,
+        "usesAmmo true survives two loads")
+    assert_eq(again.characters["guid-rogue"].slots[0].itemID, 2512,
+        "the ammo slot survives two loads")
+end
+
 return tests
