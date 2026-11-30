@@ -240,6 +240,14 @@ def load_issues(api, repo):
             issues[marker] = item
         if len(batch) < 100:
             return issues
+        if page == 30:
+            extra = api.github(
+                "GET",
+                f"/repos/{repo}/issues?state=all&per_page=100&page=31&sort=created&direction=asc",
+            )
+            if not extra:
+                return issues
+            raise BotError("the GitHub issue list is too large to process")
         page += 1
     raise BotError("the GitHub issue list is too large to process")
 
@@ -364,6 +372,10 @@ def bot_said(api, thread_id, issue_url, prefix, bot_id):
         if len(messages) < 100:
             break
         before = require_id(messages[-1]["id"], "message id")
+    else:
+        raise BotError(
+            f"could not confirm an earlier reply in thread {thread_id} within 1000 messages"
+        )
     return False
 
 

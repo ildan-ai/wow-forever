@@ -262,6 +262,64 @@ class SupportBotTests(unittest.TestCase):
         self.assertEqual(len(posts), 1)
         self.assertTrue(posts[0].startswith("Update:"))
 
+    # 17
+    def test_bot_said_fails_closed_past_the_lookback(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.world.fail_next(
+            lambda method, path: method == "POST" and path.startswith("/channels/"),
+            fakes.Crash(),
+        )
+        with self.assertRaises(fakes.Crash):
+            self.run_bot()
+        self.assertEqual(len(self.world.issues), 1)
+        calls_before = list(self.world.calls)
+        self.world.add_player_messages("301", 1100)
+        with self.assertRaises(bot.BotError):
+            self.run_bot()
+        posted = [
+            c for c in self.world.calls[len(calls_before):]
+            if c == ("POST", "/channels/301/messages")
+        ]
+        self.assertEqual(posted, [])
+
+    # 18
+    def test_bot_said_false_when_the_thread_start_is_reached(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.world.add_player_messages("301", 249)
+        api = bot.Api(self.world.send, self.world.sleep, discord_token="tok", github_token="gh")
+        said = bot.bot_said(
+            api, "301", "https://github.com/o/r/issues/1", "Thanks for the report", fakes.BOT_ID
+        )
+        self.assertIs(said, False)
+
+    # 19
+    def test_load_issues_exactly_3000_does_not_raise(self):
+        world = fakes.FakeWorld()
+        for number in range(1, 3001):
+            world.issues[number] = {
+                "number": number,
+                "body": f"<!-- discord-thread:{number} -->",
+                "labels": [],
+                "state": "open",
+            }
+        api = bot.Api(world.send, world.sleep, discord_token="tok", github_token="gh")
+        issues = bot.load_issues(api, fakes.REPO)
+        self.assertEqual(len(issues), 3000)
+
+    # 20
+    def test_load_issues_more_than_3000_raises(self):
+        world = fakes.FakeWorld()
+        for number in range(1, 3002):
+            world.issues[number] = {
+                "number": number,
+                "body": f"<!-- discord-thread:{number} -->",
+                "labels": [],
+                "state": "open",
+            }
+        api = bot.Api(world.send, world.sleep, discord_token="tok", github_token="gh")
+        with self.assertRaises(bot.BotError):
+            bot.load_issues(api, fakes.REPO)
+
 
 if __name__ == "__main__":
     unittest.main()
