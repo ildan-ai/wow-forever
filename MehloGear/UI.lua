@@ -20,7 +20,10 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
-local FRAME_WIDTH = 330 + SIDEBAR_WIDTH
+-- The slot sheet needs room for the one-line header and the four-slot
+-- bottom row, not a wide empty middle.
+local CONTENT_WIDTH = 290
+local FRAME_WIDTH = CONTENT_WIDTH + SIDEBAR_WIDTH
 -- Tall enough for eight slot rows down each side and the weapon row.
 local FRAME_HEIGHT = 520
 
@@ -30,10 +33,14 @@ local FRAME_HEIGHT = 520
 local SLOT_SIZE = 37
 local SLOT_GAP = 4
 local SLOT_EDGE = 8
+-- The ammo slot is the client's slot 0, kept out of the 1..19 numbering.
+local AMMO_SLOT = 0
 local SLOTS_TOP = -28
 local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
 local RIGHT_SLOTS = { 10, 6, 7, 8, 11, 12, 13, 14 }
-local BOTTOM_SLOTS = { 16, 17, 18 }
+-- The ammo slot is the fourth bottom button; the layout helper drops it
+-- when it is not shown.
+local BOTTOM_SLOTS = { 16, 17, 18, AMMO_SLOT }
 -- The client's slot names, for the empty slot art.
 local SLOT_KEYS = {
     "HeadSlot", "NeckSlot", "ShoulderSlot", "ShirtSlot", "ChestSlot",
@@ -41,6 +48,8 @@ local SLOT_KEYS = {
     "Finger0Slot", "Finger1Slot", "Trinket0Slot", "Trinket1Slot", "BackSlot",
     "MainHandSlot", "SecondaryHandSlot", "RangedSlot", "TabardSlot",
 }
+-- The client's name for slot 0's empty art.
+SLOT_KEYS[AMMO_SLOT] = "AmmoSlot"
 local MAX_SLOT = #SLOT_KEYS
 local SHIRT_SLOT = 4
 local TABARD_SLOT = 19
@@ -83,6 +92,10 @@ end
 
 -- The shared text for a missing enchant, used wherever the addon names one.
 UI.NO_ENCHANT_TEXT = "No enchant"
+
+-- The ammo slot is the client's slot 0; public so tests and callers can
+-- name it instead of a bare 0.
+UI.AMMO_SLOT = AMMO_SLOT
 
 -- The character's full name: first name plus surname when one is stored.
 function UI.DisplayName(record)
@@ -240,6 +253,61 @@ function UI.SlotPosition(slot)
         end
     end
     return nil, nil
+end
+
+-- Whether a record wears an ammo item: either the record says so itself
+-- (a real boolean, not just a truthy value), or a slot 0 entry holds an
+-- item. Always answers a boolean.
+function UI.ShowsAmmo(record)
+    if type(record) ~= "table" then
+        return false
+    end
+    if record.usesAmmo == true then
+        return true
+    end
+    if type(record.slots) == "table" then
+        local ammo = record.slots[AMMO_SLOT]
+        if type(ammo) == "table" and type(ammo.itemID) == "number" then
+            return true
+        end
+    end
+    return false
+end
+
+-- The sheet's geometry for a refresh: the frame width, both columns'
+-- distance from the Inset's edges, and the bottom row's slots with the
+-- x offset of each slot's centre from the sheet's centre. The layout
+-- math lives here so tests can see it, the fake frames cannot.
+function UI.SheetLayout(showAmmo)
+    local bottomSlots = {}
+    for index = 1, #BOTTOM_SLOTS do
+        local slot = BOTTOM_SLOTS[index]
+        if slot ~= AMMO_SLOT or showAmmo == true then
+            bottomSlots[#bottomSlots + 1] = slot
+        end
+    end
+    local count = #bottomSlots
+    local bottomX = {}
+    for index = 1, count do
+        bottomX[bottomSlots[index]] = (index - (count + 1) / 2) * (SLOT_SIZE + SLOT_GAP)
+    end
+    return {
+        width = CONTENT_WIDTH,
+        leftX = SLOT_EDGE,
+        rightX = -SLOT_EDGE,
+        bottomSlots = bottomSlots,
+        bottomX = bottomX,
+    }
+end
+
+-- The character column's item level line: the sheet's average rounded to
+-- a whole number, or nothing when no level is known.
+function UI.SidebarLevelText(record)
+    local average = UI.AverageItemLevel(record)
+    if average == nil then
+        return nil
+    end
+    return string.format("%d", math.floor(average + 0.5))
 end
 
 -- The empty state message for the content area: nil when the
