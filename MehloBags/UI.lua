@@ -174,7 +174,8 @@ end
 
 -- The money line, the Account line, the slot counts and the bag bar share a
 -- window only 12 columns wide, so each gets its own place and a test keeps
--- them apart.
+-- them apart. The Sort command sits at the left end of the bag bar row so it
+-- reads as a command of the bags, apart from the tabs and search.
 --
 -- x is measured from the window's left edge and y from its bottom edge; each
 -- piece is a { left, right, bottom, top } rectangle built from estimated text
@@ -185,6 +186,9 @@ local FOOTER_LABEL_WIDTH = 55
 local FOOTER_USAGE_WIDTH = 160
 local FOOTER_BAG_BAR_WIDTH = 200
 local FOOTER_BAG_BAR_HEIGHT = 30
+local FOOTER_SORT_WIDTH = 60
+local FOOTER_SORT_HEIGHT = 22
+local FOOTER_SORT_GAP = 8
 local FOOTER_TEXT_HEIGHT = 14
 local FOOTER_GAP = 10
 
@@ -219,12 +223,19 @@ function UI.FooterLayout(windowWidth)
         left = windowWidth - 14 - FOOTER_BAG_BAR_WIDTH,
         top = 66 + FOOTER_BAG_BAR_HEIGHT,
     }
+    local sort = {
+        right = bagBar.left - FOOTER_SORT_GAP,
+        left = bagBar.left - FOOTER_SORT_GAP - FOOTER_SORT_WIDTH,
+        bottom = bagBar.bottom + 4,
+        top = bagBar.bottom + 4 + FOOTER_SORT_HEIGHT,
+    }
     return {
         money = money,
         accountLabel = accountLabel,
         accountMoney = accountMoney,
         usage = usage,
         bagBar = bagBar,
+        sort = sort,
     }
 end
 -- centred in its cell; rows stay one button high.
@@ -2315,12 +2326,13 @@ local function buildFrame()
         UI.Refresh()
     end)
 
-    -- A command button sits apart from the view tabs, at the right end of
-    -- the controls row.
+    -- The command button sits in the footer at the left end of the bag bar
+    -- row, apart from the view tabs and the search box.
     sortButton = CreateFrame("Button", FRAME_NAME .. "Sort", frame, "UIPanelButtonTemplate")
     sortButton:SetSize(60, 22)
     sortButton:SetText("Sort")
-    sortButton:SetPoint("RIGHT", searchBox, "LEFT", -8, 0)
+    local sortSpot = UI.FooterLayout(width).sort
+    sortButton:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", sortSpot.left, sortSpot.bottom)
     sortButton:SetScript("OnClick", function()
         if _G.PlaySound and _G.SOUNDKIT and _G.SOUNDKIT.UI_BAG_SORTING_01 then
             _G.PlaySound(_G.SOUNDKIT.UI_BAG_SORTING_01)
