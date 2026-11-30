@@ -46,6 +46,19 @@ function tests.EnsurePoolUsesTheBlizzardTemplateAndTheBagParent(ns, assert_eq)
                 .. " carries slot id " .. slot)
         end
 
+        -- The Blizzard template pins the button's frame level in its XML,
+        -- so the client layer raises each button to its bag parent's level
+        -- plus one (parent level 5 plus one).
+        local setLevels = env.calls("SetFrameLevel")
+        assert_eq(#setLevels, 3, "one SetFrameLevel per button")
+        for slot = 1, 3 do
+            local record = setLevels[slot]
+            assert_eq(record.frame, setIDs[slot + 1].frame,
+                "the level goes on button " .. slot .. ", not the bag parent")
+            assert_eq(record.args[1], 6, "button " .. slot
+                .. " sits one level above the bag parent")
+        end
+
         -- Secure code must never touch the protected setter paths.
         assert_eq(#env.calls("SetBagID"), 0, "no SetBagID calls")
         assert_eq(#env.calls("SetAttribute"), 0, "no SetAttribute calls")

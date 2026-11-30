@@ -8,18 +8,26 @@
 -- methods the real code is allowed to call. Anything else stays nil, so a
 -- forbidden call shows up as "attempt to call a nil value".
 local function fakeFrame(env, kind, parent, template)
-    local frame = { kind = kind, parent = parent, template = template, id = nil }
+    local frame = { kind = kind, parent = parent, template = template,
+        id = nil, level = 5 }
     local names = {
         "SetID", "GetID", "SetAllPoints", "Show", "Hide",
-        "ClearAllPoints", "SetPoint", "SetShown",
+        "ClearAllPoints", "SetPoint", "SetShown", "SetFrameLevel",
     }
     for _, name in ipairs(names) do
         frame[name] = function(self, ...)
             if name == "SetID" then
                 self.id = (...)
+            elseif name == "SetFrameLevel" then
+                self.level = (...)
             end
             env.log[#env.log + 1] = { name = name, frame = self, args = { ... } }
         end
+    end
+    -- Unlogged accessor: reads back the stored frame level without
+    -- touching the call log.
+    frame.GetFrameLevel = function(self)
+        return self.level
     end
     return setmetatable(frame, { __index = function() return nil end })
 end
