@@ -19,6 +19,9 @@ ZWSP = "\u200b"
 LABEL_SUPPORT = "support"
 LABEL_REPLIED = "discord-replied"
 LABEL_ANNOUNCED = "discord-announced"
+LABEL_UNCONFIRMED = "discord-reply-unconfirmed"
+LOOKBACK_PAGES = 100  # 10,000 messages; bounded work per run so a huge thread never blocks
+UNCONFIRMED = "unconfirmed"
 
 DISCORD_API = "https://discord.com/api/v10"
 GITHUB_API = "https://api.github.com"
@@ -354,9 +357,15 @@ def create_issue(api, config, thread, tags):
 
 
 def bot_said(api, thread_id, issue_url, prefix, bot_id):
-    """True when a bot message with the prefix and the issue link already exists."""
+    """True when a bot message with the prefix and the issue link already exists.
+
+    Returns UNCONFIRMED when the lookback limit was exhausted without finding
+    the post and without reaching a short page.  True when found, False when
+    the thread start (a page shorter than 100) was reached, None when the
+    thread is gone (404).
+    """
     before = None
-    for _ in range(10):
+    for _ in range(LOOKBACK_PAGES):
         path = f"/channels/{thread_id}/messages?limit=100"
         if before is not None:
             path += f"&before={before}"
@@ -373,9 +382,7 @@ def bot_said(api, thread_id, issue_url, prefix, bot_id):
             break
         before = require_id(messages[-1]["id"], "message id")
     else:
-        raise BotError(
-            f"could not confirm an earlier reply in thread {thread_id} within 1000 messages"
-        )
+        return UNCONFIRMED
     return False
 
 
@@ -464,6 +471,8 @@ def run(config, send, sleep):
         labels = {label.get("name") for label in issue.get("labels") or []}
         if issue.get("state") != "open" or LABEL_REPLIED in labels:
             continue
+        if LABEL_UNCONFIRMED in labels:
+            continue
         try:
             checked_id = require_id(thread_id, "thread id")
         except ValueError:
@@ -471,6 +480,10 @@ def run(config, send, sleep):
             continue
         issue_url = issue.get("html_url") or ""
         said = bot_said(api, checked_id, issue_url, "Thanks for the report", bot_id)
+        if said is UNCONFIRMED:
+            print(f"warning: could not confirm reply in thread {checked_id} for issue #{issue['number']} within lookback")
+            add_label(api, config.repo, issue["number"], LABEL_UNCONFIRMED)
+            continue
         if said is None:
             print(f"warning: thread {checked_id} is gone, treating as replied")
             add_label(api, config.repo, issue["number"], LABEL_REPLIED)
@@ -489,6 +502,8 @@ def run(config, send, sleep):
         labels = {label.get("name") for label in issue.get("labels") or []}
         if issue.get("state") != "closed" or LABEL_ANNOUNCED in labels:
             continue
+        if LABEL_UNCONFIRMED in labels:
+            continue
         try:
             checked_id = require_id(thread_id, "thread id")
         except ValueError:
@@ -497,6 +512,10 @@ def run(config, send, sleep):
         issue_url = issue.get("html_url") or ""
         version = find_version(api, config.repo, issue)
         said = bot_said(api, checked_id, issue_url, "Update:", bot_id)
+        if said is UNCONFIRMED:
+            print(f"warning: could not confirm announcement in thread {checked_id} for issue #{issue['number']} within lookback")
+            add_label(api, config.repo, issue["number"], LABEL_UNCONFIRMED)
+            continue
         if said is None:
             print(f"warning: thread {checked_id} is gone, treating as announced")
             add_label(api, config.repo, issue["number"], LABEL_ANNOUNCED)

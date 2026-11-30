@@ -14,15 +14,15 @@ When the issue closes, the bot posts one notice in the thread. The notice includ
 
 The first line of every issue body is a marker like `<!-- discord-thread:123456 -->`. That marker ties the issue to one Discord thread.
 
-Each run, the bot reads every issue in the repo, open and closed, up to 3000, then it fails loudly instead of guessing. It skips pull requests and finds its own issues by the first-line marker, not by label. So removing the `support` label from an issue does not cause a duplicate. The bot creates the labels it needs (`support`, the addon tag, `discord-replied`, `discord-announced`) the first time it uses them.
+Each run, the bot reads every issue in the repo, open and closed, up to 3000, then it fails loudly instead of guessing. It skips pull requests and finds its own issues by the first-line marker, not by label. So removing the `support` label from an issue does not cause a duplicate. The bot creates the labels it needs (`support`, the addon tag, `discord-replied`, `discord-announced`, `discord-reply-unconfirmed`) the first time it uses them.
 
 The list of GitHub issues is the only state. There is no database and no file on disk.
 
-Two labels track progress: `discord-replied` after the first reply, and `discord-announced` after the closure notice.
+Two labels track progress: `discord-replied` after the first reply, and `discord-announced` after the closure notice. If the bot cannot find its own earlier message within the newest 10,000 messages of a thread, it labels the issue `discord-reply-unconfirmed` and leaves that thread alone, so it never posts twice; remove the label to let it try again.
 
 Before every post, the bot checks the recent messages in the thread. If the bot already posted that text with that issue link, it skips the post. So a crash between the post and the label is harmless. The next run sees the message in the thread and adds the label. If an issue is closed before the first reply could be sent, the thread gets only the closing notice, which carries the issue link.
 
-One honest limit: the bot checks up to the 1000 newest messages of a thread before it posts, and it scans only the first 100 archived public threads for new posts. Older content is invisible to it.
+One honest limit: the bot checks up to the 10,000 newest messages of a thread before it posts, and it scans only the first 100 archived public threads for new posts. Older content is invisible to it.
 
 ## What is untrusted and how it is handled
 
