@@ -1858,6 +1858,13 @@ local function inCombat()
     return _G.InCombatLockdown ~= nil and _G.InCombatLockdown() == true
 end
 
+-- True when a measured size is within half a pixel of the wanted one. The
+-- client reports sizes with rounding error, and an exact compare would
+-- re-apply the size on every refresh.
+local function sameSize(measured, wanted)
+    return type(measured) == "number" and math.abs(measured - wanted) < 0.5
+end
+
 -- Sets the window to its wanted size: the saved size when the player chose
 -- one, otherwise the height that fits the shown view. Never in combat: the
 -- request is remembered and runs from OnCombatEnd. Skipped while the player
@@ -1878,8 +1885,8 @@ function UI.ApplyWindowSize()
         _G.UIParent and numericGetter(_G.UIParent, "GetWidth") or nil,
         _G.UIParent and numericGetter(_G.UIParent, "GetHeight") or nil,
         content)
-    if numericGetter(frame, "GetWidth") == width
-        and numericGetter(frame, "GetHeight") == height then
+    if sameSize(numericGetter(frame, "GetWidth"), width)
+        and sameSize(numericGetter(frame, "GetHeight"), height) then
         return
     end
     frame:SetSize(width, height)
