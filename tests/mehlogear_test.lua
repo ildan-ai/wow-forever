@@ -187,6 +187,50 @@ function tests.JudgeByItemLevelNot(ns, assert_eq)
     assert_eq(verdict.slot, 1, "compared against the helm slot")
 end
 
+function tests.JudgeNoVerdictAboveTheCharacterLevel(ns, assert_eq)
+    local verdict = Gear.Judge(judgeApi(), savedRecord(),
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 41 })
+    assert_eq(verdict, nil, "item above the character level gets no verdict")
+
+    local record = savedRecord()
+    record.level = 15
+    verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 20 })
+    assert_eq(verdict, nil, "item above a level 15 character gets no verdict")
+end
+
+function tests.JudgeVerdictAtExactlyTheCharacterLevel(ns, assert_eq)
+    local verdict = Gear.Judge(judgeApi(), savedRecord(),
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 40 })
+    assert_eq(verdict.verdict, "upgrade", "item at exactly the character level is an upgrade")
+
+    verdict = Gear.Judge(judgeApi(), savedRecord(),
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 1 })
+    assert_eq(verdict.verdict, "upgrade", "item well below the character level is an upgrade")
+end
+
+function tests.JudgeKeepsTheVerdictWithoutLevelData(ns, assert_eq)
+    local record = savedRecord()
+    record.level = nil
+    local verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 99 })
+    assert_eq(verdict.verdict, "upgrade", "no character level skips the required level rule")
+
+    record = savedRecord()
+    record.level = "40"
+    verdict = Gear.Judge(judgeApi(), record,
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 99 })
+    assert_eq(verdict.verdict, "upgrade", "string character level skips the required level rule")
+
+    verdict = Gear.Judge(judgeApi(), savedRecord(),
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = nil })
+    assert_eq(verdict.verdict, "upgrade", "no required level skips the required level rule")
+
+    verdict = Gear.Judge(judgeApi(), savedRecord(),
+        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = "99" })
+    assert_eq(verdict.verdict, "upgrade", "string required level skips the required level rule")
+end
+
 function tests.JudgeEmptySlotIsUpgrade(ns, assert_eq)
     local record = savedRecord()
     record.slots = {}
