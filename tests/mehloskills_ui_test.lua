@@ -91,16 +91,24 @@ function tests.MoneyTextSpansTheCoins(ns, assert_eq)
 end
 
 function tests.MoneyTextUsesTheClientCoinString(ns, assert_eq)
-    local saved = _G.GetCoinTextureString
-    local calls = 0
-    _G.GetCoinTextureString = function(copper)
+    local saved = _G.GetMoneyString
+    local savedCoin = _G.GetCoinTextureString
+    _G.GetCoinTextureString = nil
+    local calls, lastSeparate = 0, nil
+    _G.GetMoneyString = function(copper, separate)
         calls = calls + 1
-        return "COIN:" .. copper
+        lastSeparate = separate
+        return "MONEY:" .. copper
     end
-    assert_eq(SkillsUI.MoneyText(4200), "COIN:4200", "the client string wins")
+    assert_eq(SkillsUI.MoneyText(4200), "MONEY:4200", "the client money string wins")
+    assert_eq(lastSeparate, true, "thousands separated")
     assert_eq(SkillsUI.MoneyText(0), nil, "zero shows nothing")
     assert_eq(calls, 1, "not called for zero")
-    _G.GetCoinTextureString = saved
+    _G.GetMoneyString = nil
+    _G.GetCoinTextureString = function() return "WRONG" end
+    assert_eq(SkillsUI.MoneyText(4200), "42s", "only GetMoneyString counts, else the plain text")
+    _G.GetMoneyString = saved
+    _G.GetCoinTextureString = savedCoin
 end
 
 function tests.RankTextShowsTheTopRankWhenHigher(ns, assert_eq)
