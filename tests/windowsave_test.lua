@@ -109,6 +109,8 @@ function tests.CorruptedWindowPointIsDropped(ns, assert_eq)
         ["a string x"] = { point = "TOPLEFT", relPoint = "TOPLEFT", x = "3", y = 1 },
         ["an infinite y"] = { point = "TOPLEFT", relPoint = "TOPLEFT", x = 1, y = math.huge },
         ["a NaN x"] = { point = "TOPLEFT", relPoint = "TOPLEFT", x = 0 / 0, y = 1 },
+        ["a NaN point name"] = { point = 0 / 0, relPoint = "TOPLEFT", x = 1, y = 1 },
+        ["a table point name"] = { point = {}, relPoint = "TOPLEFT", x = 1, y = 1 },
     }
     for name, point in pairs(badPoints) do
         local db = makeDB({ windowPoint = point })
@@ -143,6 +145,7 @@ function tests.IsAnchorPointAcceptsOnlyTheNineNames(ns, assert_eq)
         assert_eq(Data.IsAnchorPoint(value), false, tostring(value) .. " is not an anchor point")
     end
     assert_eq(Data.IsAnchorPoint(nil), false, "nil is not an anchor point")
+    assert_eq(Data.IsAnchorPoint(0 / 0), false, "NaN is not an anchor point")
 end
 
 function tests.WindowFieldsDoNotDisturbOtherSettings(ns, assert_eq)

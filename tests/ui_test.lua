@@ -1338,4 +1338,29 @@ function tests.WindowDragStopKeepsThePlacementOnlyForRealPoints(ns, assert_eq)
     end)
 end
 
+-- i. Entering combat stops a grip drag in progress and disables the grip:
+-- the frame gets a receiver only StopMovingOrSizing call and the grip is
+-- SetEnabled(false).
+function tests.WindowCombatStartStopsAMoveAndTheGrip(ns, assert_eq)
+    -- A move must be under way for combat start to have something to stop,
+    -- so start a grip drag first, while out of combat.
+    local down = builtScript("OnMouseDown")
+    assert_eq(type(down), "function", "grip OnMouseDown exists")
+    calls = {}
+    down(fakeFrame, "LeftButton")
+    withCombat(true, {}, function()
+        local handler = builtScript("OnEvent")
+        assert_eq(type(handler), "function", "frame OnEvent exists")
+        calls = {}
+        handler(fakeFrame, "PLAYER_REGEN_DISABLED")
+        local stopped = false
+        for _, call in ipairs(calls) do
+            if #call == 1 then stopped = true end
+        end
+        assert_eq(stopped, true, "combat start stops the move with a receiver only call")
+        assert_eq(sawCallWith(calls, false), true, "the grip is disabled in combat")
+        calls = nil
+    end)
+end
+
 return tests

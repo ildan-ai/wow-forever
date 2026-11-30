@@ -2517,6 +2517,9 @@ local function buildFrame()
         -- window needs no redraw for that.
         if event == "PLAYER_REGEN_DISABLED" then
             -- The grip is disabled while in combat: a drag in progress ends.
+            -- A move that began before combat is stopped here, since moving
+            -- re-anchors the secure item buttons.
+            frame:StopMovingOrSizing()
             endSizing()
             gripButton:SetEnabled(false)
             UI.RefreshSortButton()
