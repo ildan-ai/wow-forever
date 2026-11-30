@@ -54,7 +54,9 @@ local function withFixture(ns, inCombat, hostShown, body)
     ns.db = { version = 1, settings = { showEmpty = false }, characters = { ["guid-rogue"] = {
         name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
         bags = { [2581] = 33 }, bank = {}, mail = {}, equipped = {},
-        bagItems = { { itemID = 2581, count = 33, link = "[Heavy Linen Bandage]" } },
+        -- group = "bags" is required: collectViewItems in MehloBags/UI.lua only
+        -- counts items tagged with their group when drawing Bags view sections.
+        bagItems = { { itemID = 2581, count = 33, link = "[Heavy Linen Bandage]", group = "bags" } },
         bankItems = {}, mailItems = {},
         bagSlots = { bags = 16, reagent = 4 },
     } } }
