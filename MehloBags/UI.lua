@@ -2405,25 +2405,42 @@ local function buildFrame()
     end
 
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
-    -- Width comes from the helper so the grid and the window share one
-    -- source of truth; the window fits the capped column count.
-    local width = UI.WindowWidth(MAX_COLUMNS)
-    frame:SetSize(width, FRAME_HEIGHT)
-    -- Open where the default bags open: bottom right, above the bars.
-    local anchor = UI.WindowAnchor()
+    -- Width and height come from the helpers so the grid and the window
+    -- share one source of truth: the saved size, else the default size.
+    local settings = type(ns.db) == "table" and ns.db.settings or nil
+    local screenWidth = _G.UIParent and numericGetter(_G.UIParent, "GetWidth") or nil
+    local screenHeight = _G.UIParent and numericGetter(_G.UIParent, "GetHeight") or nil
+    local width, height = UI.WindowSize(settings, screenWidth, screenHeight, nil)
+    frame:SetSize(width, height)
+    -- The window opens where the player last left it, else where the
+    -- default bags open: bottom right, above the bars.
+    local anchor = UI.WindowPlacement(settings, screenWidth, screenHeight)
     frame:SetPoint(anchor.point, UIParent, anchor.relPoint, anchor.x, anchor.y)
     frame:SetTitle("Mehlo Bags")
     -- The portrait shows the selected character's class icon, set on
     -- every refresh; every template piece is guarded where it is used.
     optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
     frame:SetMovable(true)
+    frame:SetResizable(true)
+    -- Width bounds are the allowed column range, height is free up to the screen.
+    frame:SetResizeBounds(UI.WindowWidth(UI.MinColumns()), UI.MinHeight(),
+        UI.WindowWidth(UI.MaxWindowColumns()), math.max(UI.MinHeight(), screenHeight or UI.MinHeight()))
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
     -- Like the game's own windows: a click brings it in front of others.
     frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    -- Moving re-anchors the secure item buttons, which is forbidden in combat.
+    frame:SetScript("OnDragStart", function()
+        if inCombat() then
+            return
+        end
+        frame:StartMoving()
+    end)
+    frame:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        UI.SavePlacement()
+    end)
     frame:Hide()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
@@ -2549,7 +2566,9 @@ local function buildFrame()
     sortButton:SetSize(FOOTER_SORT_WIDTH, FOOTER_SORT_HEIGHT)
     sortButton:SetText(UI.SORT_LABEL)
     local sortSpot = UI.FooterLayout(width).sort
-    sortButton:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", sortSpot.left, sortSpot.bottom)
+    -- The right-edge offset does not depend on the window width, so the
+    -- button keeps its place when the window is resized.
+    sortButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(width - sortSpot.right), sortSpot.bottom)
     sortButton:SetScript("OnClick", function()
         if _G.PlaySound and _G.SOUNDKIT and _G.SOUNDKIT.UI_BAG_SORTING_01 then
             _G.PlaySound(_G.SOUNDKIT.UI_BAG_SORTING_01)
