@@ -333,7 +333,7 @@ class SupportBotTests(unittest.TestCase):
 
 
     # 21
-    def test_unconfirmed_label_also_skips_the_closing_notice(self):
+    def test_reply_unconfirmed_does_not_block_the_closing_notice(self):
         self.world.add_thread("301", "Bags vanish", "t1", "broken")
         self.world.fail_next(
             lambda method, path: method == "POST" and path.startswith("/channels/"),
@@ -346,9 +346,29 @@ class SupportBotTests(unittest.TestCase):
         self.run_bot()
         self.assertIn("discord-reply-unconfirmed", self.labels(self.world.issues[1]))
         self.assertEqual(self.world.bot_posts("301"), [])
+        # A fresh issue whose reply was sent normally still gets its closing notice
+        self.world.add_thread("302", "Gear lost", "t2", "also broken")
+        self.run_bot()
+        self.assertIn("discord-replied", self.labels(self.world.issues[2]))
+        self.world.close_issue(2)
+        self.run_bot()
+        updates = [p for p in self.world.bot_posts("302") if p.startswith("Update:")]
+        self.assertEqual(len(updates), 1)
+        # Now close issue 1 (discord-reply-unconfirmed): its closing check cannot
+        # confirm past 10,000 messages, so it gets discord-announce-unconfirmed
         self.world.close_issue(1)
         self.run_bot()
+        self.assertNotIn("discord-announced", self.labels(self.world.issues[1]))
+        self.assertIn("discord-announce-unconfirmed", self.labels(self.world.issues[1]))
         self.assertEqual(self.world.bot_posts("301"), [])
+        # A further run neither posts to nor pages /channels/301/messages
+        calls_before = len(self.world.calls)
+        self.run_bot()
+        new_calls = self.world.calls[calls_before:]
+        posted_301 = [c for c in new_calls if c == ("POST", "/channels/301/messages")]
+        get_301 = [c for c in new_calls if c[0] == "GET" and "/channels/301/messages" in c[1]]
+        self.assertEqual(posted_301, [])
+        self.assertEqual(get_301, [])
 
 
 if __name__ == "__main__":

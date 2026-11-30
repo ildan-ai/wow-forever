@@ -20,6 +20,7 @@ LABEL_SUPPORT = "support"
 LABEL_REPLIED = "discord-replied"
 LABEL_ANNOUNCED = "discord-announced"
 LABEL_UNCONFIRMED = "discord-reply-unconfirmed"
+LABEL_ANNOUNCE_UNCONFIRMED = "discord-announce-unconfirmed"
 LOOKBACK_PAGES = 100  # 10,000 messages; bounded work per run so a huge thread never blocks
 UNCONFIRMED = "unconfirmed"
 
@@ -502,7 +503,7 @@ def run(config, send, sleep):
         labels = {label.get("name") for label in issue.get("labels") or []}
         if issue.get("state") != "closed" or LABEL_ANNOUNCED in labels:
             continue
-        if LABEL_UNCONFIRMED in labels:
+        if LABEL_ANNOUNCE_UNCONFIRMED in labels:
             continue
         try:
             checked_id = require_id(thread_id, "thread id")
@@ -514,7 +515,7 @@ def run(config, send, sleep):
         said = bot_said(api, checked_id, issue_url, "Update:", bot_id)
         if said is UNCONFIRMED:
             print(f"warning: could not confirm announcement in thread {checked_id} for issue #{issue['number']} within lookback")
-            add_label(api, config.repo, issue["number"], LABEL_UNCONFIRMED)
+            add_label(api, config.repo, issue["number"], LABEL_ANNOUNCE_UNCONFIRMED)
             continue
         if said is None:
             print(f"warning: thread {checked_id} is gone, treating as announced")
