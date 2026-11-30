@@ -489,4 +489,20 @@ function tests.SearchShownCountReflectsWhatIsDrawn(ns, assert_eq)
         "No items match", "an undrawn-only answer still explains itself")
 end
 
+function tests.CloseForInCombatWaitsForCombatEnd(ns, assert_eq)
+    local UI = ns.UI
+    withWindow(ns, false, function()
+        assert_eq(UI.OpenFor("mail", "Bags"), true, "the window opens for mail")
+        local previous = _G.InCombatLockdown
+        _G.InCombatLockdown = function() return true end
+        assert_eq(UI.CloseFor("mail"), false, "combat blocks the close")
+        assert_eq(UI.OpenedFor(), "mail", "the window stays open for mail")
+        _G.InCombatLockdown = previous
+        UI.OnCombatEnd()
+        assert_eq(UI.OpenedFor(), nil, "combat end runs the pending close")
+        UI.CloseFor("mail")
+        UI.SelectView("Bags")
+    end)
+end
+
 return tests
