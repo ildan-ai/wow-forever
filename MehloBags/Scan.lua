@@ -259,6 +259,11 @@ local REGISTERED_EVENTS = {
 
 local bankOpen = false
 
+-- The window reads this to decide whether the Bank view is live.
+function Scan.IsBankOpen()
+    return bankOpen == true
+end
+
 -- Globals are read lazily so loading this file never calls the client API,
 -- and so tests can run before any of these exist.
 local function buildApi()
@@ -331,6 +336,11 @@ end
 local function refreshCurrentSoon()
     local function run()
         Scan.RefreshCurrent()
+        -- The button pools are built right after the first bag read so
+        -- they exist before any combat.
+        if ns.UI and ns.UI.PrepareSecure then
+            ns.UI.PrepareSecure()
+        end
         refreshUI()
     end
     local timer = _G.C_Timer
@@ -349,7 +359,10 @@ local function handleEvent(_, event, addonName)
         return
     end
     if event == "BANKFRAME_CLOSED" then
+        -- The window shows the live bank buttons only while the bank is
+        -- open, so it redraws on both edges.
         bankOpen = false
+        refreshUI()
         return
     end
     if event == "PLAYER_ENTERING_WORLD" then
@@ -357,8 +370,11 @@ local function handleEvent(_, event, addonName)
         return
     end
     if event == "BANKFRAME_OPENED" then
+        -- The window shows the live bank buttons only while the bank is
+        -- open, so it redraws on both edges.
         bankOpen = true
         readBankAfterDelay()
+        refreshUI()
         return
     end
     local parts = EVENT_PARTS[event]

@@ -5,10 +5,6 @@ ns.Settings = Settings
 
 local ADDON_NAME = "MehloBags"
 local OWNER_NAME = "MehloBagsOverrideFrame"
--- The replace-bags setting is off for every save until its item buttons
--- can sell, use and equip; the saved field replaceBags is kept so the
--- setting can return.
-local REPLACE_BAGS_AVAILABLE = false
 
 -- Pure: return unique keys bound to OPENALLBAGS and TOGGLEBACKPACK,
 -- in that order, skipping nils. getBindingKey(key) returns the keys
@@ -54,10 +50,11 @@ local function ApplyOverrides()
     _G.ClearOverrideBindings(overrideFrame)
     local db = ns.db or {}
     local settings = db.settings or {}
-    -- Bindings are only overridden while the replace-bags setting is
-    -- available and enabled; the clear always runs so stale overrides
-    -- are removed.
-    if REPLACE_BAGS_AVAILABLE and settings.replaceBags then
+    -- Bindings are only overridden while the setting is on and
+    -- Blizzard's container item button template exists, because without
+    -- it the window could not sell, use or equip; the clear always runs
+    -- so stale overrides are removed.
+    if settings.replaceBags == true and ns.Secure ~= nil and ns.Secure.Available() then
         local keys = Settings.OverrideKeys(_G.GetBindingKey)
         for _, key in ipairs(keys) do
             _G.SetOverrideBinding(overrideFrame, false, key, "MEHLOBAGS_TOGGLE")
@@ -86,6 +83,18 @@ function Settings.RegisterCategory()
     local db = ns.db or {}
     if db.settings == nil then
         db.settings = {}
+    end
+
+    -- "Replace bags" checkbox.
+    local replaceSetting = _G.Settings.RegisterAddOnSetting(settingsCategory, "MEHLOBAGS_REPLACE_BAGS", "replaceBags", db.settings, VAR_TYPE_BOOLEAN, "Open instead of default bags", false)
+    if replaceSetting then
+        _G.Settings.CreateCheckbox(settingsCategory, replaceSetting, "Your bag keys open Mehlo Bags for the character you are playing, where you can sell, use and equip. Other characters stay view only. The bag bar buttons still open the default bags.")
+        replaceSetting:SetValueChangedCallback(function()
+            scheduleOverrides()
+            if ns.UI and ns.UI.RefreshIfShown then
+                ns.UI.RefreshIfShown()
+            end
+        end)
     end
 
     -- "Show empty slots" checkbox.

@@ -647,6 +647,17 @@ local itemButtons = {}
 -- All view: one title FontString and one small empty line per section.
 local sectionTitles = {}
 local sectionEmptyLines = {}
+-- The last note text the plan produced; it explains why a secure action
+-- was held back instead of silently doing nothing.
+local secureNote = ""
+-- The note's FontString; buildFrame creates it, so nothing to write to
+-- until the window exists.
+local secureNoteLine
+-- Whether a deferred plan must run again once combat ends.
+local pendingAfterCombat = false
+-- The view the host's buttons are laid out for; nil when nothing was
+-- placed through this window yet.
+local securePlacedView
 
 local selectedGuid
 local selectedEntry
@@ -1265,6 +1276,115 @@ local function selectedIndexIn(characters)
     return nil
 end
 
+-- Pure: one entry per live bag group, each shaped as
+-- { group = "bags", bags = { { bag = id, slots = n }, ... }, total = n }.
+-- Bags with 0 slots drop out and groups whose total is 0 drop out, so the
+-- plan never names an empty pool.
+function UI.LiveGroups(view, slotsFn, showKeyring)
+    local names = {}
+    if ns.Secure == nil then
+        return names
+    end
+    if view == "Bags" then
+        names[1] = "bags"
+        names[2] = "reagent"
+        -- Strict == true because the caller's value can be any type and
+        -- only a deliberate show must reveal the keyring.
+        if showKeyring == true then
+            names[3] = "keyring"
+        end
+    elseif view == "Bank" then
+        names[1] = "bank"
+    else
+        return {}
+    end
+    local groups = {}
+    for _, name in ipairs(names) do
+        local bags = {}
+        local total = 0
+        for _, bagID in ipairs(ns.Secure.BagIDs(name)) do
+            local slots = ns.Secure.PoolSize(slotsFn and slotsFn(bagID) or nil)
+            if slots > 0 then
+                bags[#bags + 1] = { bag = bagID, slots = slots }
+                total = total + slots
+            end
+        end
+        if total > 0 then
+            groups[#groups + 1] = { group = name, bags = bags, total = total }
+        end
+    end
+    return groups
+end
+
+function UI.SecureNote()
+    return secureNote
+end
+
+local function setSecureNote(text)
+    secureNote = text or ""
+    if secureNoteLine then
+        secureNoteLine:SetText(secureNote)
+    end
+end
+
+local function inCombat()
+    return _G.InCombatLockdown ~= nil and _G.InCombatLockdown() == true
+end
+
+local function liveSlots(bagID)
+    local container = _G.C_Container
+    local getter = container and container.GetContainerNumSlots
+    if not getter then
+        return nil
+    end
+    return getter(bagID)
+end
+
+local function keyringShown()
+    local actionBar = _G.C_ActionBar
+    local shouldShow = actionBar and actionBar.ShouldShowKeyring
+    return shouldShow ~= nil and shouldShow() == true
+end
+
+-- The plan for the current refresh without drawing anything: what the
+-- secure layer may do, the note explaining a held back action, and the
+-- live bag groups a secure pass would draw.
+local function currentPlan()
+    if ns.Secure == nil or not ns.Secure.Available() then
+        return "view", nil, {}
+    end
+    -- Resolve the selection the same way refreshCharacters does, minus
+    -- every draw and sidebar write.
+    local characters = Data.KnownCharacters(ns.db, siblingDBs())
+    local entry = characters[selectedIndexIn(characters) or 0]
+    local isCurrent = entry ~= nil and entry.guid == currentGuid()
+    local kind = ns.Secure.ButtonKind({
+        isCurrent = isCurrent,
+        view = selectedView,
+        bankOpen = ns.Scan and ns.Scan.IsBankOpen and ns.Scan.IsBankOpen() or false,
+        searching = searchText ~= "",
+    })
+    local groups = {}
+    if kind == "secure" then
+        groups = UI.LiveGroups(selectedView, liveSlots, keyringShown())
+        if #groups == 0 then
+            -- Nothing live to draw yet, so a secure pass has no work.
+            kind = "view"
+        end
+    end
+    -- Fill never repositions buttons, so a live view switch over a shown
+    -- host laid out for another view would keep the old layout on screen;
+    -- deferring the plan holds the switch until combat can re-place. A nil
+    -- placed view means nothing was placed through this window, so it
+    -- never blocks.
+    if kind == "secure" and inCombat() and ns.Secure.HostShown()
+        and securePlacedView ~= nil and securePlacedView ~= selectedView then
+        kind = "view"
+    end
+    local action, note = ns.Secure.Plan(kind, inCombat(), ns.Secure.HostShown())
+    return action, note, groups
+end
+
 -- Fill the character column. A refresh never scrolls it: the scroll frame
 -- keeps its own offset, so a click or a wheel scroll stays where it is.
 local function refreshCharacters()
@@ -1458,7 +1578,119 @@ local function refreshFooter()
     lastSeenText:SetText("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
 end
 
-local function refreshGrid()
+-- Overlay pass for one secure host button: the fill hands over the raw
+-- container info, so the entry is rebuilt in the shape overlayInfo reads
+-- and an empty slot clears whatever a previous fill left behind.
+local function secureOverlay(button, bag, slot, info)
+    if info and info.itemID then
+        local entry = { itemID = info.itemID, link = info.hyperlink, bag = bag,
+            slot = slot, unbound = info.isBound == false }
+        UI.ApplyOverlays(button, overlayInfo(entry, info.quality))
+    else
+        UI.ApplyOverlays(button, nil)
+    end
+end
+
+-- The secure grid: slots stay in a fixed bag-by-bag order so a content
+-- change never re-lays-out, and "Show empty slots" does not apply because
+-- every slot must exist to accept a drop.
+local function showSecureGrid(action, groups)
+    setStateText(stateLine, "", "items")
+    setStateText(emptyText, "", "items")
+    drawingCurrent = true
+    if action == "secure" then
+        -- The addon's own view-only buttons would sit under the host, so
+        -- they go away before the host takes the grid.
+        hideItemButtonsFrom(1)
+        if not ns.Secure.Init(grid) then
+            return
+        end
+        local bags = {}
+        for _, g in ipairs(groups) do
+            for _, bag in ipairs(g.bags) do
+                bags[#bags + 1] = { bag = bag.bag, slots = bag.slots }
+                ns.Secure.EnsurePool(bag.bag, bag.slots)
+            end
+        end
+        local cells = ns.Secure.Cells(bags)
+        local columns, stride = gridColumns()
+        local positionFn
+        if selectedView == "Bags" then
+            -- Titled sections like the Bags view's own drawing: one
+            -- section per live group, laid out from its slot count.
+            clearSections()
+            local counts = {}
+            for index, g in ipairs(groups) do
+                counts[index] = g.total
+            end
+            local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE,
+                TITLE_HEIGHT, SECTION_GAP)
+            local record = selectedEntry and selectedEntry.record
+            for index, g in ipairs(groups) do
+                local title = sectionTitles[index]
+                title:SetText(UI.SectionTitle(BAGS_LABELS[g.group] or g.group,
+                    UI.BagUsage(record, g.group)))
+                title:ClearAllPoints()
+                title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, layout[index].titleY)
+            end
+            -- Cell index to section: running totals of the slot counts
+            -- give each section's first cell, so a local index feeds the
+            -- grid position and the section's grid offset shifts it.
+            local totals = {}
+            local run = 0
+            for index = 1, #counts do
+                run = run + counts[index]
+                totals[index] = run
+            end
+            positionFn = function(index)
+                local section = 1
+                for check = 1, #totals do
+                    if index <= totals[check] then
+                        section = check
+                        break
+                    end
+                end
+                local before = section > 1 and totals[section - 1] or 0
+                local x, y = UI.GridPosition(index - before, columns, BUTTON_SIZE,
+                    stride, CELL_SIZE)
+                return x, y + layout[section].gridY
+            end
+            grid:SetSize(columns * stride, totalHeight)
+        else
+            -- The Bank view has no section titles, so every cell runs in
+            -- one flat grid sized by its row count.
+            clearSections()
+            positionFn = function(index)
+                return UI.GridPosition(index, columns, BUTTON_SIZE, stride, CELL_SIZE)
+            end
+            grid:SetSize(columns * stride,
+                math.ceil(math.max(#cells, 1) / columns) * CELL_SIZE)
+        end
+        ns.Secure.Place(cells, grid, positionFn)
+        -- The host now carries this view's layout, so a later combat
+        -- plan can tell when a switch would need a re-place.
+        securePlacedView = selectedView
+        ns.Secure.Fill(secureOverlay)
+    else
+        -- Fill only: overlays and layout catch up after combat.
+        pendingAfterCombat = true
+        ns.Secure.Fill(nil)
+    end
+end
+
+local function refreshGrid(action, groups)
+    if action == "secure" or action == "fill" then
+        showSecureGrid(action, groups)
+        return
+    end
+    -- Leaving the live view: out of combat the host goes away so the
+    -- view-only buttons own the grid; in combat the plan never gets here
+    -- with a shown host.
+    if ns.Secure and ns.Secure.HostShown() then
+        ns.Secure.Hide()
+        -- The host is gone, so no placed layout is on screen any more.
+        securePlacedView = nil
+    end
     if searchText ~= "" then
         local results = Data.Search(ns.db, searchText, nameOf)
         local entries = {}
@@ -1535,11 +1767,20 @@ function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
     end
+    -- The plan decides before anything draws. A deferred plan leaves the
+    -- whole window as it is until combat ends, so the sidebar, header and
+    -- grid never disagree.
+    local action, note, groups = currentPlan()
+    setSecureNote(note)
+    if action == "defer" then
+        pendingAfterCombat = true
+        return
+    end
     refreshCharacters()
     refreshHeader()
     refreshTabs()
     refreshFooter()
-    refreshGrid()
+    refreshGrid(action, groups)
 end
 
 -- Safe entry point for Scan.lua: refresh only when the window exists and is
@@ -1593,12 +1834,30 @@ local function buildFrame()
         UI.Refresh()
         scrollToSelected()
     end)
+    -- Hooking our own window, not a Blizzard frame, keeps the template's
+    -- own OnHide.
+    frame:HookScript("OnHide", function() UI.ReleaseSecureHost() end)
     frame:SetScript("OnEvent", function(self, event)
         if event == "GET_ITEM_INFO_RECEIVED" and self:IsShown() then
             scheduleRefresh()
         end
+        -- Item locks and cooldown ticks churn while the grid is open, so
+        -- the throttled refresh keeps the fill current without a burst
+        -- of redraws.
+        if (event == "ITEM_LOCK_CHANGED" or event == "BAG_UPDATE_COOLDOWN")
+            and self:IsShown() then
+            scheduleRefresh()
+        end
+        -- Combat lifting is the one chance the plan waited for, so the
+        -- held back work runs here instead of on the next refresh.
+        if event == "PLAYER_REGEN_ENABLED" then
+            UI.OnCombatEnd()
+        end
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    frame:RegisterEvent("ITEM_LOCK_CHANGED")
+    frame:RegisterEvent("BAG_UPDATE_COOLDOWN")
+    frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 
     -- The Inset holds everything below the title: the character header
     -- line on its top row, then the view buttons and search, the grid
@@ -1706,6 +1965,17 @@ local function buildFrame()
     stateLine:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -62)
     stateLine:SetText("")
 
+    -- The secure note fills the Inset's empty top right corner, right
+    -- aligned so a held back reason reads away from the header line;
+    -- grey keeps it quieter than the header it sits beside.
+    secureNoteLine = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    secureNoteLine:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -10, -10)
+    secureNoteLine:SetJustifyH("RIGHT")
+    if _G.GRAY_FONT_COLOR then
+        secureNoteLine:SetTextColor(_G.GRAY_FONT_COLOR:GetRGB())
+    end
+    secureNoteLine:SetText(secureNote)
+
     -- The footer sits above the frame's bottom edge, right of the
     -- character column.
     moneyFrame = CreateFrame("Frame", FRAME_NAME .. "Money", frame, "SmallMoneyFrameTemplate")
@@ -1745,6 +2015,47 @@ local function buildFrame()
     lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 52)
 
     MehloBagsFrame = frame
+end
+
+-- The window closed: hide the secure host so a stale live layout is not
+-- left flagged as shown for the next open. Hiding is skipped in combat;
+-- combat end releases it instead.
+function UI.ReleaseSecureHost()
+    if ns.Secure ~= nil and ns.Secure.HostShown() and not inCombat() then
+        ns.Secure.Hide()
+        securePlacedView = nil
+    end
+end
+
+-- Build the host and the Bags pools while it is still safe: nothing
+-- is created, parented, anchored, shown or hidden in combat, so the
+-- pools exist before the first fight.
+function UI.PrepareSecure()
+    if ns.Secure == nil or not ns.Secure.Available() or inCombat() then
+        return
+    end
+    if not frame then
+        buildFrame()
+    end
+    if not frame or not ns.Secure.Init(grid) then
+        return
+    end
+    for _, group in ipairs(UI.LiveGroups("Bags", liveSlots, keyringShown())) do
+        for _, bag in ipairs(group.bags) do
+            ns.Secure.EnsurePool(bag.bag, bag.slots)
+        end
+    end
+end
+
+-- Combat ended: whatever the plan held back can run now.
+function UI.OnCombatEnd()
+    pendingAfterCombat = false
+    -- A window closed during combat could not release its host then.
+    if frame and not frame:IsShown() then
+        UI.ReleaseSecureHost()
+    end
+    UI.PrepareSecure()
+    UI.RefreshIfShown()
 end
 
 function UI.Toggle()
