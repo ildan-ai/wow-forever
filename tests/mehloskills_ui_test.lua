@@ -237,7 +237,7 @@ function tests.SpellRowsShowPassiveInTheLevelColumn(ns, assert_eq)
             { spellID = 1, name = "Shoot", level = 1, passive = true },
         },
     }
-    local entries, summary = SkillsUI.ViewEntries(record, "Spells", {})
+    local entries, summary = SkillsUI.ViewEntries(record, "Spells", { group = "none" })
     assert_eq(entries[1].level, "Passive", "the passive spell's level column")
     assert_eq(entries[1].spellID, 1, "spell id for the tooltip")
     assert_eq(summary, "1 spell", "summary line")
@@ -424,7 +424,7 @@ function tests.SidebarRowLabelShowsToTrain(ns, assert_eq)
     assert_eq(SkillsUI.SidebarRowLabel(
         { name = "Sib", trainer = { seen = 900, services = {
             { name = "Blink", category = "available", level = 12 } } } },
-        true, false, mark), "<grey>Sib</>", "an unrecorded row never shows the count")
+        false, false, mark), "<grey>Sib</>", "an unrecorded row never shows the count")
 end
 
 -- Whether the list overflows its view: only measured finite sizes count.
