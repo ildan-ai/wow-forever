@@ -1566,7 +1566,114 @@ local function refreshFooter()
     lastSeenText:SetText("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
 end
 
-local function refreshGrid()
+-- Overlay pass for one secure host button: the fill hands over the raw
+-- container info, so the entry is rebuilt in the shape overlayInfo reads
+-- and an empty slot clears whatever a previous fill left behind.
+local function secureOverlay(button, bag, slot, info)
+    if info and info.itemID then
+        local entry = { itemID = info.itemID, link = info.hyperlink, bag = bag,
+            slot = slot, unbound = info.isBound == false }
+        UI.ApplyOverlays(button, overlayInfo(entry, info.quality))
+    else
+        UI.ApplyOverlays(button, nil)
+    end
+end
+
+-- The secure grid: slots stay in a fixed bag-by-bag order so a content
+-- change never re-lays-out, and "Show empty slots" does not apply because
+-- every slot must exist to accept a drop.
+local function showSecureGrid(action, groups)
+    setStateText(stateLine, "", "items")
+    setStateText(emptyText, "", "items")
+    drawingCurrent = true
+    if action == "secure" then
+        -- The addon's own view-only buttons would sit under the host, so
+        -- they go away before the host takes the grid.
+        hideItemButtonsFrom(1)
+        if not ns.Secure.Init(grid) then
+            return
+        end
+        local bags = {}
+        for _, g in ipairs(groups) do
+            for _, bag in ipairs(g.bags) do
+                bags[#bags + 1] = { bag = bag.bag, slots = bag.slots }
+                ns.Secure.EnsurePool(bag.bag, bag.slots)
+            end
+        end
+        local cells = ns.Secure.Cells(bags)
+        local columns, stride = gridColumns()
+        local positionFn
+        if selectedView == "Bags" then
+            -- Titled sections like the Bags view's own drawing: one
+            -- section per live group, laid out from its slot count.
+            clearSections()
+            local counts = {}
+            for index, g in ipairs(groups) do
+                counts[index] = g.total
+            end
+            local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE,
+                TITLE_HEIGHT, SECTION_GAP)
+            local record = selectedEntry and selectedEntry.record
+            for index, g in ipairs(groups) do
+                local title = sectionTitles[index]
+                title:SetText(UI.SectionTitle(BAGS_LABELS[g.group] or g.group,
+                    UI.BagUsage(record, g.group)))
+                title:ClearAllPoints()
+                title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, layout[index].titleY)
+            end
+            -- Cell index to section: running totals of the slot counts
+            -- give each section's first cell, so a local index feeds the
+            -- grid position and the section's grid offset shifts it.
+            local totals = {}
+            local run = 0
+            for index = 1, #counts do
+                run = run + counts[index]
+                totals[index] = run
+            end
+            positionFn = function(index)
+                local section = 1
+                for check = 1, #totals do
+                    if index <= totals[check] then
+                        section = check
+                        break
+                    end
+                end
+                local before = section > 1 and totals[section - 1] or 0
+                local x, y = UI.GridPosition(index - before, columns, BUTTON_SIZE,
+                    stride, CELL_SIZE)
+                return x, y + layout[section].gridY
+            end
+            grid:SetSize(columns * stride, totalHeight)
+        else
+            -- The Bank view has no section titles, so every cell runs in
+            -- one flat grid sized by its row count.
+            clearSections()
+            positionFn = function(index)
+                return UI.GridPosition(index, columns, BUTTON_SIZE, stride, CELL_SIZE)
+            end
+            grid:SetSize(columns * stride,
+                math.ceil(math.max(#cells, 1) / columns) * CELL_SIZE)
+        end
+        ns.Secure.Place(cells, grid, positionFn)
+        ns.Secure.Fill(secureOverlay)
+    else
+        -- Fill only: overlays and layout catch up after combat.
+        pendingAfterCombat = true
+        ns.Secure.Fill(nil)
+    end
+end
+
+local function refreshGrid(action, groups)
+    if action == "secure" or action == "fill" then
+        showSecureGrid(action, groups)
+        return
+    end
+    -- Leaving the live view: out of combat the host goes away so the
+    -- view-only buttons own the grid; in combat the plan never gets here
+    -- with a shown host.
+    if ns.Secure and ns.Secure.HostShown() then
+        ns.Secure.Hide()
+    end
     if searchText ~= "" then
         local results = Data.Search(ns.db, searchText, nameOf)
         local entries = {}
@@ -1643,11 +1750,19 @@ function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
     end
+    -- The plan decides before anything draws, so the sidebar and header
+    -- still refresh while the grid defers or falls back in combat.
+    local action, note, groups = currentPlan()
+    setSecureNote(note)
+    if action == "defer" then
+        pendingAfterCombat = true
+        return
+    end
     refreshCharacters()
     refreshHeader()
     refreshTabs()
     refreshFooter()
-    refreshGrid()
+    refreshGrid(action, groups)
 end
 
 -- Safe entry point for Scan.lua: refresh only when the window exists and is
