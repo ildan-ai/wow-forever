@@ -176,13 +176,17 @@ end
 
 -- Where a slot tooltip's item comes from: the worn item for the
 -- logged-in character (the slot must be a number), the stored link for
--- anyone else, and nothing when neither is known.
-function UI.SlotTooltipSource(isCurrent, slot, link)
+-- anyone else, another character's record that has an id but no link
+-- read by item id, and nothing when none of these is known.
+function UI.SlotTooltipSource(isCurrent, slot, link, itemID)
     if isCurrent == true and type(slot) == "number" then
         return "inventory"
     end
     if type(link) == "string" then
         return "link"
+    end
+    if type(itemID) == "number" then
+        return "itemid"
     end
     return nil
 end
@@ -591,15 +595,18 @@ end
 
 local function slotOnEnter(button)
     local tooltip = _G.GameTooltip
-    if not tooltip or not button.link then
+    if not tooltip or not (button.link or button.itemID) then
         return
     end
     tooltip:SetOwner(button, "ANCHOR_RIGHT")
     -- The logged-in character reads the real worn item, so a soulbound
-    -- piece shows as bound; everyone else reads the stored link. A stale
-    -- record never shows a removed item: an empty inventory slot hides
+    -- piece shows as bound; everyone else reads the stored link, or the
+    -- stored item id when the record has no link. On this client the
+    -- worn ammo slot has an id but no link, so the link-based path
+    -- stayed silent; the id-based path answers for it. A stale record
+    -- never shows a removed item: an empty inventory slot hides
     -- the tooltip instead of falling back to the stored link.
-    local source = UI.SlotTooltipSource(selectedGuid ~= nil and selectedGuid == currentGuid(), button.slot, button.link)
+    local source = UI.SlotTooltipSource(selectedGuid ~= nil and selectedGuid == currentGuid(), button.slot, button.link, button.itemID)
     local shown
     if source == "inventory" then
         -- The game's character sheet sets this before SetInventoryItem so
@@ -607,15 +614,28 @@ local function slotOnEnter(button)
         -- the client clears the field again when the tooltip clears.
         tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
         shown = tooltip:SetInventoryItem("player", button.slot)
+        -- The worn ammo slot holds an item without being linked, so
+        -- SetInventoryItem shows nothing for it; its live item id still
+        -- names the item.
         if not shown then
-            tooltip:Hide()
-            return
+            local liveID = _G.GetInventoryItemID and _G.GetInventoryItemID("player", button.slot)
+            if type(liveID) == "number" then
+                tooltip:SetItemByID(liveID)
+            else
+                tooltip:Hide()
+                return
+            end
         end
     elseif source == "link" then
         -- Set it here too (false): a field left set by an earlier hover
         -- must never leak into another character's item tooltip.
         tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
         tooltip:SetHyperlink(button.link)
+    elseif source == "itemid" then
+        -- Set it here too (false): a field left set by an earlier hover
+        -- must never leak into another character's item tooltip.
+        tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
+        tooltip:SetItemByID(button.itemID)
     end
     if button.noEnchant then
         tooltip:AddLine(UI.NO_ENCHANT_TEXT, greyRGB())
@@ -665,6 +685,7 @@ local function drawSlot(slot, entry)
         optionalCall(SetItemButtonQuality, button, nil)
         UI.ApplySlotOverlays(button, nil)
         button.link = nil
+        button.itemID = nil
         button.noEnchant = false
         return
     end
@@ -688,6 +709,7 @@ local function drawSlot(slot, entry)
         missingEnchant = missing,
     })
     button.link = entry.link
+    button.itemID = entry.itemID
     button.noEnchant = missing
 end
 
