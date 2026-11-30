@@ -1,0 +1,34 @@
+# The bot exits 0 and logs one line while the Discord secret or ids are unset,
+# so the schedule stays green until the server is wired up.
+name: support-bot
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: support-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.repository == 'ildan-ai/wow-forever'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run support bot
+        run: python3 tools/support_bot/bot.py
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_GUILD_ID: ${{ vars.DISCORD_GUILD_ID }}
+          DISCORD_SUPPORT_FORUM_ID: ${{ vars.DISCORD_SUPPORT_FORUM_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
