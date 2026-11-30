@@ -19,28 +19,75 @@ local ADVICE_TEXT = {
 }
 
 -- A price for one item, and for a stack of more than one the stack's
--- total after it: "1s 20c each, 24s for 20".
-local function priceText(unit, count, moneyText)
+-- total after it: "1s 20c each, 24s for 20". numberText renders the
+-- count (the handler passes a BreakUpLargeNumbers wrapper in game,
+-- tests get plain tostring).
+local function priceText(unit, count, moneyText, numberText)
     local text = moneyText(unit)
     if type(count) == "number" and count > 1 then
-        text = text .. " each, " .. moneyText(unit * count) .. " for " .. count
+        text = text .. " each, " .. moneyText(unit * count) .. " for " .. numberText(count)
     end
     return text
 end
 
-local function line(text, color)
-    return { text = text, r = color.r, g = color.g, b = color.b }
+local function line(text, color, left, right)
+    return { text = text, r = color.r, g = color.g, b = color.b, left = left, right = right }
+end
+
+-- What the bind state allows. A bound item must never be advised to
+-- the auction house, so only evidence of a tradable item says
+-- "unbound": every other answer keeps both doors shut, including no
+-- answer at all.
+function Tooltip.Allowances(bind)
+    local open = bind == "unbound"
+    return { auction = open, altDisenchant = open }
+end
+
+-- The bind state of the item under the mouse, read from the tooltip's
+-- own lines plus the game's answer for a bag slot. A bind line in the
+-- tooltip outweighs the slot, the slot outweighs the equip line, and a
+-- readable tooltip with no bind line at all leaves the item free.
+function Tooltip.BindState(lines, labels, locationBound)
+    local bound = type(labels) == "table" and labels.bound or nil
+    local equip = type(labels) == "table" and labels.equip or nil
+    local readable = false
+    for _, data in ipairs(type(lines) == "table" and lines or {}) do
+        if type(data) == "table" and type(data.leftText) == "string" then
+            readable = true
+            if type(bound) == "table" and bound[data.leftText] then
+                return "bound"
+            end
+        end
+    end
+    if locationBound == true then
+        return "bound"
+    end
+    if locationBound == false then
+        return "unbound"
+    end
+    for _, data in ipairs(type(lines) == "table" and lines or {}) do
+        if type(data) == "table" and type(data.leftText) == "string"
+            and data.leftText == equip then
+            return "unbound"
+        end
+    end
+    if readable then
+        return "unbound"
+    end
+    return "unknown"
 end
 
 -- The whole tooltip block for one item, as plain text lines with
 -- colors. Pure: every price, item fact, skill, the UnitGUID of the
 -- character at the keyboard and the stack count under the mouse arrive
 -- in the arguments, so tests can fake the lot. moneyText renders copper
--- (the handler passes a GetCoinTextureString wrapper in game, tests and
+-- (the handler passes a GetMoneyString wrapper in game, tests and
 -- anything else get Market.MoneyText). Each line shows only while its
 -- setting is on. Empty when the item has no vendor price, no listing
--- and no market value.
-function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count)
+-- and no market value. The optional opts carries what the caller knows
+-- beyond the db: a bind answer, whether a scan snapshot is on its way,
+-- and a number renderer.
+function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count, opts)
     if type(moneyText) ~= "function" then
         moneyText = Market.MoneyText
     end
@@ -53,6 +100,37 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
     local entry = type(db.prices) == "table" and db.prices[itemID] or nil
     local listed = type(entry) == "table" and type(entry.unit) == "number" and entry.unit > 0
     local marketValue, marketDays = Market.MarketValue(db, itemID, now)
+
+    -- The bind state closes doors; without an answer from the tooltip
+    -- everything stays open, exactly as the block read before the
+    -- answer existed.
+    local allow = { auction = true, altDisenchant = true }
+    local loading = false
+    if type(opts) == "table" then
+        if type(opts.bind) == "string" then
+            allow = Tooltip.Allowances(opts.bind)
+        end
+        loading = opts.loading == true
+    end
+    local numberText = type(opts) == "table" and type(opts.numberText) == "function"
+        and opts.numberText or function(n) return tostring(n) end
+
+    -- While a scan snapshot is on its way the market answers nothing
+    -- yet, so the grey loading line stands in for the missing market
+    -- lines instead of an empty block; the vendor price comes from the
+    -- item itself and still shows. A priced item (a listing or market
+    -- value on file) never counts as loading.
+    if loading and not listed and marketValue == nil
+        and (shows.buyout ~= false or shows.market ~= false) then
+        local lines = {}
+        if vendor ~= nil and shows.vendor == true then
+            local money = priceText(vendor, count, moneyText, numberText)
+            lines[#lines + 1] = line("Vendor: " .. money, PLAIN, "Vendor:", money)
+        end
+        lines[#lines + 1] = line("Mehlo: prices loading", DOUBTFUL)
+        return lines
+    end
+
     if vendor == nil and not listed and marketValue == nil then
         return {}
     end
@@ -60,13 +138,14 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
     -- Disenchant advice belongs to the character at the keyboard: only
     -- their own Enchanting skill (stored under their UnitGUID) can end
     -- in "disenchant it". An alt's skill still earns the estimate line,
-    -- tagged "(alt)", but the advice then stays between vendor and
-    -- auction.
+    -- tagged "(alt)", but only while the bind state leaves
+    -- disenchanting open; the advice then stays between vendor and
+    -- auction either way.
     local skill = Market.SkillOf(db, playerGUID)
     local mine = skill ~= nil and skill > 0
     local altEnchanter = not mine and Market.HasEnchanter(db) or false
     local disenchant = nil
-    if mine or altEnchanter then
+    if mine or (altEnchanter and allow.altDisenchant) then
         local kind = Disenchant.EquipLocKind(info.equipLoc)
         if kind then
             local isWeapon = kind == "weapon"
@@ -78,44 +157,61 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
             end
         end
     end
+    -- A zero estimate is no money line and no advice.
+    if disenchant ~= nil and disenchant <= 0 then disenchant = nil end
 
     local lines = {}
     if vendor ~= nil and shows.vendor == true then
-        lines[#lines + 1] = line("Vendor: " .. priceText(vendor, count, moneyText), PLAIN)
+        local money = priceText(vendor, count, moneyText, numberText)
+        lines[#lines + 1] = line("Vendor: " .. money, PLAIN, "Vendor:", money)
     end
     -- The lowest buyout with its scan age and how many are listed; past
     -- the recent window it reads grey and "old", and no advice uses it.
+    -- The money splits off to the right so the game can show the label
+    -- and the coins on their own sides.
     if listed and shows.buyout ~= false then
         local parts = { Market.AgeText(now, entry.seen) or "" }
         if type(entry.quantity) == "number" then
-            parts[#parts + 1] = entry.quantity .. " listed"
+            parts[#parts + 1] = numberText(entry.quantity) .. " listed"
         end
         if auction == nil then
             parts[#parts + 1] = "old"
         end
-        lines[#lines + 1] = line("Lowest buyout: " .. priceText(entry.unit, count, moneyText)
-            .. " (" .. table.concat(parts, ", ") .. ")", auction and PLAIN or DOUBTFUL)
+        local money = priceText(entry.unit, count, moneyText, numberText)
+        local left = "Lowest buyout:"
+        if #parts > 0 then
+            left = "Lowest buyout (" .. table.concat(parts, ", ") .. "):"
+        end
+        lines[#lines + 1] = line("Lowest buyout: " .. money
+            .. " (" .. table.concat(parts, ", ") .. ")", auction and PLAIN or DOUBTFUL,
+            left, money)
     end
     -- The market value: the median daily low, with the days it rests on;
     -- under MIN_CONFIDENT_DAYS it reads grey and says so.
     if marketValue ~= nil and shows.market ~= false then
         local confident = marketDays >= Market.MIN_CONFIDENT_DAYS
         local days = marketDays .. (marketDays == 1 and " day" or " days")
-        lines[#lines + 1] = line("Market value: " .. priceText(marketValue, count, moneyText)
+        local money = priceText(marketValue, count, moneyText, numberText)
+        local left = "Market value (" .. days .. (confident and "" or ", low confidence") .. "):"
+        lines[#lines + 1] = line("Market value: " .. money
             .. " (" .. days .. (confident and "" or ", low confidence") .. ")",
-            confident and PLAIN or DOUBTFUL)
+            confident and PLAIN or DOUBTFUL, left, money)
     end
     if disenchant ~= nil and shows.disenchant ~= false then
         local tag = mine and "" or " (alt)"
-        lines[#lines + 1] = line("Disenchant: ~" .. priceText(disenchant, count, moneyText) .. tag, PLAIN)
+        local money = "~" .. priceText(disenchant, count, moneyText, numberText)
+        lines[#lines + 1] = line("Disenchant: " .. money .. tag, PLAIN,
+            "Disenchant" .. tag .. ":", money)
     end
     -- With nothing but a vendor price to go on, the advice can only say
     -- "sell to vendor", which the game's own sell price line already
-    -- implies; it shows only beside a price line of its own.
-    if #lines == 0 and auction == nil and disenchant == nil then
+    -- implies; it shows only beside a price line of its own. The advice
+    -- weighs the auction only while the bind state leaves it open.
+    local gatedAuction = allow.auction and auction or nil
+    if #lines == 0 and gatedAuction == nil and disenchant == nil then
         return lines
     end
-    local advice = Market.Advise(vendor, auction, disenchant, mine)
+    local advice = Market.Advise(vendor, gatedAuction, disenchant, mine)
     if advice and shows.advice ~= false then
         lines[#lines + 1] = line(ADVICE_TEXT[advice], ADVICE_COLOR)
     end
@@ -148,12 +244,13 @@ local function readItemInfo(itemID)
     }
 end
 
--- Coin textures in game, the plain helper everywhere else. Both round
--- half up to whole copper before rendering, because a saved unit price
--- can keep a fraction and the two paths must not disagree.
+-- Blizzard's own money string in game, the plain helper everywhere
+-- else. Both round half up to whole copper before rendering, because a
+-- saved unit price can keep a fraction and the two paths must not
+-- disagree.
 local function moneyText(copper)
-    if type(_G.GetCoinTextureString) == "function" then
-        return _G.GetCoinTextureString(math.floor(copper + 0.5))
+    if type(_G.GetMoneyString) == "function" then
+        return _G.GetMoneyString(math.floor(copper + 0.5), true)
     end
     return Market.MoneyText(copper)
 end
@@ -179,6 +276,62 @@ local function stackCount(tooltip)
     return 1
 end
 
+-- The bind labels the tooltip lines can carry, read straight from the
+-- client globals. A global the client does not define is skipped, so a
+-- partial client still yields the labels it has.
+local function bindLabels()
+    local bound = {}
+    for _, name in ipairs({ "ITEM_SOULBOUND", "ITEM_ACCOUNTBOUND",
+        "ITEM_BNETACCOUNTBOUND", "ITEM_BIND_TO_ACCOUNT",
+        "ITEM_BIND_TO_BNETACCOUNT", "ITEM_BIND_ON_PICKUP" }) do
+        if type(_G[name]) == "string" then
+            bound[_G[name]] = true
+        end
+    end
+    return { bound = bound, equip = _G.ITEM_BIND_ON_EQUIP }
+end
+
+-- The game's own bind answer for the hovered bag slot. It counts only
+-- when the tooltip's owner is a bag slot button, the same detection the
+-- stack count uses, and the client offers the item location API; any
+-- failure leaves the question unanswered rather than breaking the
+-- tooltip. An empty slot needs no extra check here.
+local function slotBound(tooltip)
+    local owner = tooltip.GetOwner and tooltip:GetOwner() or nil
+    if type(owner) ~= "table" or type(owner.GetBagID) ~= "function"
+        or type(owner.GetID) ~= "function" then
+        return nil
+    end
+    local item = _G.C_Item
+    local location = _G.ItemLocation
+    if not (item and type(item.IsBound) == "function")
+        or not (location and type(location.CreateFromBagAndSlot) == "function") then
+        return nil
+    end
+    -- The owner's own methods run inside the pcall too: an owner that
+    -- has them without being a bag slot must not break the tooltip.
+    local ok, bound = pcall(function()
+        return item.IsBound(location:CreateFromBagAndSlot(owner:GetBagID(), owner:GetID()))
+    end)
+    if ok and type(bound) == "boolean" then
+        return bound
+    end
+    return nil
+end
+
+-- Large counts in the client's own format, plain tostring elsewhere: a
+-- saved listed count can be big enough to want the rounding the game
+-- applies, and the fallback keeps the line readable either way.
+local function numberText(n)
+    if type(_G.BreakUpLargeNumbers) == "function" then
+        local ok, text = pcall(_G.BreakUpLargeNumbers, n)
+        if ok and type(text) == "string" then
+            return text
+        end
+    end
+    return tostring(n)
+end
+
 local function onItemTooltip(tooltip, data)
     if tooltip ~= _G.GameTooltip and tooltip ~= _G.ItemRefTooltip then
         return
@@ -201,16 +354,39 @@ local function onItemTooltip(tooltip, data)
     if type(guid) ~= "string" then
         guid = nil
     end
-    local lines = Tooltip.MarketLines(currentDB(), data.id, info, now, guid, moneyText,
-        stackCount(tooltip))
+    local db = currentDB()
+    -- The bind state of the item under the mouse. The whole computation
+    -- runs inside a pcall, and the slot answer is read inside that
+    -- pcall too: a tooltip line the game marks unreadable, or an owner
+    -- that misbehaves, can never break the tooltip, and on failure the
+    -- state stays unknown, which opens no door and closes none.
+    local bind = "unknown"
+    local ok, answer = pcall(function()
+        return Tooltip.BindState(data.lines, bindLabels(), slotBound(tooltip))
+    end)
+    if ok and type(answer) == "string" then
+        bind = answer
+    end
+    local loading = Market.SnapshotLoading(db, now)
+    local lines = Tooltip.MarketLines(db, data.id, info, now, guid, moneyText,
+        stackCount(tooltip), { bind = bind, loading = loading, numberText = numberText })
     if #lines == 0 then
         return
     end
     tooltip:AddLine(" ")
     for _, line in ipairs(lines) do
-        tooltip:AddLine(line.text, line.r, line.g, line.b)
+        -- A line with money splits label and coins onto their own
+        -- sides; every other line reads as one string.
+        if type(line.right) == "string" then
+            tooltip:AddDoubleLine(line.left, line.right,
+                line.r, line.g, line.b, line.r, line.g, line.b)
+        else
+            tooltip:AddLine(line.text, line.r, line.g, line.b)
+        end
     end
 end
+
+Tooltip.OnItemTooltip = onItemTooltip
 
 -- AddTooltipPostCall is Blizzard's public registration API, not a hook.
 if _G.TooltipDataProcessor and _G.TooltipDataProcessor.AddTooltipPostCall

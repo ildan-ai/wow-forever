@@ -11,11 +11,16 @@ local VAR_TYPE_BOOLEAN = "boolean"
 -- variables carry the addon prefix: the settings system needs them
 -- unique across every addon.
 Settings.CHECKBOXES = {
-    { key = "vendor", variable = "MEHLOMARKET_SHOW_VENDOR", label = "Show the vendor price (the game shows its own sell price)" },
-    { key = "buyout", variable = "MEHLOMARKET_SHOW_BUYOUT", label = "Show the lowest buyout" },
-    { key = "market", variable = "MEHLOMARKET_SHOW_MARKET", label = "Show the market value" },
-    { key = "disenchant", variable = "MEHLOMARKET_SHOW_DISENCHANT", label = "Show the disenchant estimate" },
-    { key = "advice", variable = "MEHLOMARKET_SHOW_ADVICE", label = "Show the sell, auction or disenchant advice" },
+    { key = "vendor", variable = "MEHLOMARKET_SHOW_VENDOR", label = "Show vendor price",
+      tooltip = "Adds the vendor sell price. Off by default because the game already shows its own sell price." },
+    { key = "buyout", variable = "MEHLOMARKET_SHOW_BUYOUT", label = "Show lowest buyout",
+      tooltip = "Adds the lowest buyout seen at the auction house, with how old it is and how many are listed." },
+    { key = "market", variable = "MEHLOMARKET_SHOW_MARKET", label = "Show market value",
+      tooltip = "Adds the market value: the median of the daily lowest buyouts, with the number of days it rests on." },
+    { key = "disenchant", variable = "MEHLOMARKET_SHOW_DISENCHANT", label = "Show disenchant estimate",
+      tooltip = "Adds the expected disenchant value when a character you play has Enchanting." },
+    { key = "advice", variable = "MEHLOMARKET_SHOW_ADVICE", label = "Show advice line",
+      tooltip = "Adds one line saying whether to sell to a vendor, auction it or disenchant it." },
 }
 
 local function currentDB()
@@ -40,7 +45,7 @@ function Settings.RegisterCategory()
         local setting = api.RegisterAddOnSetting(category, box.variable, box.key,
             db.settings, VAR_TYPE_BOOLEAN, box.label, Market.LINE_DEFAULTS[box.key])
         if setting then
-            api.CreateCheckbox(category, setting, nil)
+            api.CreateCheckbox(category, setting, box.tooltip)
         end
     end
     api.RegisterAddOnCategory(category)
