@@ -825,6 +825,7 @@ local frame
 local grid
 local scroll
 local searchBox
+local sortButton
 local emptyText
 local stateLine
 local moneyFrame
@@ -1654,6 +1655,19 @@ local function currentPlan()
     return action, note, groups
 end
 
+-- What the sort command needs to know right now: which character's view is
+-- shown, which view it is, whether the bank is open, and whether a search
+-- or combat blocks the sort.
+local function sortContext()
+    return {
+        isCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid(),
+        view = selectedView,
+        bankOpen = ns.Scan ~= nil and ns.Scan.IsBankOpen ~= nil and ns.Scan.IsBankOpen() or false,
+        searching = searchText ~= "",
+        inCombat = inCombat(),
+    }
+end
+
 -- Fill the character column. A refresh never scrolls it: the scroll frame
 -- keeps its own offset, so a click or a wheel scroll stays where it is.
 local function refreshCharacters()
@@ -2028,6 +2042,20 @@ local function refreshTabs()
     end
 end
 
+-- This only changes our own addon button, so it is safe in combat: the
+-- button hides for another character's view, for the All and Mail views,
+-- while searching, and for the bank until the bank is open, and is
+-- disabled in combat.
+function UI.RefreshSortButton()
+    if sortButton == nil then
+        return
+    end
+    local action = UI.SortAction(sortContext())
+    sortButton:SetShown(action.show)
+    sortButton.sortCall = action.call
+    sortButton:SetEnabled(action.enabled)
+end
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
@@ -2044,6 +2072,7 @@ function UI.Refresh()
     refreshCharacters()
     refreshHeader()
     refreshTabs()
+    UI.RefreshSortButton()
     refreshFooter()
     refreshGrid(action, groups)
 end
@@ -2123,11 +2152,17 @@ local function buildFrame()
         if event == "PLAYER_REGEN_ENABLED" then
             UI.OnCombatEnd()
         end
+        -- Combat starting disables the sort button without a full
+        -- refresh, since the rest of the window holds as it is.
+        if event == "PLAYER_REGEN_DISABLED" then
+            UI.RefreshSortButton()
+        end
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     frame:RegisterEvent("ITEM_LOCK_CHANGED")
     frame:RegisterEvent("BAG_UPDATE_COOLDOWN")
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    frame:RegisterEvent("PLAYER_REGEN_DISABLED")
 
     -- The Inset holds everything below the title: the character header
     -- line on its top row, then the view buttons and search, the grid
@@ -2198,6 +2233,31 @@ local function buildFrame()
         searchText = self:GetText() or ""
         UI.Refresh()
     end)
+
+    -- A command button sits apart from the view tabs, at the right end of
+    -- the controls row.
+    sortButton = CreateFrame("Button", FRAME_NAME .. "Sort", frame, "UIPanelButtonTemplate")
+    sortButton:SetSize(60, 22)
+    sortButton:SetText("Sort")
+    sortButton:SetPoint("RIGHT", searchBox, "LEFT", -8, 0)
+    sortButton:SetScript("OnClick", function()
+        if _G.PlaySound and _G.SOUNDKIT and _G.SOUNDKIT.UI_BAG_SORTING_01 then
+            _G.PlaySound(_G.SOUNDKIT.UI_BAG_SORTING_01)
+        end
+        -- Sorting always goes through SortNow, so another character's
+        -- saved view can never reach the real container API.
+        UI.SortNow(sortContext(), _G.C_Container)
+    end)
+    sortButton:SetScript("OnEnter", function()
+        local tooltip = _G.GameTooltip
+        if tooltip then
+            tooltip:SetOwner(sortButton, "ANCHOR_TOP")
+            tooltip:SetText("Sort")
+            tooltip:AddLine(UI.SortTip(sortButton.sortCall), 1, 1, 1)
+            tooltip:Show()
+        end
+    end)
+    sortButton:SetScript("OnLeave", itemOnLeave)
 
     scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
     -- The template's own range handler hides the bar and its arrows when
