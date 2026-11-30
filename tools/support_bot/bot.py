@@ -66,14 +66,18 @@ def require_id(value, what):
 def sanitize_text(text, limit=MAX_BODY):
     """Make user text safe: truncate, strip pings, escape, neutralize @, drop control chars."""
     text = text if isinstance(text, str) else "" if text is None else str(text)
+    cut = False
     if len(text) > limit:
-        text = text[:limit] + "\n[truncated]"
+        text = text[:limit]
+        cut = True
     text = EMOJI_RE.sub("", text)
     text = PING_RE.sub("", text)
     text = html.escape(text, quote=False)
     text = text.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
     text = text.replace("@", "@" + ZWSP)
     text = CONTROL_RE.sub("", text)
+    if cut:
+        text += "\n[truncated]"
     return text
 
 
