@@ -302,7 +302,7 @@ def build_issue_body(config, thread_id, author, first_message):
         f"<!-- discord-thread:{thread_id} -->",
         "",
         f"Discord thread: {link}",
-        f"Posted by: {sanitize_title(author)}",
+        f"Posted by: {sanitize_text(' '.join(str(author).split()), 100)}",
         "",
         quote(content),
     ]
@@ -347,17 +347,23 @@ def create_issue(api, config, thread, tags):
 
 def bot_said(api, thread_id, issue_url, prefix, bot_id):
     """True when a bot message with the prefix and the issue link already exists."""
-    messages = api.discord(
-        "GET", f"/channels/{thread_id}/messages?limit=50", allow=(404,)
-    )
-    if messages is None:
-        return None
-    for message in messages:
-        if (message.get("author") or {}).get("id") != bot_id:
-            continue
-        content = message.get("content") or ""
-        if content.startswith(prefix) and issue_url in content:
-            return True
+    before = None
+    for _ in range(10):
+        path = f"/channels/{thread_id}/messages?limit=100"
+        if before is not None:
+            path += f"&before={before}"
+        messages = api.discord("GET", path, allow=(404,))
+        if messages is None:
+            return None
+        for message in messages:
+            if (message.get("author") or {}).get("id") != bot_id:
+                continue
+            content = message.get("content") or ""
+            if content.startswith(prefix) and issue_url in content:
+                return True
+        if len(messages) < 100:
+            break
+        before = require_id(messages[-1]["id"], "message id")
     return False
 
 
