@@ -80,4 +80,33 @@ function tests.OnCombatEndRefreshesTheWindowOutOfCombat(ns, assert_eq)
     end)
 end
 
+-- Closing the window out of combat with a shown host must hide the
+-- secure host exactly once, so no stale live buttons stay flagged as
+-- shown after the window is gone.
+function tests.ClosingTheWindowOutOfCombatHidesTheHost(ns, assert_eq)
+    withFixture(ns, false, true, function(calls, count)
+        ns.UI.ReleaseSecureHost()
+        assert_eq(count("Hide"), 1, "the host is hidden once")
+        assert_eq(#calls, 1, "hiding is the only secure call")
+    end)
+end
+
+-- Closing the window in combat must leave the host in place, because
+-- hiding under lockdown is forbidden and combat end releases it instead.
+function tests.ClosingTheWindowInCombatLeavesTheHost(ns, assert_eq)
+    withFixture(ns, true, true, function(calls)
+        ns.UI.ReleaseSecureHost()
+        assert_eq(#calls, 0, "no secure call while the lockdown is active")
+    end)
+end
+
+-- Closing the window when the host is not shown must record nothing,
+-- because there is no stale shown state to clear.
+function tests.ClosingTheWindowWithoutAHostDoesNothing(ns, assert_eq)
+    withFixture(ns, false, false, function(calls)
+        ns.UI.ReleaseSecureHost()
+        assert_eq(#calls, 0, "no secure call when nothing is shown")
+    end)
+end
+
 return tests
