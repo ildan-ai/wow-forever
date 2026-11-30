@@ -6,23 +6,25 @@ local Tooltip = {}
 ns.Tooltip = Tooltip
 
 -- Colors for the one line the addon adds: green for an upgrade, grey
--- when the hovered piece is not better.
+-- when the hovered piece is not better. The line has no "Mehlo:"
+-- prefix because one tooltip speaks in one voice; only Mehlo Market's
+-- single advice line carries "Mehlo:".
 local GREEN = { r = 0, g = 0.8, b = 0 }
 local GREY = { r = 0.6, g = 0.6, b = 0.6 }
 
--- The line for one verdict: "Mehlo: upgrade" in green, "Mehlo: not an
--- upgrade" in grey, and nil when the judge could not answer. A verdict
--- that came from Pawn says so.
+-- The line for one verdict: "Upgrade" in green, "Not an upgrade" in
+-- grey, and nil when the judge could not answer. A verdict that came
+-- from Pawn says so.
 function Tooltip.VerdictLine(verdict)
     if type(verdict) ~= "table" then
         return nil
     end
     local text, color
     if verdict.verdict == "upgrade" then
-        text = "Mehlo: upgrade"
+        text = "Upgrade"
         color = GREEN
     elseif verdict.verdict == "not" then
-        text = "Mehlo: not an upgrade"
+        text = "Not an upgrade"
         color = GREY
     else
         return nil
