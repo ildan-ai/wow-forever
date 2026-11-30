@@ -693,4 +693,17 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
     ns.db = nil
 end
 
+-- Comparison is suppressed only for the logged-in character's own worn
+-- item, which must not be judged against its own saved copy; other
+-- characters' item links still get the usual comparison.
+
+function tests.SuppressesComparisonOnlyForTheWornItem(_, assert_eq)
+    assert_eq(UI.SuppressesComparison("inventory"), true,
+        "the worn item must not compare against itself")
+    assert_eq(UI.SuppressesComparison("link"), false,
+        "another character's item link may be compared")
+    assert_eq(UI.SuppressesComparison(nil), false,
+        "no source, nothing to suppress")
+end
+
 return tests
