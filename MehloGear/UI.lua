@@ -174,6 +174,14 @@ function UI.SlotTooltipSource(isCurrent, slot, link)
     return nil
 end
 
+-- Whether a tooltip source must suppress the client's side-by-side
+-- "Equipped" comparison: for the worn item the comparison would pit the
+-- item against itself, while other characters' links keep the comparison
+-- the way the game's sheet offers it.
+function UI.SuppressesComparison(source)
+    return source == "inventory"
+end
+
 -- How old a character's record is, in words: the logged-in character is
 -- not aged at all, a record without a usable stamp was never recorded,
 -- and everything else is banded into just now, minutes, hours and days
@@ -525,18 +533,35 @@ local function slotOnEnter(button)
     local source = UI.SlotTooltipSource(selectedGuid ~= nil and selectedGuid == currentGuid(), button.slot, button.link)
     local shown
     if source == "inventory" then
+        -- The game's character sheet sets this before SetInventoryItem so
+        -- the worn item is never compared against itself side by side;
+        -- the client clears the field again when the tooltip clears.
+        tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
         shown = tooltip:SetInventoryItem("player", button.slot)
         if not shown then
             tooltip:Hide()
             return
         end
     elseif source == "link" then
+        -- Set it here too (false): a field left set by an earlier hover
+        -- must never leak into another character's item tooltip.
+        tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
         tooltip:SetHyperlink(button.link)
     end
     if button.noEnchant then
         tooltip:AddLine(UI.NO_ENCHANT_TEXT, greyRGB())
     end
     tooltip:Show()
+end
+
+-- Leaving a slot clears the shared GameTooltip's suppress flag, so a
+-- value set while hovering the worn item is restored on leave; the
+-- tooltip object is shared, hence the explicit reset.
+local function slotOnLeave(button)
+    if _G.GameTooltip then
+        _G.GameTooltip.suppressAutomaticCompareItem = false
+    end
+    hideTooltip()
 end
 
 -- Shift-click links the item in chat, like the game's own sheet.
@@ -927,7 +952,7 @@ local function buildFrame()
         button:SetSize(SLOT_SIZE, SLOT_SIZE)
         button:SetPoint(slotAnchor(slot, inset))
         button:SetScript("OnEnter", slotOnEnter)
-        button:SetScript("OnLeave", hideTooltip)
+        button:SetScript("OnLeave", slotOnLeave)
         button:SetScript("OnClick", slotOnClick)
         slotButtons[slot] = button
     end
