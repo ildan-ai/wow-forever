@@ -274,4 +274,119 @@ function tests.AllSectionsOldSaveKeepsOneBagsSection(ns, assert_eq)
     assert_eq(sections[3].label, "Mail", "mail follows bank")
 end
 
+local function makeSortContainer()
+    local calls = { sortBags = 0, sortBankBags = 0 }
+    local container = {}
+    container.SortBags = function() calls.sortBags = calls.sortBags + 1 end
+    container.SortBankBags = function() calls.sortBankBags = calls.sortBankBags + 1 end
+    return container, calls
+end
+
+function tests.SortActionShowsForTheCurrentCharactersBags(ns, assert_eq)
+    local UI = ns.UI
+    local action = UI.SortAction({ isCurrent = true, view = "Bags" })
+    assert_eq(action.show, true, "the bags view shows the sort button")
+    assert_eq(action.enabled, true, "the sort button is enabled outside combat")
+    assert_eq(action.call, "SortBags", "the bags view sorts the bags")
+end
+
+function tests.SortActionDisabledInCombat(ns, assert_eq)
+    local UI = ns.UI
+    local action = UI.SortAction({ isCurrent = true, view = "Bags", inCombat = true })
+    assert_eq(action.show, true, "the sort button still shows in combat")
+    assert_eq(action.enabled, false, "the sort button is disabled in combat")
+    assert_eq(action.call, "SortBags", "the call is still known in combat")
+end
+
+function tests.SortActionBankNeedsTheBankOpen(ns, assert_eq)
+    local UI = ns.UI
+    local action = UI.SortAction({ isCurrent = true, view = "Bank", bankOpen = true })
+    assert_eq(action.show, true, "an open bank shows the sort button")
+    assert_eq(action.call, "SortBankBags", "the bank view sorts the bank bags")
+    action = UI.SortAction({ isCurrent = true, view = "Bank", bankOpen = false })
+    assert_eq(action.show, false, "a closed bank hides the sort button")
+    assert_eq(action.call, nil, "a closed bank gives no call")
+    action = UI.SortAction({ isCurrent = true, view = "Bank" })
+    assert_eq(action.show, false, "a nil bankOpen hides the sort button")
+    assert_eq(action.call, nil, "a nil bankOpen gives no call")
+    action = UI.SortAction({ isCurrent = true, view = "Bank", bankOpen = "yes" })
+    assert_eq(action.show, false, "a string bankOpen is not the boolean true")
+    assert_eq(action.call, nil, "a string bankOpen gives no call")
+end
+
+function tests.SortActionNeverForAnotherCharacter(ns, assert_eq)
+    local UI = ns.UI
+    for _, isCurrent in ipairs({ false, nil, "yes" }) do
+        local action = UI.SortAction({ isCurrent = isCurrent, view = "Bags" })
+        assert_eq(action.show, false, "bags hide for isCurrent " .. tostring(isCurrent))
+        assert_eq(action.enabled, false, "bags disabled for isCurrent " .. tostring(isCurrent))
+        assert_eq(action.call, nil, "bags give no call for isCurrent " .. tostring(isCurrent))
+        action = UI.SortAction({ isCurrent = isCurrent, view = "Bank", bankOpen = true })
+        assert_eq(action.show, false, "bank hides for isCurrent " .. tostring(isCurrent))
+        assert_eq(action.enabled, false, "bank disabled for isCurrent " .. tostring(isCurrent))
+        assert_eq(action.call, nil, "bank gives no call for isCurrent " .. tostring(isCurrent))
+    end
+end
+
+function tests.SortActionHiddenOnOtherViewsAndSearch(ns, assert_eq)
+    local UI = ns.UI
+    local action = UI.SortAction({ isCurrent = true, view = "all" })
+    assert_eq(action.show, false, "the all view hides the sort button")
+    action = UI.SortAction({ isCurrent = true, view = "Mail" })
+    assert_eq(action.show, false, "the mail view hides the sort button")
+    action = UI.SortAction({ isCurrent = true, view = "Bags", searching = true })
+    assert_eq(action.show, false, "a search hides the sort button")
+    action = UI.SortAction("not a table")
+    assert_eq(action.show, false, "a non-table context hides the sort button")
+end
+
+function tests.SortTipSaysWhatItDoes(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.SortTip("SortBags"), "Sort the items in your bags.", "the bags tip")
+    assert_eq(UI.SortTip("SortBankBags"), "Sort the items in your bank.", "the bank tip")
+    assert_eq(UI.SortTip("SomethingElse"), "", "an unknown call gets no tip")
+end
+
+function tests.SortNowCallsTheMatchingSort(ns, assert_eq)
+    local UI = ns.UI
+    local container, calls = makeSortContainer()
+    local ok = UI.SortNow({ isCurrent = true, view = "Bags" }, container)
+    assert_eq(ok, true, "the bags sort runs")
+    assert_eq(calls.sortBags, 1, "SortBags runs once")
+    assert_eq(calls.sortBankBags, 0, "SortBankBags does not run")
+    container, calls = makeSortContainer()
+    ok = UI.SortNow({ isCurrent = true, view = "Bank", bankOpen = true }, container)
+    assert_eq(ok, true, "the bank sort runs")
+    assert_eq(calls.sortBankBags, 1, "SortBankBags runs once")
+    assert_eq(calls.sortBags, 0, "SortBags does not run")
+end
+
+function tests.SortNowNeverSortsAnotherCharacterOrInCombat(ns, assert_eq)
+    local UI = ns.UI
+    local container, calls = makeSortContainer()
+    assert_eq(UI.SortNow({ isCurrent = false, view = "Bags" }, container), false,
+        "another character's view never sorts")
+    assert_eq(calls.sortBags, 0, "no sort ran for another character")
+    assert_eq(calls.sortBankBags, 0, "no bank sort ran for another character")
+    container, calls = makeSortContainer()
+    assert_eq(UI.SortNow({ isCurrent = true, view = "Bags", inCombat = true }, container), false,
+        "combat blocks the sort")
+    assert_eq(calls.sortBags, 0, "no sort ran in combat")
+    container, calls = makeSortContainer()
+    assert_eq(UI.SortNow({ isCurrent = true, view = "Bank" }, container), false,
+        "a closed bank never sorts")
+    assert_eq(calls.sortBags, 0, "no bags sort ran for a closed bank")
+    assert_eq(calls.sortBankBags, 0, "no bank sort ran for a closed bank")
+end
+
+function tests.SortNowSurvivesMissingFunctions(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.SortNow({ isCurrent = true, view = "Bags" }, nil), false,
+        "a missing container never sorts")
+    assert_eq(UI.SortNow({ isCurrent = true, view = "Bags" }, {}), false,
+        "a container without sort functions never sorts")
+    assert_eq(UI.SortNow({ isCurrent = true, view = "Bags" }, { SortBags = "x" }), false,
+        "a non-function SortBags never sorts")
+end
+
 return tests
