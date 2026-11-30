@@ -2,7 +2,7 @@
 # Prints the BigWigsMods packager .pkgmeta YAML for one addon in this monorepo.
 # The ignore list is everything tracked at the top level except this addon and LICENSE,
 # so a new folder never ships by accident.
-set -eu
+set -euo pipefail
 
 if [ "$#" -ne 1 ]; then
     echo "usage: bash scripts/pkgmeta.sh <Addon>" >&2
@@ -24,8 +24,12 @@ if [ ! -d "$root/$addon" ]; then
 fi
 
 # List the tree before printing anything, so a failure never leaves a partial file.
-if ! entries=$(git -C "$root" ls-tree --name-only HEAD 2>/dev/null); then
+if ! entries=$(git -C "$root" ls-tree --name-only HEAD 2>/dev/null | sort); then
     echo "pkgmeta.sh: failed to list git tree at $root" >&2
+    exit 1
+fi
+if [ -z "$entries" ]; then
+    echo "pkgmeta.sh: empty git tree at $root" >&2
     exit 1
 fi
 
@@ -36,8 +40,8 @@ printf '  markup-type: markdown\n'
 printf 'move-folders:\n'
 printf '  %s/%s: %s\n' "$addon" "$addon" "$addon"
 printf 'ignore:\n'
-printf '%s\n' "$entries" | sort | while IFS= read -r entry; do
+while IFS= read -r entry; do
     if [ "$entry" != "$addon" ] && [ "$entry" != "LICENSE" ]; then
         printf '  - %s\n' "$entry"
     fi
-done
+done <<< "$entries"
