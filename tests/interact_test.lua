@@ -34,13 +34,13 @@ local function makeUI(recording)
     ui.openedFor = nil
     ui.IsShown = function() return ui.shown end
     ui.OpenedFor = function() return ui.openedFor end
-    ui.OpenFor = function(_, reason, view)
+    ui.OpenFor = function(reason, view)
         recording[#recording + 1] = { "OpenFor", reason, view }
     end
-    ui.CloseFor = function(_, reason)
+    ui.CloseFor = function(reason)
         recording[#recording + 1] = { "CloseFor", reason }
     end
-    ui.CloseWhenOutOfCombat = function(_, reason)
+    ui.CloseWhenOutOfCombat = function(reason)
         recording[#recording + 1] = { "CloseWhenOutOfCombat", reason }
     end
     return ui
