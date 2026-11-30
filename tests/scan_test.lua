@@ -434,6 +434,7 @@ end
 -- The equipped bags: each bag slot's size, item and link, read through the
 -- inventory slot the client maps it to; the backpack has no item.
 function tests.BagsReadRecordsEquippedBagsAndSurvivesTwoLoads(ns, assert_eq)
+    local reload = loadfile("tests/bags_roundtrip.lua")()
     local db = { version = 1, characters = {} }
     local api = fakeApi({
         bags = { [0] = { n = 16 }, [1] = { n = 6 }, [2] = { n = 10 }, [5] = { n = 16 } },
@@ -455,7 +456,11 @@ function tests.BagsReadRecordsEquippedBagsAndSurvivesTwoLoads(ns, assert_eq)
     assert_eq(bags[3], nil, "an empty bag slot is left out")
     assert_eq(bags[5].itemID, 1000, "the reagent bag")
     -- A field added to saved data must survive the load cleanup, twice.
+    -- Each load goes through a file, like the client saving and reloading
+    -- its SavedVariables, so the saved tables are fresh copies each time.
+    db = reload(db)
     ns.Data.EnsureDB(db)
+    db = reload(db)
     ns.Data.EnsureDB(db)
     bags = db.characters["guid-rogue"].bagContainers
     assert_eq(bags[1].slots, 6, "size kept after two loads")

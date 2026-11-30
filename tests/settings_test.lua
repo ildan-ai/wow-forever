@@ -112,10 +112,11 @@ function tests.SettingsRegistersEvents(ns, assert_eq)
     assert_eq(found["PLAYER_REGEN_ENABLED"], true, "PLAYER_REGEN_ENABLED registered")
 end
 
+-- The save's replaceBags is ignored: the setting is hidden and forced
+-- off, so login registers the category and clears the bindings but sets
+-- no override.
 function tests.PlayerLoginRegistersCategoryAndAppliesOverrides(ns, assert_eq)
     local registeredCategory = false
-    local createdCheckbox = false
-    local categoryCalls = {}
     _G.Settings = {
         RegisterVerticalLayoutCategory = function(name)
             registeredCategory = name
@@ -124,7 +125,7 @@ function tests.PlayerLoginRegistersCategoryAndAppliesOverrides(ns, assert_eq)
             return category
         end,
         RegisterAddOnSetting = function() return { SetValueChangedCallback = function() end } end,
-        CreateCheckbox = function() createdCheckbox = true end,
+        CreateCheckbox = function() end,
         RegisterAddOnCategory = function() end,
     }
     _G.InCombatLockdown = function() return false end
@@ -145,9 +146,7 @@ function tests.PlayerLoginRegistersCategoryAndAppliesOverrides(ns, assert_eq)
     ns.settingsWiring.scripts.OnEvent(nil, "PLAYER_LOGIN")
     assert_eq(registeredCategory, "Mehlo Bags", "category registered")
     assert_eq(cleared, true, "bindings cleared")
-    assert_eq(#overridden, 1, "one override binding")
-    assert_eq(overridden[1].key, "b", "override key")
-    assert_eq(overridden[1].command, "MEHLOBAGS_TOGGLE", "override command")
+    assert_eq(#overridden, 0, "no override binding despite the save")
 end
 
 function tests.PlayerLoginWithReplaceBagsFalseClearsOnly(ns, assert_eq)
@@ -173,6 +172,8 @@ function tests.PlayerLoginWithReplaceBagsFalseClearsOnly(ns, assert_eq)
     assert_eq(overridden, 0, "no overrides created")
 end
 
+-- The save's replaceBags is ignored: even with replaceBags = true in the
+-- save the combat-deferred pass only clears the bindings.
 function tests.CombatDeferralDelaysOverride(ns, assert_eq)
     local cleared = false
     local overridden = 0
@@ -198,9 +199,11 @@ function tests.CombatDeferralDelaysOverride(ns, assert_eq)
     _G.InCombatLockdown = function() return false end
     ns.settingsWiring.scripts.OnEvent(nil, "PLAYER_REGEN_ENABLED")
     assert_eq(cleared, true, "cleared after combat")
-    assert_eq(overridden, 1, "override applied after combat")
+    assert_eq(overridden, 0, "no override applied after combat")
 end
 
+-- The save's replaceBags is ignored, so UPDATE_BINDINGS only clears the
+-- bindings even when the save says replaceBags = true.
 function tests.UpdateBindingsAppliesOverrides(ns, assert_eq)
     local cleared = false
     local overridden = 0
@@ -221,7 +224,7 @@ function tests.UpdateBindingsAppliesOverrides(ns, assert_eq)
     }
     ns.settingsWiring.scripts.OnEvent(nil, "UPDATE_BINDINGS")
     assert_eq(cleared, true, "bindings cleared on UPDATE_BINDINGS")
-    assert_eq(overridden, 1, "override created on UPDATE_BINDINGS")
+    assert_eq(overridden, 0, "no override created on UPDATE_BINDINGS")
 end
 
 function tests.NoOverrideWhenNotInCombatAndReplaceFalse(ns, assert_eq)
@@ -245,6 +248,84 @@ function tests.NoOverrideWhenNotInCombatAndReplaceFalse(ns, assert_eq)
     ns.settingsWiring.scripts.OnEvent(nil, "UPDATE_BINDINGS")
     assert_eq(cleared, true, "bindings cleared on UPDATE_BINDINGS")
     assert_eq(overridden, 0, "no overrides when replaceBags is false")
+end
+
+-- The replace-bags checkbox is hidden: only the visible settings are
+-- registered, and the saved replaceBags field is left untouched.
+function tests.PlayerLoginRegistersOnlyTheVisibleSettings(ns, assert_eq)
+    local registeredSettings = {}
+    local createdCheckboxes = {}
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function()
+            return {}
+        end,
+        RegisterAddOnSetting = function(_, variable, key, tbl, varType, label, default)
+            registeredSettings[#registeredSettings + 1] = {
+                variable = variable,
+                key = key,
+                tbl = tbl,
+                varType = varType,
+                label = label,
+                default = default,
+            }
+            return { SetValueChangedCallback = function() end }
+        end,
+        CreateCheckbox = function(_, setting, tooltip)
+            createdCheckboxes[#createdCheckboxes + 1] = { setting = setting, tooltip = tooltip }
+        end,
+        RegisterAddOnCategory = function() end,
+    }
+    _G.InCombatLockdown = function() return false end
+    _G.ClearOverrideBindings = function() end
+    _G.SetOverrideBinding = function() end
+    _G.GetBindingKey = function() return "b", nil end
+    ns.db = {
+        version = 1,
+        characters = {},
+        settings = { replaceBags = true, showEmpty = true },
+    }
+    ns.settingsWiring.scripts.OnEvent(nil, "PLAYER_LOGIN")
+    for _, setting in ipairs(registeredSettings) do
+        assert_eq(setting.variable == "MEHLOBAGS_REPLACE_BAGS", false,
+            "the hidden replace-bags setting is not registered")
+    end
+    assert_eq(#registeredSettings, 1, "only the visible setting is registered")
+    assert_eq(registeredSettings[1].variable, "MEHLOBAGS_SHOW_EMPTY", "empty-slots variable")
+    for _, setting in ipairs(registeredSettings) do
+        assert_eq(type(setting.label) == "string" and #setting.label <= 28, true,
+            "registered label fits the panel: " .. tostring(setting.label))
+    end
+    for _, checkbox in ipairs(createdCheckboxes) do
+        assert_eq(type(checkbox.tooltip) == "string" and #checkbox.tooltip > 0, true,
+            "created checkbox has a tooltip")
+    end
+    assert_eq(ns.db.settings.replaceBags, true, "the saved field is kept")
+end
+
+-- The save's replaceBags is ignored: no override binding is ever set,
+-- even with a bound bag key and replaceBags = true in the save.
+function tests.SavedReplaceBagsSetsNoOverrideBinding(ns, assert_eq)
+    local cleared = false
+    local overridden = 0
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function() return { AddSetting = function() end } end,
+        RegisterAddOnSetting = function() return { SetValueChangedCallback = function() end } end,
+        CreateCheckbox = function() end,
+        RegisterAddOnCategory = function() end,
+    }
+    _G.InCombatLockdown = function() return false end
+    _G.ClearOverrideBindings = function() cleared = true end
+    _G.SetOverrideBinding = function() overridden = overridden + 1 end
+    _G.GetBindingKey = function() return "b", nil end
+    ns.db = {
+        version = 1,
+        characters = {},
+        settings = { replaceBags = true, showEmpty = false },
+    }
+    ns.settingsWiring.scripts.OnEvent(nil, "PLAYER_LOGIN")
+    ns.settingsWiring.scripts.OnEvent(nil, "UPDATE_BINDINGS")
+    assert_eq(overridden, 0, "no override binding set")
+    assert_eq(cleared, true, "bindings cleared")
 end
 
 return tests

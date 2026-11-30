@@ -7,11 +7,43 @@ local tests = {}
 -- Permissive fake frame: every field (a child like .Inset or a method) is the
 -- fake itself, and calling it returns the fake, so frame:Method() and
 -- frame.Child:Method() both work.
+-- Set to a table by tests that want to record calls made on the fake frame
+-- (the varargs hold the receiver and the call's arguments); nil otherwise.
+local calls = nil
 local fakeFrame
 fakeFrame = setmetatable({}, {
     __index = function() return fakeFrame end,
-    __call = function() return fakeFrame end,
+    __call = function(_, ...)
+        if calls then calls[#calls + 1] = { ... } end
+        return fakeFrame end,
 })
+
+-- True when any recorded call passed a string argument containing needle.
+local function sawText(recorded, needle)
+    for _, call in ipairs(recorded or {}) do
+        for _, arg in ipairs(call) do
+            if type(arg) == "string" and string.find(arg, needle, 1, true) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Counts the recorded calls having at least one string argument that
+-- contains needle (plain find).
+local function countText(recorded, needle)
+    local hits = 0
+    for _, call in ipairs(recorded or {}) do
+        for _, arg in ipairs(call) do
+            if type(arg) == "string" and string.find(arg, needle, 1, true) then
+                hits = hits + 1
+                break
+            end
+        end
+    end
+    return hits
+end
 
 -- Load UI.lua once, only if the runner has not loaded it yet, and only after
 -- stubbing every global the file touches at load time.
@@ -74,14 +106,17 @@ end
 
 function tests.EmptyMessageChoosesBySeenFlags(ns, assert_eq)
     local unseen = { bankSeen = false, mailSeen = false }
-    assert_eq(ns.UI.EmptyMessage("Bank", unseen),
-        "Visit the bank on this character to record it.", "unseen bank")
-    assert_eq(ns.UI.EmptyMessage("Mail", unseen),
-        "Open the mailbox on this character to record it.", "unseen mail")
+    assert_eq(ns.UI.EmptyMessage("Bank", unseen, 0, "Mehl"),
+        "Not recorded yet.\nVisit a banker on Mehl.", "unseen bank")
+    assert_eq(ns.UI.EmptyMessage("Mail", unseen, 0, "Mehl"),
+        "Not recorded yet.\nOpen a mailbox on Mehl.", "unseen mail")
     local seen = { bankSeen = true, mailSeen = true }
-    assert_eq(ns.UI.EmptyMessage("Bank", seen), nil, "seen bank, no items")
-    assert_eq(ns.UI.EmptyMessage("Mail", seen), nil, "seen mail, no items")
-    assert_eq(ns.UI.EmptyMessage("Bags", unseen), nil, "bags never needs a message")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, "Mehl"), "Empty", "seen bank, no items")
+    assert_eq(ns.UI.EmptyMessage("Mail", seen, 0, "Mehl"), "No mail", "seen mail, no items")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 3, "Mehl"), nil, "seen bank with items")
+    assert_eq(ns.UI.EmptyMessage("Mail", seen, 3, "Mehl"), nil, "seen mail with items")
+    assert_eq(ns.UI.EmptyMessage("Bags", unseen, 0, "Mehl"),
+        "Not recorded yet.\nLog in on Mehl.", "unseen bags, no bag data")
 end
 
 function tests.LastSeenTextCoversNowNeverAndStamps(ns, assert_eq)
@@ -294,6 +329,191 @@ function tests.UIDrawsAllViewEmptiesWhenShowEmpty(ns, assert_eq)
     assert_eq(blanksOff, 0, "no blanks with showEmpty off")
 end
 
+-- A recorded character whose sources are all empty: in the All view the
+-- empty-slot grids of the recorded sources are drawn (the four bag slots
+-- plus the three bank slots) while every empty section still shows its
+-- Empty / No mail line. With showEmpty off nothing is drawn, but the
+-- section titles still say Empty.
+function tests.UIAllViewShowsEmptyNotSlotsForRecordedEmptySources(ns, assert_eq)
+    local textureCalls = 0
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    local names = { "C_Item", "UnitGUID", "SetItemButtonTexture", "SetItemButtonCount", "MoneyFrame_Update", "C_ClassColor" }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function() textureCalls = textureCalls + 1 end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showEmpty = true }, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = {}, bank = {}, mail = {}, equipped = {},
+        bagItems = {}, bagSlots = { bags = 4 },
+        bankItems = {}, bankTabs = { [6] = { slots = 3, items = {} } },
+        mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } } }
+    local ok, err = pcall(function()
+        textureCalls = 0
+        calls = {}
+        local allOk, allErr = pcall(ns.UI.SelectView, "all")
+        assert(allOk, allErr)
+        assert_eq(textureCalls, 7,
+            "all view: the four bag slots plus the three bank slots draw empty")
+        assert_eq(countText(calls, "Empty") >= 2, true,
+            "the empty bags and the empty bank section each say Empty")
+        assert_eq(sawText(calls, "No mail"), true,
+            "the empty mail section says No mail")
+        textureCalls = 0
+        calls = {}
+        ns.db.settings.showEmpty = false
+        local offOk, offErr = pcall(ns.UI.Refresh)
+        assert(offOk, offErr)
+        assert_eq(textureCalls, 0, "no empty-slot grid with showEmpty off")
+        assert_eq(countText(calls, "Empty") >= 2, true,
+            "the empty sections still say Empty with showEmpty off")
+    end)
+    pcall(ns.UI.SelectView, "Bags")
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    ns.db = savedDb
+    calls = nil
+    assert(ok, err)
+end
+
+-- Each single-source view shows its empty line above the empty-slot grid:
+-- with showEmpty on the recorded slots are drawn (4 bag slots, 3 bank
+-- slots), with it off nothing is drawn, and the empty line shows in both
+-- cases. Mail has no grid and always says No mail.
+function tests.UISingleViewsShowEmptyLineAboveSlotGrid(ns, assert_eq)
+    local textureCalls = 0
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    local names = { "C_Item", "UnitGUID", "SetItemButtonTexture", "SetItemButtonCount", "MoneyFrame_Update", "C_ClassColor" }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function() textureCalls = textureCalls + 1 end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showEmpty = true }, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = {}, bank = {}, mail = {}, equipped = {},
+        bagItems = {}, bagSlots = { bags = 4 },
+        bankItems = {}, bankTabs = { [6] = { slots = 3, items = {} } },
+        mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } } }
+    local expectations = {
+        Bags = { on = 4, off = 0, line = "Empty" },
+        Bank = { on = 3, off = 0, line = "Empty" },
+        Mail = { on = 0, off = 0, line = "No mail" },
+    }
+    local ok, err = pcall(function()
+        for _, view in ipairs({ "Bank", "Bags", "Mail" }) do
+            local want = expectations[view]
+            ns.db.settings.showEmpty = true
+            textureCalls = 0
+            calls = {}
+            local onOk, onErr = pcall(ns.UI.SelectView, view)
+            assert(onOk, onErr)
+            assert_eq(textureCalls, want.on,
+                view .. ": the recorded empty slots are drawn with showEmpty on")
+            assert_eq(sawText(calls, want.line), true,
+                view .. ": the empty line shows above the grid with showEmpty on")
+            ns.db.settings.showEmpty = false
+            textureCalls = 0
+            calls = {}
+            local offOk, offErr = pcall(ns.UI.Refresh)
+            assert(offOk, offErr)
+            assert_eq(textureCalls, want.off,
+                view .. ": nothing is drawn with showEmpty off")
+            assert_eq(sawText(calls, want.line), true,
+                view .. ": the empty line still shows with showEmpty off")
+        end
+    end)
+    pcall(ns.UI.SelectView, "Bags")
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    ns.db = savedDb
+    calls = nil
+    assert(ok, err)
+end
+
+-- The money line is updated only with a positive amount: while every
+-- character has money 0 the money frame is never touched; once the current
+-- character has money both the character line and the account total update.
+function tests.UIMoneyLinesAreHiddenWhenZero(ns, assert_eq)
+    local moneyCalls = {}
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    local names = { "C_Item", "UnitGUID", "SetItemButtonTexture", "SetItemButtonCount", "MoneyFrame_Update", "C_ClassColor" }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function() end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function(frame, amount)
+        moneyCalls[#moneyCalls + 1] = { frame = frame, amount = amount }
+    end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    local savedDb = ns.db
+    local function record(money)
+        return {
+            name = "Mehl", class = "ROGUE", money = money, lastSeen = 0,
+            bags = {}, bank = {}, mail = {}, equipped = {},
+            bagItems = {}, bagSlots = { bags = 4 },
+            bankItems = {}, bankTabs = {}, mailItems = {},
+            bankSeen = true, mailSeen = true,
+        }
+    end
+    ns.db = { version = 1, settings = { showEmpty = true }, characters = {
+        ["guid-rogue"] = record(0),
+        ["guid-b"] = record(0),
+    } }
+    local ok, err = pcall(function()
+        moneyCalls = {}
+        local viewOk, viewErr = pcall(ns.UI.SelectView, "Bags")
+        assert(viewOk, viewErr)
+        local zeros = 0
+        for _, entry in ipairs(moneyCalls) do
+            if entry.amount == 0 then zeros = zeros + 1 end
+        end
+        assert_eq(zeros, 0, "no money line is updated with 0")
+        ns.db.characters["guid-rogue"].money = 150
+        moneyCalls = {}
+        local refreshOk, refreshErr = pcall(ns.UI.Refresh)
+        assert(refreshOk, refreshErr)
+        local updates = 0
+        for _, entry in ipairs(moneyCalls) do
+            if entry.amount == 150 then updates = updates + 1 end
+        end
+        assert_eq(updates >= 2, true,
+            "the character line and the account total both show 150")
+    end)
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    ns.db = savedDb
+    calls = nil
+    assert(ok, err)
+end
+
 -- The header line under the window title: pure, needs no frame.
 function tests.HeaderTextJoinsEveryStoredField(ns, assert_eq)
     local record = { level = 24, race = "Human", className = "Rogue", zone = "Stormwind City" }
@@ -358,12 +578,11 @@ end
 
 function tests.EmptyMessageSaysEmptyForARecordedEmptyBank(ns, assert_eq)
     local seen = { bankSeen = true, mailSeen = true }
-    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, false), "Empty", "recorded empty bank")
-    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, true), nil, "empty slots drawn instead")
-    assert_eq(ns.UI.EmptyMessage("Bank", seen, 3, false), nil, "bank with items")
-    assert_eq(ns.UI.EmptyMessage("Bank", { bankSeen = false }, 0, false),
-        "Visit the bank on this character to record it.", "unseen bank keeps its message")
-    assert_eq(ns.UI.EmptyMessage("Mail", seen, 0, false), nil, "mail is unchanged")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 0, "Mehl"), "Empty", "recorded empty bank")
+    assert_eq(ns.UI.EmptyMessage("Bank", seen, 3, "Mehl"), nil, "bank with items")
+    assert_eq(ns.UI.EmptyMessage("Bank", { bankSeen = false }, 0, "Mehl"),
+        "Not recorded yet.\nVisit a banker on Mehl.", "unseen bank keeps its message")
+    assert_eq(ns.UI.EmptyMessage("Mail", seen, 0, "Mehl"), "No mail", "recorded empty mail")
 end
 
 function tests.ItemOverlayRulesPickGearJunkAndBoE(ns, assert_eq)
@@ -444,7 +663,7 @@ end
 local function overlayButton()
     local function region()
         local r = { shown = true, text = nil }
-        function r:SetPoint() end
+        function r:SetPoint(point, _, _, x, y) self.anchor = { point = point, x = x, y = y } end
         function r:SetSize() end
         function r:SetAllPoints() end
         function r:SetTexture() end
@@ -469,6 +688,16 @@ function tests.ApplyOverlaysDrawsAndClearsMarks(ns, assert_eq)
     assert_eq(button.mehloJunk.shown, true, "junk coin shown")
     assert_eq(button.mehloBoE.text, "BoE", "BoE shown")
     assert_eq(button.mehloNew.shown, true, "new glow shown")
+    local anchors = ns.UI.OverlayAnchors()
+    assert_eq(button.mehloLevel.anchor.point, "TOPLEFT", "level anchored top left")
+    assert_eq(button.mehloBoE.anchor.point, "BOTTOMLEFT", "BoE anchored bottom left")
+    assert_eq(button.mehloJunk.anchor.point, "TOPRIGHT", "junk anchored top right")
+    assert_eq(button.mehloLevel.anchor.x, anchors.level.x, "level anchor x matches OverlayAnchors")
+    assert_eq(button.mehloLevel.anchor.y, anchors.level.y, "level anchor y matches OverlayAnchors")
+    assert_eq(button.mehloBoE.anchor.x, anchors.boe.x, "BoE anchor x matches OverlayAnchors")
+    assert_eq(button.mehloBoE.anchor.y, anchors.boe.y, "BoE anchor y matches OverlayAnchors")
+    assert_eq(button.mehloJunk.anchor.x, anchors.junk.x, "junk anchor x matches OverlayAnchors")
+    assert_eq(button.mehloJunk.anchor.y, anchors.junk.y, "junk anchor y matches OverlayAnchors")
     -- The same pooled button drawn for an empty slot keeps no marks.
     ns.UI.ApplyOverlays(button, nil)
     assert_eq(button.mehloLevel.text, "", "item level cleared")
@@ -537,6 +766,45 @@ function tests.SlotUsageTextShowsUsedOverTotal(ns, assert_eq)
     assert_eq(UI.FooterUsage(nil), "", "no record")
 end
 
+function tests.ShowsMoneyOnlyForPositiveAmounts(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.ShowsMoney(nil), false, "no amount is not shown")
+    assert_eq(UI.ShowsMoney(0), false, "zero is not shown")
+    assert_eq(UI.ShowsMoney("5"), false, "a string is not an amount")
+    assert_eq(UI.ShowsMoney(-1), false, "a negative amount is not shown")
+    assert_eq(UI.ShowsMoney(1), true, "one copper is shown")
+    assert_eq(UI.ShowsMoney(150), true, "a positive amount is shown")
+end
+
+function tests.ShowsEmptyGridNeedsEmptyStateSettingAndSlots(ns, assert_eq)
+    local UI = ns.UI
+    local bags = { bagSlots = { bags = 4 } }
+    local bank = { bankTabs = { [6] = { slots = 3 } } }
+    assert_eq(UI.ShowsEmptyGrid("Bags", bags, "empty", true), true,
+        "an empty bags section with recorded slots and the setting on")
+    assert_eq(UI.ShowsEmptyGrid("Bank", bank, "empty", true), true,
+        "an empty bank section with recorded tabs and the setting on")
+    assert_eq(UI.ShowsEmptyGrid("Bags", bags, "empty", false), false, "the setting must be on")
+    assert_eq(UI.ShowsEmptyGrid("Bags", bags, "items", true), false, "only an empty state shows the grid")
+    assert_eq(UI.ShowsEmptyGrid("Bags", bags, nil, true), false, "no state is not empty")
+    assert_eq(UI.ShowsEmptyGrid("Bags", { bagSlots = {} }, "empty", true), false, "no bag slots to draw")
+    assert_eq(UI.ShowsEmptyGrid("Bags", {}, "empty", true), false, "no bagSlots at all")
+    assert_eq(UI.ShowsEmptyGrid("Bank", { bankTabs = {} }, "empty", true), false, "no bank tabs to draw")
+    assert_eq(UI.ShowsEmptyGrid("Bank", {}, "empty", true), false, "no bankTabs at all")
+    assert_eq(UI.ShowsEmptyGrid("Mail", { mailSeen = true }, "empty", true), false, "mail never shows a grid")
+    assert_eq(UI.ShowsEmptyGrid("all", bags, "empty", true), false, "the all view is not a single source")
+    assert_eq(UI.ShowsEmptyGrid(nil, bags, "empty", true), false, "no view")
+end
+
+function tests.SectionTitleAppendsANote(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.SectionTitle("Bags", 52, 80), "Bags  52/80", "three arguments keep the old behavior")
+    assert_eq(UI.SectionTitle("Mail", nil, nil), "Mail", "title without count")
+    assert_eq(UI.SectionTitle("Bank", 0, 48, "Empty"), "Bank  0/48  ·  Empty", "note after the count")
+    assert_eq(UI.SectionTitle("Bank", nil, nil, "Empty"), "Bank  ·  Empty", "note without a known usage")
+    assert_eq(UI.SectionTitle("Bank", 0, 48, nil), "Bank  0/48", "a nil note changes nothing")
+end
+
 
 function tests.BagBarListsBagSlotsLikeTheGame(ns, assert_eq)
     local entries = ns.UI.BagBarEntries({ bagContainers = {
@@ -578,6 +846,273 @@ function tests.GridPositionLeavesAGapBetweenRows(ns, assert_eq)
     assert_eq(x, 1.5, "the button centred in its cell")
     local _, y2 = ns.UI.GridPosition(17, 8, 37, 40, 40)
     assert_eq(y2, -80, "the third row two cells down")
+end
+
+function tests.AgeTextCoversEveryRange(ns, assert_eq)
+    local UI = ns.UI
+    local now = 1000000
+    assert_eq(UI.AgeText(nil, false, now), "not recorded yet", "never seen")
+    assert_eq(UI.AgeText(0, false, now), "not recorded yet", "a zero stamp was never seen")
+    assert_eq(UI.AgeText(now - 59, false, now), "recorded just now", "under a minute")
+    assert_eq(UI.AgeText(now - 60, false, now), "recorded 1 min ago", "one minute")
+    assert_eq(UI.AgeText(now - 3599, false, now), "recorded 59 min ago", "just under an hour")
+    assert_eq(UI.AgeText(now - 3600, false, now), "recorded 1 h ago", "one hour")
+    assert_eq(UI.AgeText(now - 86399, false, now), "recorded 23 h ago", "just under a day")
+    assert_eq(UI.AgeText(now - 86400, false, now), "recorded 1 day ago", "one day")
+    assert_eq(UI.AgeText(now - 172800, false, now), "recorded 2 days ago", "two days")
+    assert_eq(UI.AgeText(now + 10, false, now), "recorded just now", "a future stamp reads as just now")
+    assert_eq(UI.AgeText(now - 172800, true, now), "this character", "the current character beats a stale stamp")
+end
+
+function tests.HeaderLineIsNameThenGreyLevelAndAge(ns, assert_eq)
+    local UI = ns.UI
+    local function wrapClass(t) return "<C>" .. t .. "</C>" end
+    local function wrapGray(t) return "<G>" .. t .. "</G>" end
+    local now = 1000000
+    assert_eq(UI.HeaderLine(nil, false, now, wrapClass, wrapGray), "", "no record")
+    local current = { name = "Mehl", level = 70, lastSeen = now }
+    assert_eq(UI.HeaderLine(current, true, now, wrapClass, wrapGray),
+        "<C>Mehl</C><G> · Level 70 · this character</G>", "current character with a level")
+    local stale = { name = "Mehl", level = 42, lastSeen = now - 7200 }
+    assert_eq(UI.HeaderLine(stale, false, now, wrapClass, wrapGray),
+        "<C>Mehl</C><G> · Level 42 · recorded 2 h ago</G>", "last seen two hours ago")
+    local bare = { name = "Mehl" }
+    assert_eq(UI.HeaderLine(bare, false, now, wrapClass, wrapGray),
+        "<C>Mehl</C><G> · not recorded yet</G>", "no level and no last seen")
+    local surnamed = { name = "Mehl", surname = "Ox", level = 70, lastSeen = now - 172800 }
+    assert_eq(UI.HeaderLine(surnamed, false, now, wrapClass, wrapGray),
+        "<C>Mehl Ox</C><G> · Level 70 · recorded 2 days ago</G>", "the surname joins the name")
+end
+
+function tests.IsRecordedPerView(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.IsRecorded("Bags", { bagSlots = { bags = 16 } }), true, "bag slots recorded")
+    assert_eq(UI.IsRecorded("Bags", { bagItems = { { itemID = 1 } } }), true, "bag items recorded")
+    assert_eq(UI.IsRecorded("Bags", { bagSlots = {}, bagItems = {} }), false, "both bag tables empty")
+    assert_eq(UI.IsRecorded("Bank", { bankSeen = true }), true, "bank seen")
+    assert_eq(UI.IsRecorded("Bank", { bankSeen = false }), false, "bank unseen")
+    assert_eq(UI.IsRecorded("Mail", { mailSeen = true }), true, "mail seen")
+    assert_eq(UI.IsRecorded("Mail", { mailSeen = false }), false, "mail unseen")
+    local empty = {}
+    assert_eq(UI.IsRecorded("Bags", empty), false, "no bag data")
+    assert_eq(UI.IsRecorded("Bank", empty), false, "no bank seen")
+    assert_eq(UI.IsRecorded("Mail", empty), false, "no mail seen")
+    local stub = { name = "Zed", class = "MAGE" }
+    assert_eq(UI.IsRecorded("Bags", stub), false, "a sibling stub has no bags")
+    assert_eq(UI.IsRecorded("Bank", stub), false, "a sibling stub has no bank")
+    assert_eq(UI.IsRecorded("Mail", stub), false, "a sibling stub has no mail")
+    assert_eq(UI.IsRecorded("all", stub), false, "no other view is recorded")
+    assert_eq(UI.IsRecorded("Bags", nil), false, "no record")
+end
+
+function tests.SectionStateSeparatesUnrecordedEmptyAndItems(ns, assert_eq)
+    local UI = ns.UI
+    local seen = { bankSeen = true }
+    assert_eq(UI.SectionState("Bank", seen, 0), "empty", "recorded and empty")
+    assert_eq(UI.SectionState("Bank", seen, nil), "empty", "no count is empty")
+    assert_eq(UI.SectionState("Bank", seen, 3), "items", "recorded with items")
+    local unseen = { bankSeen = false }
+    assert_eq(UI.SectionState("Bank", unseen, 0), "notrecorded", "unrecorded with no items")
+    assert_eq(UI.SectionState("Bank", unseen, 5), "notrecorded", "a count changes nothing when unrecorded")
+    assert_eq(UI.SectionState("Bags", { bagItems = { { itemID = 1 } } }, 2), "items", "bags recorded by items")
+end
+
+function tests.EmptyMessageTextPerState(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.EmptyMessage("Bags", { bagSlots = {} }, 0, "Mehl Ox"),
+        "Not recorded yet.\nLog in on Mehl Ox.", "unrecorded bags")
+    assert_eq(UI.EmptyMessage("Bank", { bankSeen = false }, nil, "Mehl Ox"),
+        "Not recorded yet.\nVisit a banker on Mehl Ox.", "unrecorded bank")
+    assert_eq(UI.EmptyMessage("Mail", { mailSeen = false }, 0, "Mehl Ox"),
+        "Not recorded yet.\nOpen a mailbox on Mehl Ox.", "unrecorded mail")
+    assert_eq(UI.EmptyMessage("Bags", { bagSlots = { bags = 16 } }, 0, "Mehl Ox"),
+        "Empty", "recorded empty bags")
+    assert_eq(UI.EmptyMessage("Bank", { bankSeen = true }, 0, "Mehl Ox"),
+        "Empty", "recorded empty bank")
+    assert_eq(UI.EmptyMessage("Mail", { mailSeen = true }, nil, "Mehl Ox"),
+        "No mail", "recorded empty mail")
+    assert_eq(UI.EmptyMessage("Bags", { bagSlots = { bags = 16 } }, 3, "Mehl Ox"),
+        nil, "bags with items need no message")
+    assert_eq(UI.EmptyMessage("Bank", { bankSeen = true }, 3, "Mehl Ox"),
+        nil, "a bank with items needs no message")
+    assert_eq(UI.EmptyMessage("Mail", { mailSeen = true }, 3, "Mehl Ox"),
+        nil, "mail with items needs no message")
+    assert_eq(UI.EmptyMessage("all", { bankSeen = true }, 0, "Mehl Ox"),
+        nil, "the all view has no empty message")
+end
+
+function tests.BagBarNoticeOnlyWhenNothingRecorded(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.BagBarNotice(nil, "Mehl Ox"),
+        "Not recorded yet. Log in on Mehl Ox.", "no record")
+    assert_eq(UI.BagBarNotice({ level = 70 }, "Mehl Ox"),
+        "Not recorded yet. Log in on Mehl Ox.", "no bag containers")
+    assert_eq(UI.BagBarNotice({ bagContainers = {} }, "Mehl Ox"),
+        "Not recorded yet. Log in on Mehl Ox.", "empty bag containers")
+    assert_eq(UI.BagBarNotice({ bagContainers = { [0] = { slots = 16 } } }, "Mehl Ox"),
+        nil, "a recorded bag bar needs no notice")
+end
+
+function tests.BagBarNoticeDistinguishesOldSavesFromNothing(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.BagBarNotice({ bagSlots = { bags = 16 } }, "Mehl Ox"),
+        "Bag bar not recorded yet. Log in on Mehl Ox.",
+        "bags recorded but bagContainers missing: an old save")
+    assert_eq(UI.BagBarNotice({ bagItems = { { itemID = 2581, count = 1 } } }, "Mehl"),
+        "Bag bar not recorded yet. Log in on Mehl.",
+        "bags recorded by items but bagContainers missing: an old save")
+    assert_eq(UI.BagBarNotice({ bagSlots = { bags = 16 }, bagContainers = {} }, "Mehl Ox"),
+        "Bag bar not recorded yet. Log in on Mehl Ox.",
+        "bags recorded but bagContainers empty: an old save")
+    assert_eq(UI.BagBarNotice({ bagContainers = { [0] = { slots = 16 } } }, "Mehl Ox"),
+        nil, "bagContainers entries still need no notice")
+    assert_eq(UI.BagBarNotice({}, "Mehl Ox"),
+        "Not recorded yet. Log in on Mehl Ox.", "no bag data at all keeps the old message")
+end
+
+function tests.OverlayAnchorsFollowTheFamilyCorners(ns, assert_eq)
+    local anchors = ns.UI.OverlayAnchors()
+    assert_eq(type(anchors), "table", "one anchor per overlay family")
+    assert_eq(anchors.level.point, "TOPLEFT", "item level at the top left")
+    assert_eq(anchors.boe.point, "BOTTOMLEFT", "BoE tag at the bottom left")
+    assert_eq(anchors.junk.point, "TOPRIGHT", "junk coin at the top right")
+    for _, key in ipairs({ "level", "boe", "junk" }) do
+        local anchor = anchors[key]
+        assert_eq(type(anchor.x), "number", key .. " anchor x is a number")
+        assert_eq(type(anchor.y), "number", key .. " anchor y is a number")
+    end
+end
+
+function tests.TabListHasFourViewsAndOneSelection(ns, assert_eq)
+    local UI = ns.UI
+    local views = { "all", "Bags", "Bank", "Mail" }
+    local expectedLabels = { all = "All", Bags = "Bags", Bank = "Bank", Mail = "Mail" }
+    for _, selectedView in ipairs(views) do
+        local tabs = UI.TabList(selectedView)
+        assert_eq(#tabs, 4, selectedView .. ": four tabs")
+        local selectedCount = 0
+        for index, tab in ipairs(tabs) do
+            assert_eq(tab.view, views[index], selectedView .. ": view " .. index .. " in order")
+            assert_eq(tab.label, expectedLabels[views[index]],
+                selectedView .. ": label " .. index)
+            assert_eq(tab.selected, tab.view == selectedView,
+                selectedView .. ": only " .. tab.view .. " selected")
+            if tab.selected then selectedCount = selectedCount + 1 end
+        end
+        assert_eq(selectedCount, 1, selectedView .. ": exactly one selected")
+    end
+    local tabs = UI.TabList("Nope")
+    assert_eq(#tabs, 4, "an unknown view still lists four tabs")
+    local selectedCount = 0
+    for _, tab in ipairs(tabs) do
+        assert_eq(tab.selected, false, "no tab selected for an unknown view")
+        if tab.selected then selectedCount = selectedCount + 1 end
+    end
+    assert_eq(selectedCount, 0, "an unknown view selects none")
+end
+
+function tests.SidebarRowLineIsOneColoredLine(ns, assert_eq)
+    local UI = ns.UI
+    local function wrapClass(t) return "<C>" .. t .. "</C>" end
+    local function wrapGray(t) return "<G>" .. t .. "</G>" end
+    local line = UI.SidebarRowLine({ name = "Mehl", surname = "Ox" }, true, false,
+        wrapClass, wrapGray)
+    assert_eq(line, "<C>Mehl Ox</C><G> (you)</G>", "current character with a surname")
+    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
+    line = UI.SidebarRowLine({ name = "Mehlowyn" }, false, false, wrapClass, wrapGray)
+    assert_eq(line, "<C>Mehlowyn</C>", "recorded other character")
+    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
+    line = UI.SidebarRowLine({ name = "Zed", class = "MAGE" }, false, true,
+        wrapClass, wrapGray)
+    assert_eq(line, "<G>Zed</G>", "unrecorded sibling-only character")
+    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
+    line = UI.SidebarRowLine({ name = "" }, false, false, wrapClass, wrapGray)
+    assert_eq(line, "<C>Unknown</C>", "a record with no name reads Unknown")
+    assert_eq(string.find(line, "\n", 1, true), nil, "one line, no newline")
+end
+
+function tests.UnrecordedTooltipSaysHowToRecord(ns, assert_eq)
+    local UI = ns.UI
+    local line1, line2 = UI.UnrecordedTooltip({ name = "Mehl", surname = "Ox" })
+    assert_eq(line1, "Not recorded yet", "first line")
+    assert_eq(line2, "Log in on Mehl Ox to record bags, bank and mail.",
+        "the surname joins the display name")
+    line1, line2 = UI.UnrecordedTooltip({ name = "Newbie" })
+    assert_eq(line1, "Not recorded yet", "first line without a surname")
+    assert_eq(line2, "Log in on Newbie to record bags, bank and mail.",
+        "the display name alone")
+end
+
+-- Two passes over every view: Refresh must not error and must draw nothing
+-- when the selected character is (1) the current one with only a stub
+-- record and (2) a sibling that exists only in the gear addon's database.
+-- Nothing is recorded for either, so no item and no empty-slot button is
+-- drawn in any view.
+function tests.UIRefreshHandlesUnrecordedAndSiblingCharacters(ns, assert_eq)
+    -- Per-view needles that only the view's own centre/section line can
+    -- satisfy: the newline form never appears in the bag bar notice, which
+    -- uses a space after "Not recorded yet.".
+    local needles = { all = "Not recorded yet.\nVisit a banker on", Bags = "Not recorded yet.\nLog in on", Bank = "Not recorded yet.\nVisit a banker on", Mail = "Not recorded yet.\nOpen a mailbox on" }
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor,
+        MehloGearDB = _G.MehloGearDB, MehloSkillsDB = _G.MehloSkillsDB }
+    local names = { "C_Item", "UnitGUID", "SetItemButtonTexture", "SetItemButtonCount", "MoneyFrame_Update", "C_ClassColor", "MehloGearDB", "MehloSkillsDB" }
+    local savedDb = ns.db
+    local textureCalls = 0
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.SetItemButtonTexture = function() textureCalls = textureCalls + 1 end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    _G.MehloGearDB = { characters = { ["guid-gear"] = {
+        name = "Gearonly", class = "WARRIOR", level = 20, lastSeen = 5,
+    } } }
+    _G.MehloSkillsDB = nil
+    local ok, err = pcall(function()
+        -- Pass 1: the current character's record is a bare stub with no
+        -- bag, bank or mail data, so every section is unrecorded.
+        _G.UnitGUID = function() return "guid-new" end
+        ns.db = { version = 1, settings = { showEmpty = true }, characters = {
+            ["guid-new"] = { name = "Newbie", class = "MAGE" },
+        } }
+        for _, view in ipairs({ "all", "Bags", "Bank", "Mail" }) do
+            textureCalls = 0
+            calls = {}
+            local viewOk, viewErr = pcall(ns.UI.SelectView, view)
+            assert(viewOk, viewErr)
+            assert_eq(textureCalls, 0,
+                view .. ": nothing drawn for the own-but-empty character")
+            assert_eq(sawText(calls, needles[view]), true,
+                view .. ": the unrecorded sections say Not recorded yet. (own stub pass)")
+            calls = nil
+        end
+        -- Pass 2: the current GUID has no MehloBags record at all; it is
+        -- known only as a sibling in the gear addon's database.
+        _G.UnitGUID = function() return "guid-gear" end
+        ns.db = { version = 1, settings = { showEmpty = true }, characters = {} }
+        for _, view in ipairs({ "all", "Bags", "Bank", "Mail" }) do
+            textureCalls = 0
+            calls = {}
+            local viewOk, viewErr = pcall(ns.UI.SelectView, view)
+            assert(viewOk, viewErr)
+            assert_eq(textureCalls, 0,
+                view .. ": nothing drawn for the sibling-only character")
+            assert_eq(sawText(calls, needles[view]), true,
+                view .. ": the unrecorded sections say Not recorded yet. (sibling pass)")
+            calls = nil
+        end
+    end)
+    pcall(ns.UI.SelectView, "Bags")
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    ns.db = savedDb
+    calls = nil
+    assert(ok, err)
 end
 
 return tests

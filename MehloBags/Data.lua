@@ -76,13 +76,16 @@ local function sanitizeBankTabs(source)
 end
 
 -- Equipped bags by bag ID: a size, and for a bag slot the bag's item id
--- and link. Entries without a positive size are dropped.
+-- and link. Only whole, positive sizes are kept: a bag cannot hold a
+-- fraction of a slot, an infinite size is no size, and a negative one is
+-- no size at all.
 local function sanitizeBagContainers(source)
     local containers = {}
     if type(source) == "table" then
         for bagID, bag in pairs(source) do
             if type(bagID) == "number" and type(bag) == "table"
-                and type(bag.slots) == "number" and bag.slots > 0 then
+                and type(bag.slots) == "number" and bag.slots > 0
+                and bag.slots ~= math.huge and bag.slots == math.floor(bag.slots) then
                 containers[bagID] = {
                     slots = bag.slots,
                     itemID = type(bag.itemID) == "number" and bag.itemID or nil,
@@ -360,6 +363,60 @@ function Data.Characters(db)
     end
     table.sort(list, function(a, b)
         return Data.DisplayName(a.record) < Data.DisplayName(b.record)
+    end)
+    return list
+end
+
+-- Known characters across saves: this addon's own records come first and
+-- are listed as they are saved, then characters known only through
+-- sibling addons' saved tables. Those are copied into fresh tables that
+-- keep only the identity fields, so no reference into a sibling save
+-- leaves this function and a shared guid is never listed twice.
+function Data.KnownCharacters(db, siblingDBs)
+    local list = {}
+    local seen = {}
+    local characters = getCharacters(db)
+    if characters then
+        for guid, record in pairs(characters) do
+            seen[guid] = true
+            list[#list + 1] = { guid = guid, record = record, unrecorded = false }
+        end
+    end
+    if type(siblingDBs) == "table" then
+        for index = 1, #siblingDBs do
+            local siblingDB = siblingDBs[index]
+            local siblingCharacters = type(siblingDB) == "table" and siblingDB.characters or nil
+            if type(siblingCharacters) == "table" then
+                for guid, record in pairs(siblingCharacters) do
+                    if type(guid) == "string" and not seen[guid]
+                        and type(record) == "table" and type(record.name) == "string" then
+                        seen[guid] = true
+                        list[#list + 1] = {
+                            guid = guid,
+                            unrecorded = true,
+                            record = {
+                                name = record.name,
+                                surname = type(record.surname) == "string" and record.surname or nil,
+                                class = type(record.class) == "string" and record.class or nil,
+                                level = type(record.level) == "number" and record.level or nil,
+                            },
+                        }
+                    end
+                end
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.unrecorded ~= b.unrecorded then
+            -- Recorded characters sort before sibling-only ones.
+            return b.unrecorded
+        end
+        local nameA = Data.DisplayName(a.record)
+        local nameB = Data.DisplayName(b.record)
+        if nameA ~= nameB then
+            return nameA < nameB
+        end
+        return tostring(a.guid) < tostring(b.guid)
     end)
     return list
 end
