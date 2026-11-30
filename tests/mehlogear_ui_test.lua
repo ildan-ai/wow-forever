@@ -146,10 +146,12 @@ end
 -- The tooltip line for a verdict: pure, needs no judge.
 function tests.VerdictLineAnswersByVerdict(_, assert_eq)
     local line = Tooltip.VerdictLine({ verdict = "upgrade", source = "itemlevel" })
-    assert_eq(line.text, "Mehlo: upgrade", "upgrade text")
+    assert_eq(line.text, "Upgrade", "upgrade text")
+    assert_eq(string.find(line.text, "Mehlo", 1, true) == nil, true,
+        "no Mehlo prefix on the verdict line")
     assert_eq(line.g > line.r, true, "upgrade is green")
     line = Tooltip.VerdictLine({ verdict = "not", source = "pawn" })
-    assert_eq(line.text, "Mehlo: not an upgrade (Pawn)", "pawn's verdict says so")
+    assert_eq(line.text, "Not an upgrade (Pawn)", "pawn's verdict says so")
     assert_eq(line.r == line.g and line.g == line.b, true, "not an upgrade is grey")
     assert_eq(Tooltip.VerdictLine({ verdict = "unknown", source = "itemlevel" }), nil,
         "unknown adds no line")
@@ -205,7 +207,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
         GetDetailedItemLevelInfo = function() return 15 end,
     }
     handler(tooltip, { id = 7001 })
-    assert_eq(added[1].text, "Mehlo: upgrade", "a better item is an upgrade")
+    assert_eq(added[1].text, "Upgrade", "a better item is an upgrade")
     assert_eq(added[1].g > added[1].r, true, "and the line is green")
 
     -- A worse helm is grey.
@@ -216,7 +218,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
         GetDetailedItemLevelInfo = function() return 8 end,
     }
     handler(tooltip, { id = 7003 })
-    assert_eq(added[2].text, "Mehlo: not an upgrade", "a worse item says so")
+    assert_eq(added[2].text, "Not an upgrade", "a worse item says so")
     assert_eq(added[2].r == added[2].g and added[2].g == added[2].b, true, "and the line is grey")
 
     -- With Pawn's upgrade arrow the line says where the answer came from.
@@ -228,7 +230,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
     }
     _G.PawnShouldItemLinkHaveUpgradeArrow = function() return true end
     handler(tooltip, { id = 7001 })
-    assert_eq(added[3].text, "Mehlo: upgrade (Pawn)", "pawn's verdict is named")
+    assert_eq(added[3].text, "Upgrade (Pawn)", "pawn's verdict is named")
 
     -- An item the client has no data for yet stays silent.
     _G.PawnShouldItemLinkHaveUpgradeArrow = nil
@@ -295,7 +297,7 @@ function tests.TooltipSkipsToolsAndShieldsBesideATwoHander(_, assert_eq)
         GetDetailedItemLevelInfo = function() return 15 end,
     }
     handler(tooltip, { id = 8001 })
-    assert_eq(added[1], "Mehlo: not an upgrade", "a shield beside a two-hander is not an upgrade")
+    assert_eq(added[1], "Not an upgrade", "a shield beside a two-hander is not an upgrade")
 
     for name, value in pairs(saved) do _G[name] = value end
     ns.db = nil
@@ -682,7 +684,7 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
     ns.db.settings.tooltipLine = true
     handler(tooltip, { id = 7001 })
     assert_eq(#added, 1, "tooltipLine true adds the upgrade line")
-    assert_eq(added[1], "Mehlo: upgrade", "and it is the verdict")
+    assert_eq(added[1], "Upgrade", "and it is the verdict")
 
     -- No settings table at all keeps the line on.
     ns.db.settings = nil
