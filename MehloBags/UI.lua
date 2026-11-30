@@ -168,6 +168,77 @@ function UI.WindowWidth(columns)
     return SIDEBAR_WIDTH + 48 + columns * CELL_SIZE
 end
 
+-- Auto-height, resizable window sizing helpers (pure; no frame code here).
+
+-- The tabs row, search box and footer need about this much width.
+local MIN_COLUMNS = 10
+-- The widest the player may drag the window.
+local MAX_WINDOW_COLUMNS = 16
+-- The ButtonFrameTemplate inset's offsets from the window top and bottom.
+local INSET_TOP = 60
+local INSET_BOTTOM = 26
+-- The scroll frame's top offset inside the inset (it is anchored at inset
+-- TOPLEFT 8, -78 in buildFrame).
+local GRID_TOP = 78
+-- The tallest the window may grow, as a fraction of the screen height.
+local MAX_HEIGHT_FRACTION = 0.85
+
+-- Narrowest window: the tabs row, search box and footer need about this
+-- much width.
+function UI.MinColumns()
+    return MIN_COLUMNS
+end
+
+-- Widest window the player may drag to, in grid columns.
+function UI.MaxWindowColumns()
+    return MAX_WINDOW_COLUMNS
+end
+
+-- The original fixed window height, the floor for auto-height.
+function UI.MinHeight()
+    return FRAME_HEIGHT
+end
+
+-- Inverse of UI.WindowWidth, so WindowWidth(n) maps back to n. A width
+-- that is not a number (or is NaN) is no measurement: the default columns.
+function UI.ColumnsForWidth(width)
+    if type(width) ~= "number" or width ~= width then
+        return MAX_COLUMNS
+    end
+    local columns = math.floor((width - (SIDEBAR_WIDTH + 48)) / CELL_SIZE)
+    if columns < MIN_COLUMNS then
+        return MIN_COLUMNS
+    end
+    if columns > MAX_WINDOW_COLUMNS then
+        return MAX_WINDOW_COLUMNS
+    end
+    return columns
+end
+
+-- Everything in the window that is not the scrolling grid: the inset's
+-- top and bottom margins and the scroll frame's top offset inside it.
+function UI.WindowChromeHeight()
+    return INSET_TOP + GRID_TOP + GRID_BOTTOM + INSET_BOTTOM
+end
+
+-- The window height that fits a view. contentHeight is the whole window
+-- height wanted (chrome plus grid content); screenHeight caps it at
+-- MAX_HEIGHT_FRACTION of the screen, floored. A missing or NaN
+-- contentHeight counts as FRAME_HEIGHT; a missing, NaN or non-positive
+-- screenHeight means no cap measurement, so FRAME_HEIGHT. The minimum
+-- wins over the cap on a very small screen.
+function UI.AutoHeight(contentHeight, screenHeight)
+    if type(contentHeight) ~= "number" or contentHeight ~= contentHeight then
+        contentHeight = FRAME_HEIGHT
+    end
+    if type(screenHeight) ~= "number" or screenHeight ~= screenHeight
+        or screenHeight <= 0 then
+        return FRAME_HEIGHT
+    end
+    local cap = math.floor(screenHeight * MAX_HEIGHT_FRACTION)
+    return math.max(FRAME_HEIGHT, math.min(math.ceil(contentHeight), cap))
+end
+
 -- Where the window anchors: bottom right, where the default bags open.
 function UI.WindowAnchor()
     return {
