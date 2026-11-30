@@ -594,6 +594,18 @@ function tests.SlotTooltipSourceReadsTheWornItemForYourself(_, assert_eq)
     assert_eq(UI.SlotTooltipSource(nil, nil, nil), nil, "nothing known at all")
 end
 
+function tests.SlotTooltipSourceFallsBackToTheItemID(_, assert_eq)
+    assert_eq(UI.SlotTooltipSource(true, 0, nil, 2515), "inventory",
+        "the worn ammo slot with no link reads the worn item first")
+    assert_eq(UI.SlotTooltipSource(false, 0, nil, 2515), "itemid",
+        "another character's record with an id but no link")
+    assert_eq(UI.SlotTooltipSource(false, 0, "[Arrow]", 2515), "link",
+        "a link beats the id")
+    assert_eq(UI.SlotTooltipSource(false, 0, nil, "2515"), nil,
+        "a non-number id is no source")
+    assert_eq(UI.SlotTooltipSource(false, 0, nil, nil), nil, "no id, no link, no source")
+end
+
 -- Whether a slot needs the missing-enchant mark: an enchantable slot
 -- whose link carries no enchant id, unless the setting turned it off.
 
