@@ -51,13 +51,19 @@ function tests.WindowFieldsTwoLoadsAreStable(ns, assert_eq)
         windowPoint = makeValidPoint(),
     })
     local once = Data.EnsureDB(valid)
+    local onceWidth = once.settings.windowWidth
+    local onceHeight = once.settings.windowHeight
+    local oncePoint = once.settings.windowPoint.point
+    local onceRelPoint = once.settings.windowPoint.relPoint
+    local onceX = once.settings.windowPoint.x
+    local onceY = once.settings.windowPoint.y
     local twice = Data.EnsureDB(Data.EnsureDB(valid))
-    assert_eq(twice.settings.windowWidth, once.settings.windowWidth, "width stable across two loads")
-    assert_eq(twice.settings.windowHeight, once.settings.windowHeight, "height stable across two loads")
-    assert_eq(twice.settings.windowPoint.point, once.settings.windowPoint.point, "point stable across two loads")
-    assert_eq(twice.settings.windowPoint.relPoint, once.settings.windowPoint.relPoint, "relPoint stable across two loads")
-    assert_eq(twice.settings.windowPoint.x, once.settings.windowPoint.x, "x stable across two loads")
-    assert_eq(twice.settings.windowPoint.y, once.settings.windowPoint.y, "y stable across two loads")
+    assert_eq(twice.settings.windowWidth, onceWidth, "width stable across two loads")
+    assert_eq(twice.settings.windowHeight, onceHeight, "height stable across two loads")
+    assert_eq(twice.settings.windowPoint.point, oncePoint, "point stable across two loads")
+    assert_eq(twice.settings.windowPoint.relPoint, onceRelPoint, "relPoint stable across two loads")
+    assert_eq(twice.settings.windowPoint.x, onceX, "x stable across two loads")
+    assert_eq(twice.settings.windowPoint.y, onceY, "y stable across two loads")
 
     local corrupted = makeDB({
         windowWidth = "700",
@@ -65,13 +71,16 @@ function tests.WindowFieldsTwoLoadsAreStable(ns, assert_eq)
         windowPoint = "x",
     })
     local corruptedOnce = Data.EnsureDB(corrupted)
+    local onceCorruptedWidth = corruptedOnce.settings.windowWidth
+    local onceCorruptedHeight = corruptedOnce.settings.windowHeight
+    local onceCorruptedPoint = corruptedOnce.settings.windowPoint
     local corruptedTwice = Data.EnsureDB(Data.EnsureDB(corrupted))
     assert_eq(corruptedTwice.settings.windowWidth, nil, "corrupted width stays nil after two loads")
-    assert_eq(corruptedTwice.settings.windowWidth, corruptedOnce.settings.windowWidth, "width two passes equals one pass")
+    assert_eq(corruptedTwice.settings.windowWidth, onceCorruptedWidth, "width two passes equals one pass")
     assert_eq(corruptedTwice.settings.windowHeight, nil, "corrupted height stays nil after two loads")
-    assert_eq(corruptedTwice.settings.windowHeight, corruptedOnce.settings.windowHeight, "height two passes equals one pass")
+    assert_eq(corruptedTwice.settings.windowHeight, onceCorruptedHeight, "height two passes equals one pass")
     assert_eq(corruptedTwice.settings.windowPoint, nil, "corrupted point stays nil after two loads")
-    assert_eq(corruptedTwice.settings.windowPoint, corruptedOnce.settings.windowPoint, "point two passes equals one pass")
+    assert_eq(corruptedTwice.settings.windowPoint, onceCorruptedPoint, "point two passes equals one pass")
 end
 
 function tests.CorruptedWindowSizeIsDropped(ns, assert_eq)
