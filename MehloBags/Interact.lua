@@ -5,9 +5,9 @@ local _, ns = ...
 -- interaction events instead of hooking Blizzard's bag functions or
 -- registering on Blizzard's bag callbacks, because the events say exactly
 -- which interaction happened and have matching close events, and the
--- window opens beside Blizzard's bags: closing Blizzard's bags from addon
--- code would run Blizzard's container code from tainted execution, so
--- nothing of Blizzard's is closed, hooked or replaced.
+-- window opens beside Blizzard's bags. When the replace setting is on,
+-- Mehlo Bags stands in for Blizzard's bags, so after the window opens one
+-- plain public call closes whatever Blizzard opened for the same stop.
 
 local Interact = {}
 ns.Interact = Interact
@@ -73,6 +73,42 @@ function Interact.Plan(event, ctx)
     return nil
 end
 
+-- Pure: decide whether Blizzard's bags should be closed from the context
+-- captured at close time. Returns false for anything that must not act.
+function Interact.ShouldCloseBlizzard(ctx)
+    if type(ctx) ~= "table" then
+        return false
+    end
+    return ctx.replace == true and ctx.inCombat ~= true
+        and ctx.bagsOpen == true and ctx.openedFor ~= nil
+        and ctx.openedFor == ctx.reason
+end
+
+-- The replace setting means Mehlo Bags stands in for Blizzard's bags, so
+-- after the window opens one plain public call closes whatever Blizzard
+-- opened for the same stop. It runs on the next frame because Blizzard's
+-- own handler may open its bags after ours. Nothing is hooked, replaced
+-- or SetScript'd. The call is skipped in combat, when the window is no
+-- longer the one this stop opened, and when no Blizzard bag is open.
+local function scheduleBlizzardClose(reason)
+    local timer = _G.C_Timer
+    if timer == nil or type(timer.After) ~= "function" then
+        return
+    end
+    timer.After(0, function()
+        local ctx = {
+            replace = ns.db ~= nil and type(ns.db.settings) == "table" and ns.db.settings.replaceBags == true,
+            inCombat = _G.InCombatLockdown ~= nil and _G.InCombatLockdown() == true,
+            openedFor = ns.UI ~= nil and ns.UI.OpenedFor() or nil,
+            reason = reason,
+            bagsOpen = _G.IsAnyBagOpen ~= nil and _G.IsAnyBagOpen() == true,
+        }
+        if Interact.ShouldCloseBlizzard(ctx) and type(_G.CloseAllBags) == "function" then
+            _G.CloseAllBags()
+        end
+    end)
+end
+
 -- Event wiring: build the context at event time, because the flags must
 -- reflect the moment the interaction happened, not a later one.
 local function handleEvent(_, event)
@@ -91,7 +127,10 @@ local function handleEvent(_, event)
         return
     end
     if plan.action == "open" then
-        ns.UI.OpenFor(plan.reason, plan.view)
+        local opened = ns.UI.OpenFor(plan.reason, plan.view)
+        if opened == true then
+            scheduleBlizzardClose(plan.reason)
+        end
     elseif plan.action == "close" then
         ns.UI.CloseFor(plan.reason)
     elseif plan.action == "closeLater" then
