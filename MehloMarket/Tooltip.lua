@@ -81,7 +81,7 @@ end
 -- colors. Pure: every price, item fact, skill, the UnitGUID of the
 -- character at the keyboard and the stack count under the mouse arrive
 -- in the arguments, so tests can fake the lot. moneyText renders copper
--- (the handler passes a GetCoinTextureString wrapper in game, tests and
+-- (the handler passes a GetMoneyString wrapper in game, tests and
 -- anything else get Market.MoneyText). Each line shows only while its
 -- setting is on. Empty when the item has no vendor price, no listing
 -- and no market value. The optional opts carries what the caller knows
@@ -244,12 +244,13 @@ local function readItemInfo(itemID)
     }
 end
 
--- Coin textures in game, the plain helper everywhere else. Both round
--- half up to whole copper before rendering, because a saved unit price
--- can keep a fraction and the two paths must not disagree.
+-- Blizzard's own money string in game, the plain helper everywhere
+-- else. Both round half up to whole copper before rendering, because a
+-- saved unit price can keep a fraction and the two paths must not
+-- disagree.
 local function moneyText(copper)
-    if type(_G.GetCoinTextureString) == "function" then
-        return _G.GetCoinTextureString(math.floor(copper + 0.5))
+    if type(_G.GetMoneyString) == "function" then
+        return _G.GetMoneyString(math.floor(copper + 0.5), true)
     end
     return Market.MoneyText(copper)
 end

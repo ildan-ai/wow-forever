@@ -1589,4 +1589,87 @@ function tests.ZeroDisenchantEstimateAddsNoLine(ns, assert_eq)
     end
 end
 
+function tests.ItemTooltipHandlerRendersMoneyWithGetMoneyString(ns, assert_eq)
+    -- The coins on the right of a money line come from the game's own
+    -- money renderer when one is reachable, and from the plain Market
+    -- fallback when it is not: save the globals, stub them for one
+    -- tooltip build, and put everything back so the other tests see a
+    -- clean world.
+    local names = { "GameTooltip", "C_Item", "time", "UnitGUID",
+        "GetMoneyString", "GetCoinTextureString", "BreakUpLargeNumbers",
+        "ITEM_BIND_ON_EQUIP" }
+    local saved = {}
+    for _, name in ipairs(names) do
+        saved[name] = _G[name]
+    end
+
+    local ok, err = pcall(function()
+        -- A tooltip with no owner, so the stack count stays at 1.
+        local calls = {}
+        local function note(kind, ...)
+            calls[#calls + 1] = { kind = kind, args = { ... } }
+        end
+        _G.GameTooltip = {
+            AddLine = function(_, ...) note("AddLine", ...) end,
+            AddDoubleLine = function(_, ...) note("AddDoubleLine", ...) end,
+            GetOwner = function() return nil end,
+        }
+        _G.C_Item = {
+            GetItemInfo = function()
+                return nil, nil, 2, 25, nil, nil, nil, nil,
+                    "INVTYPE_CHEST", nil, 50
+            end,
+        }
+        _G.time = function() return 100000 end
+        _G.UnitGUID = function() return "guid-me" end
+        _G.GetMoneyString = function(copper, separate)
+            return "$" .. copper .. (separate and "!" or "")
+        end
+        _G.GetCoinTextureString = nil
+        _G.BreakUpLargeNumbers = function(n) return "N" .. n end
+        _G.ITEM_BIND_ON_EQUIP = "Binds when equipped"
+
+        marketNs.db = pricedDB(100000)
+
+        -- First build: the stubbed money renderer answers, so the
+        -- buyout coins on the right carry its exact shape.
+        Tooltip.OnItemTooltip(_G.GameTooltip, { id = 2589,
+            lines = { { leftText = "Binds when equipped" } } })
+        local buyout
+        for _, call in ipairs(calls) do
+            if call.kind == "AddDoubleLine" and type(call.args[1]) == "string"
+                and string.find(call.args[1], "^Lowest buyout") then
+                buyout = call
+            end
+        end
+        assert_eq(buyout ~= nil, true, "a Lowest buyout double line was added")
+        assert_eq(buyout.args[2], "$200!",
+            "the buyout coins render through GetMoneyString")
+
+        -- Second build with the money renderer gone: the plain Market
+        -- fallback takes over on the right.
+        calls = {}
+        _G.GetMoneyString = nil
+        Tooltip.OnItemTooltip(_G.GameTooltip, { id = 2589,
+            lines = { { leftText = "Binds when equipped" } } })
+        local fallback
+        for _, call in ipairs(calls) do
+            if call.kind == "AddDoubleLine" and type(call.args[1]) == "string"
+                and string.find(call.args[1], "^Lowest buyout") then
+                fallback = call
+            end
+        end
+        assert_eq(fallback ~= nil, true,
+            "a Lowest buyout double line was added again")
+        assert_eq(fallback.args[2], "2s",
+            "without GetMoneyString the plain Market fallback renders the coins")
+    end)
+
+    for _, name in ipairs(names) do
+        _G[name] = saved[name]
+    end
+    marketNs.db = nil
+    assert(ok, err)
+end
+
 return tests
