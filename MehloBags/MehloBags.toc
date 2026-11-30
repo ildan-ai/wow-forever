@@ -10,5 +10,6 @@
 Data.lua
 Scan.lua
 Tooltip.lua
+Secure.lua
 UI.lua
 Settings.lua
