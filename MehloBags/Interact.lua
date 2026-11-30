@@ -1,13 +1,12 @@
 local _, ns = ...
 
 -- With the "Open instead of default bags" setting on, opening a mailbox,
--- vendor or bank shows Mehlo Bags too. The addon listens to the
--- interaction events instead of hooking Blizzard's bag functions or
--- registering on Blizzard's bag callbacks, because the events say exactly
--- which interaction happened and have matching close events, and the
--- window opens beside Blizzard's bags. When the replace setting is on,
--- Mehlo Bags stands in for Blizzard's bags, so after the window opens one
--- plain public call closes whatever Blizzard opened for the same stop.
+-- vendor or bank shows Mehlo Bags in place of Blizzard's bags. The addon
+-- listens to the interaction events instead of hooking Blizzard's bag
+-- functions or registering on Blizzard's bag callbacks, because the events
+-- say exactly which interaction happened and have matching close events.
+-- After the window opens, one plain public call closes whatever Blizzard
+-- opened for the same stop (see scheduleBlizzardClose).
 
 local Interact = {}
 ns.Interact = Interact
