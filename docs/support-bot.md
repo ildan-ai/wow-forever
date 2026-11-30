@@ -14,6 +14,8 @@ When the issue closes, the bot posts one notice in the thread. The notice includ
 
 The first line of every issue body is a marker like `<!-- discord-thread:123456 -->`. That marker ties the issue to one Discord thread.
 
+Each run, the bot reads every issue in the repo, open and closed, up to 3000, then it fails loudly instead of guessing. It skips pull requests and finds its own issues by the first-line marker, not by label. So removing the `support` label from an issue does not cause a duplicate. The bot creates the labels it needs (`support`, the addon tag, `discord-replied`, `discord-announced`) the first time it uses them.
+
 The list of GitHub issues is the only state. There is no database and no file on disk.
 
 Two labels track progress: `discord-replied` after the first reply, and `discord-announced` after the closure notice.
@@ -33,6 +35,7 @@ Anything a Discord user writes is untrusted text. The bot handles it like this:
 - Quoted user text is rendered as a markdown block quote.
 - All Discord and GitHub ids are validated as digits before use.
 - Every post sends an empty `allowed_mentions` list, so no post can ping anyone.
+- Square brackets and backslashes are escaped, so a post cannot make a hidden link or image. A bare URL still shows as plain text.
 
 ## Secrets and variables to set
 
