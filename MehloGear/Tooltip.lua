@@ -118,6 +118,7 @@ local function onItemTooltip(tooltip, data)
         return
     end
     local item = {
+        itemID = data.id,
         link = facts.link, itemLevel = facts.itemLevel, equipLoc = facts.equipLoc,
         classID = facts.classID, subclassID = facts.subclassID,
     }
