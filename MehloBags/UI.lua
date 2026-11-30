@@ -360,13 +360,43 @@ function UI.BagBarEntries(record)
     return entries
 end
 
--- A section title with its slot count after the label when one is known.
-function UI.SectionTitle(label, used, total)
+-- A section title with its slot count after the label when one is known,
+-- and the note (usually "Empty") after a separator when one is given.
+function UI.SectionTitle(label, used, total, note)
+    local text = label
     local usage = UI.UsageText(used, total)
     if usage then
-        return label .. "  " .. usage
+        text = label .. "  " .. usage
     end
-    return label
+    if type(note) == "string" then
+        text = text .. HEADER_SEPARATOR .. note
+    end
+    return text
+end
+
+-- A money line is worth drawing only for a real, positive amount: zero
+-- reads as no money and nothing else counts as an amount at all.
+function UI.ShowsMoney(copper)
+    return type(copper) == "number" and copper > 0
+end
+
+-- Whether a single-source view draws its empty-slot grid under a small
+-- "Empty" line: only for a recorded empty source with the setting strictly
+-- on and recorded slots to draw. Mail has no grid and the All view draws
+-- its sections, so both stay false.
+function UI.ShowsEmptyGrid(view, record, state, showEmpty)
+    if state ~= "empty" or showEmpty ~= true then
+        return false
+    end
+    if view == "Bags" then
+        local bagSlots = type(record) == "table" and record.bagSlots or nil
+        return type(bagSlots) == "table" and next(bagSlots) ~= nil
+    end
+    if view == "Bank" then
+        local bankTabs = type(record) == "table" and record.bankTabs or nil
+        return type(bankTabs) == "table" and next(bankTabs) ~= nil
+    end
+    return false
 end
 
 -- Vertical layout for the All view's stacked sections. counts lists the item
@@ -542,6 +572,11 @@ function UI.BagBarNotice(record, name)
     if type(name) ~= "string" then
         name = "this character"
     end
+    -- The bags themselves were read before bag sizes were kept, so only
+    -- the bar's containers are missing on such a save.
+    if UI.IsRecorded("Bags", record) then
+        return "Bag bar not recorded yet. Log in on " .. name .. "."
+    end
     return "Not recorded yet. Log in on " .. name .. "."
 end
 
@@ -585,6 +620,7 @@ local grid
 local scroll
 local searchBox
 local emptyText
+local stateLine
 local moneyFrame
 local accountLabel
 local accountMoneyFrame
@@ -1083,8 +1119,11 @@ local function showAllSections(record)
     end
     for index = 1, #emptyCounts do
         -- A section with no items draws no empty slots: its placeholder
-        -- line owns the section's single row.
-        if counts[index] == 0 then
+        -- line owns the section's single row. Only an unrecorded section
+        -- loses them this way; a recorded empty one keeps its slots, since
+        -- counts then includes them and the grid draws.
+        if counts[index] == 0
+            and UI.SectionState(ALL_SECTIONS[index], record, 0) ~= "empty" then
             emptyCounts[index] = 0
         end
         -- Include empty buttons in the section's item count so the grid
@@ -1097,7 +1136,11 @@ local function showAllSections(record)
     for index, view in ipairs(ALL_SECTIONS) do
         local place = layout[index]
         local title = sectionTitles[index]
-        title:SetText(UI.SectionTitle(view, sectionUsage(view, record)))
+        -- A recorded empty section keeps its slots in counts but has no
+        -- items, so its title carries the "Empty" note.
+        local used, total = sectionUsage(view, record)
+        local note = (#items[index] == 0 and counts[index] > 0) and "Empty" or nil
+        title:SetText(UI.SectionTitle(view, used, total, note))
         title:ClearAllPoints()
         title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
         local line = sectionEmptyLines[index]
@@ -1393,8 +1436,24 @@ local function refreshFooter()
     local record = selectedEntry and selectedEntry.record or nil
     usageText:SetText(UI.FooterUsage(record))
     refreshBagBar(record)
-    MoneyFrame_Update(moneyFrame, (record and record.money) or 0)
-    MoneyFrame_Update(accountMoneyFrame, Data.TotalMoney(ns.db))
+    -- A zero (or missing) amount reads as no money: the lines hide rather
+    -- than being updated with 0.
+    local money = record and record.money
+    if UI.ShowsMoney(money) then
+        moneyFrame:Show()
+        MoneyFrame_Update(moneyFrame, money)
+    else
+        moneyFrame:Hide()
+    end
+    local total = Data.TotalMoney(ns.db)
+    if UI.ShowsMoney(total) then
+        accountLabel:Show()
+        accountMoneyFrame:Show()
+        MoneyFrame_Update(accountMoneyFrame, total)
+    else
+        accountLabel:Hide()
+        accountMoneyFrame:Hide()
+    end
     local isCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
     lastSeenText:SetText("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
 end
@@ -1413,6 +1472,7 @@ local function refreshGrid()
             }
         end
         emptyText:SetText("")
+        setStateText(stateLine, "", "items")
         drawingCurrent = false
         showItemButtons(entries)
         return
@@ -1423,15 +1483,28 @@ local function refreshGrid()
     local itemCountForView = (selectedView == "Bags" or selectedView == "Bank"
         or selectedView == "Mail") and #collectViewItems(record, selectedView) or nil
     local name = Data.DisplayName(record)
+    -- "Show empty slots" must be a strict true; a truthy non-true value
+    -- keeps the empty-slot grids off.
+    local showEmpty = type(ns.db.settings) == "table" and ns.db.settings.showEmpty == true
     -- Single views carry their state on the centre line; the All view
     -- draws its sections, so it never reads as a state here.
     local state = (selectedView ~= "all")
         and UI.SectionState(selectedView, record, itemCountForView) or "items"
-    setStateText(emptyText, UI.EmptyMessage(selectedView, record, itemCountForView,
-        name) or "", state)
+    -- A recorded empty source with recorded slots and the setting on shows
+    -- a small "Empty" line above its empty-slot grid instead.
+    local gridWithLine = UI.ShowsEmptyGrid(selectedView, record, state, showEmpty)
+    if gridWithLine then
+        setStateText(stateLine, "Empty", "items")
+        setStateText(emptyText, "", "items")
+    else
+        setStateText(stateLine, "", "items")
+        setStateText(emptyText, UI.EmptyMessage(selectedView, record, itemCountForView,
+            name) or "", state)
+    end
     -- A single view with nothing to draw clears the sections and hides
-    -- every button, so only the centre text shows.
-    if selectedView ~= "all" and state ~= "items" then
+    -- every button, so only the centre text shows; a drawn empty-slot grid
+    -- falls through to the dispatch below, which draws the slots.
+    if selectedView ~= "all" and state ~= "items" and not gridWithLine then
         showItemButtons({})
         return
     end
@@ -1591,7 +1664,9 @@ local function buildFrame()
     end)
 
     scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -60)
+    -- The state line takes the Inset's row under the tabs, so the grid
+    -- starts below it.
+    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -78)
     -- The template hangs its scrollbar off the frame's right edge; 30px
     -- keeps it inside the Inset now that the grid runs the full width.
     -- The grid ends above the bag bar; the scrollbar's down-arrow hangs below
@@ -1624,6 +1699,12 @@ local function buildFrame()
 
     emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     emptyText:SetPoint("CENTER")
+
+    -- The small line above the grid: "Empty" over a drawn empty-slot grid,
+    -- empty otherwise, so the centre line stays free for real messages.
+    stateLine = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    stateLine:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -62)
+    stateLine:SetText("")
 
     -- The footer sits above the frame's bottom edge, right of the
     -- character column.
