@@ -146,10 +146,12 @@ end
 -- The tooltip line for a verdict: pure, needs no judge.
 function tests.VerdictLineAnswersByVerdict(_, assert_eq)
     local line = Tooltip.VerdictLine({ verdict = "upgrade", source = "itemlevel" })
-    assert_eq(line.text, "Mehlo: upgrade", "upgrade text")
+    assert_eq(line.text, "Upgrade", "upgrade text")
+    assert_eq(string.find(line.text, "Mehlo", 1, true) == nil, true,
+        "no Mehlo prefix on the verdict line")
     assert_eq(line.g > line.r, true, "upgrade is green")
     line = Tooltip.VerdictLine({ verdict = "not", source = "pawn" })
-    assert_eq(line.text, "Mehlo: not an upgrade (Pawn)", "pawn's verdict says so")
+    assert_eq(line.text, "Not an upgrade (Pawn)", "pawn's verdict says so")
     assert_eq(line.r == line.g and line.g == line.b, true, "not an upgrade is grey")
     assert_eq(Tooltip.VerdictLine({ verdict = "unknown", source = "itemlevel" }), nil,
         "unknown adds no line")
@@ -205,7 +207,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
         GetDetailedItemLevelInfo = function() return 15 end,
     }
     handler(tooltip, { id = 7001 })
-    assert_eq(added[1].text, "Mehlo: upgrade", "a better item is an upgrade")
+    assert_eq(added[1].text, "Upgrade", "a better item is an upgrade")
     assert_eq(added[1].g > added[1].r, true, "and the line is green")
 
     -- A worse helm is grey.
@@ -216,7 +218,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
         GetDetailedItemLevelInfo = function() return 8 end,
     }
     handler(tooltip, { id = 7003 })
-    assert_eq(added[2].text, "Mehlo: not an upgrade", "a worse item says so")
+    assert_eq(added[2].text, "Not an upgrade", "a worse item says so")
     assert_eq(added[2].r == added[2].g and added[2].g == added[2].b, true, "and the line is grey")
 
     -- With Pawn's upgrade arrow the line says where the answer came from.
@@ -228,7 +230,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
     }
     _G.PawnShouldItemLinkHaveUpgradeArrow = function() return true end
     handler(tooltip, { id = 7001 })
-    assert_eq(added[3].text, "Mehlo: upgrade (Pawn)", "pawn's verdict is named")
+    assert_eq(added[3].text, "Upgrade (Pawn)", "pawn's verdict is named")
 
     -- An item the client has no data for yet stays silent.
     _G.PawnShouldItemLinkHaveUpgradeArrow = nil
@@ -295,7 +297,7 @@ function tests.TooltipSkipsToolsAndShieldsBesideATwoHander(_, assert_eq)
         GetDetailedItemLevelInfo = function() return 15 end,
     }
     handler(tooltip, { id = 8001 })
-    assert_eq(added[1], "Mehlo: not an upgrade", "a shield beside a two-hander is not an upgrade")
+    assert_eq(added[1], "Not an upgrade", "a shield beside a two-hander is not an upgrade")
 
     for name, value in pairs(saved) do _G[name] = value end
     ns.db = nil
@@ -425,6 +427,57 @@ function tests.UIRefreshSelectsTheCurrentCharacterFirst(_, assert_eq)
     assert_eq(drawn, 19, "every slot of the sheet is drawn")
 end
 
+-- The ammo slot joins the sheet only for a character that uses or
+-- carries ammo: with it the refresh draws 20 slot buttons, without it
+-- only the 19 sheet slots.
+
+function tests.UIRefreshDrawsTheAmmoSlotOnlyForAmmoUsers(_, assert_eq)
+    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
+        SetItemButtonTexture = _G.SetItemButtonTexture }
+    _G.UnitGUID = function() return "guid-h" end
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    local drawn = 0
+    _G.SetItemButtonTexture = function() drawn = drawn + 1 end
+    local hunter = {
+        guid = "guid-h", name = "Sila", class = "HUNTER", level = 40, lastSeen = 1,
+        slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } },
+    }
+
+    -- Case 1: a HUNTER that uses ammo, with a saved arrow in slot 0.
+    hunter.usesAmmo = true
+    hunter.slots[0] = { itemID = 2512, link = "[Rough Arrow]", itemLevel = 1 }
+    ns.db = { version = 1, characters = { ["guid-h"] = hunter } }
+    drawn = 0
+    local ok1, err1 = pcall(ns.UI.Refresh)
+    local case1 = drawn
+
+    -- Case 2: the same HUNTER recorded without ammo.
+    hunter.usesAmmo = false
+    hunter.slots[0] = nil
+    ns.db = { version = 1, characters = { ["guid-h"] = hunter } }
+    drawn = 0
+    local ok2, err2 = pcall(ns.UI.Refresh)
+    local case2 = drawn
+
+    -- Case 3: a record from before the field existed at all.
+    hunter.usesAmmo = nil
+    ns.db = { version = 1, characters = { ["guid-h"] = hunter } }
+    drawn = 0
+    local ok3, err3 = pcall(ns.UI.Refresh)
+    local case3 = drawn
+    for name, value in pairs(saved) do _G[name] = value end
+
+    assert(ok1, err1)
+    assert_eq(case1, 20, "case 1: the 19 sheet slots plus the ammo slot")
+    assert(ok2, err2)
+    assert_eq(case2, 19, "case 2: no ammo, the 19 sheet slots alone")
+    assert(ok3, err3)
+    assert_eq(case3, 19, "case 3: an old save shows no ammo slot and does not crash")
+end
+
 -- How old a saved character is, in words, for the header line.
 
 function tests.AgeTextCoversEveryAgeBand(_, assert_eq)
@@ -539,6 +592,18 @@ function tests.SlotTooltipSourceReadsTheWornItemForYourself(_, assert_eq)
         "another character's item comes from the link")
     assert_eq(UI.SlotTooltipSource(false, 1, nil), nil, "no link, no source")
     assert_eq(UI.SlotTooltipSource(nil, nil, nil), nil, "nothing known at all")
+end
+
+function tests.SlotTooltipSourceFallsBackToTheItemID(_, assert_eq)
+    assert_eq(UI.SlotTooltipSource(true, 0, nil, 2515), "inventory",
+        "the worn ammo slot with no link reads the worn item first")
+    assert_eq(UI.SlotTooltipSource(false, 0, nil, 2515), "itemid",
+        "another character's record with an id but no link")
+    assert_eq(UI.SlotTooltipSource(false, 0, "[Arrow]", 2515), "link",
+        "a link beats the id")
+    assert_eq(UI.SlotTooltipSource(false, 0, nil, "2515"), nil,
+        "a non-number id is no source")
+    assert_eq(UI.SlotTooltipSource(false, 0, nil, nil), nil, "no id, no link, no source")
 end
 
 -- Whether a slot needs the missing-enchant mark: an enchantable slot
@@ -682,7 +747,7 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
     ns.db.settings.tooltipLine = true
     handler(tooltip, { id = 7001 })
     assert_eq(#added, 1, "tooltipLine true adds the upgrade line")
-    assert_eq(added[1], "Mehlo: upgrade", "and it is the verdict")
+    assert_eq(added[1], "Upgrade", "and it is the verdict")
 
     -- No settings table at all keeps the line on.
     ns.db.settings = nil
@@ -704,6 +769,112 @@ function tests.SuppressesComparisonOnlyForTheWornItem(_, assert_eq)
         "another character's item link may be compared")
     assert_eq(UI.SuppressesComparison(nil), false,
         "no source, nothing to suppress")
+end
+
+-- The ammo slot is the client's slot 0, kept out of the 1..19 numbering.
+
+function tests.AmmoSlotIsSlotZero(_, assert_eq)
+    assert_eq(UI.AMMO_SLOT, 0, "the ammo slot is slot 0")
+end
+
+-- Whether a record wears an ammo item: either the record says so itself,
+-- or a slot 0 entry holds an item.
+
+function tests.ShowsAmmoByClassOrItem(_, assert_eq)
+    assert_eq(UI.ShowsAmmo({ usesAmmo = true }), true, "the record says it uses ammo")
+    assert_eq(UI.ShowsAmmo({ usesAmmo = false }), false, "the record says it does not")
+    assert_eq(UI.ShowsAmmo({ usesAmmo = "yes" }), false, "only a real boolean counts")
+    assert_eq(UI.ShowsAmmo({ slots = { [0] = { itemID = 2592 } } }), true,
+        "a stored ammo item shows the slot")
+    assert_eq(UI.ShowsAmmo({ slots = { [0] = "x" } }), false,
+        "a non-table slot 0 entry shows nothing")
+    assert_eq(UI.ShowsAmmo({ slots = { [0] = {} } }), false,
+        "an entry without an item shows nothing")
+    assert_eq(UI.ShowsAmmo({}), false, "no slots table, no ammo")
+    assert_eq(UI.ShowsAmmo(nil), false, "no record, no ammo")
+    assert_eq(UI.ShowsAmmo("junk"), false, "a non-table record, no ammo")
+end
+
+-- The ammo slot sits on the bottom row, after the three weapon slots.
+
+function tests.SlotPositionPutsAmmoInTheBottomRow(_, assert_eq)
+    local column, row = UI.SlotPosition(0)
+    assert_eq(column, "bottom", "ammo on the bottom row")
+    assert_eq(row, 4, "after the three weapon slots")
+end
+
+-- The sheet layout: a narrower window, both columns inset 8 pixels, and
+-- the bottom row centred with a 41 pixel step, gaining the ammo slot.
+
+function tests.SheetLayoutNarrowsTheWindowAndCentresTheBottomRow(_, assert_eq)
+    local narrow = UI.SheetLayout(false)
+    assert_eq(narrow ~= nil, true, "a layout without ammo")
+    local wide = UI.SheetLayout(true)
+    assert_eq(wide ~= nil, true, "a layout with ammo")
+    assert_eq(narrow.width, wide.width, "the frame is built once")
+    assert_eq(type(narrow.width) == "number", true, "a pixel width")
+    assert_eq(narrow.width < 330, true, "narrower than the old width")
+    assert_eq(narrow.width >= 2 * 8 + 160, true,
+        "wide enough for the four-slot bottom row plus both edges")
+    assert_eq(narrow.leftX, 8, "the left column's distance from the edge")
+    assert_eq(narrow.rightX, -8, "the right column's offset from the edge")
+    assert_eq(narrow.rightX, -narrow.leftX, "the edges mirror each other")
+    assert_eq(#narrow.bottomSlots, 3, "three weapon slots without ammo")
+    assert_eq(narrow.bottomSlots[1], 16, "main hand first")
+    assert_eq(narrow.bottomSlots[2], 17, "off hand second")
+    assert_eq(narrow.bottomSlots[3], 18, "ranged third")
+    assert_eq(narrow.bottomX[16], -41, "main hand left of centre")
+    assert_eq(narrow.bottomX[17], 0, "off hand at the centre")
+    assert_eq(narrow.bottomX[18], 41, "ranged right of centre")
+    assert_eq(narrow.bottomX[0], nil, "no ammo slot without ammo")
+    assert_eq(#wide.bottomSlots, 4, "the ammo slot joins the row")
+    assert_eq(wide.bottomSlots[1], 16, "main hand first")
+    assert_eq(wide.bottomSlots[2], 17, "off hand second")
+    assert_eq(wide.bottomSlots[3], 18, "ranged third")
+    assert_eq(wide.bottomSlots[4], 0, "ammo last")
+    assert_eq(wide.bottomX[16], -61.5, "main hand left of centre")
+    assert_eq(wide.bottomX[17], -20.5, "off hand left of centre")
+    assert_eq(wide.bottomX[18], 20.5, "ranged right of centre")
+    assert_eq(wide.bottomX[0], 61.5, "ammo right of centre")
+end
+
+-- The character column's item level line: the sheet's average, rounded
+-- to a whole number, or nothing when no level is known.
+
+function tests.SidebarLevelTextRoundsTheAverage(_, assert_eq)
+    assert_eq(UI.SidebarLevelText({ slots = {
+        [1] = { itemID = 1, itemLevel = 10 },
+        [2] = { itemID = 1, itemLevel = 15 },
+    } }), "13", "12.5 rounds up")
+    assert_eq(UI.SidebarLevelText({ slots = {
+        [1] = { itemID = 1, itemLevel = 10 },
+        [2] = { itemID = 1, itemLevel = 14 },
+    } }), "12", "12 rounds down")
+    assert_eq(UI.SidebarLevelText({ slots = {
+        [1] = { itemID = 1 },
+    } }), nil, "no known level, no text")
+    assert_eq(UI.SidebarLevelText({}), nil, "no slots, no text")
+    assert_eq(UI.SidebarLevelText(nil), nil, "no record, no text")
+end
+
+-- The ammo slot never counts toward the average item level, neither in
+-- the sheet's average itself nor in the column's text built on it.
+
+function tests.AverageItemLevelIgnoresTheAmmoSlot(_, assert_eq)
+    local plain = { slots = {
+        [1] = { itemID = 1, itemLevel = 10 },
+        [2] = { itemID = 1, itemLevel = 15 },
+    } }
+    assert_eq(UI.AverageItemLevel(plain), 12.5, "the average without ammo")
+    local withAmmo = { slots = {
+        [0] = { itemID = 1, itemLevel = 99 },
+        [1] = { itemID = 1, itemLevel = 10 },
+        [2] = { itemID = 1, itemLevel = 15 },
+    } }
+    assert_eq(UI.AverageItemLevel(withAmmo), 12.5,
+        "a slot 0 level does not change the average")
+    assert_eq(UI.SidebarLevelText(withAmmo), "13",
+        "the column's text ignores the ammo slot too")
 end
 
 return tests

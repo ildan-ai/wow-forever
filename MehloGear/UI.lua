@@ -20,7 +20,10 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
-local FRAME_WIDTH = 330 + SIDEBAR_WIDTH
+-- The slot sheet needs room for the one-line header and the four-slot
+-- bottom row, not a wide empty middle.
+local CONTENT_WIDTH = 290
+local FRAME_WIDTH = CONTENT_WIDTH + SIDEBAR_WIDTH
 -- Tall enough for eight slot rows down each side and the weapon row.
 local FRAME_HEIGHT = 520
 
@@ -30,10 +33,14 @@ local FRAME_HEIGHT = 520
 local SLOT_SIZE = 37
 local SLOT_GAP = 4
 local SLOT_EDGE = 8
+-- The ammo slot is the client's slot 0, kept out of the 1..19 numbering.
+local AMMO_SLOT = 0
 local SLOTS_TOP = -28
 local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
 local RIGHT_SLOTS = { 10, 6, 7, 8, 11, 12, 13, 14 }
-local BOTTOM_SLOTS = { 16, 17, 18 }
+-- The ammo slot is the fourth bottom button; the layout helper drops it
+-- when it is not shown.
+local BOTTOM_SLOTS = { 16, 17, 18, AMMO_SLOT }
 -- The client's slot names, for the empty slot art.
 local SLOT_KEYS = {
     "HeadSlot", "NeckSlot", "ShoulderSlot", "ShirtSlot", "ChestSlot",
@@ -41,6 +48,8 @@ local SLOT_KEYS = {
     "Finger0Slot", "Finger1Slot", "Trinket0Slot", "Trinket1Slot", "BackSlot",
     "MainHandSlot", "SecondaryHandSlot", "RangedSlot", "TabardSlot",
 }
+-- The client's name for slot 0's empty art.
+SLOT_KEYS[AMMO_SLOT] = "AmmoSlot"
 local MAX_SLOT = #SLOT_KEYS
 local SHIRT_SLOT = 4
 local TABARD_SLOT = 19
@@ -83,6 +92,10 @@ end
 
 -- The shared text for a missing enchant, used wherever the addon names one.
 UI.NO_ENCHANT_TEXT = "No enchant"
+
+-- The ammo slot is the client's slot 0; public so tests and callers can
+-- name it instead of a bare 0.
+UI.AMMO_SLOT = AMMO_SLOT
 
 -- The character's full name: first name plus surname when one is stored.
 function UI.DisplayName(record)
@@ -163,13 +176,17 @@ end
 
 -- Where a slot tooltip's item comes from: the worn item for the
 -- logged-in character (the slot must be a number), the stored link for
--- anyone else, and nothing when neither is known.
-function UI.SlotTooltipSource(isCurrent, slot, link)
+-- anyone else, another character's record that has an id but no link
+-- read by item id, and nothing when none of these is known.
+function UI.SlotTooltipSource(isCurrent, slot, link, itemID)
     if isCurrent == true and type(slot) == "number" then
         return "inventory"
     end
     if type(link) == "string" then
         return "link"
+    end
+    if type(itemID) == "number" then
+        return "itemid"
     end
     return nil
 end
@@ -240,6 +257,61 @@ function UI.SlotPosition(slot)
         end
     end
     return nil, nil
+end
+
+-- Whether a record wears an ammo item: either the record says so itself
+-- (a real boolean, not just a truthy value), or a slot 0 entry holds an
+-- item. Always answers a boolean.
+function UI.ShowsAmmo(record)
+    if type(record) ~= "table" then
+        return false
+    end
+    if record.usesAmmo == true then
+        return true
+    end
+    if type(record.slots) == "table" then
+        local ammo = record.slots[AMMO_SLOT]
+        if type(ammo) == "table" and type(ammo.itemID) == "number" then
+            return true
+        end
+    end
+    return false
+end
+
+-- The sheet's geometry for a refresh: the frame width, both columns'
+-- distance from the Inset's edges, and the bottom row's slots with the
+-- x offset of each slot's centre from the sheet's centre. The layout
+-- math lives here so tests can see it, the fake frames cannot.
+function UI.SheetLayout(showAmmo)
+    local bottomSlots = {}
+    for index = 1, #BOTTOM_SLOTS do
+        local slot = BOTTOM_SLOTS[index]
+        if slot ~= AMMO_SLOT or showAmmo == true then
+            bottomSlots[#bottomSlots + 1] = slot
+        end
+    end
+    local count = #bottomSlots
+    local bottomX = {}
+    for index = 1, count do
+        bottomX[bottomSlots[index]] = (index - (count + 1) / 2) * (SLOT_SIZE + SLOT_GAP)
+    end
+    return {
+        width = CONTENT_WIDTH,
+        leftX = SLOT_EDGE,
+        rightX = -SLOT_EDGE,
+        bottomSlots = bottomSlots,
+        bottomX = bottomX,
+    }
+end
+
+-- The character column's item level line: the sheet's average rounded to
+-- a whole number, or nothing when no level is known.
+function UI.SidebarLevelText(record)
+    local average = UI.AverageItemLevel(record)
+    if average == nil then
+        return nil
+    end
+    return string.format("%d", math.floor(average + 0.5))
 end
 
 -- The empty state message for the content area: nil when the
@@ -442,6 +514,7 @@ local frame
 local emptyText
 local headerText
 local averageText
+local sheetInset
 local slotButtons = {}
 local sidebarScroll
 local sidebarChild
@@ -522,15 +595,18 @@ end
 
 local function slotOnEnter(button)
     local tooltip = _G.GameTooltip
-    if not tooltip or not button.link then
+    if not tooltip or not (button.link or button.itemID) then
         return
     end
     tooltip:SetOwner(button, "ANCHOR_RIGHT")
     -- The logged-in character reads the real worn item, so a soulbound
-    -- piece shows as bound; everyone else reads the stored link. A stale
-    -- record never shows a removed item: an empty inventory slot hides
+    -- piece shows as bound; everyone else reads the stored link, or the
+    -- stored item id when the record has no link. On this client the
+    -- worn ammo slot has an id but no link, so the link-based path
+    -- stayed silent; the id-based path answers for it. A stale record
+    -- never shows a removed item: an empty inventory slot hides
     -- the tooltip instead of falling back to the stored link.
-    local source = UI.SlotTooltipSource(selectedGuid ~= nil and selectedGuid == currentGuid(), button.slot, button.link)
+    local source = UI.SlotTooltipSource(selectedGuid ~= nil and selectedGuid == currentGuid(), button.slot, button.link, button.itemID)
     local shown
     if source == "inventory" then
         -- The game's character sheet sets this before SetInventoryItem so
@@ -538,15 +614,28 @@ local function slotOnEnter(button)
         -- the client clears the field again when the tooltip clears.
         tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
         shown = tooltip:SetInventoryItem("player", button.slot)
+        -- The worn ammo slot holds an item without being linked, so
+        -- SetInventoryItem shows nothing for it; its live item id still
+        -- names the item.
         if not shown then
-            tooltip:Hide()
-            return
+            local liveID = _G.GetInventoryItemID and _G.GetInventoryItemID("player", button.slot)
+            if type(liveID) == "number" then
+                tooltip:SetItemByID(liveID)
+            else
+                tooltip:Hide()
+                return
+            end
         end
     elseif source == "link" then
         -- Set it here too (false): a field left set by an earlier hover
         -- must never leak into another character's item tooltip.
         tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
         tooltip:SetHyperlink(button.link)
+    elseif source == "itemid" then
+        -- Set it here too (false): a field left set by an earlier hover
+        -- must never leak into another character's item tooltip.
+        tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
+        tooltip:SetItemByID(button.itemID)
     end
     if button.noEnchant then
         tooltip:AddLine(UI.NO_ENCHANT_TEXT, greyRGB())
@@ -571,16 +660,19 @@ local function slotOnClick(button)
     end
 end
 
-local function slotAnchor(slot, inset)
+local function slotAnchor(slot, inset, showAmmo)
     local column, index = UI.SlotPosition(slot)
     local y = SLOTS_TOP - (index - 1) * (SLOT_SIZE + SLOT_GAP)
+    local layout = UI.SheetLayout(showAmmo)
     if column == "left" then
-        return "TOPLEFT", inset, "TOPLEFT", SLOT_EDGE, y
+        return "TOPLEFT", inset, "TOPLEFT", layout.leftX, y
     elseif column == "right" then
-        return "TOPRIGHT", inset, "TOPRIGHT", -SLOT_EDGE, y
+        return "TOPRIGHT", inset, "TOPRIGHT", layout.rightX, y
     end
     local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
-    local x = (index - 2) * (SLOT_SIZE + SLOT_GAP)
+    -- The layout helper centres the shown slots; a slot it dropped (the
+    -- ammo slot without ammo) has no offset and never shows anyway.
+    local x = layout.bottomX[slot] or 0
     return "TOP", inset, "TOP", x, bottomY
 end
 
@@ -593,6 +685,7 @@ local function drawSlot(slot, entry)
         optionalCall(SetItemButtonQuality, button, nil)
         UI.ApplySlotOverlays(button, nil)
         button.link = nil
+        button.itemID = nil
         button.noEnchant = false
         return
     end
@@ -609,11 +702,14 @@ local function drawSlot(slot, entry)
     -- slot never shows one without the other.
     local missing = UI.MissingEnchant(slot, entry, ns.db and ns.db.settings)
     UI.ApplySlotOverlays(button, {
-        level = entry.itemLevel,
+        -- The ammo slot's level is noise: the sheet's average ignores it,
+        -- so the button prints no level either.
+        level = slot ~= AMMO_SLOT and entry.itemLevel or nil,
         color = color,
         missingEnchant = missing,
     })
     button.link = entry.link
+    button.itemID = entry.itemID
     button.noEnchant = missing
 end
 
@@ -683,15 +779,22 @@ local function ensureSidebarRows(count)
         name:SetWordWrap(false)
         name:SetMaxLines(1)
         row.nameLine = name
-        -- The "(you)" mark keeps its own line at the row's right edge,
-        -- outside the name's right anchor, so the suffix itself is
-        -- never truncated.
+        -- The "(you)" mark is one of the row's right-edge suffixes;
+        -- placeNameLine anchors it beside the level line each refresh, so
+        -- the suffixes themselves are never truncated.
         local youLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         youLine:SetWordWrap(false)
         youLine:SetMaxLines(1)
-        youLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
         youLine:SetText("(you)")
         row.youLine = youLine
+        -- The average item level sits at the row's right edge as a quiet
+        -- grey suffix; shown only for recorded characters.
+        local levelLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        levelLine:SetWordWrap(false)
+        levelLine:SetMaxLines(1)
+        levelLine:SetTextColor(greyRGB())
+        levelLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
+        row.levelLine = levelLine
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
@@ -701,16 +804,30 @@ local function ensureSidebarRows(count)
 end
 
 -- The name line is one line per character, vertically centred in the
--- row; when the row is the logged-in character its right anchor stops
--- before the "(you)" mark. Both forms keep a left and a right anchor,
--- so a name too long for the column ends in "..." instead of running
--- out.
-local function placeNameLine(row, isCurrent)
+-- row. The "(you)" mark and the level are right-edge suffixes, and the
+-- name's right anchor stops before the leftmost visible one: the mark
+-- when the row is the logged-in character, else the level, else the
+-- row's right edge. The suffixes are never truncated, only the name is.
+-- Both anchors are set per refresh, so a name too long for the column
+-- ends in "..." instead of running out.
+local function placeNameLine(row, isCurrent, hasLevel)
     local name = row.nameLine
     name:ClearAllPoints()
     name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
+    -- The mark sits left of the level when a level is shown, else at the
+    -- row's right edge; re-anchored every call because the level comes
+    -- and goes between refreshes.
+    local youLine = row.youLine
+    youLine:ClearAllPoints()
+    if hasLevel then
+        youLine:SetPoint("RIGHT", row.levelLine, "LEFT", -SIDEBAR_PAD, 0)
+    else
+        youLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
+    end
     if isCurrent then
         name:SetPoint("RIGHT", row.youLine, "LEFT", -SIDEBAR_PAD, 0)
+    elseif hasLevel then
+        name:SetPoint("RIGHT", row.levelLine, "LEFT", -SIDEBAR_PAD, 0)
     else
         name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
     end
@@ -770,8 +887,14 @@ local function refreshCharacters()
             end
         end
         row.icon:SetDesaturated(entry.unrecorded == true)
+        -- A recorded entry shows the sheet's average item level as a grey
+        -- suffix; one known only from another addon's save shows nothing,
+        -- since it was never measured here.
+        local levelText = entry.unrecorded ~= true and UI.SidebarLevelText(record) or nil
+        row.levelLine:SetText(levelText or "")
+        row.levelLine:SetShown(levelText ~= nil)
         row.youLine:SetShown(isCurrent)
-        placeNameLine(row, isCurrent)
+        placeNameLine(row, isCurrent, levelText ~= nil)
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
             row.icon:SetAtlas(atlasName)
@@ -854,9 +977,27 @@ local function refreshSlots()
         emptyText:SetTextColor(1, 1, 1)
     end
     local slots = record and type(record.slots) == "table" and record.slots or {}
-    for slot = 1, MAX_SLOT do
-        drawSlot(slot, slots[slot])
-        slotButtons[slot]:SetShown(message == nil)
+    -- Whether the character wears ammo decides the bottom row's shape:
+    -- with ammo it is the four slots of BOTTOM_SLOTS, without it the
+    -- three weapon slots re-centre on their own.
+    local showAmmo = UI.ShowsAmmo(record)
+    -- The bottom row moves with the layout, so it is re-placed on every
+    -- refresh; the columns keep their build-time anchors.
+    if sheetInset then
+        for _, slot in ipairs(BOTTOM_SLOTS) do
+            local button = slotButtons[slot]
+            button:ClearAllPoints()
+            button:SetPoint(slotAnchor(slot, sheetInset, showAmmo))
+        end
+    end
+    for slot = AMMO_SLOT, MAX_SLOT do
+        -- A hidden slot is not drawn: the ammo slot only shows for a
+        -- character that uses or carries ammo.
+        local shown = message == nil and (slot ~= AMMO_SLOT or showAmmo)
+        slotButtons[slot]:SetShown(shown)
+        if shown then
+            drawSlot(slot, slots[slot])
+        end
     end
     local average = UI.AverageItemLevel(record)
     averageText:SetText(average and string.format("Item level %.1f", average) or "")
@@ -912,6 +1053,7 @@ local function buildFrame()
     -- level. It moves right to make room for the character column and
     -- keeps its size.
     local inset = frame.Inset
+    sheetInset = inset
     UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
 
     -- The character column fills the window's left side under the portrait.
@@ -931,9 +1073,16 @@ local function buildFrame()
     fitSidebarChild()
 
     -- The character header line takes the top of the Inset, under the
-    -- window title; the sheet starts below it.
+    -- window title; the sheet starts below it. The narrower sheet leaves
+    -- little room for the line, so both anchors stop at SLOT_EDGE from
+    -- the Inset's edges and the text is kept to a single centred line: a
+    -- long name ends in "..." instead of running out of the window.
     headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    headerText:SetPoint("TOP", inset, "TOP", 0, -8)
+    headerText:SetPoint("TOPLEFT", inset, "TOPLEFT", SLOT_EDGE, -8)
+    headerText:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -SLOT_EDGE, -8)
+    headerText:SetJustifyH("CENTER")
+    headerText:SetWordWrap(false)
+    headerText:SetMaxLines(1)
 
     -- The average item level sits between the two slot columns.
     averageText = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -945,12 +1094,14 @@ local function buildFrame()
     emptyText:SetPoint("TOP", inset, "TOP", 0, -32)
     emptyText:Hide()
 
+    -- The ammo slot is slot 0, so it joins the loop; its empty art comes
+    -- from emptySlotTexture through SLOT_KEYS[0] = "AmmoSlot".
     slotButtons = {}
-    for slot = 1, MAX_SLOT do
+    for slot = AMMO_SLOT, MAX_SLOT do
         local button = CreateFrame("ItemButton", nil, inset)
         button.slot = slot
         button:SetSize(SLOT_SIZE, SLOT_SIZE)
-        button:SetPoint(slotAnchor(slot, inset))
+        button:SetPoint(slotAnchor(slot, inset, true))
         button:SetScript("OnEnter", slotOnEnter)
         button:SetScript("OnLeave", slotOnLeave)
         button:SetScript("OnClick", slotOnClick)

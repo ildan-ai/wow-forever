@@ -208,7 +208,8 @@ local function isTool(item)
 end
 
 -- Is item better for the character in record? item holds
--- { link, itemLevel, equipLoc }; the verdict names its source.
+-- { itemID, link, itemLevel, equipLoc }; the verdict names its
+-- source. nil means no verdict.
 function Gear.Judge(api, record, item)
     if type(item) ~= "table" then
         return nil
@@ -218,6 +219,17 @@ function Gear.Judge(api, record, item)
     end
     record = type(record) == "table" and record or {}
     local slots = Gear.SlotFor(item.equipLoc) or {}
+    -- A piece is never an upgrade over itself, so the worn item's own
+    -- tooltip gets no verdict. Declared trade: two copies of one ring
+    -- or trinket also say nothing.
+    if type(item.itemID) == "number" and type(record.slots) == "table" then
+        for i = 1, #slots do
+            local worn = record.slots[slots[i]]
+            if type(worn) == "table" and worn.itemID == item.itemID then
+                return nil
+            end
+        end
+    end
     if not isCurrentCharacter(api, record) then
         return itemLevelVerdict(record, item, slots, item.equipLoc)
     end
