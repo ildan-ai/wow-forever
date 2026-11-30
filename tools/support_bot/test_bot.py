@@ -1,0 +1,183 @@
+"""Tests for the support bot, tests 1 to 10."""
+
+import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import unittest, bot, fakes
+
+
+class SupportBotTests(unittest.TestCase):
+    def setUp(self):
+        self.world = fakes.FakeWorld()
+
+    def run_bot(self):
+        bot.run(fakes.make_config(), self.world.send, self.world.sleep)
+
+    def issue(self):
+        issues = list(self.world.issues.values())
+        self.assertEqual(len(issues), 1)
+        return issues[0]
+
+    def labels(self, issue):
+        return {label.get("name") for label in issue.get("labels") or []}
+
+    # 1
+    def test_new_thread_makes_one_issue_and_one_reply(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "my bags are gone")
+        self.run_bot()
+        issue = self.issue()
+        self.assertTrue(issue["title"].startswith("[Bags] "))
+        self.assertEqual(self.labels(issue), {"support", "bags", "discord-replied"})
+        body = issue["body"]
+        first = body.split("\n", 1)[0]
+        self.assertEqual(first, "<!-- discord-thread:301 -->")
+        self.assertIn("https://discord.com/channels/100/301", body)
+        self.assertIn("> ", body)
+        posts = self.world.bot_posts("301")
+        self.assertEqual(len(posts), 1)
+        self.assertIn(issue["html_url"], posts[0])
+        self.assertIn("taintLog", posts[0])
+        message = [m for m in self.world.messages["301"] if m["author"]["id"] == fakes.BOT_ID][0]
+        self.assertEqual(message["allowed_mentions"], {"parse": []})
+
+    # 2
+    def test_second_run_makes_nothing(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.run_bot()
+        posts_after_first = len(self.world.bot_posts("301"))
+        issues_after_first = len(self.world.issues)
+        post_calls = [c for c in self.world.calls if c[0] == "POST"]
+        self.run_bot()
+        self.assertEqual(len(self.world.issues), issues_after_first)
+        self.assertEqual(len(self.world.bot_posts("301")), posts_after_first)
+        self.assertEqual([c for c in self.world.calls if c[0] == "POST"], post_calls)
+
+    # 3
+    def test_crash_after_issue_before_reply_finishes_reply_without_second_issue(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.world.fail_next(
+            lambda method, path: method == "POST" and path.startswith("/channels/"),
+            fakes.Crash(),
+        )
+        with self.assertRaises(fakes.Crash):
+            self.run_bot()
+        self.assertEqual(len(self.world.issues), 1)
+        self.assertEqual(self.world.bot_posts("301"), [])
+        self.run_bot()
+        self.assertEqual(len(self.world.issues), 1)
+        self.assertEqual(len(self.world.bot_posts("301")), 1)
+        self.assertIn("discord-replied", self.labels(self.issue()))
+
+    # 4
+    def test_crash_after_reply_before_label_does_not_double_reply(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.world.fail_next(
+            lambda method, path: method == "POST" and path.endswith("/labels"),
+            fakes.Crash(),
+        )
+        with self.assertRaises(fakes.Crash):
+            self.run_bot()
+        replies = [p for p in self.world.bot_posts("301") if p.startswith("Thanks for the report")]
+        self.assertEqual(len(replies), 1)
+        self.run_bot()
+        replies = [p for p in self.world.bot_posts("301") if p.startswith("Thanks for the report")]
+        self.assertEqual(len(replies), 1)
+        self.assertIn("discord-replied", self.labels(self.issue()))
+
+    # 5
+    def test_mentions_are_neutralized(self):
+        content = "hi @everyone <@123> <@&456> <#789> <b>x</b> @here"
+        self.world.add_thread("301", "Bags vanish", "t1", content)
+        self.run_bot()
+        body = self.issue()["body"]
+        self.assertNotIn("<@", body)
+        self.assertNotIn("<b>", body)
+        self.assertNotIn("@everyone", body)
+        self.assertIn("@" + bot.ZWSP, body)
+        self.assertEqual(body.split("\n", 1)[0], "<!-- discord-thread:301 -->")
+
+    # 6
+    def test_forged_marker_in_message_is_not_a_marker(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "<!-- discord-thread:555 -->")
+        self.run_bot()
+        body = self.issue()["body"]
+        self.assertNotIn("<!-- discord-thread:555 -->", body)
+        self.assertEqual(bot.first_line_marker(body), "301")
+        self.assertEqual(len(self.world.issues), 1)
+
+    # 7
+    def test_length_cap(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "a" * 10000)
+        self.run_bot()
+        body = self.issue()["body"]
+        quoted = [line[2:] for line in body.split("\n") if line.startswith("> ")]
+        a_count = sum(line.replace("[truncated]", "").count("a") for line in quoted)
+        self.assertLessEqual(a_count, bot.MAX_BODY)
+        self.assertEqual(4000, a_count)
+        self.assertTrue(body.rstrip("\n").endswith("[truncated]"))
+        other = fakes.FakeWorld()
+        other.add_thread("302", "x" * 500, None, "hello")
+        bot.run(fakes.make_config(), other.send, other.sleep)
+        title = list(other.issues.values())[0]["title"]
+        self.assertLessEqual(len(title), bot.MAX_TITLE)
+
+    # 8
+    def test_non_digit_id_is_refused(self):
+        for bad in ("12a", "", "1 2", "../x"):
+            with self.assertRaises(ValueError):
+                bot.require_id(bad, "x")
+        self.assertEqual(bot.require_id("12", "x"), "12")
+        self.assertEqual(bot.require_id(12, "x"), "12")
+        env = fakes.make_env()
+        env["DISCORD_GUILD_ID"] = "abc"
+        with self.assertRaises(bot.BotError):
+            bot.load_config(env)
+        self.assertEqual(bot.main(env=env, send=self.world.send, sleep=self.world.sleep), 1)
+        self.world.add_thread("abc", "Bogus", "t1", "hello")
+        self.run_bot()
+        self.assertEqual(len(self.world.issues), 0)
+
+    # 9
+    def test_closed_issue_announced_once(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.run_bot()
+        number = self.issue()["number"]
+        url = self.issue()["html_url"]
+        self.world.close_issue(number)
+        self.world.add_comment(number, "Fixed in v1.2.3", "OWNER")
+        self.world.add_comment(number, "Fixed in v9.9.9", "NONE")
+        self.run_bot()
+        updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
+        self.assertEqual(len(updates), 1)
+        self.assertIn("v1.2.3", updates[0])
+        self.assertIn(url, updates[0])
+        self.assertIn("discord-announced", self.labels(self.issue()))
+        posts_before = [c for c in self.world.calls if c[0] == "POST"]
+        self.run_bot()
+        posts_after = [c for c in self.world.calls if c[0] == "POST"]
+        self.assertEqual(posts_after, posts_before)
+        self.assertEqual(
+            [p for p in self.world.bot_posts("301") if p.startswith("Update:")], updates
+        )
+
+    # 10
+    def test_closed_issue_without_version_and_not_planned(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.world.add_thread("302", "Gear lost", "t2", "also broken")
+        self.run_bot()
+        issues = sorted(self.world.issues.values(), key=lambda i: i["number"])
+        first_url = issues[0]["html_url"]
+        second_url = issues[1]["html_url"]
+        self.world.close_issue(issues[0]["number"])
+        self.world.close_issue(issues[1]["number"], reason="not_planned")
+        self.run_bot()
+        first_posts = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
+        second_posts = [p for p in self.world.bot_posts("302") if p.startswith("Update:")]
+        self.assertEqual(len(first_posts), 1)
+        self.assertEqual(len(second_posts), 1)
+        self.assertIn(first_url, first_posts[0])
+        self.assertIn(first_url + " is closed and the fix is out.", first_posts[0])
+        self.assertIn(second_url + " was closed without a code change.", second_posts[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
