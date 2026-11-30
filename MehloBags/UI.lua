@@ -1048,7 +1048,8 @@ local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
         local _, _, _, _, icon = C_Item.GetItemInfoInstant(entry.itemID)
         local _, link, quality = C_Item.GetItemInfo(entry.link or entry.itemID)
         SetItemButtonTexture(button, icon)
-        SetItemButtonCount(button, entry.count or 1)
+        -- Abbreviate wide stack counts, so 10000 reads "10.0k" and fits.
+        SetItemButtonCount(button, entry.count or 1, UI.AbbreviatesCount(entry.count))
         -- A nil quality clears the border a reused button may still carry.
         optionalCall(SetItemButtonQuality, button, quality, entry.link or link)
         if not entry.link and link then
@@ -1296,6 +1297,37 @@ local function showAllSections(record)
             setStateText(line, UI.EmptyMessage(view, record, counts[index],
                 Data.DisplayName(record)) or EMPTY_FALLBACK, state)
         end
+    end
+    hideItemButtonsFrom(nextIndex + 1)
+    grid:SetSize(columns * stride, totalHeight)
+end
+
+-- Search results: titled sections, one per place that holds matches,
+-- stacked like the All view. The pool holds three titles, matching the
+-- three places a search can answer.
+local function showSearchSections(sections)
+    if #sections == 0 then
+        showItemButtons({})
+        return
+    end
+    local counts = {}
+    for index = 1, #sections do
+        counts[index] = #sections[index].entries
+    end
+    local columns, stride = gridColumns()
+    local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    -- Blank every title first: a reused pool slot may still show the
+    -- previous draw's label.
+    clearSections()
+    local nextIndex = 0
+    for index = 1, #sections do
+        local section = sections[index]
+        local place = layout[index]
+        local title = sectionTitles[index]
+        title:SetText(section.label)
+        title:ClearAllPoints()
+        title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.titleY)
+        nextIndex = drawItemButtons(section.entries, nextIndex, place.gridY, columns, stride)
     end
     hideItemButtonsFrom(nextIndex + 1)
     grid:SetSize(columns * stride, totalHeight)
@@ -1816,20 +1848,11 @@ local function refreshGrid(action, groups)
     end
     if searchText ~= "" then
         local results = Data.Search(ns.db, searchText, nameOf)
-        local entries = {}
-        for index = 1, #results do
-            local result = results[index]
-            entries[#entries + 1] = {
-                itemID = result.itemID,
-                count = result.count,
-                link = result.link,
-                tooltipLine = result.name .. " (" .. result.where .. ")",
-            }
-        end
-        emptyText:SetText("")
+        local sections = UI.SearchSections(results)
+        setStateText(emptyText, UI.SearchEmptyText(searchText, #results), "items")
         setStateText(stateLine, "", "items")
         drawingCurrent = false
-        showItemButtons(entries)
+        showSearchSections(sections)
         return
     end
 
@@ -2042,6 +2065,10 @@ local function buildFrame()
     searchBox:SetSize(160, 22)
     searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -30)
     searchBox:SetAutoFocus(false)
+    -- The empty box teaches by example: the hint names what a query looks like.
+    if searchBox.Instructions then
+        searchBox.Instructions:SetText(UI.SearchHint())
+    end
     searchBox:SetScript("OnTextChanged", function(self)
         if SearchBoxTemplate_OnTextChanged then
             SearchBoxTemplate_OnTextChanged(self)
