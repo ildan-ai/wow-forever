@@ -178,6 +178,45 @@ class SupportBotTests(unittest.TestCase):
         self.assertIn(first_url + " is closed and the fix is out.", first_posts[0])
         self.assertIn(second_url + " was closed without a code change.", second_posts[0])
 
+    # 11
+    def test_markdown_links_and_images_are_neutralized(self):
+        content = "[free gold](http://evil.example) ![x](http://evil.example/p.png) back\\slash [a]"
+        self.world.add_thread("301", "Bags vanish", "t1", content)
+        self.run_bot()
+        body = self.issue()["body"]
+        quoted = [line[2:] for line in body.split("\n") if line.startswith("> ")]
+        joined = "\n".join(quoted)
+        for index, char in enumerate(joined):
+            if char in "[]":
+                self.assertGreater(index, 0)
+                self.assertEqual(joined[index - 1], "\\")
+        self.assertIn("back\\\\slash", joined)
+        self.assertNotIn("](http", body)
+
+    # 12
+    def test_removing_support_label_does_not_duplicate_issue(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.run_bot()
+        issue = self.issue()
+        issue["labels"] = [l for l in issue["labels"] if l.get("name") != "support"]
+        post_calls = [c for c in self.world.calls if c[0] == "POST" and c[1] == "/repos/o/r/issues"]
+        self.run_bot()
+        self.assertEqual(len(self.world.issues), 1)
+        self.assertEqual(
+            [c for c in self.world.calls if c[0] == "POST" and c[1] == "/repos/o/r/issues"],
+            post_calls,
+        )
+
+    # 13
+    def test_labels_are_created_before_use(self):
+        self.assertEqual(self.world.repo_labels, set())
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.run_bot()
+        self.assertEqual(len(self.world.issues), 1)
+        self.assertTrue(
+            {"support", "bags", "discord-replied"}.issubset(self.world.repo_labels)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
