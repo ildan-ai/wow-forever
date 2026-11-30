@@ -1118,6 +1118,8 @@ local refreshScheduled = false
 -- True while the player is dragging the grip, so the automatic sizing does
 -- not fight the drag.
 local userSizing = false
+-- The resize grip; nil until the window is built.
+local gripButton
 -- A size change was requested while in combat and must run after it ends.
 local pendingSize = false
 
@@ -2399,6 +2401,24 @@ local function scheduleRefresh()
     end)
 end
 
+-- Ends a grip drag: stop sizing, remember the size and the position the
+-- drag left behind. Safe to call when no drag is running.
+local function endSizing()
+    if not userSizing then
+        return
+    end
+    userSizing = false
+    frame:StopMovingOrSizing()
+    local width = numericGetter(frame, "GetWidth")
+    local height = numericGetter(frame, "GetHeight")
+    if width and height and type(ns.db) == "table" and type(ns.db.settings) == "table" then
+        ns.db.settings.windowWidth = width
+        ns.db.settings.windowHeight = height
+    end
+    UI.SavePlacement()
+    UI.ApplyWindowSize()
+end
+
 local function buildFrame()
     if not CreateFrame or not _G.UISpecialFrames then
         return
@@ -2476,11 +2496,16 @@ local function buildFrame()
         -- Combat lifting is the one chance the plan waited for, so the
         -- held back work runs here instead of on the next refresh.
         if event == "PLAYER_REGEN_ENABLED" then
+            -- The grip is enabled again once combat ends.
+            gripButton:SetEnabled(true)
             UI.OnCombatEnd()
         end
         -- The sort button disables on entering combat; the rest of the
         -- window needs no redraw for that.
         if event == "PLAYER_REGEN_DISABLED" then
+            -- The grip is disabled while in combat: a drag in progress ends.
+            endSizing()
+            gripButton:SetEnabled(false)
             UI.RefreshSortButton()
         end
     end)
@@ -2587,6 +2612,42 @@ local function buildFrame()
         end
     end)
     sortButton:SetScript("OnLeave", itemOnLeave)
+
+    -- The resize grip sits in the bottom right corner, like the chat window's.
+    -- It is a plain button of ours: left drag sizes the window, right click
+    -- drops the saved size so the window fits its contents again.
+    gripButton = CreateFrame("Button", FRAME_NAME .. "Grip", frame)
+    gripButton:SetSize(16, 16)
+    gripButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
+    gripButton:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    gripButton:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    gripButton:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    gripButton:SetScript("OnMouseDown", function(_, button)
+        -- Sizing re-anchors the secure item buttons: never in combat.
+        if inCombat() then
+            return
+        end
+        if button == "RightButton" then
+            if type(ns.db) == "table" and type(ns.db.settings) == "table" then
+                ns.db.settings.windowWidth = nil
+                ns.db.settings.windowHeight = nil
+            end
+            UI.ApplyWindowSize()
+            return
+        end
+        userSizing = true
+        frame:StartSizing("BOTTOMRIGHT", true)
+    end)
+    gripButton:SetScript("OnMouseUp", endSizing)
+    gripButton:SetScript("OnEnter", function()
+        local tooltip = _G.GameTooltip
+        if tooltip then
+            tooltip:SetOwner(gripButton, "ANCHOR_TOP")
+            tooltip:SetText(UI.GRIP_TIP)
+            tooltip:Show()
+        end
+    end)
+    gripButton:SetScript("OnLeave", itemOnLeave)
 
     scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
     -- The template's own range handler hides the bar and its arrows when
