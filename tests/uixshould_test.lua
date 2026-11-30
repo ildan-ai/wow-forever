@@ -505,4 +505,57 @@ function tests.CloseForInCombatWaitsForCombatEnd(ns, assert_eq)
     end)
 end
 
+-- Footer layout tests: pure rectangles for the Bags view footer, with x
+-- measured from the window's left edge and y from its bottom edge.
+
+local function RectsOverlap(a, b)
+    return a.left < b.right and b.left < a.right
+        and a.bottom < b.top and b.bottom < a.top
+end
+
+function tests.FooterPiecesNeverOverlap(ns, assert_eq)
+    local UI = ns.UI
+    for _, width in ipairs({ UI.WindowWidth(UI.MaxColumns()), UI.WindowWidth(8) }) do
+        local pieces = UI.FooterLayout(width)
+        local names = { "money", "accountLabel", "accountMoney", "usage", "bagBar" }
+        for i = 1, #names do
+            local a = pieces[names[i]]
+            assert_eq(type(a), "table", names[i] .. " is a rectangle")
+            for _, field in ipairs({ "left", "right", "bottom", "top" }) do
+                assert_eq(type(a[field]), "number", names[i] .. "." .. field .. " is a number")
+            end
+            assert_eq(a.left >= 0, true, names[i] .. " starts inside the window")
+            assert_eq(a.right <= width, true, names[i] .. " ends inside the window")
+            for j = i + 1, #names do
+                assert_eq(RectsOverlap(a, pieces[names[j]]), false,
+                    names[i] .. " does not overlap " .. names[j] .. " at width " .. width)
+            end
+        end
+    end
+end
+
+function tests.FooterUsageSitsBelowTheAccountMoneyAtTheWindowWidth(ns, assert_eq)
+    local UI = ns.UI
+    local width = UI.WindowWidth(UI.MaxColumns())
+    local pieces = UI.FooterLayout(width)
+    assert_eq(pieces.usage.bottom > pieces.money.top, true,
+        "the usage row sits above the money row's top edge")
+    -- usage may share x space with the account money only because they are
+    -- on different rows; but it must never touch the bag bar.
+    assert_eq(RectsOverlap(pieces.usage, pieces.bagBar), false,
+        "the usage text does not overlap the bag bar")
+end
+
+function tests.FooterLayoutIsStable(ns, assert_eq)
+    local UI = ns.UI
+    local first = UI.FooterLayout(UI.WindowWidth(UI.MaxColumns()))
+    local second = UI.FooterLayout(UI.WindowWidth(UI.MaxColumns()))
+    for _, name in ipairs({ "money", "accountLabel", "accountMoney", "usage", "bagBar" }) do
+        for _, field in ipairs({ "left", "right", "bottom", "top" }) do
+            assert_eq(first[name][field], second[name][field],
+                name .. "." .. field .. " is the same on every call")
+        end
+    end
+end
+
 return tests
