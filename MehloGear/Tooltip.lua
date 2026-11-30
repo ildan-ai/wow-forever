@@ -42,11 +42,12 @@ local function itemFacts(itemID, link)
     local facts = {}
     local item = _G.C_Item or {}
     if type(item.GetItemInfo) == "function" then
-        local ok, _, itemLink, _, itemLevel, _, _, _, _, equipLoc =
+        local ok, _, itemLink, _, itemLevel, minLevel, _, _, _, equipLoc =
             pcall(item.GetItemInfo, link or itemID)
         if ok then
             facts.link = type(itemLink) == "string" and itemLink or nil
             facts.itemLevel = type(itemLevel) == "number" and itemLevel or nil
+            facts.minLevel = type(minLevel) == "number" and minLevel or nil
             facts.equipLoc = type(equipLoc) == "string" and equipLoc or nil
         end
     end
@@ -120,6 +121,7 @@ local function onItemTooltip(tooltip, data)
     local item = {
         itemID = data.id,
         link = facts.link, itemLevel = facts.itemLevel, equipLoc = facts.equipLoc,
+        minLevel = facts.minLevel,
         classID = facts.classID, subclassID = facts.subclassID,
     }
     local line = Tooltip.VerdictLine(Gear.Judge(judgeApi(), currentRecord(), item))
