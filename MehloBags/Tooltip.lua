@@ -7,21 +7,30 @@ ns.Tooltip = Tooltip
 
 local BREAKDOWN_ORDER = { "bags", "bank", "mail", "equipped" }
 
--- Build "15 (bags 10, bank 5)" style text; a lone nonzero part
--- needs no parentheses, and nobody holding it is just the total.
+-- Group thousands only when the client API exists, read at call time
+-- so loading and tests never touch it first.
+local function formatCount(n)
+    if n >= 1000 and type(_G.BreakUpLargeNumbers) == "function" then
+        return tostring(_G.BreakUpLargeNumbers(n))
+    end
+    return tostring(n)
+end
+
+-- Build "15 (bags 10, bank 5)" style text; every nonzero part names
+-- its place, and nobody holding it is just the total.
 local function breakdownText(row)
     local parts = {}
     for index = 1, #BREAKDOWN_ORDER do
         local where = BREAKDOWN_ORDER[index]
         local count = row[where]
         if type(count) == "number" and count > 0 then
-            parts[#parts + 1] = where .. " " .. count
+            parts[#parts + 1] = where .. " " .. formatCount(count)
         end
     end
-    if #parts < 2 then
-        return tostring(row.total)
+    if #parts == 0 then
+        return formatCount(row.total)
     end
-    return tostring(row.total) .. " (" .. table.concat(parts, ", ") .. ")"
+    return formatCount(row.total) .. " (" .. table.concat(parts, ", ") .. ")"
 end
 
 -- Class color for a class token, read lazily so this file loads
@@ -68,7 +77,7 @@ function Tooltip.Lines(db, itemID, classColor)
     if #rows >= 2 then
         lines[#lines + 1] = {
             left = "Total",
-            right = tostring(grandTotal),
+            right = formatCount(grandTotal),
             r = 1,
             g = 1,
             b = 1,
