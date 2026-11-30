@@ -137,3 +137,166 @@ function Secure.NewButtons(have, want)
     end
     return 0
 end
+
+-- Client layer state: the host frame, one pool per bag, and the
+-- buttons the latest Place left on screen.
+local host = nil
+local hostShown = false
+local pools = {}
+local active = {}
+
+-- Strict == true because a stubbed or missing global must count as
+-- peace, and only the boolean true counts as combat.
+local function inCombat()
+    return _G.InCombatLockdown and _G.InCombatLockdown() == true
+end
+
+-- The buttons come from the Blizzard template, so the whole client
+-- layer only works when that mixin table exists.
+function Secure.Available()
+    return type(_G.ContainerFrameItemButtonMixin) == "table"
+end
+
+-- Flatten the bag plan into cells in list order. Junk entries are
+-- skipped so a bad plan cannot break the whole view.
+function Secure.Cells(bags)
+    local cells = {}
+    if type(bags) ~= "table" then
+        return cells
+    end
+    for _, entry in ipairs(bags) do
+        if type(entry) == "table" and type(entry.bag) == "number" then
+            for slot = 1, Secure.PoolSize(entry.slots) do
+                cells[#cells + 1] = { bag = entry.bag, slot = slot }
+            end
+        end
+    end
+    return cells
+end
+
+-- One host frame stretched over the parent, so pool buttons have a
+-- single surface to live on and one Hide covers the whole view.
+function Secure.Init(parent)
+    if host then
+        return host
+    end
+    -- Creation is protected in combat, so a lockdown host would break
+    -- the client; come back after combat instead.
+    if inCombat() then
+        return nil
+    end
+    host = _G.CreateFrame("Frame", nil, parent)
+    host:SetAllPoints(parent)
+    host:Hide()
+    return host
+end
+
+function Secure.HostShown()
+    return hostShown
+end
+
+-- A template button learns its bag from GetParent():GetID() and its
+-- slot from its own GetID(), so each bag gets one plain parent frame
+-- carrying the bag id and each button carries the slot id.
+function Secure.EnsurePool(bagID, slots)
+    if not host or inCombat() then
+        return 0
+    end
+    local pool = pools[bagID]
+    if not pool then
+        pool = { parent = _G.CreateFrame("Frame", nil, host), buttons = {} }
+        pool.parent:SetID(bagID)
+        pools[bagID] = pool
+    end
+    local created = Secure.NewButtons(#pool.buttons, slots)
+    for _ = 1, created do
+        local button = _G.CreateFrame("ItemButton", nil, pool.parent,
+            "ContainerFrameItemButtonTemplate")
+        button:SetID(#pool.buttons + 1)
+        pool.buttons[#pool.buttons + 1] = button
+    end
+    return created
+end
+
+function Secure.PoolCount(bagID)
+    local pool = pools[bagID]
+    if not pool then
+        return 0
+    end
+    return #pool.buttons
+end
+
+-- Anchoring and visibility are protected in combat, so Place and Hide
+-- bail out before touching a single frame; filling stays legal.
+function Secure.Place(cells, anchor, positionFn)
+    if not host or inCombat() then
+        return false
+    end
+    local placed = {}
+    local now = {}
+    for index, cell in ipairs(cells or {}) do
+        local pool = pools[cell.bag]
+        local button = pool and pool.buttons[cell.slot]
+        if button then
+            local x, y = positionFn(index)
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", anchor, "TOPLEFT", x, y)
+            button:Show()
+            placed[button] = true
+            now[#now + 1] = { button = button, bag = cell.bag, slot = cell.slot }
+        end
+    end
+    -- Buttons dropped from the view keep their old anchor, so they
+    -- hide instead of lingering on screen.
+    for _, entry in ipairs(active) do
+        if not placed[entry.button] then
+            entry.button:Hide()
+        end
+    end
+    active = now
+    host:Show()
+    hostShown = true
+    return true
+end
+
+function Secure.Hide()
+    if not host or inCombat() then
+        return false
+    end
+    host:Hide()
+    hostShown = false
+    return true
+end
+
+-- Filling only writes texture, count, quality and desaturation into
+-- existing buttons, which the template allows during combat, so this
+-- never checks the lockdown and never touches layout. The mixin does
+-- the rendering, so nothing here may write the fields it reads.
+function Secure.Fill(extra)
+    local container = _G.C_Container
+    local getInfo = container and container.GetContainerItemInfo
+    local filled = 0
+    for _, entry in ipairs(active) do
+        filled = filled + 1
+        local info = getInfo and getInfo(entry.bag, entry.slot)
+        -- Each setter is optional so a client without it is skipped,
+        -- not a hard error.
+        if _G.SetItemButtonTexture then
+            _G.SetItemButtonTexture(entry.button, info and info.iconFileID)
+        end
+        if _G.SetItemButtonQuality then
+            _G.SetItemButtonQuality(entry.button, info and info.quality,
+                info and info.hyperlink, false, info and info.isBound)
+        end
+        if _G.SetItemButtonCount then
+            _G.SetItemButtonCount(entry.button, info and info.stackCount)
+        end
+        if _G.SetItemButtonDesaturated then
+            _G.SetItemButtonDesaturated(entry.button, info and info.isLocked)
+        end
+        if extra then
+            extra(entry.button, entry.bag, entry.slot, info)
+        end
+    end
+    return filled
+end
