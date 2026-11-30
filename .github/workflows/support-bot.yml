@@ -17,7 +17,9 @@ concurrency:
 
 jobs:
   run:
-    if: github.repository == 'ildan-ai/wow-forever'
+    # A skipped job starts no runner, so the schedule costs nothing until the forum id variable is set.
+    # Schedule events carry no repository payload, so the variable, not the repo's visibility, is the switch.
+    if: github.repository == 'ildan-ai/wow-forever' && vars.DISCORD_SUPPORT_FORUM_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
