@@ -305,6 +305,91 @@ function UI.SearchSections(results)
     return sections
 end
 
+-- The character column sits at the window's left edge, so a tooltip
+-- opened to the left lands outside the window instead of over the view
+-- tabs.
+function UI.RowTooltipAnchor()
+    return "ANCHOR_LEFT"
+end
+
+-- The All view can stack at most these sections: bags, reagent bag,
+-- keyring, bank, mail.
+local MAX_SECTIONS = 5
+
+function UI.MaxSections()
+    return MAX_SECTIONS
+end
+
+-- The All view's sections for a character record: one Bags section per
+-- bag group with usable slot space in the record, then Bank and Mail.
+-- A record with no usable groups (not a table, bagSlots missing or
+-- empty) falls back to a single Bags section for the whole bags view.
+function UI.AllSections(record)
+    local sections = {}
+    local bagSlots = type(record) == "table" and record.bagSlots or nil
+    for index = 1, #BAGS_GROUPS do
+        local name = BAGS_GROUPS[index]
+        local slots = type(bagSlots) == "table" and bagSlots[name] or nil
+        if type(slots) == "number" and slots > 0 then
+            sections[#sections + 1] = {
+                view = "Bags", group = name, label = BAGS_LABELS[name],
+            }
+        end
+    end
+    if #sections == 0 then
+        sections[1] = { view = "Bags", group = nil, label = "Bags" }
+    end
+    sections[#sections + 1] = { view = "Bank", group = nil, label = "Bank" }
+    sections[#sections + 1] = { view = "Mail", group = nil, label = "Mail" }
+    return sections
+end
+
+-- The sort acts on the logged-in character's real bags, never on a saved
+-- view of another character, and the bank sort only works while the bank
+-- is open, so the button hides otherwise.
+function UI.SortAction(ctx)
+    if type(ctx) ~= "table" then
+        return { show = false, enabled = false, call = nil }
+    end
+    local show = ctx.isCurrent == true and ctx.searching ~= true
+        and (ctx.view == "Bags"
+            or (ctx.view == "Bank" and ctx.bankOpen == true))
+    local call = nil
+    if show then
+        call = ctx.view == "Bags" and "SortBags" or "SortBankBags"
+    end
+    return {
+        show = show,
+        enabled = show and ctx.inCombat ~= true,
+        call = call,
+    }
+end
+
+-- What the sort button says it does.
+function UI.SortTip(call)
+    if call == "SortBags" then
+        return "Sort the items in your bags."
+    elseif call == "SortBankBags" then
+        return "Sort the items in your bank."
+    end
+    return ""
+end
+
+-- Runs the context's sort through the container, called with a dot and
+-- no arguments the way the Blizzard bag sort button calls
+-- C_Container.SortBags(); nothing runs when the sort must not show or
+-- the container lacks the function.
+function UI.SortNow(ctx, container)
+    local action = UI.SortAction(ctx)
+    if action.show and action.enabled
+        and type(container) == "table"
+        and type(container[action.call]) == "function" then
+        container[action.call]()
+        return true
+    end
+    return false
+end
+
 -- "BoE" for gear whose slot reports it unbound; unknown (nil)
 -- bound status never marks.
 function UI.ShowsBoE(classID, equipLoc, unbound)
