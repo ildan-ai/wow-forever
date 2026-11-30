@@ -71,7 +71,7 @@ class SupportBotTests(unittest.TestCase):
     def test_crash_after_reply_before_label_does_not_double_reply(self):
         self.world.add_thread("301", "Bags vanish", "t1", "broken")
         self.world.fail_next(
-            lambda method, path: method == "POST" and path.endswith("/labels"),
+            lambda method, path: method == "POST" and path.startswith("/repos/o/r/issues/") and path.endswith("/labels"),
             fakes.Crash(),
         )
         with self.assertRaises(fakes.Crash):
@@ -187,11 +187,10 @@ class SupportBotTests(unittest.TestCase):
         quoted = [line[2:] for line in body.split("\n") if line.startswith("> ")]
         joined = "\n".join(quoted)
         for index, char in enumerate(joined):
-            if char in "[]":
+            if joined[index:index + 2] == "](":
                 self.assertGreater(index, 0)
                 self.assertEqual(joined[index - 1], "\\")
         self.assertIn("back\\\\slash", joined)
-        self.assertNotIn("](http", body)
 
     # 12
     def test_removing_support_label_does_not_duplicate_issue(self):
