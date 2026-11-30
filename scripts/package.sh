@@ -11,6 +11,10 @@ usage() {
     exit 2
 }
 
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    usage
+fi
+
 addon="${1:-}"
 mode="${2:-}"
 
@@ -87,7 +91,7 @@ if [ "$upload" -eq 1 ]; then
         exit 1
     fi
     tag="$addon-v$version"
-    if [ "$(git -C "$root" tag --points-at HEAD | grep -cx "$tag")" -ne 1 ]; then
+    if [ "$(git -C "$root" tag --points-at HEAD | grep -Fxc -- "$tag")" -ne 1 ]; then
         echo "HEAD must carry exactly the tag $tag to upload" >&2
         exit 1
     fi
