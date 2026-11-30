@@ -1834,6 +1834,9 @@ local function buildFrame()
         UI.Refresh()
         scrollToSelected()
     end)
+    -- Hooking our own window, not a Blizzard frame, keeps the template's
+    -- own OnHide.
+    frame:HookScript("OnHide", function() UI.ReleaseSecureHost() end)
     frame:SetScript("OnEvent", function(self, event)
         if event == "GET_ITEM_INFO_RECEIVED" and self:IsShown() then
             scheduleRefresh()
@@ -2014,6 +2017,16 @@ local function buildFrame()
     MehloBagsFrame = frame
 end
 
+-- The window closed: hide the secure host so a stale live layout is not
+-- left flagged as shown for the next open. Hiding is skipped in combat;
+-- combat end releases it instead.
+function UI.ReleaseSecureHost()
+    if ns.Secure ~= nil and ns.Secure.HostShown() and not inCombat() then
+        ns.Secure.Hide()
+        securePlacedView = nil
+    end
+end
+
 -- Build the host and the Bags pools while it is still safe: nothing
 -- is created, parented, anchored, shown or hidden in combat, so the
 -- pools exist before the first fight.
@@ -2037,6 +2050,10 @@ end
 -- Combat ended: whatever the plan held back can run now.
 function UI.OnCombatEnd()
     pendingAfterCombat = false
+    -- A window closed during combat could not release its host then.
+    if frame and not frame:IsShown() then
+        UI.ReleaseSecureHost()
+    end
     UI.PrepareSecure()
     UI.RefreshIfShown()
 end
