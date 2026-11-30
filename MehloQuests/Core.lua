@@ -31,7 +31,8 @@ end
 -- before the colon) maps to the quests listing it, in log order, so a
 -- lookup is a table read instead of a rescan. Headers carry no
 -- objectives but are skipped anyway. The finished flag says whether
--- every matching objective of that quest is done.
+-- every matching objective of that quest is done, and text keeps the
+-- objective's own wording, the unfinished one when they differ.
 function Quests.BuildIndex(api)
     local index = {}
     if type(api.GetNumQuestLogEntries) ~= "function"
@@ -59,12 +60,24 @@ function Quests.BuildIndex(api)
                             local seen = false
                             for _, hit in ipairs(hits) do
                                 if hit.questID == entry.questID then
+                                    -- The unfinished text wins: a later
+                                    -- objective only replaces the text
+                                    -- when the hit so far was finished,
+                                    -- so the flag is read before it is
+                                    -- updated with this objective.
+                                    if hit.finished and objective.finished ~= true then
+                                        hit.text = objective.text
+                                    end
                                     hit.finished = hit.finished and objective.finished == true
                                     seen = true
                                 end
                             end
                             if not seen then
-                                hits[#hits + 1] = { questID = entry.questID, finished = objective.finished == true }
+                                hits[#hits + 1] = {
+                                    questID = entry.questID,
+                                    finished = objective.finished == true,
+                                    text = objective.text,
+                                }
                             end
                         end
                     end
@@ -125,63 +138,100 @@ function Quests.FindQuest(api, itemID, bagID, slot, index)
     return Quests.FindQuests(api, itemID, bagID, slot, index)[1]
 end
 
--- One row of facts about a quest: its title, the zone its next point
--- sits in, whether it can be turned in, and whether it is in the log.
+-- The objective text for one quest of one item: the hit of that quest
+-- under the item's plain name. The index is built here when none is
+-- passed, so a lone lookup costs one log scan and nothing more.
+function Quests.ObjectiveFor(api, index, itemID, questID)
+    if not api.GetItemNameByID then
+        return nil
+    end
+    local wanted = plainLower(api.GetItemNameByID(itemID))
+    if not wanted then
+        return nil
+    end
+    if type(index) ~= "table" then
+        index = Quests.BuildIndex(api)
+    end
+    local hits = index[wanted]
+    if type(hits) ~= "table" then
+        return nil
+    end
+    for _, hit in ipairs(hits) do
+        if hit.questID == questID then
+            return hit.text, hit.finished
+        end
+    end
+    return nil
+end
+
+-- One row of facts about a quest: its title, the level from its log
+-- entry with the difficulty color that level gets, and whether it is
+-- in the log at all.
 function Quests.Describe(api, questID)
-    local info = { title = nil, zone = nil, ready = false, inLog = false }
+    local info = { title = nil, level = nil, levelColor = nil, inLog = false }
+    local logIndex = nil
     if type(api.GetLogIndexForQuestID) == "function" then
-        info.inLog = api.GetLogIndexForQuestID(questID) ~= nil
+        logIndex = api.GetLogIndexForQuestID(questID)
+        info.inLog = logIndex ~= nil
     end
     if type(api.GetTitleForQuestID) == "function" then
         info.title = api.GetTitleForQuestID(questID)
     end
-    if not info.title and type(api.GetInfo) == "function" and type(api.GetLogIndexForQuestID) == "function" then
-        local logIndex = api.GetLogIndexForQuestID(questID)
-        local entry = logIndex and api.GetInfo(logIndex) or nil
-        if type(entry) == "table" then
-            info.title = entry.title
-        end
+    local entry = logIndex and type(api.GetInfo) == "function" and api.GetInfo(logIndex) or nil
+    if not info.title and type(entry) == "table" then
+        info.title = entry.title
     end
-    if type(api.ReadyForTurnIn) == "function" then
-        info.ready = api.ReadyForTurnIn(questID) == true
-    end
-    if type(api.GetNextWaypoint) == "function" and type(api.GetMapInfo) == "function" then
-        local mapID = api.GetNextWaypoint(questID)
-        local mapInfo = mapID and api.GetMapInfo(mapID) or nil
-        if type(mapInfo) == "table" then
-            info.zone = mapInfo.name
+    -- The level only counts when the log entry really has a number,
+    -- and the color only when the client answers with one that is
+    -- usable as-is.
+    if type(entry) == "table" and type(entry.level) == "number" then
+        info.level = entry.level
+        if type(api.GetQuestDifficultyColor) == "function" then
+            local color = api.GetQuestDifficultyColor(entry.level)
+            if type(color) == "table" and type(color.r) == "number"
+                and type(color.g) == "number" and type(color.b) == "number" then
+                info.levelColor = color
+            end
         end
     end
     return info
 end
 
--- The grey line telling the player how the map opens: it points at
--- the binding when one is set, and at the minimap addon compartment
--- menu when it is not.
+-- The grey line telling the player how a waypoint gets set: it names
+-- the binding when one is set, and points at the key bindings and the
+-- minimap menu when it is not.
 local function keyHintLine(bindingKey)
     if bindingKey then
-        return { text = "Press " .. bindingKey .. " to show on map", r = 0.6, g = 0.6, b = 0.6 }
+        return { text = "Press " .. bindingKey .. " to set a waypoint", r = 0.6, g = 0.6, b = 0.6 }
     end
-    return { text = "Map: minimap addon menu > Mehlo Quests", r = 0.6, g = 0.6, b = 0.6 }
+    return { text = "Waypoint: bind a key, or use the minimap menu", r = 0.6, g = 0.6, b = 0.6 }
 end
 
--- The tooltip lines for one quest, colored per line. A quest outside
--- the log only gets its title. The key hint is left off when asked,
--- so a tooltip listing several quests can carry it just once.
-function Quests.TooltipLines(info, bindingKey, withHint)
+-- The tooltip lines for one quest, colored per line: the title, then
+-- the matching objective's progress when there is one, then the level
+-- in its difficulty color. A quest outside the log only gets its
+-- title and the note, and the key hint is left off so a tooltip
+-- listing several quests can carry it just once.
+function Quests.TooltipLines(info, objectiveText, objectiveFinished)
     local lines = {}
     lines[1] = { text = "Quest: " .. tostring(info.title), r = 1, g = 0.82, b = 0 }
     if not info.inLog then
         lines[2] = { text = "Not in your quest log", r = 0.6, g = 0.6, b = 0.6 }
         return lines
     end
-    if info.ready then
-        lines[2] = { text = "Turn in ready", r = 0.1, g = 1, b = 0.1 }
-    elseif info.zone then
-        lines[2] = { text = "Next: " .. tostring(info.zone), r = 1, g = 1, b = 1 }
+    if type(objectiveText) == "string" then
+        if objectiveFinished == true then
+            lines[#lines + 1] = { text = objectiveText, r = 0.1, g = 1, b = 0.1 }
+        else
+            lines[#lines + 1] = { text = objectiveText, r = 1, g = 1, b = 1 }
+        end
     end
-    if withHint ~= false then
-        lines[#lines + 1] = keyHintLine(bindingKey)
+    if type(info.level) == "number" then
+        local color = info.levelColor
+        if type(color) ~= "table" then
+            color = { r = 1, g = 1, b = 1 }
+        end
+        lines[#lines + 1] = { text = "Level " .. info.level, r = color.r, g = color.g, b = color.b }
     end
     return lines
 end
@@ -189,10 +239,12 @@ end
 -- The lines for one or more quests on the same item: one block per
 -- quest, drawn exactly as TooltipLines draws it, with the key hint
 -- only once at the very end, since the binding opens the first quest.
-function Quests.TooltipLinesFor(api, questIDs, bindingKey)
+function Quests.TooltipLinesFor(api, questIDs, bindingKey, index, itemID)
     local lines = {}
     for _, questID in ipairs(questIDs or {}) do
-        local block = Quests.TooltipLines(Quests.Describe(api, questID), nil, false)
+        local info = Quests.Describe(api, questID)
+        local objectiveText, objectiveFinished = Quests.ObjectiveFor(api, index, itemID, questID)
+        local block = Quests.TooltipLines(info, objectiveText, objectiveFinished)
         for _, line in ipairs(block) do
             lines[#lines + 1] = line
         end
@@ -205,43 +257,146 @@ end
 
 -- The minimap compartment menu's tooltip lines: the addon's name as
 -- the title, then what a click does, or what to do when no quest item
--- has been hovered yet. Pure, so tests can read it directly.
-function Quests.CompartmentLines(lastTitle)
+-- has been hovered yet, then where the key binding stands. Pure, so
+-- tests can read it directly.
+function Quests.CompartmentLines(lastTitle, bindingKey)
     local lines = {
         { text = "Mehlo Quests", r = 1, g = 0.82, b = 0 },
     }
     if lastTitle then
-        lines[2] = { text = "Click: show " .. tostring(lastTitle) .. " on the map", r = 1, g = 1, b = 1 }
+        lines[2] = { text = "Click: set a waypoint for " .. tostring(lastTitle), r = 1, g = 1, b = 1 }
     else
-        lines[2] = { text = "Hover a quest item in your bags, then click here.", r = 0.6, g = 0.6, b = 0.6 }
+        lines[2] = { text = "Click: waypoint for the last quest item you hovered", r = 0.6, g = 0.6, b = 0.6 }
+    end
+    if bindingKey then
+        lines[3] = { text = "Key: " .. bindingKey .. " on a quest item", r = 0.6, g = 0.6, b = 0.6 }
+    else
+        lines[3] = { text = "Key: not set (Key Bindings > AddOns)", r = 0.6, g = 0.6, b = 0.6 }
     end
     return lines
 end
 
--- Open the map on the quest's next point. In combat nothing is touched
--- at all; without a waypoint the quest is still tracked and its details
--- still open, so the player is one click away from the map.
-function Quests.ShowOnMap(api, questID)
+-- Send the quest's next point to a waypoint: to TomTom when that
+-- addon is loaded, otherwise to Blizzard's map pin. No frame is
+-- opened, and persistent stays false so nothing of TomTom's saved
+-- data is written. In combat nothing is touched at all.
+function Quests.SendWaypoint(api, questID)
     if api.InCombatLockdown and api.InCombatLockdown() then
         return "combat"
     end
-    if api.SetSuperTrackedQuestID then
-        api.SetSuperTrackedQuestID(questID)
+    if type(api.GetNextWaypoint) ~= "function" then
+        return "nowaypoint"
     end
-    local mapID = nil
-    if type(api.GetNextWaypoint) == "function" then
-        mapID = api.GetNextWaypoint(questID)
+    local mapID, x, y = api.GetNextWaypoint(questID)
+    if type(mapID) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then
+        return "nowaypoint"
     end
-    local openDetails = api.QuestMapFrame_OpenToQuestDetails
-    if type(openDetails) == "function" then
-        openDetails(questID)
-    elseif mapID and type(api.OpenWorldMap) == "function" then
-        api.OpenWorldMap(mapID)
+    local title = api.GetTitleForQuestID and api.GetTitleForQuestID(questID) or nil
+    if api.IsAddOnLoaded and api.IsAddOnLoaded("TomTom")
+        and type(api.TomTom) == "table" and type(api.TomTom.AddWaypoint) == "function" then
+        api.TomTom:AddWaypoint(mapID, x, y, {
+            title = title,
+            from = "Mehlo Quests",
+            persistent = false,
+            minimap = true,
+            world = true,
+        })
+        return "tomtom"
     end
-    if mapID then
-        return "ok"
+    if type(api.CreatePoint) ~= "function"
+        or type(api.SetUserWaypoint) ~= "function"
+        or type(api.SetSuperTrackedUserWaypoint) ~= "function" then
+        return "nopin"
     end
-    return "nowaypoint"
+    if type(api.CanSetUserWaypointOnMap) == "function" and api.CanSetUserWaypointOnMap(mapID) ~= true then
+        return "nopin"
+    end
+    if api.SetUserWaypoint(api.CreatePoint(mapID, x, y)) == false then
+        return "nopin"
+    end
+    api.SetSuperTrackedUserWaypoint(true)
+    return "blizzard"
+end
+
+-- The saved settings: one saved variable holding one tooltip flag.
+-- The save is repaired wherever it is read, so a missing or broken
+-- table never breaks a hover, and the repair is cheap and idempotent
+-- enough to run on every use.
+function Quests.EnsureDB(db)
+    if type(db) ~= "table" then
+        db = {}
+    end
+    if type(db.settings) ~= "table" then
+        db.settings = {}
+    end
+    -- Only the tooltip flag is kept: a stale key from an older
+    -- layout would otherwise linger in the saved data forever.
+    for key in pairs(db.settings) do
+        if key ~= "tooltip" then
+            db.settings[key] = nil
+        end
+    end
+    if type(db.settings.tooltip) ~= "boolean" then
+        db.settings.tooltip = true
+    end
+    if type(db.version) ~= "number" then
+        db.version = 1
+    end
+    return db
+end
+
+-- The tooltip only hides on an explicit false: a missing or broken
+-- save leaves the setting on, so the default is to show.
+function Quests.TooltipEnabled(db)
+    if type(db) ~= "table" then
+        return true
+    end
+    if type(db.settings) ~= "table" then
+        return true
+    end
+    return db.settings.tooltip ~= false
+end
+
+Quests.CHECKBOX = {
+    key = "tooltip",
+    variable = "MEHLOQUESTS_SHOW_TOOLTIP",
+    label = "Quest line in item tooltips",
+    tooltip = "Show the quest, your progress and its level when you point at a quest item in your bags.",
+}
+
+-- Build the Settings panel entry: one vertical category with one
+-- checkbox writing straight into the saved settings table. Without
+-- the Settings API there is nothing to build and nothing to touch.
+function Quests.RegisterSettings()
+    local settingsApi = _G.Settings
+    if not (settingsApi and settingsApi.RegisterVerticalLayoutCategory) then
+        return nil
+    end
+    local db = Quests.EnsureDB(_G.MehloQuestsDB)
+    _G.MehloQuestsDB = db
+    local category = settingsApi.RegisterVerticalLayoutCategory("Mehlo Quests")
+    -- Argument order follows the client's signature (category,
+    -- variable, variableKey, variableTable, variableType, name,
+    -- defaultValue): the checkbox writes db.settings[key],
+    -- Blizzard_Settings.lua defines it that way and the other Mehlo
+    -- addons call it the same way.
+    local setting = settingsApi.RegisterAddOnSetting(
+        category, Quests.CHECKBOX.variable, Quests.CHECKBOX.key, db.settings,
+        "boolean", Quests.CHECKBOX.label, true)
+    if setting then
+        settingsApi.CreateCheckbox(category, setting, Quests.CHECKBOX.tooltip)
+    end
+    settingsApi.RegisterAddOnCategory(category)
+    return category
+end
+
+-- The save is read and repaired on every use instead of cached: the
+-- repair is idempotent and cheap, and a changed _G.MehloQuestsDB has
+-- to be seen by the next read.
+local function currentDB()
+    local db = Quests.EnsureDB(_G.MehloQuestsDB)
+    _G.MehloQuestsDB = db
+    return db
 end
 
 -- Globals are read inside this helper so the lookups never call the
@@ -260,14 +415,15 @@ local function buildApi()
         GetInfo = questLog.GetInfo,
         GetTitleForQuestID = questLog.GetTitleForQuestID,
         GetLogIndexForQuestID = questLog.GetLogIndexForQuestID,
-        ReadyForTurnIn = questLog.ReadyForTurnIn,
-        IsComplete = questLog.IsComplete,
+        GetQuestDifficultyColor = _G.GetQuestDifficultyColor,
         GetQuestObjectives = questLog.GetQuestObjectives,
         GetNextWaypoint = questLog.GetNextWaypoint,
-        GetMapInfo = map.GetMapInfo,
-        SetSuperTrackedQuestID = superTrack.SetSuperTrackedQuestID,
-        QuestMapFrame_OpenToQuestDetails = _G.QuestMapFrame_OpenToQuestDetails,
-        OpenWorldMap = _G.OpenWorldMap,
+        IsAddOnLoaded = _G.C_AddOns and _G.C_AddOns.IsAddOnLoaded,
+        TomTom = _G.TomTom,
+        CreatePoint = _G.UiMapPoint and _G.UiMapPoint.CreateFromCoordinates,
+        CanSetUserWaypointOnMap = map.CanSetUserWaypointOnMap,
+        SetUserWaypoint = map.SetUserWaypoint,
+        SetSuperTrackedUserWaypoint = superTrack.SetSuperTrackedUserWaypoint,
         InCombatLockdown = _G.InCombatLockdown,
     }
 end
@@ -287,7 +443,7 @@ end
 
 -- The last quest whose item the player hovered: the tooltip post call
 -- remembers the first quest it showed, so the minimap addon compartment
--- menu can open the map on it without a key binding. Declared before
+-- menu can set a waypoint for it without a key binding. Declared before
 -- the frame wiring below, so the event handler can forget it when the
 -- quest leaves the log.
 local lastHovered = nil
@@ -326,7 +482,13 @@ local QUEST_LOG_EVENTS = {
     "QUEST_TURNED_IN",
 }
 
-local function onQuestLogEvent(_, event, questID)
+local function onAddonEvent(_, event, questID)
+    -- The settings panel is built once at login, when the client's
+    -- Settings API is ready; the log events never touch it.
+    if event == "PLAYER_LOGIN" then
+        Quests.RegisterSettings()
+        return
+    end
     -- The remembered hover is only for a quest still in the log: when
     -- that quest is turned in or abandoned, the menu entry for it goes
     -- too. Every other event just drops the index as before.
@@ -341,7 +503,10 @@ local frame = CreateFrame("Frame")
 for eventIndex = 1, #QUEST_LOG_EVENTS do
     frame:RegisterEvent(QUEST_LOG_EVENTS[eventIndex])
 end
-frame:SetScript("OnEvent", onQuestLogEvent)
+-- Login is not a quest log change: it is when the settings entry is
+-- registered, so it gets its own event next to the log ones.
+frame:RegisterEvent("PLAYER_LOGIN")
+frame:SetScript("OnEvent", onAddonEvent)
 
 -- What is under the mouse, if anything: an item id from the tooltip
 -- and the bag and slot from the button it belongs to.
@@ -390,22 +555,45 @@ local function onItemTooltip(tooltip, data)
     if type(_G.GetBindingKey) == "function" then
         bindingKey = _G.GetBindingKey("MEHLOQUESTS_SHOWMAP")
     end
-    local lines = Quests.TooltipLinesFor(api, questIDs, bindingKey)
+    local db = currentDB()
+    -- The hover is remembered even when the tooltip block is off, so
+    -- the key binding and the compartment menu still have a quest.
     Quests.RememberHovered(questIDs[1], Quests.Describe(api, questIDs[1]).title)
-    tooltip:AddLine(" ")
-    for _, line in ipairs(lines) do
-        tooltip:AddLine(line.text, line.r, line.g, line.b)
+    if Quests.TooltipEnabled(db) then
+        local lines = Quests.TooltipLinesFor(api, questIDs, bindingKey, questsIndex(api), data.id)
+        tooltip:AddLine(" ")
+        for _, line in ipairs(lines) do
+            tooltip:AddLine(line.text, line.r, line.g, line.b)
+        end
     end
 end
+
+-- Exposed so the tests can call the callback directly instead of
+-- going through the post call registration below.
+Quests.OnItemTooltip = onItemTooltip
 
 if _G.TooltipDataProcessor and _G.TooltipDataProcessor.AddTooltipPostCall
     and _G.Enum and _G.Enum.TooltipDataType then
     _G.TooltipDataProcessor.AddTooltipPostCall(_G.Enum.TooltipDataType.Item, onItemTooltip)
 end
 
+-- One shared path for the key binding and the compartment click: it
+-- sends the waypoint and, only on a failure result, says so in chat.
+-- A set waypoint prints nothing at all.
+local function sendWaypointAndReport(questID)
+    local result = Quests.SendWaypoint(buildApi(), questID)
+    if result == "combat" then
+        print("Mehlo Quests: can't set a waypoint in combat.")
+    elseif result == "nowaypoint" then
+        print("Mehlo Quests: no map point for this quest yet.")
+    elseif result == "nopin" then
+        print("Mehlo Quests: the map would not take a waypoint here.")
+    end
+end
+
 -- Key binding handler, named by Bindings.xml. Hovering an item a
--- quest objective names and pressing the key opens the map on it; the
--- chat line only speaks up when something went wrong.
+-- quest objective names and pressing the key sets a waypoint for it;
+-- the chat line only speaks up when something went wrong.
 function _G.MehloQuests_ShowHovered()
     local itemID, bagID, slot = hoveredItem()
     if not itemID then
@@ -416,17 +604,13 @@ function _G.MehloQuests_ShowHovered()
     if not questID then
         return
     end
-    local result = Quests.ShowOnMap(api, questID)
-    if result == "combat" then
-        print("Mehlo Quests: can't open the map in combat.")
-    elseif result == "nowaypoint" then
-        print("Mehlo Quests: no map point for this quest yet.")
-    end
+    sendWaypointAndReport(questID)
 end
 
 -- Minimap addon compartment menu, named by the .toc metadata. The
--- click is the no-key path to the map: it runs the same ShowOnMap
--- steps as the key binding, on the last quest whose item was hovered.
+-- click is the no-key path to the waypoint: it runs the same
+-- SendWaypoint steps as the key binding, on the last quest whose item
+-- was hovered.
 function _G.MehloQuests_OnCompartmentClick()
     local questID = Quests.LastHovered()
     if not questID then
@@ -441,12 +625,7 @@ function _G.MehloQuests_OnCompartmentClick()
         print("Mehlo Quests: hover a quest item in your bags first.")
         return
     end
-    local result = Quests.ShowOnMap(api, questID)
-    if result == "combat" then
-        print("Mehlo Quests: can't open the map in combat.")
-    elseif result == "nowaypoint" then
-        print("Mehlo Quests: no map point for this quest yet.")
-    end
+    sendWaypointAndReport(questID)
 end
 
 function _G.MehloQuests_OnCompartmentEnter(addonName, button)
@@ -461,7 +640,11 @@ function _G.MehloQuests_OnCompartmentEnter(addonName, button)
         Quests.ForgetHovered()
         title = nil
     end
-    local lines = Quests.CompartmentLines(title)
+    local bindingKey = nil
+    if type(_G.GetBindingKey) == "function" then
+        bindingKey = _G.GetBindingKey("MEHLOQUESTS_SHOWMAP")
+    end
+    local lines = Quests.CompartmentLines(title, bindingKey)
     tooltip:SetOwner(button, "ANCHOR_LEFT")
     tooltip:SetText(lines[1].text)
     for lineIndex = 2, #lines do
@@ -478,4 +661,4 @@ function _G.MehloQuests_OnCompartmentLeave()
 end
 
 _G.BINDING_HEADER_MEHLOQUESTS = "Mehlo Quests"
-_G.BINDING_NAME_MEHLOQUESTS_SHOWMAP = "Show hovered quest item on map"
+_G.BINDING_NAME_MEHLOQUESTS_SHOWMAP = "Set waypoint for hovered quest item"
