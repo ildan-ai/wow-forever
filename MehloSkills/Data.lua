@@ -12,7 +12,8 @@ local function numberAtLeast(value, min)
     return nil
 end
 
--- Spell entries: only well formed ones survive a repair.
+-- Spell entries: only well formed ones survive a repair. The passive
+-- flag is kept only when it is true, so anything else drops out.
 local function sanitizeSpells(source)
     local spells = {}
     if type(source) == "table" then
@@ -26,6 +27,7 @@ local function sanitizeSpells(source)
                     icon = numberAtLeast(entry.icon, 1),
                     level = numberAtLeast(entry.level, 1),
                     line = type(entry.line) == "string" and entry.line or nil,
+                    passive = entry.passive == true or nil,
                 }
             end
         end
@@ -275,6 +277,7 @@ local function knownSpells(record)
                     icon = entry.icon,
                     level = entry.level,
                     line = entry.line,
+                    passive = entry.passive,
                 }
             end
         end
@@ -415,6 +418,7 @@ function Skills.SpellRows(record, query, sort)
                 maxRank = maxRank,
                 level = spell.level,
                 line = spell.line,
+                passive = spell.passive,
                 nextRank = upcoming,
             }
         end
