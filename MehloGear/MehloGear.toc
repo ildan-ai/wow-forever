@@ -12,4 +12,5 @@ Data.lua
 Judge.lua
 Scan.lua
 Tooltip.lua
+Settings.lua
 UI.lua

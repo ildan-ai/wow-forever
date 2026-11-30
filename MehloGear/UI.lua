@@ -11,7 +11,7 @@ local FRAME_NAME = "MehloGearFrame"
 -- The character column on the left side; the Inset and everything in it
 -- keep their size and move right by this much.
 local SIDEBAR_WIDTH = 170
-local SIDEBAR_ROW_HEIGHT = 30
+local SIDEBAR_ROW_HEIGHT = 22
 -- The column runs from under the portrait to just above the bottom edge.
 local SIDEBAR_TOP = -64
 local SIDEBAR_BOTTOM = 8
@@ -52,11 +52,15 @@ local ENCHANTABLE_SLOTS = { [1] = true, [3] = true, [5] = true, [7] = true,
     [8] = true, [9] = true, [10] = true, [15] = true, [16] = true }
 local ENCHANTABLE_OFF_HAND = { INVTYPE_WEAPON = true, INVTYPE_WEAPONOFFHAND = true,
     INVTYPE_SHIELD = true }
-local MISSING_ENCHANT_ATLAS = "common-icon-redx"
-local MISSING_ENCHANT_SIZE = 12
+-- The missing-enchant mark is a small solid square, so its size is fixed.
+local MISSING_ENCHANT_SIZE = 6
 
 -- Header line under the window title: the level follows this separator.
 local HEADER_SEPARATOR = "  ·  "
+
+-- The record's header line packs its parts tighter: single spaces around
+-- the dot, so the level and the age read as one quiet run of text.
+local HEADER_LINE_SEPARATOR = " · "
 
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
 
@@ -76,6 +80,9 @@ local function numericGetter(obj, method)
 end
 
 -- Pure helpers, shared with the tests.
+
+-- The shared text for a missing enchant, used wherever the addon names one.
+UI.NO_ENCHANT_TEXT = "No enchant"
 
 -- The character's full name: first name plus surname when one is stored.
 function UI.DisplayName(record)
@@ -140,6 +147,88 @@ function UI.NeedsEnchant(slot, equipLoc)
     return ENCHANTABLE_SLOTS[slot] == true
 end
 
+-- Whether a slot wears the missing-enchant mark: an enchantable slot
+-- whose link carries no enchant id, unless the settings turned the mark
+-- off. Always answers a boolean.
+function UI.MissingEnchant(slot, entry, settings)
+    if type(entry) ~= "table" then
+        return false
+    end
+    if type(settings) == "table" and settings.enchantMark == false then
+        return false
+    end
+    return UI.NeedsEnchant(slot, entry.equipLoc) == true
+        and UI.EnchantID(entry.link) == nil
+end
+
+-- Where a slot tooltip's item comes from: the worn item for the
+-- logged-in character (the slot must be a number), the stored link for
+-- anyone else, and nothing when neither is known.
+function UI.SlotTooltipSource(isCurrent, slot, link)
+    if isCurrent == true and type(slot) == "number" then
+        return "inventory"
+    end
+    if type(link) == "string" then
+        return "link"
+    end
+    return nil
+end
+
+-- Whether a tooltip source must suppress the client's side-by-side
+-- "Equipped" comparison: for the worn item the comparison would pit the
+-- item against itself, while other characters' links keep the comparison
+-- the way the game's sheet offers it.
+function UI.SuppressesComparison(source)
+    return source == "inventory"
+end
+
+-- How old a character's record is, in words: the logged-in character is
+-- not aged at all, a record without a usable stamp was never recorded,
+-- and everything else is banded into just now, minutes, hours and days
+-- (singular for one day).
+function UI.AgeText(record, isCurrent, now)
+    if isCurrent then
+        return "this character"
+    end
+    local lastSeen = type(record) == "table" and record.lastSeen or nil
+    if type(lastSeen) ~= "number" or lastSeen <= 0 then
+        return "not recorded yet"
+    end
+    local diff = math.max(now - lastSeen, 0)
+    if diff < 60 then
+        return "recorded just now"
+    end
+    if diff < 3600 then
+        return "recorded " .. math.floor(diff / 60) .. " min ago"
+    end
+    if diff < 86400 then
+        return "recorded " .. math.floor(diff / 3600) .. " h ago"
+    end
+    local days = math.floor(diff / 86400)
+    if days == 1 then
+        return "recorded 1 day ago"
+    end
+    return "recorded " .. days .. " days ago"
+end
+
+-- The header line for a record: the display name wrapped for coloring,
+-- then the level (only when one was read) and the record's age, both
+-- wrapped grey. The wrappers default to passing the text through, so a
+-- plain line needs no client.
+function UI.HeaderLine(record, isCurrent, now, wrapName, wrapGrey)
+    if type(record) ~= "table" then
+        return ""
+    end
+    wrapName = wrapName or function(text) return text end
+    wrapGrey = wrapGrey or function(text) return text end
+    local level = ""
+    if type(record.level) == "number" and record.level > 0 then
+        level = HEADER_LINE_SEPARATOR .. "Level " .. record.level
+    end
+    local rest = level .. HEADER_LINE_SEPARATOR .. UI.AgeText(record, isCurrent, now)
+    return wrapName(UI.DisplayName(record)) .. wrapGrey(rest)
+end
+
 -- Where a slot sits on the sheet: its column ("left", "right" or
 -- "bottom") and its 1-based place in that column.
 function UI.SlotPosition(slot)
@@ -155,13 +244,20 @@ end
 
 -- The empty state message for the content area: nil when the
 -- selected character has saved slots, "Log in on a character to
--- record its gear." when no character is saved, and "Equip
+-- record its gear." when no character is saved, "Equip
 -- something on this character to record it." when a character
--- has no saved slots. The entry argument is the whole entry from
+-- has no saved slots, and an ask to log in when the entry is
+-- unrecorded (it came only from another addon's saved table and
+-- was never seen). The entry argument is the whole entry from
 -- UI.Characters, or nil when there are no saved characters.
 function UI.EmptyMessage(entry)
     if not entry then
         return "Log in on a character to record its gear."
+    end
+    if entry.unrecorded == true then
+        local name = type(entry.record) == "table"
+            and type(entry.record.name) == "string" and entry.record.name or "Unknown"
+        return "Not recorded yet.\nLog in on " .. name .. "."
     end
     local slots = type(entry.record) == "table" and type(entry.record.slots) == "table"
         and entry.record.slots or nil
@@ -204,8 +300,11 @@ function UI.LastSeenText(record, isCurrent, dateFn)
     return dateFn(LAST_SEEN_FORMAT, lastSeen)
 end
 
--- One entry per saved character, in display name order.
-function UI.Characters(db)
+-- One entry per saved character, recorded ones first, in display name
+-- order (guid breaks ties, so the order is stable). Characters that only
+-- other addons' saved tables know come after the recorded ones, marked
+-- unrecorded, as fresh copies: the siblings are only read, never written.
+function UI.Characters(db, siblingDBs)
     local list = {}
     local characters = type(db) == "table" and type(db.characters) == "table"
         and db.characters or nil
@@ -214,8 +313,46 @@ function UI.Characters(db)
             list[#list + 1] = { guid = guid, record = record }
         end
     end
+    if type(siblingDBs) == "table" then
+        local seen = {}
+        for index = 1, #siblingDBs do
+            local sibling = siblingDBs[index]
+            local siblingCharacters = type(sibling) == "table"
+                and type(sibling.characters) == "table" and sibling.characters or nil
+            if siblingCharacters then
+                for guid, record in pairs(siblingCharacters) do
+                    local taken = characters and characters[guid]
+                    if type(guid) == "string" and not seen[guid] and not taken
+                        and type(record) == "table"
+                        and type(record.name) == "string" and record.name ~= "" then
+                        seen[guid] = true
+                        local copy = { name = record.name, lastSeen = 0 }
+                        if type(record.surname) == "string" then
+                            copy.surname = record.surname
+                        end
+                        if type(record.class) == "string" then
+                            copy.class = record.class
+                        end
+                        if type(record.level) == "number" then
+                            copy.level = record.level
+                        end
+                        list[#list + 1] = { guid = guid, unrecorded = true, record = copy }
+                    end
+                end
+            end
+        end
+    end
     table.sort(list, function(a, b)
-        return UI.DisplayName(a.record) < UI.DisplayName(b.record)
+        local aUnrecorded = a.unrecorded == true
+        local bUnrecorded = b.unrecorded == true
+        if aUnrecorded ~= bUnrecorded then
+            return bUnrecorded
+        end
+        local nameA, nameB = UI.DisplayName(a.record), UI.DisplayName(b.record)
+        if nameA ~= nameB then
+            return nameA < nameB
+        end
+        return tostring(a.guid) < tostring(b.guid)
     end)
     return list
 end
@@ -274,11 +411,14 @@ end
 
 -- Draw or clear a slot button's item level and missing-enchant mark.
 -- info is nil for an empty slot, else { level, color, missingEnchant }.
+-- The level sits at the slot's top left; the missing-enchant mark is a
+-- small solid dim gold square at the bottom left, so it reads as a
+-- quiet color patch rather than an icon.
 function UI.ApplySlotOverlays(button, info)
     info = info or {}
     if info.level and not button.mehloLevel then
         button.mehloLevel = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-        button.mehloLevel:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -2, 2)
+        button.mehloLevel:SetPoint("TOPLEFT", button, "TOPLEFT", 2, -2)
     end
     if button.mehloLevel then
         local color = info.color or { 1, 1, 1 }
@@ -287,9 +427,9 @@ function UI.ApplySlotOverlays(button, info)
     end
     if info.missingEnchant and not button.mehloEnchant then
         button.mehloEnchant = button:CreateTexture(nil, "OVERLAY")
-        button.mehloEnchant:SetAtlas(MISSING_ENCHANT_ATLAS)
+        button.mehloEnchant:SetColorTexture(0.75, 0.6, 0.2, 0.9)
         button.mehloEnchant:SetSize(MISSING_ENCHANT_SIZE, MISSING_ENCHANT_SIZE)
-        button.mehloEnchant:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+        button.mehloEnchant:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 3, 3)
     end
     if button.mehloEnchant then
         button.mehloEnchant:SetShown(info.missingEnchant == true)
@@ -308,6 +448,7 @@ local sidebarChild
 local sidebarRows = {}
 local rowGuids = {}
 local rowRecords = {}
+local rowUnrecorded = {}
 
 local selectedGuid
 local selectedEntry
@@ -355,14 +496,72 @@ local function emptySlotTexture(slot)
     return ok and texture or nil
 end
 
+-- Grey for quiet tooltip lines, from the client's grey color when it is
+-- loaded, else a plain mid grey.
+local function greyRGB()
+    local grey = _G.GRAY_FONT_COLOR
+    if type(grey) == "table" and type(grey.r) == "number" then
+        return grey.r, grey.g, grey.b
+    end
+    return 0.5, 0.5, 0.5
+end
+
+-- A wrapper that colors text with the record's class color, or passes it
+-- through unchanged when the client has no class colors for it. It needs
+-- the client, so it is built fresh per refresh.
+local function classWrap(record)
+    return function(text)
+        local color = C_ClassColor and C_ClassColor.GetClassColor
+            and record and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
+        if color and color.WrapTextInColorCode then
+            return color:WrapTextInColorCode(text)
+        end
+        return text
+    end
+end
+
 local function slotOnEnter(button)
     local tooltip = _G.GameTooltip
     if not tooltip or not button.link then
         return
     end
     tooltip:SetOwner(button, "ANCHOR_RIGHT")
-    tooltip:SetHyperlink(button.link)
+    -- The logged-in character reads the real worn item, so a soulbound
+    -- piece shows as bound; everyone else reads the stored link. A stale
+    -- record never shows a removed item: an empty inventory slot hides
+    -- the tooltip instead of falling back to the stored link.
+    local source = UI.SlotTooltipSource(selectedGuid ~= nil and selectedGuid == currentGuid(), button.slot, button.link)
+    local shown
+    if source == "inventory" then
+        -- The game's character sheet sets this before SetInventoryItem so
+        -- the worn item is never compared against itself side by side;
+        -- the client clears the field again when the tooltip clears.
+        tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
+        shown = tooltip:SetInventoryItem("player", button.slot)
+        if not shown then
+            tooltip:Hide()
+            return
+        end
+    elseif source == "link" then
+        -- Set it here too (false): a field left set by an earlier hover
+        -- must never leak into another character's item tooltip.
+        tooltip.suppressAutomaticCompareItem = UI.SuppressesComparison(source)
+        tooltip:SetHyperlink(button.link)
+    end
+    if button.noEnchant then
+        tooltip:AddLine(UI.NO_ENCHANT_TEXT, greyRGB())
+    end
     tooltip:Show()
+end
+
+-- Leaving a slot clears the shared GameTooltip's suppress flag, so a
+-- value set while hovering the worn item is restored on leave; the
+-- tooltip object is shared, hence the explicit reset.
+local function slotOnLeave(button)
+    if _G.GameTooltip then
+        _G.GameTooltip.suppressAutomaticCompareItem = false
+    end
+    hideTooltip()
 end
 
 -- Shift-click links the item in chat, like the game's own sheet.
@@ -394,6 +593,7 @@ local function drawSlot(slot, entry)
         optionalCall(SetItemButtonQuality, button, nil)
         UI.ApplySlotOverlays(button, nil)
         button.link = nil
+        button.noEnchant = false
         return
     end
     local _, _, _, _, icon = C_Item.GetItemInfoInstant(entry.itemID)
@@ -405,20 +605,33 @@ local function drawSlot(slot, entry)
         local r, g, b = C_Item.GetItemQualityColor(quality)
         color = { r, g, b }
     end
+    -- One shared read answers both the mark and the tooltip note, so a
+    -- slot never shows one without the other.
+    local missing = UI.MissingEnchant(slot, entry, ns.db and ns.db.settings)
     UI.ApplySlotOverlays(button, {
         level = entry.itemLevel,
         color = color,
-        missingEnchant = UI.NeedsEnchant(slot, entry.equipLoc) and UI.EnchantID(entry.link) == nil,
+        missingEnchant = missing,
     })
     button.link = entry.link
+    button.noEnchant = missing
 end
 
 -- Hovering a character row: the full display name in the class color and
--- the last seen stamp under it.
+-- the last seen stamp under it. A row known only from another addon's
+-- save has no stamp, so its lines explain how to get one.
 local function rowOnEnter(row)
     local tooltip = _G.GameTooltip
     local record = rowRecords[row.index]
     if not tooltip or not record then
+        return
+    end
+    tooltip:SetOwner(row, "ANCHOR_RIGHT")
+    if rowUnrecorded[row.index] then
+        tooltip:AddLine(UI.DisplayName(record), greyRGB())
+        tooltip:AddLine("Not recorded yet", greyRGB())
+        tooltip:AddLine("Log in on " .. (record.name) .. " to record gear.", greyRGB())
+        tooltip:Show()
         return
     end
     local name = UI.DisplayName(record)
@@ -427,7 +640,6 @@ local function rowOnEnter(row)
     if color and color.WrapTextInColorCode then
         name = color:WrapTextInColorCode(name)
     end
-    tooltip:SetOwner(row, "ANCHOR_RIGHT")
     tooltip:AddLine(name)
     local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
     tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
@@ -442,9 +654,11 @@ local function rowOnClick(row)
     end
 end
 
--- One row per character: class icon, first name in the class color and the
--- surname under it. Both lines are anchored on the left and the right, so
--- a name too long for the column ends in "..." instead of running out.
+-- One row per character: class icon and a single name line, never
+-- wrapped, with a separate quiet "(you)" mark at the right for the
+-- logged-in character. Both anchors of the name line are set per
+-- refresh, so a name too long for the column ends in "..." instead of
+-- running out.
 local function ensureSidebarRows(count)
     for index = #sidebarRows + 1, count do
         local row = CreateFrame("Button", nil, sidebarChild)
@@ -467,13 +681,17 @@ local function ensureSidebarRows(count)
         local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
+        name:SetMaxLines(1)
         row.nameLine = name
-        local surname = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        surname:SetJustifyH("LEFT")
-        surname:SetWordWrap(false)
-        surname:SetPoint("TOPLEFT", row, "TOPLEFT", textLeft, -17)
-        surname:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -17)
-        row.surnameLine = surname
+        -- The "(you)" mark keeps its own line at the row's right edge,
+        -- outside the name's right anchor, so the suffix itself is
+        -- never truncated.
+        local youLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        youLine:SetWordWrap(false)
+        youLine:SetMaxLines(1)
+        youLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
+        youLine:SetText("(you)")
+        row.youLine = youLine
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
@@ -482,16 +700,18 @@ local function ensureSidebarRows(count)
     end
 end
 
--- The name line sits in the row's top half above a surname, or centred in
--- the row without one; both forms keep a left and a right anchor.
-local function placeNameLine(row, hasSurname)
+-- The name line is one line per character, vertically centred in the
+-- row; when the row is the logged-in character its right anchor stops
+-- before the "(you)" mark. Both forms keep a left and a right anchor,
+-- so a name too long for the column ends in "..." instead of running
+-- out.
+local function placeNameLine(row, isCurrent)
     local name = row.nameLine
     name:ClearAllPoints()
-    if hasSurname then
-        name:SetPoint("TOPLEFT", row, "TOPLEFT", row.textLeft, -3)
-        name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -SIDEBAR_PAD, -3)
+    name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
+    if isCurrent then
+        name:SetPoint("RIGHT", row.youLine, "LEFT", -SIDEBAR_PAD, 0)
     else
-        name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
         name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
     end
 end
@@ -517,7 +737,9 @@ end
 -- Fill the character column. A refresh never scrolls it: the scroll frame
 -- keeps its own offset, so a click or a wheel scroll stays where it is.
 local function refreshCharacters()
-    local characters = UI.Characters(ns.db)
+    -- The sibling saves are only read here, as a fresh view each
+    -- refresh, so their characters appear without being recorded.
+    local characters = UI.Characters(ns.db, { _G.MehloBagsDB, _G.MehloSkillsDB })
     ensureSidebarRows(#characters)
 
     -- Default to the current character, then to the first one listed.
@@ -530,17 +752,26 @@ local function refreshCharacters()
     for index, entry in ipairs(characters) do
         local row = sidebarRows[index]
         local record = entry.record
+        local isCurrent = entry.guid == currentGuid()
         local name, surname = UI.SidebarRowText(record)
-        row.nameLine:SetText(name)
-        local color = C_ClassColor and C_ClassColor.GetClassColor
-            and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
-        if color and color.r then
-            row.nameLine:SetTextColor(color.r, color.g, color.b)
+        row.nameLine:SetText(surname and (name .. " " .. surname) or name)
+        -- A recorded entry wears its class color; one known only from
+        -- another addon's save reads quiet grey. Set on every row, so a
+        -- reused row always matches its entry.
+        if entry.unrecorded == true then
+            row.nameLine:SetTextColor(greyRGB())
         else
-            row.nameLine:SetTextColor(1, 1, 1)
+            local color = C_ClassColor and C_ClassColor.GetClassColor
+                and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
+            if color and color.r then
+                row.nameLine:SetTextColor(color.r, color.g, color.b)
+            else
+                row.nameLine:SetTextColor(1, 1, 1)
+            end
         end
-        row.surnameLine:SetText(surname or "")
-        placeNameLine(row, surname ~= nil)
+        row.icon:SetDesaturated(entry.unrecorded == true)
+        row.youLine:SetShown(isCurrent)
+        placeNameLine(row, isCurrent)
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
             row.icon:SetAtlas(atlasName)
@@ -552,11 +783,13 @@ local function refreshCharacters()
         row:Show()
         rowGuids[index] = entry.guid
         rowRecords[index] = record
+        rowUnrecorded[index] = entry.unrecorded == true
     end
     for index = #characters + 1, #sidebarRows do
         sidebarRows[index]:Hide()
         rowGuids[index] = nil
         rowRecords[index] = nil
+        rowUnrecorded[index] = nil
     end
     sidebarChild:SetHeight(math.max(#characters, 1) * SIDEBAR_ROW_HEIGHT)
 end
@@ -577,12 +810,22 @@ local function scrollToSelected()
 end
 
 -- The header line under the window title names who the window is
--- looking at; the portrait shows their class icon, set on every
--- refresh. Everything is guarded: the atlas lookup and the template's
--- portrait texture can be missing.
+-- looking at: the display name in the class color, then the level and
+-- the record's age grey. The portrait shows their class icon, set on
+-- every refresh. Everything is guarded: the atlas lookup and the
+-- template's portrait texture can be missing.
 local function refreshHeader()
     local record = selectedEntry and selectedEntry.record or nil
-    headerText:SetText(UI.HeaderText(record))
+    -- Only treat the entry as this character when it comes from our own save; unrecorded entries (known only via another addon) must not claim "this character".
+    local isCurrent = selectedEntry ~= nil and selectedEntry.unrecorded ~= true and selectedEntry.guid == currentGuid()
+    local now = _G.time and _G.time() or 0
+    headerText:SetText(UI.HeaderLine(record, isCurrent, now, classWrap(record), function(text)
+        local grey = _G.GRAY_FONT_COLOR
+        if grey and grey.WrapTextInColorCode then
+            return grey:WrapTextInColorCode(text)
+        end
+        return text
+    end))
     local atlasName = record and GetClassAtlas
         and GetClassAtlas(record.class or "UNKNOWN") or nil
     local portrait = frame.PortraitContainer and frame.PortraitContainer.portrait or nil
@@ -603,6 +846,13 @@ local function refreshSlots()
     local message = UI.EmptyMessage(selectedEntry)
     emptyText:SetText(message or "")
     emptyText:SetShown(message ~= nil)
+    -- An unrecorded entry's ask-to-log-in line reads quiet grey; every
+    -- other empty message keeps the plain white.
+    if selectedEntry and selectedEntry.unrecorded then
+        emptyText:SetTextColor(greyRGB())
+    else
+        emptyText:SetTextColor(1, 1, 1)
+    end
     local slots = record and type(record.slots) == "table" and record.slots or {}
     for slot = 1, MAX_SLOT do
         drawSlot(slot, slots[slot])
@@ -698,10 +948,11 @@ local function buildFrame()
     slotButtons = {}
     for slot = 1, MAX_SLOT do
         local button = CreateFrame("ItemButton", nil, inset)
+        button.slot = slot
         button:SetSize(SLOT_SIZE, SLOT_SIZE)
         button:SetPoint(slotAnchor(slot, inset))
         button:SetScript("OnEnter", slotOnEnter)
-        button:SetScript("OnLeave", hideTooltip)
+        button:SetScript("OnLeave", slotOnLeave)
         button:SetScript("OnClick", slotOnClick)
         slotButtons[slot] = button
     end

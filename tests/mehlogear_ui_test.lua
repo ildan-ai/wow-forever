@@ -379,9 +379,10 @@ end
 function tests.ApplySlotOverlaysDrawsAndClearsMarks(_, assert_eq)
     local function region()
         local r = { shown = true }
-        function r:SetPoint() end
+        function r:SetPoint(point) self.point = point end
         function r:SetSize() end
-        function r:SetAtlas() end
+        function r:SetAtlas(atlas) self.atlas = atlas end
+        function r:SetColorTexture(r1, g1, b1, a) self.color = { r1, g1, b1, a } end
         function r:SetTextColor() end
         function r:SetText(text) self.text = text end
         function r:SetShown(shown) self.shown = shown end
@@ -422,6 +423,287 @@ function tests.UIRefreshSelectsTheCurrentCharacterFirst(_, assert_eq)
     assert(ok, err)
     assert_eq(ns.UI.SelectedGuid(), "guid-b", "the current character is selected first")
     assert_eq(drawn, 19, "every slot of the sheet is drawn")
+end
+
+-- How old a saved character is, in words, for the header line.
+
+function tests.AgeTextCoversEveryAgeBand(_, assert_eq)
+    local now = 1000000
+    assert_eq(UI.AgeText({ lastSeen = now }, true, now), "this character",
+        "the current character is not aged at all")
+    assert_eq(UI.AgeText(nil, false, now), "not recorded yet",
+        "no record, nothing was stored")
+    assert_eq(UI.AgeText({}, false, now), "not recorded yet",
+        "a record without a stamp was never seen")
+    assert_eq(UI.AgeText({ lastSeen = 0 }, false, now), "not recorded yet",
+        "a zero stamp counts as never recorded")
+    assert_eq(UI.AgeText({ lastSeen = now - 30 }, false, now), "recorded just now",
+        "thirty seconds old is just now")
+    assert_eq(UI.AgeText({ lastSeen = now - 300 }, false, now), "recorded 5 min ago",
+        "five minutes old")
+    assert_eq(UI.AgeText({ lastSeen = now - 10800 }, false, now), "recorded 3 h ago",
+        "three hours old")
+    assert_eq(UI.AgeText({ lastSeen = now - 86400 }, false, now), "recorded 1 day ago",
+        "one day old, singular")
+    assert_eq(UI.AgeText({ lastSeen = now - 259200 }, false, now), "recorded 3 days ago",
+        "three days old, plural")
+end
+
+-- The line under the window title: the name wrapped plainly, the level
+-- and the age wrapped grey, and no level part when none was read yet.
+
+function tests.HeaderLineIsNameThenGreyLevelAndAge(_, assert_eq)
+    local wrapName = function(text) return "<" .. text .. ">" end
+    local wrapGrey = function(text) return "[" .. text .. "]" end
+    local now = 1000000
+    assert_eq(UI.HeaderLine({ name = "Sila", surname = "Dawnvale", level = 40 },
+        true, now, wrapName, wrapGrey),
+        "<Sila Dawnvale>[ · Level 40 · this character]",
+        "display name, then the grey level and age")
+    assert_eq(UI.HeaderLine({ name = "Sila", lastSeen = 0 }, false, now,
+        wrapName, wrapGrey), "<Sila>[ · not recorded yet]",
+        "no level yet, only the name and the age")
+    assert_eq(UI.HeaderLine(nil, false, now, wrapName, wrapGrey), "",
+        "no record, empty line")
+end
+
+-- Characters the addon never saw itself come from other addons' saved
+-- tables as unrecorded entries; the own table always wins, and the
+-- siblings are read, never touched.
+
+function tests.CharactersAddsSiblingOnlyCharactersAsUnrecorded(_, assert_eq)
+    local db = { characters = {
+        ["guid-a"] = { name = "Sila", surname = "Dawnvale", class = "ROGUE",
+            level = 40, lastSeen = 1 },
+    } }
+    local firstSibling = { characters = {
+        ["guid-sib1"] = { name = "Rival", surname = "Elm", class = "MAGE",
+            level = 40, lastSeen = 123 },
+    } }
+    local secondSibling = { characters = {
+        ["guid-sib1"] = { name = "Second", level = 20 },
+        ["guid-sib2"] = { name = "Zed", surname = 5, class = 7, level = "40",
+            lastSeen = 999 },
+    } }
+    local list = UI.Characters(db, {
+        "junk",
+        { characters = "junk" },
+        { characters = { ["guid-x"] = { level = 40 },
+            ["guid-a"] = { name = "Impostor", level = 10 } } },
+        firstSibling,
+        secondSibling,
+    })
+    assert_eq(#list, 3, "one own entry and two sibling-only ones")
+    assert_eq(list[1].guid, "guid-a", "the own record is listed first")
+    assert_eq(list[1].record.name, "Sila", "the own record wins its guid")
+    assert_eq(list[1].unrecorded, nil, "own entries are recorded")
+    assert_eq(list[2].guid, "guid-sib1", "the first sibling wins the guid clash")
+    assert_eq(list[2].record.name, "Rival", "the first sibling's name is kept")
+    assert_eq(list[2].record.surname, "Elm", "a string surname is copied")
+    assert_eq(list[2].record.class, "MAGE", "a string class is copied")
+    assert_eq(list[2].record.level, 40, "a numeric level is copied")
+    assert_eq(list[2].record.lastSeen, 0, "unrecorded characters were never seen")
+    assert_eq(list[2].unrecorded, true, "and they are marked unrecorded")
+    assert_eq(list[2].record == firstSibling.characters["guid-sib1"], false,
+        "the record is a fresh copy, not a reference")
+    assert_eq(list[3].guid, "guid-sib2", "the second sibling-only character follows")
+    assert_eq(list[3].record.name, "Zed", "the name alone survives the junk fields")
+    assert_eq(list[3].record.surname, nil, "a non-string surname is dropped")
+    assert_eq(list[3].record.class, nil, "a non-string class is dropped")
+    assert_eq(list[3].record.level, nil, "a non-number level is dropped")
+    assert_eq(list[3].unrecorded, true, "and this one is unrecorded too")
+    list[3].record.name = "Hacked"
+    assert_eq(secondSibling.characters["guid-sib2"].name, "Zed",
+        "mutating the copy leaves the sibling alone")
+    assert_eq(firstSibling.characters["guid-sib1"].level, 40,
+        "the sibling table is unchanged afterwards")
+end
+
+function tests.EmptyMessageUnrecordedAsksToLogIn(_, assert_eq)
+    assert_eq(UI.EmptyMessage({ unrecorded = true, record = { name = "Sila" } }),
+        "Not recorded yet.\nLog in on Sila.",
+        "an unrecorded character asks to be logged in")
+end
+
+-- Where a slot tooltip's item comes from: the worn item for yourself,
+-- the link for anyone else, and nothing when there is no link.
+
+function tests.SlotTooltipSourceReadsTheWornItemForYourself(_, assert_eq)
+    assert_eq(UI.SlotTooltipSource(true, 1, nil), "inventory",
+        "your own worn slot comes from the inventory")
+    assert_eq(UI.SlotTooltipSource(true, 1, "[Old Helm]"), "inventory",
+        "the worn item wins over the link")
+    assert_eq(UI.SlotTooltipSource(true, "1", "[Old Helm]"), "link",
+        "a non-number slot is no worn slot")
+    assert_eq(UI.SlotTooltipSource(false, 1, "[Old Helm]"), "link",
+        "another character's item comes from the link")
+    assert_eq(UI.SlotTooltipSource(false, 1, nil), nil, "no link, no source")
+    assert_eq(UI.SlotTooltipSource(nil, nil, nil), nil, "nothing known at all")
+end
+
+-- Whether a slot needs the missing-enchant mark: an enchantable slot
+-- whose link carries no enchant id, unless the setting turned it off.
+
+function tests.MissingEnchantFollowsTheMarkSetting(_, assert_eq)
+    assert_eq(UI.NO_ENCHANT_TEXT, "No enchant", "the shared text for a missing enchant")
+    local entry = { equipLoc = "INVTYPE_HEAD", link = "[Old Helm]" }
+    assert_eq(UI.MissingEnchant(1, entry, nil), true, "no settings, the mark is on")
+    assert_eq(UI.MissingEnchant(1, entry, {}), true, "an empty settings table keeps it on")
+    assert_eq(UI.MissingEnchant(1, entry, { enchantMark = true }), true, "explicitly on")
+    assert_eq(UI.MissingEnchant(1, entry, { enchantMark = false }), false,
+        "the setting turns the mark off")
+    assert_eq(UI.MissingEnchant(1,
+        { equipLoc = "INVTYPE_HEAD",
+          link = "|cff1eff00|Hitem:7000:1886::::::::15:::::|h[Helm]|h|r" }, nil),
+        false, "an enchanted link needs no mark")
+    assert_eq(UI.MissingEnchant(2, { equipLoc = "INVTYPE_NECK", link = "[Neck]" }, nil),
+        false, "a neck cannot be enchanted")
+    assert_eq(UI.MissingEnchant(1, nil, nil), false, "no entry, no mark")
+    assert_eq(UI.MissingEnchant(1, "junk", nil), false, "a non-table entry, no mark")
+end
+
+-- The overlays' places: the level at the top left, and the missing
+-- enchant mark a solid dim gold color at the bottom left, never an atlas.
+
+function tests.ApplySlotOverlaysPutsLevelTopLeftAndQuietEnchantMark(_, assert_eq)
+    local function region()
+        local r = { shown = true }
+        function r:SetPoint(point) self.point = point end
+        function r:SetSize() end
+        function r:SetAtlas(atlas) self.atlas = atlas end
+        function r:SetColorTexture(r1, g1, b1, a) self.color = { r1, g1, b1, a } end
+        function r:SetTextColor() end
+        function r:SetText(text) self.text = text end
+        function r:SetShown(shown) self.shown = shown end
+        return r
+    end
+    local button = {}
+    function button:CreateFontString() return region() end
+    function button:CreateTexture() return region() end
+    UI.ApplySlotOverlays(button, { level = 18, missingEnchant = true })
+    assert_eq(button.mehloLevel.point, "TOPLEFT", "the item level sits at the top left")
+    assert_eq(button.mehloEnchant.point, "BOTTOMLEFT", "the enchant mark sits at the bottom left")
+    assert_eq(button.mehloEnchant.atlas, nil, "the mark is a solid color, never an atlas")
+    local color = button.mehloEnchant.color
+    assert_eq(color ~= nil, true, "the mark got a color")
+    assert_eq(color[1] > color[2] and color[2] > color[3], true, "gold: red over green over blue")
+    assert_eq(color[1] < 0.9, true, "not a bright color")
+    assert_eq(color[2] >= 0.5, true, "enough green to keep it from reading red")
+end
+
+-- The two gear settings in the client's panel: registered by key out of
+-- ns.db.settings as booleans, on by default, one checkbox per entry.
+
+function tests.SettingsPanelRegistersTheTwoGearSettings(_, assert_eq)
+    local saved = _G.Settings
+    local registered, boxes, tooltips, added = {}, 0, {}, false
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function(name) return { name = name } end,
+        RegisterAddOnSetting = function(_, variable, key, tbl, varType, label, default)
+            registered[#registered + 1] = { variable = variable, key = key, tbl = tbl,
+                varType = varType, label = label, default = default }
+            return {}
+        end,
+        CreateCheckbox = function(_, setting, tooltip)
+            boxes = boxes + 1
+            tooltips[boxes] = tooltip
+        end,
+        RegisterAddOnCategory = function() added = true end,
+    }
+    -- Loaded lazily: only the settings test needs the panel file.
+    local chunk = loadfile("MehloGear/Settings.lua")
+    assert(chunk, "cannot load MehloGear/Settings.lua")
+    chunk("MehloGear", ns)
+    ns.db = ns.Gear.EnsureDB(nil)
+    local ok, err = pcall(ns.Settings.RegisterCategory)
+    _G.Settings = saved
+    assert(ok, err)
+    assert_eq(#registered, 2, "two settings")
+    assert_eq(boxes, 2, "two checkboxes")
+    assert_eq(added, true, "the category is added")
+    assert_eq(registered[1].key, "enchantMark", "the enchant mark is registered first")
+    assert_eq(registered[1].variable, "MEHLOGEAR_SHOW_ENCHANT_MARK", "a prefixed variable")
+    assert_eq(registered[1].tbl, ns.db.settings, "bound into the saved settings")
+    assert_eq(registered[1].varType, "boolean", "a boolean setting")
+    assert_eq(registered[1].default, true, "the mark is on by default")
+    assert_eq(registered[2].key, "tooltipLine", "the tooltip line follows")
+    assert_eq(registered[2].variable, "MEHLOGEAR_SHOW_UPGRADE_LINE", "a prefixed variable")
+    assert_eq(registered[2].tbl, ns.db.settings, "bound into the same settings table")
+    assert_eq(registered[2].varType, "boolean", "a boolean setting")
+    assert_eq(registered[2].default, true, "the line is on by default")
+    assert_eq(type(ns.Settings.CHECKBOXES), "table", "the checkbox definitions")
+    assert_eq(#ns.Settings.CHECKBOXES, 2, "two definitions")
+    assert_eq(ns.Settings.CHECKBOXES[1].key, "enchantMark", "the mark is defined first")
+    assert_eq(ns.Settings.CHECKBOXES[2].key, "tooltipLine", "the tooltip line is second")
+    for index = 1, #ns.Settings.CHECKBOXES do
+        local checkbox = ns.Settings.CHECKBOXES[index]
+        assert_eq(type(checkbox.variable), "string", "a variable to register")
+        assert_eq(type(checkbox.label), "string", "a label")
+        assert_eq(#checkbox.label <= 28, true, "a label that fits the panel column")
+        assert_eq(type(checkbox.tooltip), "string", "a tooltip")
+        assert_eq(#checkbox.tooltip > 0, true, "a non-empty tooltip")
+        assert_eq(tooltips[index], checkbox.tooltip, "the checkbox got the definition's tooltip")
+    end
+    ns.db = nil
+end
+
+-- The upgrade line follows its setting: off means a quiet tooltip, on
+-- (or no settings table at all) keeps the verdict line.
+
+function tests.TooltipLineFollowsTheSetting(_, assert_eq)
+    local handler = postCalls[1].handler
+    local added = {}
+    local tooltip = {
+        AddLine = function(_, text)
+            added[#added + 1] = text
+        end,
+    }
+    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
+        GameTooltip = _G.GameTooltip,
+        PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow }
+    _G.PawnShouldItemLinkHaveUpgradeArrow = nil
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.GameTooltip = tooltip
+    -- One better helm, the same setup the upgrade line test uses.
+    _G.C_Item = {
+        GetItemInfo = function()
+            return "Bright Helm", "[Bright Helm]", 2, 15, nil, nil, nil, nil, "INVTYPE_HEAD"
+        end,
+        GetDetailedItemLevelInfo = function() return 15 end,
+    }
+    ns.db = { version = 1, settings = { tooltipLine = false }, characters = {
+        ["guid-rogue"] = {
+            guid = "guid-rogue", name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+            slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } },
+        } } }
+    handler(tooltip, { id = 7001 })
+    assert_eq(#added, 0, "tooltipLine false adds no line")
+
+    ns.db.settings.tooltipLine = true
+    handler(tooltip, { id = 7001 })
+    assert_eq(#added, 1, "tooltipLine true adds the upgrade line")
+    assert_eq(added[1], "Mehlo: upgrade", "and it is the verdict")
+
+    -- No settings table at all keeps the line on.
+    ns.db.settings = nil
+    handler(tooltip, { id = 7001 })
+    assert_eq(#added, 2, "no settings table keeps the line on")
+
+    for name, value in pairs(saved) do _G[name] = value end
+    ns.db = nil
+end
+
+-- Comparison is suppressed only for the logged-in character's own worn
+-- item, which must not be judged against its own saved copy; other
+-- characters' item links still get the usual comparison.
+
+function tests.SuppressesComparisonOnlyForTheWornItem(_, assert_eq)
+    assert_eq(UI.SuppressesComparison("inventory"), true,
+        "the worn item must not compare against itself")
+    assert_eq(UI.SuppressesComparison("link"), false,
+        "another character's item link may be compared")
+    assert_eq(UI.SuppressesComparison(nil), false,
+        "no source, nothing to suppress")
 end
 
 return tests

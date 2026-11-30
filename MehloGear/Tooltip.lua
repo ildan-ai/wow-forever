@@ -97,6 +97,10 @@ local function onItemTooltip(tooltip, data)
     if not ns.db then
         return
     end
+    -- The Mehlo Gear setting turns the verdict line off.
+    if type(ns.db.settings) == "table" and ns.db.settings.tooltipLine == false then
+        return
+    end
     if not (Gear and Gear.Judge) then
         return
     end
