@@ -200,6 +200,17 @@ function UI.ShowsBoE(classID, equipLoc, unbound)
     return unbound == true and UI.ShowsItemLevel(classID, equipLoc, nil)
 end
 
+-- An item with no bind line must not read as BoE, and the save's
+-- isBound==false alone cannot tell the two apart, so the mark needs the
+-- bind type from the client's item data.
+function UI.ShowsBoEMark(classID, equipLoc, unbound, bindType)
+    local onEquip = (_G.Enum and _G.Enum.ItemBind and _G.Enum.ItemBind.OnEquip) or 2
+    if type(bindType) ~= "number" or bindType ~= onEquip then
+        return false
+    end
+    return UI.ShowsBoE(classID, equipLoc, unbound)
+end
+
 -- The client tracks new items only in the logged-in character's own bags:
 -- bank and mail entries, and every other character's, are never checked.
 -- Bag entries are the ones carrying a bag group.
@@ -870,7 +881,8 @@ local function overlayInfo(entry, quality)
             info.color = { r, g, b }
         end
     end
-    info.boe = UI.ShowsBoE(classID, equipLoc, entry.unbound)
+    local bindType = select(14, C_Item.GetItemInfo(entry.link or entry.itemID))
+    info.boe = UI.ShowsBoEMark(classID, equipLoc, entry.unbound, bindType)
     if UI.ChecksNewItem(drawingCurrent, entry)
         and C_NewItems and C_NewItems.IsNewItem then
         info.new = C_NewItems.IsNewItem(entry.bag, entry.slot) == true
