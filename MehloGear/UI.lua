@@ -510,6 +510,7 @@ local frame
 local emptyText
 local headerText
 local averageText
+local sheetInset
 local slotButtons = {}
 local sidebarScroll
 local sidebarChild
@@ -639,16 +640,19 @@ local function slotOnClick(button)
     end
 end
 
-local function slotAnchor(slot, inset)
+local function slotAnchor(slot, inset, showAmmo)
     local column, index = UI.SlotPosition(slot)
     local y = SLOTS_TOP - (index - 1) * (SLOT_SIZE + SLOT_GAP)
+    local layout = UI.SheetLayout(showAmmo)
     if column == "left" then
-        return "TOPLEFT", inset, "TOPLEFT", SLOT_EDGE, y
+        return "TOPLEFT", inset, "TOPLEFT", layout.leftX, y
     elseif column == "right" then
-        return "TOPRIGHT", inset, "TOPRIGHT", -SLOT_EDGE, y
+        return "TOPRIGHT", inset, "TOPRIGHT", layout.rightX, y
     end
     local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
-    local x = (index - 2) * (SLOT_SIZE + SLOT_GAP)
+    -- The layout helper centres the shown slots; a slot it dropped (the
+    -- ammo slot without ammo) has no offset and never shows anyway.
+    local x = layout.bottomX[slot] or 0
     return "TOP", inset, "TOP", x, bottomY
 end
 
@@ -677,7 +681,9 @@ local function drawSlot(slot, entry)
     -- slot never shows one without the other.
     local missing = UI.MissingEnchant(slot, entry, ns.db and ns.db.settings)
     UI.ApplySlotOverlays(button, {
-        level = entry.itemLevel,
+        -- The ammo slot's level is noise: the sheet's average ignores it,
+        -- so the button prints no level either.
+        level = slot ~= AMMO_SLOT and entry.itemLevel or nil,
         color = color,
         missingEnchant = missing,
     })
@@ -922,9 +928,27 @@ local function refreshSlots()
         emptyText:SetTextColor(1, 1, 1)
     end
     local slots = record and type(record.slots) == "table" and record.slots or {}
-    for slot = 1, MAX_SLOT do
-        drawSlot(slot, slots[slot])
-        slotButtons[slot]:SetShown(message == nil)
+    -- Whether the character wears ammo decides the bottom row's shape:
+    -- with ammo it is the four slots of BOTTOM_SLOTS, without it the
+    -- three weapon slots re-centre on their own.
+    local showAmmo = UI.ShowsAmmo(record)
+    -- The bottom row moves with the layout, so it is re-placed on every
+    -- refresh; the columns keep their build-time anchors.
+    if sheetInset then
+        for _, slot in ipairs(BOTTOM_SLOTS) do
+            local button = slotButtons[slot]
+            button:ClearAllPoints()
+            button:SetPoint(slotAnchor(slot, sheetInset, showAmmo))
+        end
+    end
+    for slot = AMMO_SLOT, MAX_SLOT do
+        -- A hidden slot is not drawn: the ammo slot only shows for a
+        -- character that uses or carries ammo.
+        local shown = message == nil and (slot ~= AMMO_SLOT or showAmmo)
+        slotButtons[slot]:SetShown(shown)
+        if shown then
+            drawSlot(slot, slots[slot])
+        end
     end
     local average = UI.AverageItemLevel(record)
     averageText:SetText(average and string.format("Item level %.1f", average) or "")
@@ -980,6 +1004,7 @@ local function buildFrame()
     -- level. It moves right to make room for the character column and
     -- keeps its size.
     local inset = frame.Inset
+    sheetInset = inset
     UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
 
     -- The character column fills the window's left side under the portrait.
@@ -999,9 +1024,16 @@ local function buildFrame()
     fitSidebarChild()
 
     -- The character header line takes the top of the Inset, under the
-    -- window title; the sheet starts below it.
+    -- window title; the sheet starts below it. The narrower sheet leaves
+    -- little room for the line, so both anchors stop at SLOT_EDGE from
+    -- the Inset's edges and the text is kept to a single centred line: a
+    -- long name ends in "..." instead of running out of the window.
     headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    headerText:SetPoint("TOP", inset, "TOP", 0, -8)
+    headerText:SetPoint("TOPLEFT", inset, "TOPLEFT", SLOT_EDGE, -8)
+    headerText:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -SLOT_EDGE, -8)
+    headerText:SetJustifyH("CENTER")
+    headerText:SetWordWrap(false)
+    headerText:SetMaxLines(1)
 
     -- The average item level sits between the two slot columns.
     averageText = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -1013,12 +1045,14 @@ local function buildFrame()
     emptyText:SetPoint("TOP", inset, "TOP", 0, -32)
     emptyText:Hide()
 
+    -- The ammo slot is slot 0, so it joins the loop; its empty art comes
+    -- from emptySlotTexture through SLOT_KEYS[0] = "AmmoSlot".
     slotButtons = {}
-    for slot = 1, MAX_SLOT do
+    for slot = AMMO_SLOT, MAX_SLOT do
         local button = CreateFrame("ItemButton", nil, inset)
         button.slot = slot
         button:SetSize(SLOT_SIZE, SLOT_SIZE)
-        button:SetPoint(slotAnchor(slot, inset))
+        button:SetPoint(slotAnchor(slot, inset, true))
         button:SetScript("OnEnter", slotOnEnter)
         button:SetScript("OnLeave", slotOnLeave)
         button:SetScript("OnClick", slotOnClick)
