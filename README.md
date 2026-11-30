@@ -2,6 +2,10 @@
 
 Mellow addons for World of Warcraft: Forever, by Mehl.
 
+- Source: https://github.com/ildan-ai/wow-forever
+- Report a problem: https://github.com/ildan-ai/wow-forever/issues
+- Changelogs: [Mehlo Bags](https://github.com/ildan-ai/wow-forever/blob/main/MehloBags/CHANGELOG.md), [Mehlo Gear](https://github.com/ildan-ai/wow-forever/blob/main/MehloGear/CHANGELOG.md), [Mehlo Market](https://github.com/ildan-ai/wow-forever/blob/main/MehloMarket/CHANGELOG.md), [Mehlo Quests](https://github.com/ildan-ai/wow-forever/blob/main/MehloQuests/CHANGELOG.md), [Mehlo Skills](https://github.com/ildan-ai/wow-forever/blob/main/MehloSkills/CHANGELOG.md)
+
 Mehlo goes with the flow. Each addon builds on the code Blizzard already ships for Forever and adds its extras in harmony with it:
 
 - Blizzard's own frames, templates and art, so everything looks like the stock UI.
@@ -11,14 +15,56 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 | Addon | What it does |
 |---|---|
 | Mehlo Bags | Every character's bags, bank, mail and gold in one window, and tooltip counts across characters. Open with a key binding, `/mbags`, or the minimap addon menu. |
-| Mehlo Quests | Hovering a quest item in your bags shows its quest, your progress and the quest level, and a key binding sets a waypoint for that quest in TomTom or on Blizzard's map. |
+| Mehlo Quests | Hovering a quest item in your bags shows its quest, your progress and the quest level, and a key binding sets a waypoint for that quest on Blizzard's map. |
 | Mehlo Gear | Remembers every character's equipped gear with item levels, and says whether a drop is an upgrade, through Pawn when it is installed. |
 | Mehlo Skills | Every character's spells, the trainer's list from their last visit, and their professions with recipes, recorded while you play. |
 | Mehlo Market | Hovering an item shows its vendor and auction prices and, with an enchanter around, its expected disenchant value, plus which one to pick. Read-only: it never buys, bids, posts or cancels. |
 
+## Using the addons
+
+### Mehlo Bags
+
+Open with `/mbags`, the key binding "Toggle Mehlo Bags" (Options, Keybindings, AddOns), or the addon menu by the minimap. Pick a character on the left; tabs show All, Bags, Bank and Mail. Hover an item anywhere to see which characters hold it. Search box (try "linen"). Auto-Sort sorts the bags, or the bank when it is open. Drag the bottom right corner to resize; right-click it to fit the window to its contents. Settings (Options, AddOns, Mehlo Bags): "Open instead of default bags" (the bag keys, and opening a mailbox, vendor or bank, show Mehlo Bags for the character you are playing) and "Show empty slots". A character's bags, bank and mail are recorded when you play that character and visit the bank or mailbox.
+
+![Mehlo Bags window with the character list, bags, reagent bag and keyring](docs/screenshots/mehlo-bags-window.png)
+
+![Item tooltip with Mehlo Bags counts per character and Mehlo Market prices and advice](docs/screenshots/mehlo-bags-market-tooltip.png)
+
+### Mehlo Gear
+
+Open with `/mgear` or the addon menu by the minimap. Settings (Options, AddOns, Mehlo Gear): "Mark missing enchants" and "Show upgrade tooltip line". Uses Pawn for upgrade answers when Pawn is installed, and its own judgment otherwise.
+
+![Mehlo Gear window with each slot's item level](docs/screenshots/mehlo-gear-window.png)
+
+### Mehlo Market
+
+Tooltip lines only. Prices come from your own auction house visits; the market value needs a few visits on different days before it is confident. Settings turn each line on or off: "Show vendor price", "Show lowest buyout", "Show market value", "Show disenchant estimate", "Show advice line". Read-only: it never buys, bids, posts or cancels.
+
+![Item tooltip with Mehlo Market's lowest buyout, market value and advice](docs/screenshots/mehlo-bags-market-tooltip.png)
+
+### Mehlo Quests
+
+Hover a quest item in your bags to see its quest, your progress and the quest level. Bind "Set waypoint for hovered quest item" (Options, Keybindings, AddOns), or click Mehlo Quests in the addon menu by the minimap, to set a waypoint for the last hovered quest item.
+
+![Quest item tooltip with its quest, progress, level and waypoint hint](docs/screenshots/mehlo-quests-tooltip.png)
+
+### Mehlo Skills
+
+Open with `/mskills` or the addon menu by the minimap. Spells with ranks, the trainer's list from your last visit (what to train next and its cost), and professions with recipes, per character.
+
+![Mehlo Skills Spells view grouped by school with ranks and levels](docs/screenshots/mehlo-skills-spells.png)
+
+## Support
+
+Open an issue at https://github.com/ildan-ai/wow-forever/issues. Say which addon and its version (shown in the game's AddOns list), what you did, and what you saw. If the game says an addon was blocked, type `/console taintLog 1`, repeat what you did, log out, and attach `Logs/taint.log` from the game folder. The Mehlo Discord #support forum is coming at launch; posts there become GitHub issues automatically (see [docs/support-bot.md](docs/support-bot.md)).
+
 ## Install
 
 Each addon is its own download. Install from its CurseForge page, or copy its folder (for example `MehloBags`) into the `Interface/AddOns` folder of your World of Warcraft: Forever client, then restart the game or reload the UI. The addons do not depend on each other.
+
+## Contributing
+
+Issues and pull requests are welcome. Sign off each commit (`git commit -s`). Keep to the Mehlo rules at the top of this README: Blizzard's own frames and public APIs, and never replace or hook Blizzard functions or frame scripts.
 
 ## Develop
 
@@ -44,5 +90,7 @@ One-time setup, done by the repository owner:
 
 The workflow refuses to run when the tag does not match the `.toc` version, the addon folder is missing, the tag is not on `main`, or the project id variable is empty. Nothing secret or numeric lives in the repository.
 
-The code is MIT licensed, see `LICENSE`.
+## License
+
+MIT. See [LICENSE](LICENSE). Copyright 2026 ILDAN, LLC.
 
