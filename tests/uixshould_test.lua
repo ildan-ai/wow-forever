@@ -545,6 +545,27 @@ function tests.FooterUsageSitsBelowTheAccountMoneyAtTheWindowWidth(ns, assert_eq
         "the usage text does not overlap the bag bar")
 end
 
+function tests.SortSitsLeftOfTheBagBarAndAwayFromTheOtherPieces(ns, assert_eq)
+    local UI = ns.UI
+    local width = UI.WindowWidth(UI.MaxColumns())
+    local layout = UI.FooterLayout(width)
+    assert_eq(type(layout.sort), "table", "sort is a rectangle")
+    for _, field in ipairs({ "left", "right", "bottom", "top" }) do
+        assert_eq(type(layout.sort[field]), "number",
+            "sort." .. field .. " is a number")
+    end
+    assert_eq(layout.sort.right + 8 <= layout.bagBar.left, true,
+        "the sort button leaves a clear gap before the bag bar")
+    for _, name in ipairs({ "bagBar", "usage", "money", "accountLabel", "accountMoney" }) do
+        assert_eq(RectsOverlap(layout.sort, layout[name]), false,
+            "sort does not overlap " .. name)
+    end
+    assert_eq(layout.sort.left >= 0, true, "sort starts inside the window")
+    assert_eq(layout.sort.right <= width, true, "sort ends inside the window")
+    assert_eq(layout.sort.top < 150, true,
+        "sort sits in the footer, not up on the tabs/search row")
+end
+
 function tests.FooterLayoutIsStable(ns, assert_eq)
     local UI = ns.UI
     local first = UI.FooterLayout(UI.WindowWidth(UI.MaxColumns()))
