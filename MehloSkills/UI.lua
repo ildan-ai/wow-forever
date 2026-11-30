@@ -43,11 +43,8 @@ local MARK_OPEN = "Interface\\Buttons\\UI-MinusButton-Up"
 local MARK_CLOSED = "Interface\\Buttons\\UI-PlusButton-Up"
 -- Groups that start closed: long lists that are rarely the point.
 local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true }
--- The controls row under the view tabs: spell book tabs on the left,
--- the sort and group buttons on the right.
+-- The controls row under the view tabs; it sets the row's height.
 local TAB_SIZE = 24
-local TAB_GAP = 4
-local ALL_TAB_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 local OTHER_GROUP = "No tab"
 
 -- Header line under the window title: the level follows this separator.
@@ -60,7 +57,7 @@ local NOT_RECORDED = "Not recorded yet."
 local SPELLS_HOW = "Log in on %s."
 local TRAINER_HOW = "Talk to your class trainer on %s."
 local PROFESSIONS_HOW = "Open each profession window on %s."
-local NO_MATCH_FORMAT = "Nothing matches \"%s\"."
+local NO_MATCH_FORMAT = "No %s match \"%s\"."
 local NOTHING_TO_TRAIN = "Nothing to train right now"
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
 -- Right-hand detail colors: green when the character can train it now,
@@ -198,7 +195,12 @@ function UI.RankText(rank, maxRank)
     return "Rank " .. rank
 end
 
-function UI.LevelText(level)
+-- A passive row has no level of its own: until level 2 it reads
+-- "Passive", other rows keep the level column's "Level N".
+function UI.LevelText(level, passive)
+    if passive == true and (type(level) ~= "number" or level <= 1) then
+        return "Passive"
+    end
     if type(level) ~= "number" then
         return ""
     end
@@ -332,12 +334,21 @@ function UI.SortLabel(sort)
     return sort == "name" and "Sort: Name" or "Sort: Level"
 end
 
+-- The Sort dropdown's choices: the dropdown shows both and marks the
+-- current one; the closed button's text stays SortLabel.
+function UI.SortOptions()
+    return {
+        { value = "level", label = "Level" },
+        { value = "name", label = "Name" },
+    }
+end
+
 function UI.GroupLabel(group)
     return group == "none" and "Group: None" or "Group: School"
 end
 
--- The Group button shows on the Spells view's All tab, for a character
--- whose spells have tabs to group by.
+-- The Group button shows on the Spells view with no tab selected, for
+-- a character whose spells have tabs to group by.
 function UI.ShowsGroupButton(view, tab, tabCount)
     return view == "Spells" and tab == nil and tabCount > 0
 end
@@ -423,11 +434,11 @@ function UI.NotRecordedEntries(how)
     return { { message = NOT_RECORDED, grey = true }, { message = how, grey = true } }
 end
 
-local function noMatch(query)
+local function noMatch(query, noun)
     if query == "" then
         return { { message = "Empty" } }
     end
-    return { { message = string.format(NO_MATCH_FORMAT, query) } }
+    return { { message = string.format(NO_MATCH_FORMAT, noun, query) } }
 end
 
 local function titleEntry(text, key, closed)
@@ -466,7 +477,7 @@ local function trainerEntries(record, options)
     end
     local summary = UI.TrainerSummary(Skills.TrainerGroups(record), level)
     if #entries == 0 then
-        return noMatch(query), query ~= "" and "" or summary
+        return noMatch(query, "skills"), query ~= "" and "" or summary
     end
     return entries, summary
 end
@@ -478,7 +489,7 @@ local function spellEntry(row)
         name = row.name,
         spellID = row.spellID,
         rank = UI.RankText(row.rank, row.maxRank),
-        level = UI.LevelText(row.level),
+        level = UI.LevelText(row.level, row.passive),
         right = UI.NextRankText(nextRank),
         color = (nextRank and nextRank.ready) and READY_COLOR or WAITING_COLOR,
     }
@@ -505,7 +516,7 @@ local function spellEntries(record, options)
         end
     end
     if #rows == 0 then
-        return noMatch(options.query), ""
+        return noMatch(options.query, "spells"), ""
     end
     local tabRows = {}
     local unfiltered = Skills.SpellRows(record)
@@ -592,7 +603,7 @@ local function professionEntries(record, options)
         end
     end
     if #entries == 0 then
-        return noMatch(query), ""
+        return noMatch(query, "skills"), ""
     end
     if anyUnrecorded then
         entries[#entries + 1] = { message = string.format(PROFESSIONS_HOW, UI.DisplayName(record)), grey = true }
@@ -692,10 +703,27 @@ function UI.SiblingDBs()
     return { _G.MehloBagsDB, _G.MehloGearDB }
 end
 
+-- How many services a recorded character can train now, as "N to
+-- train"; empty when nothing waits or the trainer was never visited,
+-- so a row without news keeps its label as it is.
+function UI.ToTrainText(record)
+    local trainer = type(record) == "table" and record.trainer or nil
+    if not (type(trainer) == "table" and type(trainer.seen) == "number"
+        and trainer.seen > 0) then
+        return ""
+    end
+    local now = Skills.TrainerGroups(record)[1]
+    if not (type(now) == "table" and now.key == "now" and #now.services > 0) then
+        return ""
+    end
+    return #now.services .. " to train"
+end
+
 -- A sidebar row's label: the display name in the class color when the
--- row is recorded, grey when it is not, plus " (you)" on the current
--- character. paint wraps each part; without one the text stays plain.
--- A nil record is safe: the class is read only on a table.
+-- row is recorded, grey when it is not, plus the to-train count and
+-- " (you)" on the current character. paint wraps each part; without one
+-- the text stays plain. A nil record is safe: the class is read only on
+-- a table.
 function UI.SidebarRowLabel(record, isCurrent, recorded, paint)
     paint = paint or function(text) return text end
     local name = UI.DisplayName(record)
@@ -704,6 +732,15 @@ function UI.SidebarRowLabel(record, isCurrent, recorded, paint)
         text = paint(name, "class", type(record) == "table" and record.class or nil)
     else
         text = paint(name, "grey")
+    end
+    -- The count trails the name and leads the "(you)" suffix, so the
+    -- suffix always reads last.
+    local toTrain
+    if recorded then
+        toTrain = UI.ToTrainText(record)
+    end
+    if toTrain and toTrain ~= "" then
+        text = text .. paint(" " .. toTrain, "grey")
     end
     if isCurrent then
         text = text .. paint(" (you)", "grey")
@@ -738,6 +775,19 @@ function UI.SidebarScrollFor(index, rowHeight, viewHeight, current)
     return current
 end
 
+-- Whether the list overflows its view: both sizes must be finite
+-- numbers and the content taller, so anything unmeasured says no.
+function UI.NeedsScrollbar(contentHeight, viewHeight)
+    if type(contentHeight) ~= "number" or type(viewHeight) ~= "number" then
+        return false
+    end
+    local finite = contentHeight == contentHeight
+        and viewHeight == viewHeight
+        and contentHeight ~= math.huge and viewHeight ~= math.huge
+        and contentHeight ~= -math.huge and viewHeight ~= -math.huge
+    return finite and contentHeight > viewHeight
+end
+
 -- Move a region's left-side anchors right by dx and keep the rest, so a
 -- template region keeps its right edge. ClearAllPoints drops every anchor,
 -- so they are read first and set back.
@@ -763,12 +813,13 @@ local list
 local headerText
 local summaryText
 local viewTabs = {}
-local tabButtons = {}
 local controlsRow
 local sortButton
 local groupButton
 local sidebarScroll
 local sidebarChild
+-- The list's scroll frame; refreshes check it for the scrollbar.
+local listScroll
 local sidebarRows = {}
 local rowGuids = {}
 local rowRecords = {}
@@ -783,9 +834,7 @@ local selectedEntry
 -- while the trainer and profession lists depend on visits.
 local selectedView = "Spells"
 local searchQuery = ""
--- The Spells view's spell book tab (nil is all), and which groups the
--- player opened or closed; both last for the session.
-local selectedTab
+-- Which groups the player opened or closed; it lasts for the session.
 local closedGroups = {}
 
 -- Template helpers exist only in the client; skip them under fake frames.
@@ -950,6 +999,25 @@ local function selectedIndexIn(characters)
     return nil
 end
 
+-- The scroll frames hide their bar while the child fits the view, and
+-- the template reads scrollBarHideable when the scroll range changes;
+-- each refresh rechecks both, so a refill shows the bar back when the
+-- list grew taller than its view.
+local function updateScrollbars()
+    local checks = {
+        { child = list, scroll = listScroll },
+        { child = sidebarChild, scroll = sidebarScroll },
+    }
+    for index = 1, #checks do
+        local check = checks[index]
+        local childHeight = numericGetter(check.child, "GetHeight")
+        local viewHeight = numericGetter(check.scroll, "GetHeight")
+        if childHeight and viewHeight and check.scroll.ScrollBar then
+            check.scroll.ScrollBar:SetShown(UI.NeedsScrollbar(childHeight, viewHeight))
+        end
+    end
+end
+
 -- Fill the character column. A refresh never scrolls it: the scroll frame
 -- keeps its own offset, so a click or a wheel scroll stays where it is.
 local function refreshCharacters()
@@ -989,6 +1057,7 @@ local function refreshCharacters()
         rowRecorded[index] = nil
     end
     sidebarChild:SetHeight(math.max(#characters, 1) * SIDEBAR_ROW_HEIGHT)
+    updateScrollbars()
 end
 
 -- When the window opens, bring the selected character's row into view.
@@ -1181,82 +1250,24 @@ local function settings()
     return ns.db.settings
 end
 
-local function tabOnEnter(button)
-    local tooltip = _G.GameTooltip
-    if not tooltip then
-        return
-    end
-    tooltip:SetOwner(button, "ANCHOR_RIGHT")
-    tooltip:AddLine(button.tabName or "All")
-    tooltip:Show()
-end
-
-local function tabOnClick(button)
-    selectedTab = button.tabName
-    UI.Refresh()
-end
-
-local function tabButton(index)
-    local button = tabButtons[index]
-    if button then
-        return button
-    end
-    button = CreateFrame("Button", nil, controlsRow)
-    button:SetSize(TAB_SIZE, TAB_SIZE)
-    button:SetPoint("LEFT", controlsRow, "LEFT", (index - 1) * (TAB_SIZE + TAB_GAP), 0)
-    local icon = button:CreateTexture(nil, "ARTWORK")
-    icon:SetAllPoints(button)
-    button.icon = icon
-    button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    local selected = button:CreateTexture(nil, "OVERLAY")
-    selected:SetTexture("Interface\\Buttons\\CheckButtonHilight")
-    selected:SetBlendMode("ADD")
-    selected:SetAllPoints(button)
-    button.selected = selected
-    button:SetScript("OnClick", tabOnClick)
-    button:SetScript("OnEnter", tabOnEnter)
-    button:SetScript("OnLeave", hideTooltip)
-    tabButtons[index] = button
-    return button
-end
-
--- The controls row: the spell book tabs (All first) and the group button
--- show on the Spells view only, the sort button on Spells and Trainer.
--- A tab the selected character does not have falls back to All.
+-- The controls row: the group button shows on the Spells view only and
+-- the sort dropdown on Spells and Trainer.
 local function refreshControls()
     local record = selectedEntry and selectedEntry.record or nil
-    local spells = selectedView == "Spells"
-    local lines = spells and Skills.SpellLines(record) or {}
-    local known = false
-    for index = 1, #lines do
-        if lines[index].name == selectedTab then
-            known = true
-        end
-    end
-    if not known then
-        selectedTab = nil
-    end
-    local count = spells and (#lines + 1) or 0
-    for index = 1, count do
-        local button = tabButton(index)
-        local line = lines[index - 1]
-        button.tabName = line and line.name or nil
-        button.icon:SetTexture(line and line.icon or ALL_TAB_ICON)
-        button.selected:SetShown(button.tabName == selectedTab)
-        button:Show()
-    end
-    for index = count + 1, #tabButtons do
-        tabButtons[index]:Hide()
-    end
-    sortButton:SetText(UI.SortLabel(settings().sort))
+    local lines = selectedView == "Spells" and Skills.SpellLines(record) or {}
     sortButton:SetShown(selectedView ~= "Professions")
     groupButton:SetText(UI.GroupLabel(settings().group))
-    -- Grouping needs tabs to group by and the All tab to show them; when
-    -- it hides, Sort moves into its place so the row keeps no gap.
-    local showGroup = UI.ShowsGroupButton(selectedView, selectedTab, #lines)
+    -- Grouping needs spell book tabs to group by; when it hides, Sort
+    -- moves into its place so the row keeps no gap.
+    local showGroup = UI.ShowsGroupButton(selectedView, nil, #lines)
     groupButton:SetShown(showGroup)
     sortButton:ClearAllPoints()
     sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", showGroup and -116 or 0, 0)
+    -- Rebuilding the menu re-runs the selection translator, so the shown
+    -- choice follows the saved sort after a re-anchor or view switch.
+    if sortButton.GenerateMenu then
+        sortButton:GenerateMenu()
+    end
 end
 
 local function refreshList()
@@ -1265,12 +1276,12 @@ local function refreshList()
         query = searchQuery,
         sort = settings().sort,
         group = settings().group,
-        tab = selectedTab,
         closed = closedGroups,
     })
     summaryText:SetText(summary or "")
     local height = drawEntries(entries)
     list:SetSize(LIST_WIDTH, math.max(height, ROW_HEIGHT))
+    updateScrollbars()
 end
 
 function UI.Refresh()
@@ -1329,6 +1340,9 @@ local function buildFrame()
     sidebarScroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR, SIDEBAR_BOTTOM)
     sidebarChild = CreateFrame("Frame", nil, sidebarScroll)
     sidebarScroll:SetScrollChild(sidebarChild)
+    -- The bar hides while the rows fit the column and comes back on a
+    -- refresh that overflows it.
+    sidebarScroll.scrollBarHideable = true
     -- Rows span the child's width, so the child follows the scroll frame's.
     local function fitSidebarChild()
         local width = numericGetter(sidebarScroll, "GetWidth")
@@ -1378,13 +1392,12 @@ local function buildFrame()
         UI.SetSearch(self:GetText())
     end)
 
-    -- The controls row: spell book tabs on the left, sort and group on
-    -- the right; refreshControls shows what the current view uses.
+    -- The controls row: sort and group on the right; refreshControls
+    -- shows what the current view uses.
     controlsRow = CreateFrame("Frame", nil, inset)
     controlsRow:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -54)
     controlsRow:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -12, -54)
     controlsRow:SetHeight(TAB_SIZE)
-    tabButtons = {}
     groupButton = CreateFrame("Button", FRAME_NAME .. "Group", controlsRow, "UIPanelButtonTemplate")
     groupButton:SetSize(110, 22)
     groupButton:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
@@ -1392,13 +1405,29 @@ local function buildFrame()
         settings().group = settings().group == "none" and "school" or "none"
         UI.Refresh()
     end)
-    sortButton = CreateFrame("Button", FRAME_NAME .. "Sort", controlsRow, "UIPanelButtonTemplate")
-    sortButton:SetSize(100, 22)
+    sortButton = CreateFrame("DropdownButton", FRAME_NAME .. "Sort", controlsRow, "WowStyle1DropdownTemplate")
+    sortButton:SetSize(120, 22)
     sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", -116, 0)
-    sortButton:SetScript("OnClick", function()
-        settings().sort = settings().sort == "name" and "level" or "name"
-        UI.Refresh()
-    end)
+    -- The menu lists both sort choices as radio entries and marks the
+    -- saved one; the translator turns a choice back into the button's
+    -- label. The guard keeps builds without the menu API loadable, the
+    -- same way the other template pieces are guarded.
+    if sortButton.SetupMenu then
+        sortButton:SetSelectionTranslator(function(selection)
+            return UI.SortLabel(selection.data)
+        end)
+        sortButton:SetupMenu(function(_, root)
+            for _, option in ipairs(UI.SortOptions()) do
+                root:CreateRadio(option.label,
+                    function(value) return settings().sort == value end,
+                    function(value)
+                        settings().sort = value
+                        UI.Refresh()
+                    end,
+                    option.value)
+            end
+        end)
+    end
 
     summaryText = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     summaryText:SetJustifyH("LEFT")
@@ -1411,6 +1440,10 @@ local function buildFrame()
     list = CreateFrame("Frame", FRAME_NAME .. "List", scroll)
     list:SetSize(LIST_WIDTH, ROW_HEIGHT)
     scroll:SetScrollChild(list)
+    -- The bar hides while the list fits the view and comes back on a
+    -- refresh that overflows it.
+    scroll.scrollBarHideable = true
+    listScroll = scroll
 
     listRows = {}
     titleLines = {}

@@ -53,6 +53,8 @@ function Scan.ReadSpells(api)
                     if type(level) ~= "number" or level < 1 then
                         level = nil
                     end
+                    -- Only a true isPassive flag is kept, so a missing
+                    -- or damaged one is not saved as passive.
                     spells[#spells + 1] = {
                         spellID = info.spellID,
                         name = info.name,
@@ -60,6 +62,7 @@ function Scan.ReadSpells(api)
                         icon = info.iconID,
                         level = level,
                         line = lineInfo.name,
+                        passive = info.isPassive == true or nil,
                     }
                 end
             end
