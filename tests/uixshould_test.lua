@@ -467,4 +467,26 @@ function tests.DeferredCloseRunsWhenCombatEnds(ns, assert_eq)
     end)
 end
 
+function tests.SearchShownCountReflectsWhatIsDrawn(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.SearchShownCount(UI.SearchSections({})), 0,
+        "no sections count nothing")
+    assert_eq(UI.SearchShownCount(nil), 0, "a nil argument counts nothing")
+    local results = {
+        { name = "A", where = "bags", itemID = 1, count = 2 },
+        { name = "A", where = "bank", itemID = 2, count = 3 },
+        { name = "A", where = "bank", itemID = 3, count = 1 },
+    }
+    assert_eq(UI.SearchShownCount(UI.SearchSections(results)), 3,
+        "every drawn entry counts")
+    local equippedResults = {
+        { name = "A", where = "equipped", itemID = 1, count = 1 },
+    }
+    assert_eq(UI.SearchShownCount(UI.SearchSections(equippedResults)), 0,
+        "a result the grid does not draw counts nothing")
+    assert_eq(UI.SearchEmptyText("linen",
+        UI.SearchShownCount(UI.SearchSections(equippedResults))),
+        "No items match", "an undrawn-only answer still explains itself")
+end
+
 return tests
