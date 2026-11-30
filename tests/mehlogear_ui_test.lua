@@ -708,4 +708,110 @@ function tests.SuppressesComparisonOnlyForTheWornItem(_, assert_eq)
         "no source, nothing to suppress")
 end
 
+-- The ammo slot is the client's slot 0, kept out of the 1..19 numbering.
+
+function tests.AmmoSlotIsSlotZero(_, assert_eq)
+    assert_eq(UI.AMMO_SLOT, 0, "the ammo slot is slot 0")
+end
+
+-- Whether a record wears an ammo item: either the record says so itself,
+-- or a slot 0 entry holds an item.
+
+function tests.ShowsAmmoByClassOrItem(_, assert_eq)
+    assert_eq(UI.ShowsAmmo({ usesAmmo = true }), true, "the record says it uses ammo")
+    assert_eq(UI.ShowsAmmo({ usesAmmo = false }), false, "the record says it does not")
+    assert_eq(UI.ShowsAmmo({ usesAmmo = "yes" }), false, "only a real boolean counts")
+    assert_eq(UI.ShowsAmmo({ slots = { [0] = { itemID = 2592 } } }), true,
+        "a stored ammo item shows the slot")
+    assert_eq(UI.ShowsAmmo({ slots = { [0] = "x" } }), false,
+        "a non-table slot 0 entry shows nothing")
+    assert_eq(UI.ShowsAmmo({ slots = { [0] = {} } }), false,
+        "an entry without an item shows nothing")
+    assert_eq(UI.ShowsAmmo({}), false, "no slots table, no ammo")
+    assert_eq(UI.ShowsAmmo(nil), false, "no record, no ammo")
+    assert_eq(UI.ShowsAmmo("junk"), false, "a non-table record, no ammo")
+end
+
+-- The ammo slot sits on the bottom row, after the three weapon slots.
+
+function tests.SlotPositionPutsAmmoInTheBottomRow(_, assert_eq)
+    local column, row = UI.SlotPosition(0)
+    assert_eq(column, "bottom", "ammo on the bottom row")
+    assert_eq(row, 4, "after the three weapon slots")
+end
+
+-- The sheet layout: a narrower window, both columns inset 8 pixels, and
+-- the bottom row centred with a 41 pixel step, gaining the ammo slot.
+
+function tests.SheetLayoutNarrowsTheWindowAndCentresTheBottomRow(_, assert_eq)
+    local narrow = UI.SheetLayout(false)
+    assert_eq(narrow ~= nil, true, "a layout without ammo")
+    local wide = UI.SheetLayout(true)
+    assert_eq(wide ~= nil, true, "a layout with ammo")
+    assert_eq(narrow.width, wide.width, "the frame is built once")
+    assert_eq(type(narrow.width) == "number", true, "a pixel width")
+    assert_eq(narrow.width < 330, true, "narrower than the old width")
+    assert_eq(narrow.width >= 2 * 8 + 160, true,
+        "wide enough for the four-slot bottom row plus both edges")
+    assert_eq(narrow.leftX, 8, "the left column's distance from the edge")
+    assert_eq(narrow.rightX, -8, "the right column's offset from the edge")
+    assert_eq(narrow.rightX, -narrow.leftX, "the edges mirror each other")
+    assert_eq(#narrow.bottomSlots, 3, "three weapon slots without ammo")
+    assert_eq(narrow.bottomSlots[1], 16, "main hand first")
+    assert_eq(narrow.bottomSlots[2], 17, "off hand second")
+    assert_eq(narrow.bottomSlots[3], 18, "ranged third")
+    assert_eq(narrow.bottomX[16], -41, "main hand left of centre")
+    assert_eq(narrow.bottomX[17], 0, "off hand at the centre")
+    assert_eq(narrow.bottomX[18], 41, "ranged right of centre")
+    assert_eq(narrow.bottomX[0], nil, "no ammo slot without ammo")
+    assert_eq(#wide.bottomSlots, 4, "the ammo slot joins the row")
+    assert_eq(wide.bottomSlots[1], 16, "main hand first")
+    assert_eq(wide.bottomSlots[2], 17, "off hand second")
+    assert_eq(wide.bottomSlots[3], 18, "ranged third")
+    assert_eq(wide.bottomSlots[4], 0, "ammo last")
+    assert_eq(wide.bottomX[16], -61.5, "main hand left of centre")
+    assert_eq(wide.bottomX[17], -20.5, "off hand left of centre")
+    assert_eq(wide.bottomX[18], 20.5, "ranged right of centre")
+    assert_eq(wide.bottomX[0], 61.5, "ammo right of centre")
+end
+
+-- The character column's item level line: the sheet's average, rounded
+-- to a whole number, or nothing when no level is known.
+
+function tests.SidebarLevelTextRoundsTheAverage(_, assert_eq)
+    assert_eq(UI.SidebarLevelText({ slots = {
+        [1] = { itemID = 1, itemLevel = 10 },
+        [2] = { itemID = 1, itemLevel = 15 },
+    } }), "13", "12.5 rounds up")
+    assert_eq(UI.SidebarLevelText({ slots = {
+        [1] = { itemID = 1, itemLevel = 10 },
+        [2] = { itemID = 1, itemLevel = 14 },
+    } }), "12", "12 rounds down")
+    assert_eq(UI.SidebarLevelText({ slots = {
+        [1] = { itemID = 1 },
+    } }), nil, "no known level, no text")
+    assert_eq(UI.SidebarLevelText({}), nil, "no slots, no text")
+    assert_eq(UI.SidebarLevelText(nil), nil, "no record, no text")
+end
+
+-- The ammo slot never counts toward the average item level, neither in
+-- the sheet's average itself nor in the column's text built on it.
+
+function tests.AverageItemLevelIgnoresTheAmmoSlot(_, assert_eq)
+    local plain = { slots = {
+        [1] = { itemID = 1, itemLevel = 10 },
+        [2] = { itemID = 1, itemLevel = 15 },
+    } }
+    assert_eq(UI.AverageItemLevel(plain), 12.5, "the average without ammo")
+    local withAmmo = { slots = {
+        [0] = { itemID = 1, itemLevel = 99 },
+        [1] = { itemID = 1, itemLevel = 10 },
+        [2] = { itemID = 1, itemLevel = 15 },
+    } }
+    assert_eq(UI.AverageItemLevel(withAmmo), 12.5,
+        "a slot 0 level does not change the average")
+    assert_eq(UI.SidebarLevelText(withAmmo), "13",
+        "the column's text ignores the ammo slot too")
+end
+
 return tests
