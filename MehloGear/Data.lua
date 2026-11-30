@@ -105,6 +105,9 @@ local function sanitizeRecord(record)
     if type(record.lastSeen) ~= "number" then
         record.lastSeen = 0
     end
+    -- The client only ever answers yes or no here, so anything else is
+    -- treated as the no it never was.
+    record.usesAmmo = type(record.usesAmmo) == "boolean" and record.usesAmmo or false
     record.slots = sanitizeSlots(record.slots)
     return record
 end

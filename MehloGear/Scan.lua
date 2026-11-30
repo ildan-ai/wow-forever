@@ -73,9 +73,11 @@ function Scan.ReadSlot(api, slot)
 end
 
 -- Every equipped slot, 1 to 19, shirt and tabard included: they are
--- recorded too, only comparisons skip them. The count of filled slots
--- comes back as well, so an unreadable read can be told apart from a
--- bare character.
+-- recorded too, only comparisons skip them. The ammo slot (0) is read
+-- as well but never counts as filled, so a read where only the ammo
+-- answers cannot be mistaken for a loaded client and wipe the saved
+-- gear. The count of filled slots comes back as well, so an unreadable
+-- read can be told apart from a bare character.
 function Scan.ReadSlots(api)
     local slots = {}
     local filled = 0
@@ -87,6 +89,11 @@ function Scan.ReadSlots(api)
             slots[slot] = entry
             filled = filled + 1
         end
+    end
+    local ammoSlot = api.INVSLOT_AMMO or 0
+    local ammoEntry = Scan.ReadSlot(api, ammoSlot)
+    if ammoEntry then
+        slots[ammoSlot] = ammoEntry
     end
     return slots, filled
 end
@@ -152,6 +159,14 @@ function Scan.UpdateCharacter(db, api, parts)
                 record.level = level
             end
         end
+        -- Only a plain yes or no is an answer; a missing API (an older
+        -- client) or anything else leaves the saved value alone.
+        if type(api.UnitUsesAmmo) == "function" then
+            local usesAmmo = api.UnitUsesAmmo("player")
+            if type(usesAmmo) == "boolean" then
+                record.usesAmmo = usesAmmo
+            end
+        end
         record.lastSeen = api.time()
     end
     if parts.slots then
@@ -190,9 +205,11 @@ local function buildApi()
         UnitName = _G.UnitName,
         UnitClass = _G.UnitClass,
         UnitLevel = _G.UnitLevel,
+        UnitUsesAmmo = _G.UnitUsesAmmo,
         time = _G.time,
         INVSLOT_FIRST_EQUIPPED = _G.INVSLOT_FIRST_EQUIPPED,
         INVSLOT_LAST_EQUIPPED = _G.INVSLOT_LAST_EQUIPPED,
+        INVSLOT_AMMO = _G.INVSLOT_AMMO,
         PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow,
         PawnGetItemData = _G.PawnGetItemData,
         PawnIsItemAnUpgrade = _G.PawnIsItemAnUpgrade,
