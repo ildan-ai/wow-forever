@@ -539,14 +539,14 @@ function tests.MoneyRowSitsBelowTheBagBarAndSortWithAGap(ns, assert_eq)
     local UI = ns.UI
     local width = UI.WindowWidth(UI.MaxColumns())
     local pieces = UI.FooterLayout(width)
-    assert_eq(pieces.bagBar.bottom - pieces.money.top >= 6, true,
-        "the bag bar sits at least 6 above the money row's top edge")
-    assert_eq(pieces.sort.bottom - pieces.money.top >= 6, true,
-        "the sort button sits at least 6 above the money row's top edge")
-    assert_eq(pieces.bagBar.bottom - pieces.accountMoney.top >= 6, true,
-        "the bag bar sits at least 6 above the account money's top edge")
-    assert_eq(pieces.sort.bottom - pieces.accountLabel.top >= 6, true,
-        "the sort button sits at least 6 above the account label's top edge")
+    assert_eq(pieces.bagBar.bottom - pieces.money.top >= 14, true,
+        "the bag bar sits at least 14 above the money row's top edge")
+    assert_eq(pieces.sort.bottom - pieces.money.top >= 14, true,
+        "the sort button sits at least 14 above the money row's top edge")
+    assert_eq(pieces.bagBar.bottom - pieces.accountMoney.top >= 14, true,
+        "the bag bar sits at least 14 above the account money's top edge")
+    assert_eq(pieces.sort.bottom - pieces.accountLabel.top >= 14, true,
+        "the sort button sits at least 14 above the account label's top edge")
     assert_eq(pieces.usage, nil, "there is no usage field any more")
 end
 
@@ -605,6 +605,14 @@ function tests.SortButtonIsLabelledAutoSortAndFitsIt(ns, assert_eq)
     local layout = UI.FooterLayout(UI.WindowWidth(UI.MaxColumns()))
     assert_eq(layout.sort.right - layout.sort.left, UI.SORT_BUTTON_WIDTH,
         "the layout gives the sort button exactly its width")
+end
+
+function tests.FooterGapIsWiderAndTheBagBarStaysPut(ns, assert_eq)
+    local UI = ns.UI
+    local layout = UI.FooterLayout(UI.WindowWidth(UI.MaxColumns()))
+    assert_eq(UI.FOOTER_ROW_GAP >= 14, true, "the footer row gap is at least 14")
+    assert_eq(layout.bagBar.bottom, 70, "the bag bar stays 70 above the window bottom, matching the inset's 26 plus BAG_BAR_BOTTOM 44")
+    assert_eq(layout.money.bottom >= 30, true, "the money row stays inside the inset")
 end
 
 return tests
