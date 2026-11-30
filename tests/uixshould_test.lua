@@ -82,4 +82,132 @@ function tests.WindowAnchorIsBottomRight(ns, assert_eq)
     assert_eq(anchor.point ~= "CENTER", true, "not the screen centre")
 end
 
+function tests.CountTextPlainBelowAThousand(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.CountText(0), "0", "zero shows as plain text")
+    assert_eq(UI.CountText(12), "12", "twelve shows as plain text")
+    assert_eq(UI.CountText(999), "999", "nine hundred ninety-nine stays plain")
+end
+
+function tests.CountTextSeparatesWithTheClientFunction(ns, assert_eq)
+    local UI = ns.UI
+    local previous = _G.BreakUpLargeNumbers
+    _G.BreakUpLargeNumbers = function(n)
+        assert_eq(type(n), "number", "the client function gets a number")
+        local text = tostring(n)
+        return text:sub(1, #text - 3) .. "," .. text:sub(#text - 2)
+    end
+    assert_eq(UI.CountText(1113), "1,113", "the client function separates thousands")
+    assert_eq(UI.CountText(999), "999", "small counts skip the client function")
+    if previous == nil then
+        _G.BreakUpLargeNumbers = nil
+    else
+        _G.BreakUpLargeNumbers = previous
+    end
+end
+
+function tests.CountTextPlainWhenFunctionAbsent(ns, assert_eq)
+    local UI = ns.UI
+    local previous = _G.BreakUpLargeNumbers
+    _G.BreakUpLargeNumbers = nil
+    assert_eq(UI.CountText(1113), "1113", "no client function leaves the count plain")
+    assert_eq(UI.CountText(23456), "23456", "big counts stay plain without the function")
+    if previous == nil then
+        _G.BreakUpLargeNumbers = nil
+    else
+        _G.BreakUpLargeNumbers = previous
+    end
+end
+
+function tests.AbbreviatesCountFromAThousand(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.AbbreviatesCount(999), false, "nine hundred ninety-nine is not abbreviated")
+    assert_eq(UI.AbbreviatesCount(1000), true, "one thousand is abbreviated")
+    assert_eq(UI.AbbreviatesCount(1113), true, "one thousand one hundred thirteen is abbreviated")
+    assert_eq(UI.AbbreviatesCount(nil), false, "a nil count is not abbreviated")
+    assert_eq(UI.AbbreviatesCount("5"), false, "a string count is not abbreviated")
+end
+
+function tests.SearchHintText(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.SearchHint(), "Search, try linen", "the empty box shows the example hint")
+end
+
+function tests.SearchEmptyTextOnlyWhenNothingMatches(ns, assert_eq)
+    local UI = ns.UI
+    assert_eq(UI.SearchEmptyText("linen", 0), "No items match", "no matches explain themselves")
+    assert_eq(UI.SearchEmptyText("linen", nil), "No items match", "a nil result count means no matches")
+    assert_eq(UI.SearchEmptyText("", 0), "", "an empty query shows nothing")
+    assert_eq(UI.SearchEmptyText(nil, 0), "", "a nil query shows nothing")
+    assert_eq(UI.SearchEmptyText("linen", 3), "", "matches replace the empty text")
+end
+
+function tests.SearchSectionsGroupByPlaceInOrder(ns, assert_eq)
+    local UI = ns.UI
+    local results = {
+        { name = "Bank Cloth", where = "bank", itemID = 2, link = "link2", count = 4 },
+        { name = "Mail Cloth", where = "mail", itemID = 3, link = "link3", count = 6 },
+        { name = "Bag Cloth", where = "bags", itemID = 1, link = "link1", count = 12 },
+        { name = "Other Bag Cloth", where = "bags", itemID = 5, count = 1 },
+    }
+    local sections = UI.SearchSections(results)
+    assert_eq(#sections, 3, "three places hold results")
+    assert_eq(sections[1].where, "bags", "bags come first")
+    assert_eq(sections[1].label, "Bags", "the bags section is labeled Bags")
+    assert_eq(#sections[1].entries, 2, "both bag entries stay")
+    assert_eq(sections[1].entries[1].itemID, 1, "the first bag entry keeps its item")
+    assert_eq(sections[1].entries[1].count, 12, "the first bag entry keeps its count")
+    assert_eq(sections[1].entries[1].link, "link1", "the first bag entry keeps its link")
+    assert_eq(sections[1].entries[2].itemID, 5, "the second bag entry keeps its item")
+    assert_eq(sections[1].entries[2].count, 1, "the second bag entry keeps its count")
+    assert_eq(sections[1].entries[2].link, nil, "a missing link stays missing")
+    assert_eq(sections[2].where, "bank", "bank comes second")
+    assert_eq(sections[2].label, "Bank", "the bank section is labeled Bank")
+    assert_eq(#sections[2].entries, 1, "the bank holds one entry")
+    assert_eq(sections[3].where, "mail", "mail comes last")
+    assert_eq(sections[3].label, "Mail", "the mail section is labeled Mail")
+    assert_eq(#sections[3].entries, 1, "the mail holds one entry")
+end
+
+function tests.SearchSectionsSkipEmptyPlacesAndUnknown(ns, assert_eq)
+    local UI = ns.UI
+    local sections = UI.SearchSections({
+        { name = "Mail Cloth", where = "mail", itemID = 3, count = 6 },
+        { name = "Worn Cloth", where = "equipped", itemID = 9, count = 1 },
+    })
+    assert_eq(#sections, 1, "only the mail holds results")
+    assert_eq(sections[1].where, "mail", "the mail section survives")
+    assert_eq(sections[1].label, "Mail", "the mail section is labeled Mail")
+    assert_eq(#sections[1].entries, 1, "only the mail entry stays")
+    assert_eq(sections[1].entries[1].itemID, 3, "the equipped result is dropped")
+    assert_eq(#UI.SearchSections({}), 0, "no results give no sections")
+    assert_eq(#UI.SearchSections(nil), 0, "a nil argument gives no sections")
+    assert_eq(#UI.SearchSections("linen"), 0, "a non-table argument gives no sections")
+end
+
+function tests.SearchSectionsTooltipLine(ns, assert_eq)
+    local UI = ns.UI
+    local results = {
+        { name = "Mehl On", where = "bags", itemID = 1, count = 12 },
+    }
+    local sections = UI.SearchSections(results)
+    assert_eq(sections[1].entries[1].tooltipLine, "Mehl On (bags 12)",
+        "the tooltip line names the place and the count")
+    local previous = _G.BreakUpLargeNumbers
+    _G.BreakUpLargeNumbers = function(n)
+        local text = tostring(n)
+        return text:sub(1, #text - 3) .. "," .. text:sub(#text - 2)
+    end
+    sections = UI.SearchSections({
+        { name = "Mehl On", where = "bags", itemID = 1, count = 1113 },
+    })
+    assert_eq(sections[1].entries[1].tooltipLine, "Mehl On (bags 1,113)",
+        "the tooltip line separates big counts")
+    if previous == nil then
+        _G.BreakUpLargeNumbers = nil
+    else
+        _G.BreakUpLargeNumbers = previous
+    end
+end
+
 return tests
