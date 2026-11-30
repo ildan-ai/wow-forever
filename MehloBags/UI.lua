@@ -275,9 +275,8 @@ function UI.WindowSize(settings, screenWidth, screenHeight, contentHeight)
                 UI.WindowWidth(MAX_WINDOW_COLUMNS))
             if isFinite(screenWidth) and screenWidth > 0 then
                 local cap = math.floor(screenWidth)
-                if cap >= UI.WindowWidth(MIN_COLUMNS) then
-                    width = math.min(width, cap)
-                end
+                width = math.max(UI.WindowWidth(MIN_COLUMNS),
+                    math.min(width, cap))
             end
         end
         local savedHeight = settings.windowHeight
@@ -285,9 +284,7 @@ function UI.WindowSize(settings, screenWidth, screenHeight, contentHeight)
             height = math.max(savedHeight, FRAME_HEIGHT)
             if isFinite(screenHeight) and screenHeight > 0 then
                 local cap = math.floor(screenHeight)
-                if cap >= FRAME_HEIGHT then
-                    height = math.min(height, cap)
-                end
+                height = math.max(FRAME_HEIGHT, math.min(height, cap))
             end
         end
     end
