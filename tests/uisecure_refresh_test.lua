@@ -109,6 +109,72 @@ function tests.LeavingTheLiveViewOutOfCombatHidesTheHost(ns, assert_eq)
     end)
 end
 
+-- Both live-view switch tests need the Bank view to be live, so they
+-- stub the bank flag and a 98 slot bank bag on top of the fixture. Each
+-- stub is saved and restored by the test in all cases, nil originals
+-- included, so no answer leaks into another test.
+local function stubLiveBank(ns, body)
+    local savedIsBankOpen = ns.Scan and ns.Scan.IsBankOpen or nil
+    local savedCContainer = _G.C_Container
+    ns.Scan.IsBankOpen = function() return true end
+    _G.C_Container = { GetContainerNumSlots = function(bag)
+        return ({ [0] = 16, [5] = 4, [6] = 98 })[bag] or 0
+    end }
+
+    -- pcall so the restores run even when an assertion fails; the error
+    -- is rethrown afterwards so the failure still fails the test.
+    local ok, err = pcall(body)
+    ns.Scan.IsBankOpen = savedIsBankOpen
+    _G.C_Container = savedCContainer
+    if not ok then
+        error(err, 0)
+    end
+end
+
+-- With the Bags buttons on screen, a view change to the live Bank view
+-- in combat must not be treated as a fill: the fill path never
+-- repositions buttons, so the Bank view would keep the Bags buttons.
+-- The whole refresh must be deferred instead, and the note must say so.
+-- Expected to FAIL until the UI step lands, because the plan returns
+-- fill for a live view over a shown host.
+function tests.CombatSwitchBetweenLiveViewsDefers(ns, assert_eq)
+    withFixture(ns, false, false, function(calls, count, state)
+        stubLiveBank(ns, function()
+            -- Out of combat, so the fixture's Place runs and the host is
+            -- now shown with the Bags layout.
+            ns.UI.SelectView("Bags")
+            -- Combat starts only after the Bags build, so the switch to
+            -- Bank is what hits the locked refresh.
+            _G.InCombatLockdown = function() return true end
+            -- Only the switch's calls may remain, so the log starts empty.
+            for i = #calls, 1, -1 do calls[i] = nil end
+            ns.UI.SelectView("Bank")
+            assert_eq(#calls, 0,
+                "no Init, EnsurePool, Place, Fill or Hide while combat defers the switch")
+            assert_eq(ns.UI.SecureNote(), "Views change after combat",
+                "the note explains the deferral")
+        end)
+    end)
+end
+
+-- The same switch out of combat must re-place the host for the new
+-- view: the bank bag is live with 98 slots, so one Place carries those
+-- cells and the host is never hidden, because the window keeps it.
+function tests.SwitchBetweenLiveViewsOutOfCombatReplaces(ns, assert_eq)
+    withFixture(ns, false, false, function(calls, count, state)
+        stubLiveBank(ns, function()
+            ns.UI.SelectView("Bags")
+            -- Only the switch's calls may remain, so the log starts empty.
+            for i = #calls, 1, -1 do calls[i] = nil end
+            ns.UI.SelectView("Bank")
+            assert_eq(count("Place"), 1, "exactly one Place for the bank layout")
+            assert_eq(placeCells(calls), 98, "98 cells for the live bank bag")
+            assert_eq(count("Hide"), 0, "the host is re-placed, not hidden")
+            assert_eq(ns.UI.SecureNote(), "", "no note when the host answers")
+        end)
+    end)
+end
+
 -- Searching is always view-only: it would be driven through the context
 -- path, which the fixture's fake cannot reach, so it is not tested here.
 
