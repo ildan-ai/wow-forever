@@ -304,6 +304,22 @@ function UI.SearchSections(results)
     return sections
 end
 
+-- The "No items match" text must reflect what the grid draws, not the
+-- raw result count, so it sums the entries actually shown per section.
+function UI.SearchShownCount(sections)
+    if type(sections) ~= "table" then
+        return 0
+    end
+    local total = 0
+    for i = 1, #sections do
+        local section = sections[i]
+        if type(section) == "table" and type(section.entries) == "table" then
+            total = total + #section.entries
+        end
+    end
+    return total
+end
+
 -- The character column sits at the window's left edge, so a tooltip
 -- opened to the left lands outside the window instead of over the view
 -- tabs.
@@ -1987,7 +2003,7 @@ local function refreshGrid(action, groups)
     if searchText ~= "" then
         local results = Data.Search(ns.db, searchText, nameOf)
         local sections = UI.SearchSections(results)
-        setStateText(emptyText, UI.SearchEmptyText(searchText, #results), "items")
+        setStateText(emptyText, UI.SearchEmptyText(searchText, UI.SearchShownCount(sections)), "items")
         setStateText(stateLine, "", "items")
         drawingCurrent = false
         showSearchSections(sections)
@@ -2163,8 +2179,8 @@ local function buildFrame()
         if event == "PLAYER_REGEN_ENABLED" then
             UI.OnCombatEnd()
         end
-        -- Combat starting disables the sort button without a full
-        -- refresh, since the rest of the window holds as it is.
+        -- The sort button disables on entering combat; the rest of the
+        -- window needs no redraw for that.
         if event == "PLAYER_REGEN_DISABLED" then
             UI.RefreshSortButton()
         end
