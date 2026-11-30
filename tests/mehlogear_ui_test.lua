@@ -252,6 +252,59 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
 end
 
 
+function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
+    local handler = postCalls[1].handler
+    local added = {}
+    local tooltip = {
+        AddLine = function(_, text, r, g, b)
+            added[#added + 1] = { text = text, r = r, g = g, b = b }
+        end,
+    }
+    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
+        GameTooltip = _G.GameTooltip,
+        PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.GameTooltip = tooltip
+    ns.db = { version = 1, characters = { ["guid-rogue"] = {
+        guid = "guid-rogue", name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+        slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } },
+    } } }
+
+    -- The 5th GetItemInfo return is itemMinLevel; above the level stays silent.
+    _G.C_Item = {
+        GetItemInfo = function()
+            return "Bright Helm", "[Bright Helm]", 2, 15, 41, nil, nil, nil, "INVTYPE_HEAD"
+        end,
+        GetDetailedItemLevelInfo = function() return 15 end,
+    }
+    handler(tooltip, { id = 7001 })
+    assert_eq(#added, 0, "an item above the character level adds no line")
+
+    -- At the character level the item is wearable, so the line appears.
+    _G.C_Item = {
+        GetItemInfo = function()
+            return "Bright Helm", "[Bright Helm]", 2, 15, 40, nil, nil, nil, "INVTYPE_HEAD"
+        end,
+        GetDetailedItemLevelInfo = function() return 15 end,
+    }
+    handler(tooltip, { id = 7001 })
+    assert_eq(added[1].text, "Upgrade", "an item at the character level still gets its line")
+
+    -- A nil required level means anyone can wear it.
+    _G.C_Item = {
+        GetItemInfo = function()
+            return "Bright Helm", "[Bright Helm]", 2, 15, nil, nil, nil, nil, "INVTYPE_HEAD"
+        end,
+        GetDetailedItemLevelInfo = function() return 15 end,
+    }
+    handler(tooltip, { id = 7001 })
+
+    for name, value in pairs(saved) do _G[name] = value end
+    ns.db = nil
+    assert_eq(added[2].text, "Upgrade", "an item with no required level keeps its line")
+end
+
+
 -- Real GetItemInfoInstant order: itemID, itemType, itemSubType,
 -- itemEquipLoc, icon, classID, subclassID. A mining pick (weapon class,
 -- Miscellaneous subclass) gets no line; a shield beside a recorded
