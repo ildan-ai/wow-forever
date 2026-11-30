@@ -1118,6 +1118,9 @@ local refreshScheduled = false
 -- True while the player is dragging the grip, so the automatic sizing does
 -- not fight the drag.
 local userSizing = false
+-- The window size when a grip drag began; nil otherwise.
+local sizingStartWidth
+local sizingStartHeight
 -- The resize grip; nil until the window is built.
 local gripButton
 -- A size change was requested while in combat and must run after it ends.
@@ -2412,9 +2415,15 @@ local function endSizing()
     local width = numericGetter(frame, "GetWidth")
     local height = numericGetter(frame, "GetHeight")
     if width and height and type(ns.db) == "table" and type(ns.db.settings) == "table" then
-        ns.db.settings.windowWidth = width
-        ns.db.settings.windowHeight = height
+        -- A click that moves nothing keeps auto-height: save only if the
+        -- drag actually changed the size.
+        if width ~= sizingStartWidth or height ~= sizingStartHeight then
+            ns.db.settings.windowWidth = width
+            ns.db.settings.windowHeight = height
+        end
     end
+    sizingStartWidth = nil
+    sizingStartHeight = nil
     UI.SavePlacement()
     UI.ApplyWindowSize()
 end
@@ -2635,6 +2644,8 @@ local function buildFrame()
             UI.ApplyWindowSize()
             return
         end
+        sizingStartWidth = numericGetter(frame, "GetWidth")
+        sizingStartHeight = numericGetter(frame, "GetHeight")
         userSizing = true
         frame:StartSizing("BOTTOMRIGHT", true)
     end)
