@@ -123,11 +123,13 @@ git -C "$tmp/src" checkout -q --detach "$(git -C "$root" rev-parse HEAD)"
 
 bash "$root/scripts/pkgmeta.sh" "$addon" > "$tmp/pkgmeta.yaml"
 
+# -u keeps the packager from rewriting every text file in the zip to Windows line endings, so the shipped bytes match the repo.
 packager_args=(
     -m "$tmp/pkgmeta.yaml"
     -t "$tmp/src"
     -r "$tmp/release"
     -n "$addon-$version:$version"
+    -u
 )
 if [ "$upload" -eq 0 ]; then
     # A dry run must never see credentials, so drop them from the environment.
