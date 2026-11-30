@@ -97,6 +97,18 @@ verify_zip() {
         status=1
     fi
 
+    # Rule 5.5: the packager can rewrite line endings, so shipped bytes must be proven equal to HEAD, not assumed.
+    while IFS= read -r entry; do
+        [ "$entry" = "$addon/LICENSE" ] && continue
+        if ! git -C "$root" ls-files --error-unmatch -- "$entry" > /dev/null 2>&1; then
+            continue
+        fi
+        if ! unzip -p "$zip" "$entry" | cmp -s - <(git -C "$root" show "HEAD:$entry"); then
+            fail "$addon" "bytes differ from HEAD: $entry"
+            status=1
+        fi
+    done < "$tmp_entries"
+
     # Rule 6: rule 5 already rules these out, but name excluded paths explicitly so the failure is clear.
     grep -E '(^|/)(tests|scripts|\.github)(/|$)' "$tmp_entries" > "$tmp_bad" || true
     if [ -s "$tmp_bad" ]; then

@@ -95,6 +95,12 @@ if [ "$upload" -eq 1 ]; then
         echo "HEAD must carry exactly the tag $tag to upload" >&2
         exit 1
     fi
+    # Upload mode is the only mode that lets the packager rewrite files from CurseForge
+    # localization data, so the verified dry-run zip would differ from the uploaded one.
+    if git -C "$root" grep -q -F '@localization' -- "$addon"; then
+        echo "$addon uses @localization keywords; the packager would then fetch text from CurseForge and ship bytes the dry run never checked" >&2
+        exit 1
+    fi
 fi
 
 # Cache the pinned packager script; verify its hash before and after reuse.
