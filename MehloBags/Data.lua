@@ -191,6 +191,38 @@ local function linkFor(items, itemID)
     return nil
 end
 
+-- The anchor points a saved window position may name: a lookup table so
+-- each check is a plain index instead of a chain of string comparisons.
+local ANCHOR_POINTS = {
+    TOPLEFT = true, TOP = true, TOPRIGHT = true,
+    LEFT = true, CENTER = true, RIGHT = true,
+    BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
+}
+
+function Data.IsAnchorPoint(value)
+    return ANCHOR_POINTS[value] == true
+end
+
+-- Keep a number only when it is finite and positive: a corrupted save must
+-- not hand the window code a width or height it cannot draw with.
+local function finitePositive(value)
+    if type(value) == "number" and value == value
+        and value > 0 and value < math.huge then
+        return value
+    end
+    return nil
+end
+
+-- Keep a number only when it is finite: NaN and the infinities are not
+-- positions on the screen, so they are dropped like any wrong type.
+local function finiteNumber(value)
+    if type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge then
+        return value
+    end
+    return nil
+end
+
 function Data.EnsureDB(db)
     if type(db) ~= "table" then
         db = {}
@@ -220,6 +252,26 @@ function Data.EnsureDB(db)
     end
     if db.settings.replaceBags ~= true then
         db.settings.replaceBags = false
+    end
+    -- A corrupted save must never reach the window code; the window code
+    -- clamps the numbers to the screen at apply time.
+    db.settings.windowWidth = finitePositive(db.settings.windowWidth)
+    db.settings.windowHeight = finitePositive(db.settings.windowHeight)
+    local windowPoint = db.settings.windowPoint
+    if type(windowPoint) == "table"
+        and Data.IsAnchorPoint(windowPoint.point)
+        and Data.IsAnchorPoint(windowPoint.relPoint)
+        and finiteNumber(windowPoint.x) ~= nil
+        and finiteNumber(windowPoint.y) ~= nil then
+        -- Rebuild the table so unknown extra keys from the save are dropped.
+        db.settings.windowPoint = {
+            point = windowPoint.point,
+            relPoint = windowPoint.relPoint,
+            x = windowPoint.x,
+            y = windowPoint.y,
+        }
+    else
+        db.settings.windowPoint = nil
     end
     return db
 end
