@@ -830,7 +830,6 @@ local stateLine
 local moneyFrame
 local accountLabel
 local accountMoneyFrame
-local lastSeenText
 local usageText
 local bagBarButtons = {}
 -- The notice line along the bottom when the scan never recorded the bag
@@ -1254,9 +1253,11 @@ local function showBagsSections(record)
     grid:SetSize(columns * stride, totalHeight)
 end
 
--- The Bank view: one flat grid, as before. With showEmpty, the empty slots
--- of every bank tab follow the items. Bank tabs can number up to nine, more
--- than the section title pool holds, so tabs get no titled sections.
+-- The Bank view: one titled section for the whole bank, like the Bags
+-- sections. With showEmpty, the empty slots of every bank tab follow the
+-- items. Bank tabs can number up to nine, more than the section title
+-- pool holds, so the tabs get no titled sections of their own; the whole
+-- bank shares one title.
 local function showBankSections(record)
     local items = collectViewItems(record, "Bank")
     local empty = 0
@@ -1268,15 +1269,19 @@ local function showBankSections(record)
             empty = empty + UI.EmptySlotCount(tab.slots or 0, occupied)
         end
     end
-    clearSections()
     local columns, stride = gridColumns()
-    local nextIndex = drawItemButtons(items, 0, 0, columns, stride)
+    local layout, totalHeight = UI.SectionLayout({ #items + empty }, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
+    clearSections()
+    local title = sectionTitles[1]
+    title:SetText(UI.SectionTitle("Bank", UI.BankUsage(record)))
+    title:ClearAllPoints()
+    title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, layout[1].titleY)
+    local nextIndex = drawItemButtons(items, 0, layout[1].gridY, columns, stride)
     if empty > 0 then
-        nextIndex = drawEmptyButtons(empty, nextIndex, 0, columns, stride, #items)
+        nextIndex = drawEmptyButtons(empty, nextIndex, layout[1].gridY, columns, stride, #items)
     end
     hideItemButtonsFrom(nextIndex + 1)
-    local rows = math.ceil(math.max(#items + empty, 1) / columns)
-    grid:SetSize(columns * stride, rows * CELL_SIZE)
+    grid:SetSize(columns * stride, totalHeight)
 end
 
 -- The All view: titled Bags/Bank/Mail sections stacked vertically inside the
@@ -1377,7 +1382,6 @@ local function showAllSections(record)
     local columns, stride = gridColumns()
     local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
     local nextIndex = 0
-    local sections = UI.AllSections(record)
     for index, section in ipairs(sections) do
         local place = layout[index]
         local title = sectionTitles[index]
@@ -1454,7 +1458,7 @@ local function rowOnEnter(row)
     end
     if rowUnrecorded[row.index] then
         local first, second = UI.UnrecordedTooltip(record)
-        tooltip:SetOwner(row, "ANCHOR_RIGHT")
+        tooltip:SetOwner(row, UI.RowTooltipAnchor())
         tooltip:AddLine(Data.DisplayName(record))
         tooltip:AddLine(first, 0.5, 0.5, 0.5)
         tooltip:AddLine(second)
@@ -1467,7 +1471,7 @@ local function rowOnEnter(row)
     if color and color.WrapTextInColorCode then
         name = color:WrapTextInColorCode(name)
     end
-    tooltip:SetOwner(row, "ANCHOR_RIGHT")
+    tooltip:SetOwner(row, UI.RowTooltipAnchor())
     tooltip:AddLine(name)
     local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
     tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
@@ -1839,8 +1843,6 @@ local function refreshFooter()
         accountLabel:Hide()
         accountMoneyFrame:Hide()
     end
-    local isCurrent = selectedEntry ~= nil and selectedEntry.guid == currentGuid()
-    lastSeenText:SetText("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
 end
 
 -- Overlay pass for one secure host button: the fill hands over the raw
@@ -1922,14 +1924,21 @@ local function showSecureGrid(action, groups)
             end
             grid:SetSize(columns * stride, totalHeight)
         else
-            -- The Bank view has no section titles, so every cell runs in
-            -- one flat grid sized by its row count.
+            -- The Bank view gets one section title for the whole bank,
+            -- like the Bags sections; the tabs get none of their own.
             clearSections()
+            local layout, totalHeight = UI.SectionLayout({ #cells }, columns, CELL_SIZE,
+                TITLE_HEIGHT, SECTION_GAP)
+            local title = sectionTitles[1]
+            title:SetText(UI.SectionTitle("Bank",
+                UI.BankUsage(selectedEntry and selectedEntry.record)))
+            title:ClearAllPoints()
+            title:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, layout[1].titleY)
             positionFn = function(index)
-                return UI.GridPosition(index, columns, BUTTON_SIZE, stride, CELL_SIZE)
+                local x, y = UI.GridPosition(index, columns, BUTTON_SIZE, stride, CELL_SIZE)
+                return x, y + layout[1].gridY
             end
-            grid:SetSize(columns * stride,
-                math.ceil(math.max(#cells, 1) / columns) * CELL_SIZE)
+            grid:SetSize(columns * stride, totalHeight)
         end
         ns.Secure.Place(cells, grid, positionFn)
         -- The host now carries this view's layout, so a later combat
@@ -2140,6 +2149,9 @@ local function buildFrame()
             sidebarChild:SetWidth(width)
         end
     end
+    -- The template's own range handler hides the bar and its arrows when
+    -- the content fits, so the column only shows a scrollbar it needs.
+    sidebarScroll.scrollBarHideable = true
     sidebarScroll:SetScript("OnSizeChanged", fitSidebarChild)
     fitSidebarChild()
 
@@ -2188,6 +2200,9 @@ local function buildFrame()
     end)
 
     scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
+    -- The template's own range handler hides the bar and its arrows when
+    -- the content fits, so a short grid draws without a dead scrollbar.
+    scroll.scrollBarHideable = true
     -- The state line takes the Inset's row under the tabs, so the grid
     -- starts below it.
     scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -78)
@@ -2275,9 +2290,6 @@ local function buildFrame()
     -- Slots used out of the total, between the money and the last seen line.
     usageText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     usageText:SetPoint("BOTTOM", frame, "BOTTOM", SIDEBAR_WIDTH / 2, 52)
-
-    lastSeenText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    lastSeenText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 52)
 
     MehloBagsFrame = frame
 end
