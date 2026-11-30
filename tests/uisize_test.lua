@@ -218,4 +218,32 @@ function tests.GripTipSaysBothActions(ns, assert_eq)
         "the grip tip explains dragging and right-clicking")
 end
 
+-- Test 17: the search box keeps its full width when there is room.
+function tests.SearchBoxKeepsFullWidthWhenThereIsRoom(ns, assert_eq)
+    assert_eq(UI.SearchBoxWidth(600, 300), UI.SEARCH_MAX_WIDTH,
+        "a wide inset leaves the maximum search box width")
+end
+
+-- Test 18: the search box shrinks to clear the last view tab.
+function tests.SearchBoxShrinksToClearTheLastTab(ns, assert_eq)
+    local width = UI.SearchBoxWidth(600, 460)
+    assert_eq(width, 120, "the box gives up width before covering the tab")
+    assert_eq(460 + 12 + width + 8 <= 600, true,
+        "the box plus its gaps never passes the tab")
+end
+
+-- Test 19: the search box has a floor.
+function tests.SearchBoxHasAFloor(ns, assert_eq)
+    assert_eq(UI.SearchBoxWidth(600, 580), UI.SEARCH_MIN_WIDTH,
+        "a tiny inset still leaves the minimum search box width")
+end
+
+-- Test 20: missing or NaN geometry gives the full width.
+function tests.SearchBoxWithoutGeometryUsesFullWidth(ns, assert_eq)
+    assert_eq(UI.SearchBoxWidth(nil, 300), UI.SEARCH_MAX_WIDTH,
+        "a missing inset edge gives the maximum width")
+    assert_eq(UI.SearchBoxWidth(0 / 0, 300), UI.SEARCH_MAX_WIDTH,
+        "a NaN inset edge gives the maximum width")
+end
+
 return tests

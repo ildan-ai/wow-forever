@@ -215,6 +215,27 @@ function UI.ColumnsForWidth(width)
     return columns
 end
 
+-- Search box sizing. The widest the box may be, the narrowest that still
+-- shows a useful query, the gap kept clear of the last view tab and the
+-- margin kept between the box and the inset's right edge.
+UI.SEARCH_MAX_WIDTH = 160
+UI.SEARCH_MIN_WIDTH = 100
+local SEARCH_TAB_GAP = 12
+local SEARCH_RIGHT_INSET = 8
+
+-- Width for the search box given the inset's right edge and the right edge
+-- of the last view tab. A missing or NaN measurement is no measurement, so
+-- the full width, the same fallback ColumnsForWidth uses.
+function UI.SearchBoxWidth(insetRight, lastTabRight)
+    if type(insetRight) ~= "number" or insetRight ~= insetRight
+        or type(lastTabRight) ~= "number" or lastTabRight ~= lastTabRight then
+        return UI.SEARCH_MAX_WIDTH
+    end
+    return math.max(UI.SEARCH_MIN_WIDTH,
+        math.min(UI.SEARCH_MAX_WIDTH,
+            insetRight - SEARCH_RIGHT_INSET - lastTabRight - SEARCH_TAB_GAP))
+end
+
 -- Everything in the window that is not the scrolling grid: the inset's
 -- top and bottom margins and the scroll frame's top offset inside it.
 function UI.WindowChromeHeight()
@@ -2586,7 +2607,7 @@ local function buildFrame()
     end
 
     searchBox = CreateFrame("EditBox", FRAME_NAME .. "Search", frame, "SearchBoxTemplate")
-    searchBox:SetSize(160, 22)
+    searchBox:SetSize(UI.SEARCH_MAX_WIDTH, 22)
     searchBox:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -8, -30)
     searchBox:SetAutoFocus(false)
     -- The empty box teaches by example: the hint names what a query looks like.
@@ -2599,6 +2620,20 @@ local function buildFrame()
         end
         searchText = self:GetText() or ""
         UI.Refresh()
+    end)
+
+    -- Fit the search box between the last view tab and the inset's right
+    -- edge, so the Mail tab stays clickable at the narrowest window.
+    -- The box is a plain EditBox, not secure, so resizing in combat is safe.
+    local function fitSearchBox()
+        local insetRight = numericGetter(inset, "GetRight")
+        local lastTabRight = numericGetter(previousTab, "GetRight")
+        searchBox:SetWidth(UI.SearchBoxWidth(insetRight, lastTabRight))
+    end
+    fitSearchBox()
+    -- A live resize moves the inset's right edge, so refit the box then.
+    inset:SetScript("OnSizeChanged", function()
+        fitSearchBox()
     end)
 
     -- The command button sits in the footer at the left end of the bag bar
