@@ -340,21 +340,25 @@ local function canMailTo(c, playerGUID, snapshot, bind)
     if bind ~= "unbound" then
         return false
     end
+    if playerGUID == nil then
+        return false
+    end
     -- must share the same faction as the logged-in character
     local cChar = snapshot.characters[c.guid]
     if not cChar then
         return false
     end
     local cFaction = cChar.faction
-    local playerChar = playerGUID and snapshot.characters[playerGUID]
-    if playerChar then
-        local playerFaction = playerChar.faction
-        if type(playerFaction) ~= "string" or type(cFaction) ~= "string" then
-            return false
-        end
-        if cFaction ~= playerFaction then
-            return false
-        end
+    local playerChar = snapshot.characters[playerGUID]
+    if not playerChar then
+        return false
+    end
+    local playerFaction = playerChar.faction
+    if type(playerFaction) ~= "string" or type(cFaction) ~= "string" then
+        return false
+    end
+    if cFaction ~= playerFaction then
+        return false
     end
     -- must be on the same realm
     local playerRealm = guidRealm(playerGUID)

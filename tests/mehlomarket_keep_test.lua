@@ -831,4 +831,19 @@ function tests.NonfiniteCountsCountAsZero(ns, assert_eq)
     assert_eq(c.counts[2589], 0, "nan and inf counts count as zero")
 end
 
+function tests.UnrecordedLoggedInCharacterGivesNoSend(ns, assert_eq)
+    local db = makeSkillsDB()
+    -- Remove the logged-in character's record from the snapshot
+    db.characters["Player-6925-0123ABCD"] = nil
+    -- Keep the alt character (same realm, qualifying)
+    local snapshot = Keep.Snapshot(db)
+    local ctx = makeCtx({
+        playerGUID = "Player-6925-0123ABCD",
+    })
+    -- playerGUID is not in snapshot.characters, so no send should
+    -- be emitted even though the alt qualifies as a candidate.
+    local verdict = Keep.Verdict(snapshot, 2589, ctx)
+    assert_eq(verdict, nil, "unrecorded logged-in character gives nil verdict")
+end
+
 return tests
