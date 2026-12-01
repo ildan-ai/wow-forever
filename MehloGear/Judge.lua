@@ -214,7 +214,10 @@ local function setIDOf(api, link)
     if type(link) ~= "string" then
         return false, nil
     end
-    local ok, name, _, _, _, _, _, _, _, _, _, _, _, _, _, setID = pcall(api.GetItemInfo, link)
+    local results = { pcall(api.GetItemInfo, link) }
+    local ok = results[1]
+    local name = results[2]
+    local setID = results[17]
     if not ok then
         return false, nil
     end

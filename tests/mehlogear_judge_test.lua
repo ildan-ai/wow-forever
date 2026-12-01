@@ -225,7 +225,7 @@ function tests.JudgeUnusableArmorIsNot(_, assert_eq)
         subclassID = 0,
     }
     local weaponSlots = { [16] = F.slot(9001, "[Worn]", "INVTYPE_WEAPONMAINHAND") }
-    v = judge("MAGE", 40, weaponSlots, weaponItems, weaponCand)
+    v = judge("MAGE", 40, weaponSlots, weaponItems, weaponCand, { noLines = true })
     assert_eq(type(v), "table", "MAGE axe cand gives a table")
     assert_eq(v.verdict, "not", "MAGE axe cand is not")
     assert_eq(v.source, "stats", "MAGE axe cand source is stats")

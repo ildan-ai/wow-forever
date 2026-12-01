@@ -113,7 +113,7 @@ function tests.JudgeItemSpells(ns, assert_eq)
     -- (e) explicit lines with "Equip: Makes you happy." and spell set.
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
-                 nil,
+                 { [S.AGI] = 5 },
                  { spell = "Equip effect",
                    lines = { { left = "Cand" }, { left = "+5 Agility" },
                              { left = "Equip: Makes you happy." } } }),
@@ -123,7 +123,7 @@ function tests.JudgeItemSpells(ns, assert_eq)
     -- Same lines but api has no GetItemSpell (spec without spell key).
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
-                 nil,
+                 { [S.AGI] = 5 },
                  { lines = { { left = "Cand" }, { left = "+5 Agility" },
                              { left = "Equip: Makes you happy." } } }),
         cand())
@@ -167,7 +167,7 @@ function tests.JudgeItemSpells(ns, assert_eq)
     -- noSpell = true with unexplained Equip line: nil.
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
-                 nil,
+                 { [S.AGI] = 5 },
                  { spell = "Equip effect",
                    lines = { { left = "Cand" }, { left = "+5 Agility" },
                              { left = "Equip: Makes you happy." } } }),
@@ -582,16 +582,20 @@ function tests.JudgeEmptySlotsAndRings(ns, assert_eq)
     -- Rings: worn slot 11 { AGI 3 } (score 4.2), slot 12 { AGI 10 } (14),
     -- cand { AGI 6 } (8.4): "upgrade", slot 11, percent near 1.0.
     local RING_SLOTS = {
-        [11] = F.slot(9001, "[Ring A]", "INVTYPE_FINGER"),
-        [12] = F.slot(9002, "[Ring B]", "INVTYPE_FINGER"),
+        [11] = F.slot(9101, "[Ring A]", "INVTYPE_FINGER"),
+        [12] = F.slot(9102, "[Ring B]", "INVTYPE_FINGER"),
     }
     -- worn 11: 3*1.4 = 4.2; worn 12: 10*1.4 = 14; cand: 6*1.4 = 8.4
     -- Compared against slot 11 (the weaker, score 4.2).
     -- percent: (8.4 - 4.2) / 4.2 = 1.0
+    local ringItems = {
+        ["[Ring A]"] = { stats = { [S.AGI] = 3 } },
+        ["[Ring B]"] = { stats = { [S.AGI] = 10 } },
+        ["[Cand]"] = { stats = { [S.AGI] = 6 } },
+    }
     result = judge("ROGUE", 40, RING_SLOTS,
-        itemsFor({ [S.AGI] = 3 }, nil,
-                 { [S.AGI] = 6 }, nil),
-        cand({ equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 }),
+        ringItems,
+        cand({ itemID = 9002, equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 }),
         nil, { spec = nil, specPoints = 40 })
     assert_eq(type(result), "table", "16c: ring verdict is a table")
     assert_eq(result.verdict, "upgrade", "16c: ring upgrade")
@@ -602,12 +606,15 @@ function tests.JudgeEmptySlotsAndRings(ns, assert_eq)
 
     -- Slot 12 empty and slot 11 worn: "upgrade", slot 12, percent nil.
     local RING_SLOTS_12_EMPTY = {
-        [11] = F.slot(9001, "[Ring A]", "INVTYPE_FINGER"),
+        [11] = F.slot(9101, "[Ring A]", "INVTYPE_FINGER"),
+    }
+    local ringItems12Empty = {
+        ["[Ring A]"] = { stats = { [S.AGI] = 3 } },
+        ["[Cand]"] = { stats = { [S.AGI] = 6 } },
     }
     result = judge("ROGUE", 40, RING_SLOTS_12_EMPTY,
-        itemsFor({ [S.AGI] = 3 }, nil,
-                 { [S.AGI] = 6 }, nil),
-        cand({ equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 }))
+        ringItems12Empty,
+        cand({ itemID = 9002, equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 }))
     assert_eq(type(result), "table", "16d: ring with empty slot verdict is a table")
     assert_eq(result.verdict, "upgrade", "16d: ring with empty slot upgrade")
     assert_eq(result.slot, 12, "16d: slot 12 (empty)")
@@ -616,45 +623,49 @@ function tests.JudgeEmptySlotsAndRings(ns, assert_eq)
 
     -- Worn ring with set = 7 in either ring slot: nil.
     local RING_SLOTS_SET = {
-        [11] = F.slot(9001, "[Ring A]", "INVTYPE_FINGER"),
-        [12] = F.slot(9002, "[Ring B]", "INVTYPE_FINGER"),
+        [11] = F.slot(9101, "[Ring A]", "INVTYPE_FINGER"),
+        [12] = F.slot(9102, "[Ring B]", "INVTYPE_FINGER"),
     }
-    local items = {
+    local ringItemsSetBoth = {
         ["[Ring A]"] = { stats = { [S.AGI] = 3 }, set = 7 },
         ["[Ring B]"] = { stats = { [S.AGI] = 10 }, set = 7 },
         ["[Cand]"] = { stats = { [S.AGI] = 6 } },
     }
     local record = F.record("ROGUE", 40, RING_SLOTS_SET,
         { spec = nil, specPoints = 40 })
-    local api = F.api(items)
+    local api = F.api(ringItemsSetBoth)
     result = F.withVerified(Gear, "ROGUE", function()
         return Gear.Judge(api, record,
-            { itemID = 9003, link = "[Cand]", itemLevel = 20,
+            { itemID = 9002, link = "[Cand]", itemLevel = 20,
               equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 })
     end)
     assert_eq(result, nil, "16e: ring with set 7 in both slots nil")
 
     -- A worn ring with set = 7 in just slot 11: nil.
-    items = {
+    local ringItemsSetOne = {
         ["[Ring A]"] = { stats = { [S.AGI] = 3 }, set = 7 },
         ["[Ring B]"] = { stats = { [S.AGI] = 10 } },
         ["[Cand]"] = { stats = { [S.AGI] = 6 } },
     }
     record = F.record("ROGUE", 40, RING_SLOTS_SET,
         { spec = nil, specPoints = 40 })
-    api = F.api(items)
+    api = F.api(ringItemsSetOne)
     result = F.withVerified(Gear, "ROGUE", function()
         return Gear.Judge(api, record,
-            { itemID = 9003, link = "[Cand]", itemLevel = 20,
+            { itemID = 9002, link = "[Cand]", itemLevel = 20,
               equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 })
     end)
     assert_eq(result, nil, "16e: ring with set 7 in slot 11 nil")
 
     -- Same cand but both rings stronger by margin: "not".
+    local ringItemsBothStronger = {
+        ["[Ring A]"] = { stats = { [S.AGI] = 10 } },
+        ["[Ring B]"] = { stats = { [S.AGI] = 10 } },
+        ["[Cand]"] = { stats = { [S.AGI] = 6 } },
+    }
     result = judge("ROGUE", 40, RING_SLOTS,
-        itemsFor({ [S.AGI] = 10 }, nil,
-                 { [S.AGI] = 6 }, nil),
-        cand({ equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 }),
+        ringItemsBothStronger,
+        cand({ itemID = 9002, equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 }),
         nil, { spec = nil, specPoints = 40 })
     -- worn weaker: AGI 10 = 14; cand: 8.4; "not"
     assert_eq(type(result), "table", "16f: ring stronger verdict is a table")
@@ -768,10 +779,12 @@ function tests.JudgeOldGatesStillHold(ns, assert_eq)
     assert_eq(result, nil, "18: tool (2,20) nil")
 
     -- item with no equipLoc: nil.
+    local noEquipLoc = cand()
+    noEquipLoc.equipLoc = nil
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
                  { [S.AGI] = 5 }, nil),
-        cand({ equipLoc = nil }))
+        noEquipLoc)
     assert_eq(result, nil, "18: no equipLoc nil")
 
     -- equipLoc "INVTYPE_RELIC": nil.
