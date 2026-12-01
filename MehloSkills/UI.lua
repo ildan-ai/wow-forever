@@ -1859,8 +1859,21 @@ function UI.MoveSelection(delta)
     end
 end
 
+-- Reposition the list well with the given bottom offset (from
+-- ListBottomOffset). Used by refreshList and the OnSizeChanged handler.
+local function placeListWell(botOffset)
+    local inFrame = frame and frame.Inset or nil
+    if not inFrame then
+        return
+    end
+    listWell:ClearAllPoints()
+    listWell:SetPoint("TOPLEFT", inFrame, "TOPLEFT", 8, -102)
+    listWell:SetPoint("BOTTOMLEFT", inFrame, "BOTTOMLEFT", 8, 8 + (botOffset or 0))
+    listWell:SetWidth(UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH).list)
+end
+
 -- Draw the detail pane for the selected entry. Hides all elements and
--- sets them per type. Returns the scroll child height.
+-- sets them per type.
 local function refreshDetail()
     local record = selectedEntry and selectedEntry.record or nil
     local entries = lastEntries
@@ -1886,9 +1899,12 @@ local function refreshDetail()
     detailDesc:SetText("")
 
     if not entry then
-        -- Empty state.
+        -- Empty state: dim text, no icon, every other element hidden.
+        detailIcon:Hide()
         detailName:SetText(UI.EmptyDetailText(selectedView))
-        detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -10)
+        detailName:SetTextColor(unpack(WAITING_COLOR))
+        detailName:ClearAllPoints()
+        detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -6)
         detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -10, 0)
         detailName:Show()
         if detailScroll then
@@ -1898,12 +1914,14 @@ local function refreshDetail()
         return
     end
 
-    -- Reset name anchor to default for filled content.
-    detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, -4)
-    detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, 0)
+    -- Set icon position.
+    detailIcon:ClearAllPoints()
+    detailIcon:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -4)
 
-    local geom = UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH)
-    local contentWidth = geom.detail - 16
+    -- Width for text elements: the detail scroll frame's width minus insets.
+    local dsw = numericGetter(detailScroll, "GetWidth") or 245
+    local contentWidth = dsw - 8
+    local descWidth = contentWidth - 8
 
     -- Build api from the client, wrapped in pcalls.
     local api = {}
@@ -1939,49 +1957,90 @@ local function refreshDetail()
 
     local d = UI.DetailFor(entry, record, api)
     if not d then
+        detailIcon:Hide()
         detailName:SetText(UI.EmptyDetailText(selectedView))
-        detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -10)
+        detailName:SetTextColor(unpack(WAITING_COLOR))
+        detailName:ClearAllPoints()
+        detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -6)
         detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -10, 0)
         detailName:Show()
         detailChild:SetHeight(100)
         return
     end
 
-    -- Icon.
+    -- Reset text colors to white for the new entry.
+    detailName:SetTextColor(1, 1, 1)
+    detailRank:SetTextColor(unpack(WAITING_COLOR))
+    detailMeta:SetTextColor(unpack(WAITING_COLOR))
+    detailStats:SetTextColor(1, 1, 1)
+    detailDesc:SetTextColor(1, 1, 1)
+
+    -- Icon (always shown for a real entry, even without a texture).
     if d.icon then
         detailIcon:SetTexture(d.icon)
-        detailIcon:Show()
     end
+    detailIcon:Show()
 
-    -- Name.
+    -- Name: anchored TOPLEFT at icon's TOPRIGHT + 6, RIGHT at contentWidth - 4.
     detailName:SetText(d.name or "")
+    detailName:ClearAllPoints()
+    detailName:SetPoint("TOPLEFT", detailIcon, "TOPRIGHT", 6, 0)
+    detailName:SetPoint("RIGHT", detailChild, "RIGHT", -4, 0)
     detailName:Show()
 
-    -- Rank.
+    -- Find the bottom of the tallest element in the icon area.
+    local iconBottom = -4 - 36 -- icon y = -4, height 36
+    local nameHeight = numericGetter(detailName, "GetStringHeight") or 14
+    local nameBottom = -4 - nameHeight -- name y = -4
+    local areaBottom = math.min(iconBottom, nameBottom)
+
+    -- Rank under the name (or under the icon if no rank).
     if d.rank and d.rank ~= "" then
         detailRank:SetText(d.rank)
+        detailRank:ClearAllPoints()
+        detailRank:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, areaBottom)
         detailRank:Show()
+        local rankHeight = numericGetter(detailRank, "GetStringHeight") or 14
+        areaBottom = areaBottom - rankHeight
+    else
+        detailRank:Hide()
     end
 
-    -- Meta line (school, level, passive).
+    -- Area bottom now is below icon, name and rank.
+    local lastY = areaBottom - 6
+
+    -- Meta line: school and level.
     if d.meta then
         detailMeta:SetText(d.meta)
+        detailMeta:ClearAllPoints()
+        detailMeta:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
         detailMeta:Show()
+        local metaHeight = numericGetter(detailMeta, "GetStringHeight") or 14
+        lastY = lastY - metaHeight - 6
+    else
+        detailMeta:Hide()
     end
 
     -- Divider.
+    detailDivider:ClearAllPoints()
+    detailDivider:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
+    detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, 0)
     detailDivider:Show()
+    lastY = lastY - 1 - 6
 
-    -- Stats.
-    local yOffset = -62
+    -- Stats: cast time and range.
     if d.stats and #d.stats > 0 then
         detailStats:SetText(table.concat(d.stats, "  ·  "))
+        detailStats:ClearAllPoints()
+        detailStats:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
         detailStats:Show()
-        yOffset = -78
+        local statsHeight = numericGetter(detailStats, "GetStringHeight") or 14
+        lastY = lastY - statsHeight - 6
+    else
+        detailStats:Hide()
     end
 
-    -- Status and cost.
-    local statusY = yOffset - 16
+    -- Status and cost: status on its own line, cost on its own line under it.
     if d.status then
         detailStatus:SetText(d.status)
         if d.kind == "service" then
@@ -1996,18 +2055,35 @@ local function refreshDetail()
         else
             detailStatus:SetTextColor(unpack(WAITING_COLOR))
         end
+        detailStatus:ClearAllPoints()
+        detailStatus:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
         detailStatus:Show()
+        local statusHeight = numericGetter(detailStatus, "GetStringHeight") or 14
+        lastY = lastY - statusHeight
         if d.cost then
             detailCost:SetText(d.cost)
             detailCost:SetTextColor(unpack(WAITING_COLOR))
+            detailCost:ClearAllPoints()
+            detailCost:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY - 6)
             detailCost:Show()
+            local costHeight = numericGetter(detailCost, "GetStringHeight") or 14
+            lastY = lastY - 6 - costHeight
+        else
+            detailCost:Hide()
+            lastY = lastY - 6
         end
-        statusY = -78
     elseif d.cost then
         detailStatus:SetText(d.cost)
         detailStatus:SetTextColor(unpack(WAITING_COLOR))
+        detailStatus:ClearAllPoints()
+        detailStatus:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
         detailStatus:Show()
-        statusY = -78
+        local costHeight = numericGetter(detailStatus, "GetStringHeight") or 14
+        lastY = lastY - costHeight - 6
+        detailCost:Hide()
+    else
+        detailStatus:Hide()
+        detailCost:Hide()
     end
 
     -- Description or recipe lines.
@@ -2023,28 +2099,26 @@ local function refreshDetail()
                 text = text .. "|cff808080" .. line.name .. "|r"
             end
         end
-        detailDesc:SetWidth(contentWidth)
+        detailDesc:SetWidth(descWidth)
         detailDesc:SetText(text)
-        detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, statusY)
+        detailDesc:ClearAllPoints()
+        detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY - 6)
         detailDesc:Show()
+        local textHeight = numericGetter(detailDesc, "GetStringHeight") or 14
+        lastY = lastY - 6 - textHeight - 8
     elseif d.description then
-        detailDesc:SetWidth(contentWidth)
+        detailDesc:SetWidth(descWidth)
         detailDesc:SetText(d.description)
-        detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, statusY)
+        detailDesc:ClearAllPoints()
+        detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY - 6)
         detailDesc:Show()
+        local textHeight = numericGetter(detailDesc, "GetStringHeight") or 14
+        lastY = lastY - 6 - textHeight - 8
+    else
+        detailDesc:Hide()
     end
 
-    -- Calculate the scroll child height from the used content.
-    local usedY = statusY
-    if d.description or (d.kind == "profession" and d.lines) then
-        local textHeight = detailDesc:GetHeight and detailDesc:GetHeight()
-        if type(textHeight) == "number" and textHeight > 0 then
-            usedY = usedY - textHeight - 8
-        else
-            usedY = usedY - 200
-        end
-    end
-    detailChild:SetSize(contentWidth, math.max(-usedY + 10, 100))
+    detailChild:SetSize(dsw, math.max(-lastY + 10, 100))
     if detailScroll then
         detailScroll:SetVerticalScroll(0)
     end
@@ -2061,13 +2135,7 @@ local function refreshList()
 
     -- Adjust the list well's bottom to make room for the trainer bar.
     local botOffset = UI.ListBottomOffset(selectedView, record and true or false)
-    local inFrame = frame and frame.Inset or nil
-    if inFrame then
-        listWell:ClearAllPoints()
-        listWell:SetPoint("TOPLEFT", inFrame, "TOPLEFT", 8, -102)
-        listWell:SetPoint("BOTTOMLEFT", inFrame, "BOTTOMLEFT", 8, 8 + botOffset)
-    end
-    listWell:SetWidth(UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH).list)
+    placeListWell(botOffset)
 
     summaryText:SetText(summary or "")
     local height = drawEntries(entries)
@@ -2196,11 +2264,15 @@ local function buildFrame()
         if not listWell then
             return
         end
-        local w = UI.Geometry(numericGetter(frame, "GetWidth")).list
-        listWell:SetWidth(w)
         local fw = numericGetter(frame, "GetWidth")
         if fw and fw ~= lastFrameWidth then
             lastFrameWidth = fw
+            -- Determine if the current record has trainer data for the offset.
+            local record = selectedEntry and selectedEntry.record or nil
+            local hasTrainer = record and type(record.trainer) == "table"
+                and type(record.trainer.seen) == "number" and record.trainer.seen > 0
+            local botOffset = UI.ListBottomOffset(selectedView, hasTrainer)
+            placeListWell(botOffset)
             UI.Refresh()
         end
     end)
@@ -2359,6 +2431,13 @@ local function buildFrame()
     detailChild:SetSize(geom.detail, 200)
     detailScroll:SetScrollChild(detailChild)
     detailScroll.scrollBarHideable = true
+    -- Keep the child width in sync when the scroll frame resizes.
+    detailScroll:SetScript("OnSizeChanged", function()
+        local w = numericGetter(detailScroll, "GetWidth")
+        if w and detailChild then
+            detailChild:SetWidth(w)
+        end
+    end)
 
     -- Detail pane elements, created once and reused.
     detailIcon = detailChild:CreateTexture(nil, "ARTWORK")
@@ -2413,8 +2492,8 @@ local function buildFrame()
     -- Trainer bar under the list well (shown only on the Trainer tab).
     trainerBarFrame = CreateFrame("Frame", FRAME_NAME .. "TrainerBar", inset)
     trainerBarFrame:SetHeight(24)
-    trainerBarFrame:SetPoint("TOPLEFT", listWell, "BOTTOMLEFT", 0, 0)
-    trainerBarFrame:SetPoint("TOPRIGHT", listWell, "BOTTOMRIGHT", 0, 0)
+    trainerBarFrame:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
+    trainerBarFrame:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 8)
     -- Bottom border so it sits on the inset's lower edge.
     local barBg = trainerBarFrame:CreateTexture(nil, "BACKGROUND")
     barBg:SetColorTexture(0.1, 0.1, 0.1, 0.5)

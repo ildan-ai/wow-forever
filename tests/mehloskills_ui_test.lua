@@ -1408,4 +1408,49 @@ function tests.ToggleThenSelectKeyClearsWhenViewChanges(ns, assert_eq)
     assert_eq(SkillsUI.SelectedKey(), nil, "still cleared after switching back")
 end
 
+-- Draw test: select a spell, a trainer service and a profession in turn, each
+-- calling Refresh so the detail pane is drawn. Verifies SetText is called with
+-- the expected name each time (through the fake frame's capturedTexts).
+function tests.ToggleThenDrawDetailForEachView(ns, assert_eq)
+    buildAndDraw(savedDB())
+    capturedTexts = {}
+    -- Select a spell (Smite).
+    SkillsUI.SelectKey("spell:Smite")
+    SkillsUI.Refresh()
+    local found = false
+    for _, t in ipairs(capturedTexts) do
+        if type(t) == "string" and t == "Smite" then
+            found = true
+            break
+        end
+    end
+    assert_eq(found, true, "detail name SetText called with Smite")
+    -- Select a trainer service.
+    capturedTexts = {}
+    SkillsUI.SelectView("Trainer")
+    SkillsUI.SelectKey("service:Power Word: Fortitude:1")
+    SkillsUI.Refresh()
+    found = false
+    for _, t in ipairs(capturedTexts) do
+        if type(t) == "string" and t == "Power Word: Fortitude" then
+            found = true
+            break
+        end
+    end
+    assert_eq(found, true, "detail name SetText called with Power Word: Fortitude")
+    -- Select a profession.
+    capturedTexts = {}
+    SkillsUI.SelectView("Professions")
+    SkillsUI.SelectKey("profession:First Aid")
+    SkillsUI.Refresh()
+    found = false
+    for _, t in ipairs(capturedTexts) do
+        if type(t) == "string" and t == "First Aid" then
+            found = true
+            break
+        end
+    end
+    assert_eq(found, true, "detail name SetText called with First Aid")
+end
+
 return tests
