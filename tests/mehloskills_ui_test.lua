@@ -637,6 +637,33 @@ function tests.ListWidthAt820(ns, assert_eq)
     assert_eq(SkillsUI.ListWidth(820), 375, "list width at 820")
 end
 
+-- ChooseWidth: the measured value is used only when it is a positive
+-- finite number; nil, zero, negative, NaN, or a table use the fallback.
+function tests.ChooseWidthAcceptsPositive(_, assert_eq)
+    assert_eq(SkillsUI.ChooseWidth(250, 100), 250, "positive number returns measured")
+    assert_eq(SkillsUI.ChooseWidth(1, 100), 1, "positive number at 1 returns measured")
+end
+
+function tests.ChooseWidthRejectsZero(_, assert_eq)
+    assert_eq(SkillsUI.ChooseWidth(0, 100), 100, "zero returns fallback")
+end
+
+function tests.ChooseWidthRejectsNil(_, assert_eq)
+    assert_eq(SkillsUI.ChooseWidth(nil, 100), 100, "nil returns fallback")
+end
+
+function tests.ChooseWidthRejectsNegative(_, assert_eq)
+    assert_eq(SkillsUI.ChooseWidth(-5, 100), 100, "negative returns fallback")
+end
+
+function tests.ChooseWidthRejectsTable(_, assert_eq)
+    assert_eq(SkillsUI.ChooseWidth({}, 100), 100, "table returns fallback")
+end
+
+function tests.ChooseWidthRejectsInfinity(_, assert_eq)
+    assert_eq(SkillsUI.ChooseWidth(math.huge, 100), 100, "infinite returns fallback")
+end
+
 function tests.ToggleDefersTheFrameBuild(ns, assert_eq)
     assert_eq(_G.MehloSkillsFrame, nil, "no frame at load time")
     SkillsUI.Toggle()

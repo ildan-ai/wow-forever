@@ -347,6 +347,15 @@ function UI.ListWidth(frameWidth)
     return UI.Geometry(frameWidth).list
 end
 
+-- Return measured width only when it is a positive finite number, else
+-- the fallback. GetWidth may return 0 before layout, and 0 is truthy.
+function UI.ChooseWidth(measured, fallback)
+    if type(measured) == "number" and measured > 0 and measured < math.huge then
+        return measured
+    end
+    return fallback
+end
+
 -- Short level text: "20" for a positive number, else "".
 function UI.LevelShort(level)
     if type(level) == "number" and level > 0 then
@@ -1850,6 +1859,13 @@ local function titleLine(index)
     return line
 end
 
+-- Accept the scroll frame width only when it is a number greater than 0,
+-- else return the geometry fallback. GetWidth may report 0 before layout.
+local function measuredListWidth()
+    local measured = numericGetter(listScroll, "GetWidth")
+    return UI.ChooseWidth(measured, UI.Geometry(numericGetter(frame, "GetWidth")).list - LIST_WELL_CHROME)
+end
+
 -- Draw a view's entries top down: titles and rows come from their own
 -- pools. Rows anchor TOPLEFT and TOPRIGHT so they follow the list well's
 -- width. Returns the list's height.
@@ -1857,9 +1873,7 @@ local function drawEntries(entries)
     lastEntries = entries
     local rowIndex, titleIndex = 0, 0
     local y = 0
-    local listWidth = numericGetter(listScroll, "GetWidth")
-        or (UI.Geometry(numericGetter(frame, "GetWidth")).list - LIST_WELL_CHROME)
-        or 100
+    local listWidth = measuredListWidth()
     for idx = 1, #entries do
         local entry = entries[idx]
         if entry.title then
@@ -2382,9 +2396,7 @@ local function refreshList()
 
     summaryText:SetText(summary or "")
     local height = drawEntries(entries)
-    local scrollWidth = numericGetter(listScroll, "GetWidth")
-        or (UI.Geometry(numericGetter(frame, "GetWidth")).list - LIST_WELL_CHROME)
-        or 100
+    local scrollWidth = measuredListWidth()
     listChild:SetSize(scrollWidth, math.max(height, ROW_HEIGHT))
     -- Clear selection if the selected key is no longer in the entries.
     if selectedKey then
@@ -2809,9 +2821,10 @@ local function buildFrame()
     scroll.scrollBarHideable = true
     listScroll = scroll
 
-    -- OnSizeChanged for the scroll frame: update child width.
+    -- OnSizeChanged for the scroll frame: update child width. GetWidth
+    -- may report 0 before layout; only accept a positive finite value.
     scroll:SetScript("OnSizeChanged", function()
-        local w = numericGetter(scroll, "GetWidth")
+        local w = measuredListWidth()
         if w and listChild then
             listChild:SetWidth(w)
         end
