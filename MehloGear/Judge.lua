@@ -722,6 +722,10 @@ function Gear.Judge(api, record, item)
     if item.equipLoc == "INVTYPE_2HWEAPON" then
         local ohEntry = type(record.slots) == "table" and record.slots[17] or nil
         if ohEntry ~= nil then
+            if type(ohEntry.equipLoc) ~= "string" or
+               (not WEAPON_LOCS[ohEntry.equipLoc] and not NON_WEAPON_BAND_FREE_LOCS[ohEntry.equipLoc]) then
+                return nil
+            end
             local ohLink = ohEntry.link
             if type(ohLink) == "string" then
                 local ohStats = readStats(api, ohLink)

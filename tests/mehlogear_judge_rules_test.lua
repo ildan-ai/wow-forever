@@ -470,6 +470,50 @@ function tests.JudgeTwoHanderComparesBothHands(ns, assert_eq)
     assert_eq(result.source, "stats", "14d: source is stats")
 end
 
+-- 14e: JudgeTwoHanderWithAnUnrecognizedOffHandIsSilent
+function tests.JudgeTwoHanderWithAnUnrecognizedOffHandIsSilent(ns, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+
+    -- Cand INVTYPE_2HWEAPON (2, 8). Worn MH slot 16 { STR 20 } speed 2.8,
+    -- worn OH slot 17 with equipLoc nil, then "INVTYPE_BOGUS", then
+    -- "INVTYPE_WEAPONOFFHAND" (control). WARRIOR verified, level 40.
+    -- nil and "INVTYPE_BOGUS" should return nil; weaponoffhand should
+    -- give "upgrade" (control).
+    local function judge(ohEquipLoc)
+        local recordSlots = {
+            [16] = F.slot(9001, "[Worn MH]", "INVTYPE_WEAPONMAINHAND"),
+            [17] = F.slot(9002, "[Worn OH]", ohEquipLoc),
+        }
+        local items = {
+            ["[Worn MH]"] = { stats = { [S.STR] = 20 }, speed = 2.8 },
+            ["[Worn OH]"] = { stats = { [S.STR] = 10 }, speed = 1.8 },
+            ["[Cand]"] = { stats = { [S.STR] = 40 }, speed = 3.4 },
+        }
+        local record = F.record("WARRIOR", 40, recordSlots,
+            { spec = nil, specPoints = 40 })
+        local api = F.api(items)
+        return F.withVerified(Gear, "WARRIOR", function()
+            return Gear.Judge(api, record,
+                { itemID = 9003, link = "[Cand]", itemLevel = 20,
+                  equipLoc = "INVTYPE_2HWEAPON", classID = 2, subclassID = 8 })
+        end)
+    end
+
+    local result = judge(nil)
+    assert_eq(result, nil, "14e: nil equipLoc gives nil")
+
+    result = judge("INVTYPE_BOGUS")
+    assert_eq(result, nil, "14e: bogus equipLoc gives nil")
+
+    result = judge("INVTYPE_WEAPONOFFHAND")
+    assert_eq(type(result), "table", "14e: verdict is a table")
+    assert_eq(result.verdict, "upgrade", "14e: upgrade")
+    assert_eq(result.source, "stats", "14e: source is stats")
+    assert_eq(near(result.percent, 1/3), true,
+        "14e: percent near 1/3, got " .. tostring(result.percent))
+end
+
 -- 15: JudgeOffhandAndOneHandBesideATwoHander
 function tests.JudgeOffhandAndOneHandBesideATwoHander(ns, assert_eq)
     local gearNs = F.load()
