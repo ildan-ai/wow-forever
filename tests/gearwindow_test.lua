@@ -264,4 +264,42 @@ function tests.EnsureDBWindowFieldsRoundTripTwoLoads(_, assert_eq)
     assert_eq(point2.y, -30, "y keeps its original value")
 end
 
+-- Whether the sheet shows the 3D model: only the logged-in character's
+-- own save can be dressed, so anything else hides the model.
+function tests.ShowsModelOnlyForTheLoggedInCharacter(_, assert_eq)
+    assert_eq(UI.ShowsModel("Player-1", "Player-1", false), true,
+        "the logged-in character shows the model")
+    assert_eq(UI.ShowsModel("Player-1", "Player-1", nil), true,
+        "a non unrecorded flag keeps the model")
+    assert_eq(UI.ShowsModel("Player-1", "Player-2", false), false,
+        "another character hides the model")
+    assert_eq(UI.ShowsModel("Player-1", "Player-1", true), false,
+        "an unrecorded entry hides the model")
+    assert_eq(UI.ShowsModel(nil, "Player-1", false), false,
+        "no selection hides the model")
+    assert_eq(UI.ShowsModel("Player-1", nil, false), false,
+        "not logged in hides the model")
+    assert_eq(UI.ShowsModel(nil, nil, false), false,
+        "nothing selected and nobody logged in hides the model")
+    assert_eq(UI.ShowsModel("", "", false), false,
+        "an empty guid hides the model")
+end
+
+-- The model's place on the sheet: clear of the left column, wide enough
+-- to matter, below the item level line, extending down and ending inside
+-- the sheet.
+function tests.ModelRectSitsBetweenTheColumnsAndAboveTheBottomRow(_, assert_eq)
+    local rect = UI.ModelRect()
+    local layout = UI.SheetLayout(true)
+    assert_eq(rect.left > layout.leftX + 37, true,
+        "the model clears the left column's 37 wide slot")
+    assert_eq(layout.width - 2 * rect.left > 100, true,
+        "the model is more than 100 wide")
+    assert_eq(rect.top <= -58, true,
+        "the model starts below the item level text at -36")
+    assert_eq(rect.bottom < rect.top, true, "the model extends down")
+    assert_eq(rect.bottom > -UI.SheetHeight(), true,
+        "the model ends inside the sheet")
+end
+
 return tests

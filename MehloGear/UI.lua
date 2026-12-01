@@ -320,6 +320,29 @@ function UI.SheetLayout(showAmmo)
     }
 end
 
+-- Whether the sheet shows the 3D model: the client can only dress the
+-- logged-in character, so only when the selected record is that
+-- character's own save.
+function UI.ShowsModel(selectedGuid, playerGuid, unrecorded)
+    return unrecorded ~= true and type(selectedGuid) == "string"
+        and selectedGuid ~= "" and selectedGuid == playerGuid
+end
+
+-- Where the model sits on the sheet, as offsets from the sheet's top: it
+-- starts below the item level line (left and right inset by the slot
+-- columns plus a gap, top = SLOTS_TOP - 30) and ends one gap above the
+-- bottom weapon row. The bottom row's top edge is the same bottomY
+-- slotAnchor computes: SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP)
+-- - SLOT_GAP.
+function UI.ModelRect()
+    local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
+    return {
+        left = SLOT_EDGE + SLOT_SIZE + SLOT_GAP,
+        top = SLOTS_TOP - 30,
+        bottom = bottomY + SLOT_GAP,
+    }
+end
+
 -- The item level line shown on the sheet and in a character row's tooltip: "Item level 15.5", or nil when no level is known.
 function UI.ItemLevelLine(record)
     local average = UI.AverageItemLevel(record)
@@ -644,6 +667,8 @@ local emptyText
 local headerText
 local averageText
 local sheetInset
+local modelFrame
+local modelUsesScene
 local gripButton
 local userSizing = false
 local sizingStartWidth
@@ -1053,6 +1078,31 @@ local function refreshHeader()
     end
 end
 
+-- Show or hide the model; re-running the scene or unit setup is also how
+-- the model re-dresses after an equipment change. A setup failure hides
+-- the model instead of erroring.
+local function refreshModel(show)
+    if not modelFrame then
+        return
+    end
+    if not show then
+        modelFrame:Hide()
+        return
+    end
+    modelFrame:Show()
+    if modelUsesScene then
+        local ok = pcall(_G.ModelSceneUtil.SetUpCharacterSheetScene, modelFrame)
+        if not ok then
+            modelFrame:Hide()
+        end
+    else
+        local ok = pcall(modelFrame.SetUnit, modelFrame, "player")
+        if not ok then
+            modelFrame:Hide()
+        end
+    end
+end
+
 -- Every slot of the sheet, with the average item level between the two
 -- columns; the empty message shows instead when there is nothing to draw.
 local function refreshSlots()
@@ -1090,6 +1140,8 @@ local function refreshSlots()
             drawSlot(slot, slots[slot])
         end
     end
+    refreshModel(message == nil and UI.ShowsModel(selectedGuid, currentGuid(),
+        selectedEntry ~= nil and selectedEntry.unrecorded == true))
     averageText:SetText(UI.ItemLevelLine(record) or "")
 end
 
@@ -1158,6 +1210,32 @@ local function resetWindowSize()
         screenWidth, screenHeight))
 end
 
+-- The 3D model between the slot columns, built once. A missing frame
+-- type (or a client without the scene helper) leaves no model and no
+-- error, so the sheet still works everywhere.
+local function buildModel(sheet)
+    local rect = UI.ModelRect()
+    local sceneUtil = _G.ModelSceneUtil
+    local hasScene = type(sceneUtil) == "table"
+        and type(sceneUtil.SetUpCharacterSheetScene) == "function"
+    local ok, model = false, nil
+    if hasScene then
+        ok, model = pcall(CreateFrame, "ModelScene", nil, sheet)
+    end
+    if not (ok and model) then
+        hasScene = false
+        ok, model = pcall(CreateFrame, "DressUpModel", nil, sheet)
+    end
+    if not (ok and model) then
+        return
+    end
+    model:SetPoint("TOPLEFT", sheet, "TOPLEFT", rect.left, rect.top)
+    model:SetPoint("BOTTOMRIGHT", sheet, "TOPRIGHT", -rect.left, rect.bottom)
+    model:Hide()
+    modelFrame = model
+    modelUsesScene = hasScene
+end
+
 local function buildFrame()
     if not CreateFrame or not _G.UISpecialFrames then
         return
@@ -1204,13 +1282,16 @@ local function buildFrame()
         UI.Refresh()
         scrollToSelected()
     end)
-    -- Quality borders arrive once the client has the item; redraw then.
+    -- Quality borders arrive once the client has the item, and the model
+    -- re-dresses when the player's equipment changes; redraw then.
     frame:SetScript("OnEvent", function(self, event)
-        if event == "GET_ITEM_INFO_RECEIVED" and self:IsShown() then
+        if (event == "GET_ITEM_INFO_RECEIVED"
+                or event == "PLAYER_EQUIPMENT_CHANGED") and self:IsShown() then
             UI.Refresh()
         end
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    frame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 
     -- The Inset holds the character sheet and the sidebar. A child frame
     -- ("sheet") contains the header, level line, empty text and all slot
@@ -1257,6 +1338,8 @@ local function buildFrame()
     -- The average item level sits between the two slot columns.
     averageText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     averageText:SetPoint("TOP", sheet, "TOP", 0, SLOTS_TOP - 8)
+    -- The model goes in before the slot buttons so the slots draw above it.
+    buildModel(sheet)
 
     -- Empty state message, shown when no character is saved or the
     -- selected character has no saved slots.
