@@ -1176,21 +1176,28 @@ end
 
 function tests.FactionStoredByUpdateSpells(_, assert_eq)
     local db = { version = 1, characters = {} }
-    Scan.UpdateSpells(db, identityApi({ UnitFactionGroup = function() return "Alliance" end }))
+    Scan.UpdateSpells(db, spellApi({ UnitFactionGroup = function() return "Alliance" end }))
     local record = db.characters["guid-mage"]
     assert_eq(record.faction, "Alliance", "faction stored by UpdateSpells")
 end
 
 function tests.FactionKeptWhenApiReturnsNil(_, assert_eq)
     local db = { version = 1, characters = {} }
-    Scan.UpdateSpells(db, identityApi({ UnitFactionGroup = function() return "Alliance" end }))
+    Scan.UpdateSpells(db, spellApi({ UnitFactionGroup = function() return "Alliance" end }))
     local record = db.characters["guid-mage"]
     assert_eq(record.faction, "Alliance", "faction stored first time")
     -- Second UpdateSpells without UnitFactionGroup leaves old value.
-    local apiNoFaction = identityApi()
+    local apiNoFaction = spellApi()
     apiNoFaction.UnitFactionGroup = nil
     Scan.UpdateSpells(db, apiNoFaction)
     assert_eq(record.faction, "Alliance", "faction kept when API returns nil")
+end
+
+function tests.FactionNotStoredWhenSpellReadIncomplete(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, identityApi({ UnitFactionGroup = function() return "Alliance" end }))
+    local record = db.characters["guid-mage"]
+    assert_eq(record.faction, nil, "faction not stored when spell read is incomplete")
 end
 
 function tests.SKILL_LINES_CHANGEDIsRegisteredAndUpdatesSkill(_, assert_eq)
@@ -1232,7 +1239,7 @@ function tests.RecipeFieldsSurviveRoundTrip(_, assert_eq)
         [3003] = { recipeID = 3003, name = "Simple Kilt", learned = true },
     }
     -- Store faction via UpdateSpells first.
-    Scan.UpdateSpells(db, identityApi({ UnitFactionGroup = function() return "Alliance" end }))
+    Scan.UpdateSpells(db, spellApi({ UnitFactionGroup = function() return "Alliance" end }))
     local api = recipeApiWithSchematic({ GetRecipeInfo = function(recipeID) return info[recipeID] end })
     Scan.UpdateProfessionRecipes(db, api)
     db = Skills.EnsureDB(Skills.EnsureDB(db))
