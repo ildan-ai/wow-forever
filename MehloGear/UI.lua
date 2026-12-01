@@ -10,8 +10,8 @@ local FRAME_NAME = "MehloGearFrame"
 
 -- The character column on the left side; the Inset and everything in it
 -- keep their size and move right by this much.
-local SIDEBAR_WIDTH = 170
-local SIDEBAR_ROW_HEIGHT = 22
+local SIDEBAR_WIDTH = 200
+local SIDEBAR_ROW_HEIGHT = 30
 -- The column runs from under the portrait to just above the bottom edge.
 local SIDEBAR_TOP = -64
 local SIDEBAR_BOTTOM = 8
@@ -20,6 +20,11 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
+-- The row spans the scroll frame (its left edge 2*SIDEBAR_PAD in, its
+-- right edge SIDEBAR_SCROLLBAR short of the column), minus the icon and
+-- its padding and a right pad.
+local SIDEBAR_TEXT_ROOM = SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR - 2 * SIDEBAR_PAD
+    - (SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD) - SIDEBAR_PAD
 -- The slot sheet needs room for the one-line header and the four-slot
 -- bottom row, not a wide empty middle.
 local CONTENT_WIDTH = 290
@@ -71,6 +76,9 @@ local HEADER_SEPARATOR = "  ·  "
 -- the dot, so the level and the age read as one quiet run of text.
 local HEADER_LINE_SEPARATOR = " · "
 
+-- The resize grip's tooltip.
+UI.GRIP_TIP = "Drag to resize. Right-click to reset the size."
+
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
 
 -- Numeric getter guard: real frames answer GetWidth/GetHeight with
@@ -86,6 +94,14 @@ local function numericGetter(obj, method)
         return value
     end
     return nil
+end
+
+-- The character sheet's content height: from the top of the header line
+-- (y = -8) to the bottom of the bottom weapon row plus an 8 px margin.
+-- The bottom row sits below the left column, so the height uses the same
+-- arithmetic slotAnchor uses for bottomY, then adds SLOT_SIZE and the margin.
+function UI.SheetHeight()
+    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8
 end
 
 -- Pure helpers, shared with the tests.
@@ -304,14 +320,36 @@ function UI.SheetLayout(showAmmo)
     }
 end
 
--- The character column's item level line: the sheet's average rounded to
--- a whole number, or nothing when no level is known.
-function UI.SidebarLevelText(record)
+-- Whether the sheet shows the 3D model: the client can only dress the
+-- logged-in character, so only when the selected record is that
+-- character's own save.
+function UI.ShowsModel(selectedGuid, playerGuid, unrecorded)
+    return unrecorded ~= true and type(selectedGuid) == "string"
+        and selectedGuid ~= "" and selectedGuid == playerGuid
+end
+
+-- Where the model sits on the sheet, as offsets from the sheet's top: it
+-- starts below the item level line (left and right inset by the slot
+-- columns plus a gap, top = SLOTS_TOP - 30) and ends one gap above the
+-- bottom weapon row. The bottom row's top edge is the same bottomY
+-- slotAnchor computes: SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP)
+-- - SLOT_GAP.
+function UI.ModelRect()
+    local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
+    return {
+        left = SLOT_EDGE + SLOT_SIZE + SLOT_GAP,
+        top = SLOTS_TOP - 30,
+        bottom = bottomY + SLOT_GAP,
+    }
+end
+
+-- The item level line shown on the sheet and in a character row's tooltip: "Item level 15.5", or nil when no level is known.
+function UI.ItemLevelLine(record)
     local average = UI.AverageItemLevel(record)
     if average == nil then
         return nil
     end
-    return string.format("%d", math.floor(average + 0.5))
+    return string.format("Item level %.1f", average)
 end
 
 -- The empty state message for the content area: nil when the
@@ -443,6 +481,120 @@ function UI.SidebarRowText(record)
     return name, surname
 end
 
+-- The window's smallest size, matching the frame's build-time dimensions.
+function UI.MinWidth()
+    return FRAME_WIDTH
+end
+
+function UI.MinHeight()
+    return FRAME_HEIGHT
+end
+
+-- True for a finite number: not NaN and not +/- math.huge.
+local function isFinite(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+-- A sidebar row as two strings: nameText is the display name (name, plus
+-- " " plus surname when there is one) in its class color, or grey when the
+-- character has no data; suffixText is the level in " (level)" form and,
+-- on the current character, a " (you)" marker, so the name can be clipped
+-- without ever cutting the suffix.
+function UI.SidebarRowLine(record, isCurrent, unrecorded, wrapClass, wrapGray)
+    local name, surname = UI.SidebarRowText(record)
+    local nameText = surname and name .. " " .. surname or name
+    nameText = unrecorded and wrapGray(nameText) or wrapClass(nameText)
+    local suffixText = ""
+    if type(record) == "table" and type(record.level) == "number" then
+        suffixText = suffixText .. wrapGray(" (" .. record.level .. ")")
+    end
+    if isCurrent then
+        suffixText = suffixText .. wrapGray(" (you)")
+    end
+    return nameText, suffixText
+end
+
+-- The name is clipped to the room left after the level suffix, so the level
+-- is never the part cut; an unmeasured name is treated as unbounded and an
+-- unmeasured suffix as taking no room.
+function UI.SidebarNameWidth(nameWidth, suffixWidth, available)
+    if type(nameWidth) ~= "number" then
+        nameWidth = math.huge
+    end
+    if type(suffixWidth) ~= "number" then
+        suffixWidth = 0
+    end
+    return math.min(nameWidth, math.max(available - suffixWidth, 0))
+end
+
+-- A validated anchor record, or nil when the points are not anchor point
+-- strings or the offsets are not finite numbers.
+function UI.PlacementRecord(point, relPoint, x, y)
+    if not Gear.IsAnchorPoint(point) or not Gear.IsAnchorPoint(relPoint) then
+        return nil
+    end
+    if not isFinite(x) or not isFinite(y) then
+        return nil
+    end
+    return { point = point, relPoint = relPoint, x = x, y = y }
+end
+
+-- The window size: a saved size is used only when it is a finite positive
+-- number, raised to the minimum and capped at the screen when one is
+-- known, with the minimum winning on a very small screen. No saved size
+-- gives the minimum.
+function UI.WindowSize(settings, screenWidth, screenHeight)
+    local width, height
+    if type(settings) == "table" then
+        local savedWidth = settings.windowWidth
+        if isFinite(savedWidth) and savedWidth > 0 then
+            width = math.max(savedWidth, UI.MinWidth())
+            if isFinite(screenWidth) and screenWidth > 0 then
+                width = math.max(UI.MinWidth(), math.min(width, math.floor(screenWidth)))
+            end
+        end
+        local savedHeight = settings.windowHeight
+        if isFinite(savedHeight) and savedHeight > 0 then
+            height = math.max(savedHeight, UI.MinHeight())
+            if isFinite(screenHeight) and screenHeight > 0 then
+                height = math.max(UI.MinHeight(), math.min(height, math.floor(screenHeight)))
+            end
+        end
+    end
+    if width == nil then
+        width = UI.MinWidth()
+    end
+    if height == nil then
+        height = UI.MinHeight()
+    end
+    return width, height
+end
+
+-- The window anchor: the saved position when it is a valid, on-screen
+-- placement, otherwise the default. An off-screen or corrupted position
+-- falls back to the default, returned as a fresh table each call.
+function UI.WindowPlacement(settings, screenWidth, screenHeight)
+    if type(settings) == "table"
+        and type(settings.windowPoint) == "table" then
+        local p = settings.windowPoint
+        local record = UI.PlacementRecord(p.point, p.relPoint, p.x, p.y)
+        if record
+            and (not (isFinite(screenWidth) and screenWidth > 0)
+                or math.abs(record.x) <= screenWidth)
+            and (not (isFinite(screenHeight) and screenHeight > 0)
+                or math.abs(record.y) <= screenHeight) then
+            return record
+        end
+    end
+    return {
+        point = "CENTER",
+        relPoint = "CENTER",
+        x = 0,
+        y = 0,
+    }
+end
+
 -- A row's top offset inside the column's scroll child.
 function UI.SidebarRowOffset(index, rowHeight)
     return -(index - 1) * rowHeight
@@ -515,6 +667,11 @@ local emptyText
 local headerText
 local averageText
 local sheetInset
+local modelFrame
+local gripButton
+local userSizing = false
+local sizingStartWidth
+local sizingStartHeight
 local slotButtons = {}
 local sidebarScroll
 local sidebarChild
@@ -591,6 +748,15 @@ local function classWrap(record)
         end
         return text
     end
+end
+
+-- A wrapper in the game's disabled grey, for names with no data behind
+-- them; the raw text when the client lacks the color object.
+local function grayWrap(text)
+    if _G.GRAY_FONT_COLOR and _G.GRAY_FONT_COLOR.WrapTextInColorCode then
+        return _G.GRAY_FONT_COLOR:WrapTextInColorCode(text)
+    end
+    return text
 end
 
 local function slotOnEnter(button)
@@ -739,6 +905,10 @@ local function rowOnEnter(row)
     tooltip:AddLine(name)
     local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
     tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    local itemLevel = UI.ItemLevelLine(record)
+    if itemLevel then
+        tooltip:AddLine(itemLevel)
+    end
     tooltip:Show()
 end
 
@@ -750,11 +920,9 @@ local function rowOnClick(row)
     end
 end
 
--- One row per character: class icon and a single name line, never
--- wrapped, with a separate quiet "(you)" mark at the right for the
--- logged-in character. Both anchors of the name line are set per
--- refresh, so a name too long for the column ends in "..." instead of
--- running out.
+-- One row per character: a class icon plus a name line and a suffix
+-- after it, anchored from the left, so a name too long for the column
+-- ends in "..." instead of running out.
 local function ensureSidebarRows(count)
     for index = #sidebarRows + 1, count do
         local row = CreateFrame("Button", nil, sidebarChild)
@@ -774,62 +942,26 @@ local function ensureSidebarRows(count)
         icon:SetPoint("LEFT", row, "LEFT", SIDEBAR_PAD, 0)
         row.icon = icon
         local textLeft = SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD
+        -- One line per row: a name and, right after it, a suffix. The
+        -- name clips to "..." when it runs out of room; the suffix
+        -- trails the name and is never clipped. The suffix is the small
+        -- font so it reads quieter than the name.
         local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
         name:SetMaxLines(1)
+        name:SetPoint("LEFT", row, "LEFT", textLeft, 0)
         row.nameLine = name
-        -- The "(you)" mark is one of the row's right-edge suffixes;
-        -- placeNameLine anchors it beside the level line each refresh, so
-        -- the suffixes themselves are never truncated.
-        local youLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        youLine:SetWordWrap(false)
-        youLine:SetMaxLines(1)
-        youLine:SetText("(you)")
-        row.youLine = youLine
-        -- The average item level sits at the row's right edge as a quiet
-        -- grey suffix; shown only for recorded characters.
-        local levelLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        levelLine:SetWordWrap(false)
-        levelLine:SetMaxLines(1)
-        levelLine:SetTextColor(greyRGB())
-        levelLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
-        row.levelLine = levelLine
+        local suffix = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        suffix:SetWordWrap(false)
+        suffix:SetMaxLines(1)
+        suffix:SetPoint("LEFT", name, "RIGHT", 0, 0)
+        row.suffixLine = suffix
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
         row:SetScript("OnLeave", hideTooltip)
         sidebarRows[index] = row
-    end
-end
-
--- The name line is one line per character, vertically centred in the
--- row. The "(you)" mark and the level are right-edge suffixes, and the
--- name's right anchor stops before the leftmost visible one: the mark
--- when the row is the logged-in character, else the level, else the
--- row's right edge. The suffixes are never truncated, only the name is.
--- Both anchors are set per refresh, so a name too long for the column
--- ends in "..." instead of running out.
-local function placeNameLine(row, isCurrent, hasLevel)
-    local name = row.nameLine
-    name:ClearAllPoints()
-    name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
-    -- The mark sits left of the level when a level is shown, else at the
-    -- row's right edge; re-anchored every call because the level comes
-    -- and goes between refreshes.
-    local youLine = row.youLine
-    youLine:ClearAllPoints()
-    if hasLevel then
-        youLine:SetPoint("RIGHT", row.levelLine, "LEFT", -SIDEBAR_PAD, 0)
-    else
-        youLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
-    end
-    if isCurrent then
-        name:SetPoint("RIGHT", row.youLine, "LEFT", -SIDEBAR_PAD, 0)
-    elseif hasLevel then
-        name:SetPoint("RIGHT", row.levelLine, "LEFT", -SIDEBAR_PAD, 0)
-    else
-        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
     end
 end
 
@@ -870,31 +1002,20 @@ local function refreshCharacters()
         local row = sidebarRows[index]
         local record = entry.record
         local isCurrent = entry.guid == currentGuid()
-        local name, surname = UI.SidebarRowText(record)
-        row.nameLine:SetText(surname and (name .. " " .. surname) or name)
-        -- A recorded entry wears its class color; one known only from
-        -- another addon's save reads quiet grey. Set on every row, so a
-        -- reused row always matches its entry.
-        if entry.unrecorded == true then
-            row.nameLine:SetTextColor(greyRGB())
-        else
-            local color = C_ClassColor and C_ClassColor.GetClassColor
-                and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
-            if color and color.r then
-                row.nameLine:SetTextColor(color.r, color.g, color.b)
-            else
-                row.nameLine:SetTextColor(1, 1, 1)
-            end
-        end
+        -- The color is embedded in the text: class color for characters
+        -- with data, grey for the sibling-only ones.
+        local nameText, suffixText = UI.SidebarRowLine(record, isCurrent,
+            entry.unrecorded == true, classWrap(record), grayWrap)
+        row.suffixLine:SetText(suffixText)
+        -- Measure the name unclipped, then give it the room it needs: the
+        -- suffix starts right after the name and never gets clipped.
+        row.nameLine:SetWidth(4096)
+        row.nameLine:SetText(nameText)
+        local nameWidth = row.nameLine:GetStringWidth()
+        local suffixWidth = row.suffixLine:GetStringWidth()
+        local room = SIDEBAR_TEXT_ROOM
+        row.nameLine:SetWidth(UI.SidebarNameWidth(nameWidth, suffixWidth, room))
         row.icon:SetDesaturated(entry.unrecorded == true)
-        -- A recorded entry shows the sheet's average item level as a grey
-        -- suffix; one known only from another addon's save shows nothing,
-        -- since it was never measured here.
-        local levelText = entry.unrecorded ~= true and UI.SidebarLevelText(record) or nil
-        row.levelLine:SetText(levelText or "")
-        row.levelLine:SetShown(levelText ~= nil)
-        row.youLine:SetShown(isCurrent)
-        placeNameLine(row, isCurrent, levelText ~= nil)
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
             row.icon:SetAtlas(atlasName)
@@ -942,13 +1063,7 @@ local function refreshHeader()
     -- Only treat the entry as this character when it comes from our own save; unrecorded entries (known only via another addon) must not claim "this character".
     local isCurrent = selectedEntry ~= nil and selectedEntry.unrecorded ~= true and selectedEntry.guid == currentGuid()
     local now = _G.time and _G.time() or 0
-    headerText:SetText(UI.HeaderLine(record, isCurrent, now, classWrap(record), function(text)
-        local grey = _G.GRAY_FONT_COLOR
-        if grey and grey.WrapTextInColorCode then
-            return grey:WrapTextInColorCode(text)
-        end
-        return text
-    end))
+    headerText:SetText(UI.HeaderLine(record, isCurrent, now, classWrap(record), grayWrap))
     local atlasName = record and GetClassAtlas
         and GetClassAtlas(record.class or "UNKNOWN") or nil
     local portrait = frame.PortraitContainer and frame.PortraitContainer.portrait or nil
@@ -959,6 +1074,24 @@ local function refreshHeader()
         else
             portrait:Hide()
         end
+    end
+end
+
+-- Show or hide the model; re-running the scene or unit setup is also how
+-- the model re-dresses after an equipment change. A setup failure hides
+-- the model instead of erroring.
+local function refreshModel(show)
+    if not modelFrame then
+        return
+    end
+    if not show then
+        modelFrame:Hide()
+        return
+    end
+    modelFrame:Show()
+    local ok = pcall(modelFrame.SetUnit, modelFrame, "player")
+    if not ok then
+        modelFrame:Hide()
     end
 end
 
@@ -999,8 +1132,9 @@ local function refreshSlots()
             drawSlot(slot, slots[slot])
         end
     end
-    local average = UI.AverageItemLevel(record)
-    averageText:SetText(average and string.format("Item level %.1f", average) or "")
+    refreshModel(message == nil and UI.ShowsModel(selectedGuid, currentGuid(),
+        selectedEntry ~= nil and selectedEntry.unrecorded == true))
+    averageText:SetText(UI.ItemLevelLine(record) or "")
 end
 
 function UI.Refresh()
@@ -1012,26 +1146,116 @@ function UI.Refresh()
     refreshSlots()
 end
 
+-- Remember where the player put the window. Only a placement relative to
+-- the screen is saved; anything else keeps the default next time.
+function UI.SavePlacement()
+    if not frame or type(ns.db) ~= "table" or type(ns.db.settings) ~= "table" then
+        return
+    end
+    local point, relativeTo, relPoint, x, y = frame:GetPoint(1)
+    if relativeTo ~= nil and relativeTo ~= _G.UIParent then
+        return
+    end
+    ns.db.settings.windowPoint = UI.PlacementRecord(point, relPoint, x, y)
+end
+
+-- The screen's size, nil when the client (or a fake) cannot measure it.
+local function screenSize()
+    if not _G.UIParent then
+        return nil, nil
+    end
+    return numericGetter(_G.UIParent, "GetWidth"), numericGetter(_G.UIParent, "GetHeight")
+end
+
+-- Ends a grip drag: stop sizing, remember the size and the position the
+-- drag left behind. Safe to call when no drag is running.
+local function endSizing()
+    if not userSizing then
+        return
+    end
+    userSizing = false
+    frame:StopMovingOrSizing()
+    local width = numericGetter(frame, "GetWidth")
+    local height = numericGetter(frame, "GetHeight")
+    if width and height and type(ns.db) == "table" and type(ns.db.settings) == "table" then
+        -- A click that moves nothing keeps the default size: save only if
+        -- the drag actually changed the size.
+        if width ~= sizingStartWidth or height ~= sizingStartHeight then
+            ns.db.settings.windowWidth = width
+            ns.db.settings.windowHeight = height
+        end
+    end
+    sizingStartWidth = nil
+    sizingStartHeight = nil
+    UI.SavePlacement()
+end
+
+-- Drops the saved size so the window is rebuilt at its default on the
+-- next open, and applies it right away.
+local function resetWindowSize()
+    if type(ns.db) == "table" and type(ns.db.settings) == "table" then
+        ns.db.settings.windowWidth = nil
+        ns.db.settings.windowHeight = nil
+    end
+    local screenWidth, screenHeight = screenSize()
+    frame:SetSize(UI.WindowSize(type(ns.db) == "table" and ns.db.settings or nil,
+        screenWidth, screenHeight))
+end
+
+-- The 3D model between the slot columns, built once. A DressUpModel with
+-- SetUnit("player") draws the logged-in character dressed (checked in game);
+-- a bare ModelScene does not, because Blizzard's character-sheet scene setup
+-- needs the scene mixin that only its own template carries. A missing frame
+-- type leaves no model and no error, so the sheet still works everywhere.
+local function buildModel(sheet)
+    local rect = UI.ModelRect()
+    local ok, model = pcall(CreateFrame, "DressUpModel", nil, sheet)
+    if not (ok and model) then
+        return
+    end
+    model:SetPoint("TOPLEFT", sheet, "TOPLEFT", rect.left, rect.top)
+    model:SetPoint("BOTTOMRIGHT", sheet, "TOPRIGHT", -rect.left, rect.bottom)
+    model:Hide()
+    modelFrame = model
+end
+
 local function buildFrame()
     if not CreateFrame or not _G.UISpecialFrames then
         return
     end
 
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
-    frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
-    frame:SetPoint("CENTER")
+    -- Width, height and anchor come from the helpers so a saved size and
+    -- position survive a reopen; no save means the build-time defaults.
+    local settings = type(ns.db) == "table" and ns.db.settings or nil
+    local screenWidth, screenHeight = screenSize()
+    frame:SetSize(UI.WindowSize(settings, screenWidth, screenHeight))
+    local anchor = UI.WindowPlacement(settings, screenWidth, screenHeight)
+    frame:SetPoint(anchor.point, UIParent, anchor.relPoint, anchor.x, anchor.y)
     frame:SetTitle("Mehlo Gear")
     -- The portrait shows the selected character's class icon, set on
     -- every refresh; every template piece is guarded where it is used.
     optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
     frame:SetMovable(true)
+    frame:SetResizable(true)
+    -- The window can grow to the screen's size; where the screen cannot be
+    -- measured the minimum is the ceiling, so the window stays at its size.
+    frame:SetResizeBounds(UI.MinWidth(), UI.MinHeight(),
+        math.max(UI.MinWidth(), screenWidth or UI.MinWidth()),
+        math.max(UI.MinHeight(), screenHeight or UI.MinHeight()))
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
     -- Like the game's own windows: a click brings it in front of others.
     frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        UI.SavePlacement()
+    end)
+    -- A window hidden mid-drag never runs its mouse scripts, so the hide
+    -- itself ends the sizing.
+    frame:HookScript("OnHide", endSizing)
     frame:Hide()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
@@ -1041,20 +1265,30 @@ local function buildFrame()
         UI.Refresh()
         scrollToSelected()
     end)
-    -- Quality borders arrive once the client has the item; redraw then.
+    -- Quality borders arrive once the client has the item, and the model
+    -- re-dresses when the player's equipment changes; redraw then.
     frame:SetScript("OnEvent", function(self, event)
-        if event == "GET_ITEM_INFO_RECEIVED" and self:IsShown() then
+        if (event == "GET_ITEM_INFO_RECEIVED"
+                or event == "PLAYER_EQUIPMENT_CHANGED") and self:IsShown() then
             UI.Refresh()
         end
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    frame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 
-    -- The Inset holds the header line, the sheet and the average item
-    -- level. It moves right to make room for the character column and
-    -- keeps its size.
+    -- The Inset holds the character sheet and the sidebar. A child frame
+    -- ("sheet") contains the header, level line, empty text and all slot
+    -- buttons, centred vertically so a tall window never leaves empty space
+    -- at the top. The fixed height matches the content, and LEFT/RIGHT
+    -- anchors on the vertical midline keep it centred.
     local inset = frame.Inset
-    sheetInset = inset
     UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
+
+    local sheet = CreateFrame("Frame", nil, inset)
+    sheet:SetPoint("LEFT", inset, "LEFT", 0, 0)
+    sheet:SetPoint("RIGHT", inset, "RIGHT", 0, 0)
+    sheet:SetHeight(UI.SheetHeight())
+    sheetInset = sheet
 
     -- The character column fills the window's left side under the portrait.
     sidebarScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Characters", frame, "UIPanelScrollFrameTemplate")
@@ -1072,53 +1306,85 @@ local function buildFrame()
     sidebarScroll:SetScript("OnSizeChanged", fitSidebarChild)
     fitSidebarChild()
 
-    -- The character header line takes the top of the Inset, under the
-    -- window title; the sheet starts below it. The narrower sheet leaves
-    -- little room for the line, so both anchors stop at SLOT_EDGE from
-    -- the Inset's edges and the text is kept to a single centred line: a
-    -- long name ends in "..." instead of running out of the window.
-    headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    headerText:SetPoint("TOPLEFT", inset, "TOPLEFT", SLOT_EDGE, -8)
-    headerText:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -SLOT_EDGE, -8)
+    -- The character header line takes the top of the sheet, under the
+    -- window title. The narrower sheet leaves little room for the line,
+    -- so both anchors stop at SLOT_EDGE from the sheet's edges and the
+    -- text is kept to a single centred line: a long name ends in "..."
+    -- instead of running out of the window.
+    headerText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    headerText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, -8)
+    headerText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, -8)
     headerText:SetJustifyH("CENTER")
     headerText:SetWordWrap(false)
     headerText:SetMaxLines(1)
 
     -- The average item level sits between the two slot columns.
-    averageText = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    averageText:SetPoint("TOP", inset, "TOP", 0, SLOTS_TOP - 8)
+    averageText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    averageText:SetPoint("TOP", sheet, "TOP", 0, SLOTS_TOP - 8)
+    -- The model goes in before the slot buttons so the slots draw above it.
+    buildModel(sheet)
 
     -- Empty state message, shown when no character is saved or the
     -- selected character has no saved slots.
-    emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    emptyText:SetPoint("TOP", inset, "TOP", 0, -32)
+    emptyText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    emptyText:SetPoint("TOP", sheet, "TOP", 0, -32)
     emptyText:Hide()
 
     -- The ammo slot is slot 0, so it joins the loop; its empty art comes
     -- from emptySlotTexture through SLOT_KEYS[0] = "AmmoSlot".
     slotButtons = {}
     for slot = AMMO_SLOT, MAX_SLOT do
-        local button = CreateFrame("ItemButton", nil, inset)
+        local button = CreateFrame("ItemButton", nil, sheet)
         button.slot = slot
         button:SetSize(SLOT_SIZE, SLOT_SIZE)
-        button:SetPoint(slotAnchor(slot, inset, true))
+        button:SetPoint(slotAnchor(slot, sheet, true))
         button:SetScript("OnEnter", slotOnEnter)
         button:SetScript("OnLeave", slotOnLeave)
         button:SetScript("OnClick", slotOnClick)
         slotButtons[slot] = button
     end
 
+    -- The resize grip sits in the bottom right corner, like the chat
+    -- window's. It is a plain button of ours: left drag sizes the window,
+    -- right click drops the saved size back to the default.
+    gripButton = CreateFrame("Button", FRAME_NAME .. "Grip", frame)
+    gripButton:SetSize(16, 16)
+    gripButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
+    gripButton:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    gripButton:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    gripButton:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    gripButton:SetScript("OnMouseDown", function(_, button)
+        if button == "RightButton" then
+            resetWindowSize()
+            return
+        end
+        sizingStartWidth = numericGetter(frame, "GetWidth")
+        sizingStartHeight = numericGetter(frame, "GetHeight")
+        userSizing = true
+        frame:StartSizing("BOTTOMRIGHT", true)
+    end)
+    gripButton:SetScript("OnMouseUp", endSizing)
+    gripButton:SetScript("OnEnter", function()
+        local tooltip = _G.GameTooltip
+        if tooltip then
+            tooltip:SetOwner(gripButton, "ANCHOR_TOP")
+            tooltip:SetText(UI.GRIP_TIP)
+            tooltip:Show()
+        end
+    end)
+    gripButton:SetScript("OnLeave", hideTooltip)
+
     MehloGearFrame = frame
 end
 
 function UI.Toggle()
+    currentDB()
     if not frame then
         buildFrame()
     end
     if not frame then
         return
     end
-    currentDB()
     if frame:IsShown() then
         frame:Hide()
     else
