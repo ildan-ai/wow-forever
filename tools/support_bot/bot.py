@@ -412,9 +412,9 @@ def add_label(api, repo, number, label):
 def find_version(api, repo, issue):
     """Return (linked, version) for a closed issue.
 
-    linked is True when a trusted comment names a version or a merged pull
-    request from a trusted author mentions the issue.  version is the version
-    string (e.g. "v1.2.3") when one was found, otherwise None.
+    linked is True when a trusted comment names a version or any merged pull
+    request mentions the issue.  version is the version string (e.g. "v1.2.3")
+    when one was found, otherwise None.
     """
     comments = api.github(
         "GET", f"/repos/{repo}/issues/{issue['number']}/comments?per_page=100"
@@ -435,8 +435,6 @@ def find_version(api, repo, issue):
         source = event.get("source") or {}
         source_issue = source.get("issue") or {}
         if "pull_request" not in source_issue:
-            continue
-        if source_issue.get("author_association") not in TRUSTED:
             continue
         pr = source_issue["pull_request"]
         if not isinstance(pr, dict) or not pr.get("merged_at"):

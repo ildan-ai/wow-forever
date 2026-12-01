@@ -395,7 +395,7 @@ class SupportBotTests(unittest.TestCase):
         self.run_bot()
         updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
         self.assertEqual(len(updates), 1)
-        self.assertIn(url + " is closed and a fix was merged.", updates[0])
+        self.assertEqual(updates[0], f"Update: {url} is closed and a fix was merged.")
 
     # 23
     def test_closed_with_trusted_cross_referenced_pr_with_version(self):
