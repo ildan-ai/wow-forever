@@ -44,6 +44,9 @@ local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true }
 local TAB_SIZE = 24
 local OTHER_GROUP = "No tab"
 
+-- The priority strip is 66 px tall (F2: one title line plus two step lines).
+local STRIP_HEIGHT = 66
+
 -- Header line under the window title: the level follows this separator.
 local HEADER_SEPARATOR = " · "
 -- Between the parts of a group title or a summary.
@@ -375,9 +378,15 @@ end
 -- How much the list well's bottom edge rises for the trainer tab's bar.
 -- The bar is 24 px and sits under the list well; when the bar is shown,
 -- the list well's bottom moves up by this much.
-function UI.ListBottomOffset(view, hasTrainerData)
+function UI.ListBottomOffset(view, hasTrainerData, stripState)
     if view == "Trainer" and hasTrainerData then
+        -- Trainer bar (24 px) plus gap.
         return 28
+    end
+    if view == "Spells" and (stripState == "ok" or stripState == "unsupported") then
+        -- Strip (66 px) plus gap. The unsupported state still needs the
+        -- strip frame to show a dim line.
+        return STRIP_HEIGHT + 4
     end
     return 0
 end
@@ -493,6 +502,141 @@ function UI.SkillBarFraction(skill, max)
         return math.max(0, math.min(1, skill / max))
     end
     return 0
+end
+
+-- The priority strip state: "hidden", "unsupported" or "ok".
+function UI.StripState(record, settings)
+    if type(settings) ~= "table" or settings.showRotation == false then
+        return "hidden"
+    end
+    if type(record) ~= "table" then
+        return "hidden"
+    end
+    local status = Skills.TalentStatus(record)
+    if not status then
+        return "hidden"
+    end
+    local classToken = record.class
+    local rotations = type(ns.Rotations) == "table" and ns.Rotations or nil
+    if not rotations or not rotations.classes or not rotations.classes[classToken] then
+        return "hidden"
+    end
+    local result = Skills.RotationFor(record, {
+        rotations = rotations,
+        locale = "enUS",
+    })
+    if not result then
+        return "hidden"
+    end
+    if status == "unsupported" then
+        return "unsupported"
+    end
+    return "ok"
+end
+
+-- Format a step for display: "(Fireball (on Missile Barrage))".
+-- When withIcon is a positive number, prepend |T<icon>:14|t .
+function UI.StripStepText(step, withIcon)
+    local text = step.text or ""
+    if step.note and step.note ~= "" then
+        text = text .. " (" .. step.note .. ")"
+    end
+    if type(withIcon) == "number" and withIcon > 0 and step.icon then
+        text = "|T" .. step.icon .. ":14|t " .. text
+    end
+    return text
+end
+
+-- Build a line of numbered steps: "Single: 1 Arcane Wrath (to open)  2 Arcane Missiles ..."
+-- label is the prefix ("Single:" or "Groups:"); steps is the list of {text, note, icon};
+-- fits(candidateText) returns true when the candidate fits the available width.
+-- Returns text, shownCount, truncated. Always shows the first step; caps at 5.
+function UI.StripLine(label, steps, fits)
+    if type(steps) ~= "table" or #steps == 0 then
+        return "", 0, false
+    end
+    local parts = { label }
+    local shown = 0
+    for idx, step in ipairs(steps) do
+        if idx > 5 then
+            parts[#parts + 1] = "..."
+            return table.concat(parts, " "), shown, true
+        end
+        local candidate
+        if shown == 0 then
+            -- The first step always fits.
+            candidate = label .. " 1 " .. UI.StripStepText(step)
+        else
+            candidate = table.concat(parts, " ") .. "  " .. (idx) .. " " .. UI.StripStepText(step)
+        end
+        if idx > 1 and fits and not fits(candidate) then
+            parts[#parts + 1] = "..."
+            return table.concat(parts, " "), shown, true
+        end
+        -- Add the step.
+        if shown == 0 then
+            parts[1] = label .. " 1 " .. UI.StripStepText(step)
+        else
+            parts[#parts + 1] = (idx) .. " " .. UI.StripStepText(step)
+        end
+        shown = shown + 1
+    end
+    return table.concat(parts, "  "), shown, false
+end
+
+-- Full tooltip lines for the strip: title, instruction, numbered single
+-- steps, then Groups heading and numbered aoe steps.
+function UI.StripTooltipLines(result)
+    if type(result) ~= "table" then
+        return {}
+    end
+    local lines = {}
+    lines[#lines + 1] = result.title or ""
+    lines[#lines + 1] = "Cast the highest one that is ready."
+    if type(result.single) == "table" and #result.single > 0 then
+        for idx, step in ipairs(result.single) do
+            lines[#lines + 1] = tostring(idx) .. ". " .. UI.StripStepText(step)
+        end
+    end
+    if type(result.aoe) == "table" and #result.aoe > 0 then
+        lines[#lines + 1] = "Groups:"
+        for idx, step in ipairs(result.aoe) do
+            lines[#lines + 1] = tostring(idx) .. ". " .. UI.StripStepText(step)
+        end
+    end
+    return lines
+end
+
+-- The strip title, with a stale date when applicable.
+function UI.StripTitle(result, dateFn)
+    if type(result) ~= "table" then
+        return ""
+    end
+    local title = result.title or ""
+    if result.stale and result.talentsAt and type(dateFn) == "function" then
+        local dateText = dateFn("%Y-%m-%d", result.talentsAt)
+        title = title .. "  ·  Talents as of " .. dateText
+    end
+    return title
+end
+
+-- Set a manual build choice on a record. "auto" stores nil.
+function UI.StripBuildChoice(record, key)
+    if type(key) ~= "string" or key == "auto" or key == "" then
+        record.rotationBuild = nil
+    else
+        record.rotationBuild = key
+    end
+    return record.rotationBuild
+end
+
+-- The saved build choice or "auto".
+function UI.StripBuildSelected(record)
+    local rb = type(record) == "table" and record.rotationBuild or nil
+    if type(rb) == "string" and rb ~= "" then
+        return rb
+    end
+    return "auto"
 end
 
 -- Detail pane content for a list entry. api is injected:
@@ -1213,6 +1357,14 @@ local detailDesc
 local trainerBarFrame
 local trainerBarLeft
 local trainerBarRight
+-- Priority strip frame under the list well (Spells view only).
+local stripFrame
+local stripTitle
+local stripSingle
+local stripAoe
+local stripDropdown
+-- Measuring FontString for fits.
+local stripMeasure
 local sidebarRows = {}
 local rowGuids = {}
 local rowRecords = {}
@@ -1905,7 +2057,7 @@ local function refreshDetail()
         detailName:SetTextColor(unpack(WAITING_COLOR))
         detailName:ClearAllPoints()
         detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -6)
-        detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -10, 0)
+        detailName:SetPoint("RIGHT", detailChild, "RIGHT", -10, 0)
         detailName:Show()
         if detailScroll then
             detailScroll:SetVerticalScroll(0)
@@ -1962,7 +2114,7 @@ local function refreshDetail()
         detailName:SetTextColor(unpack(WAITING_COLOR))
         detailName:ClearAllPoints()
         detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -6)
-        detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -10, 0)
+        detailName:SetPoint("RIGHT", detailChild, "RIGHT", -10, 0)
         detailName:Show()
         detailChild:SetHeight(100)
         return
@@ -2024,7 +2176,7 @@ local function refreshDetail()
     -- Divider.
     detailDivider:ClearAllPoints()
     detailDivider:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
-    detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, 0)
+    detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, lastY)
     detailDivider:Show()
     lastY = lastY - 1 - 6
 
@@ -2133,8 +2285,9 @@ local function refreshList()
         closed = closedGroups,
     })
 
-    -- Adjust the list well's bottom to make room for the trainer bar.
-    local botOffset = UI.ListBottomOffset(selectedView, record and true or false)
+    -- Adjust the list well's bottom to make room for the trainer bar or strip.
+    local stripState = UI.StripState(record, settings())
+    local botOffset = UI.ListBottomOffset(selectedView, record and true or false, stripState)
     placeListWell(botOffset)
 
     summaryText:SetText(summary or "")
@@ -2200,6 +2353,172 @@ local function refreshTrainerBar()
     end
 end
 
+local function refreshStrip()
+    local record = selectedEntry and selectedEntry.record or nil
+    local s = settings()
+    local stripState = UI.StripState(record, s)
+
+    if stripState ~= "ok" and stripState ~= "unsupported" then
+        if stripFrame then
+            stripFrame:Hide()
+        end
+        return
+    end
+
+    -- Ensure the strip frame exists.
+    if not stripFrame then
+        -- The strip is created and positioned in buildFrame; this guard
+        -- is for the first refresh before buildFrame runs.
+        return
+    end
+
+    if stripState == "unsupported" then
+        stripTitle:SetText("Talent data not available on this client")
+        stripTitle:SetTextColor(unpack(WAITING_COLOR))
+        stripSingle:Hide()
+        stripAoe:Hide()
+        if stripDropdown then
+            stripDropdown:Hide()
+        end
+        stripFrame:Show()
+        return
+    end
+
+    -- Build the rotation result.
+    local rotations = type(ns.Rotations) == "table" and ns.Rotations or nil
+    local nameOf = nil
+    if C_Spell and C_Spell.GetSpellName then
+        nameOf = function(id)
+            local ok, name = pcall(C_Spell.GetSpellName, id)
+            if ok and type(name) == "string" and name ~= "" then
+                return name
+            end
+            return nil
+        end
+    end
+    local locale = GetLocale and GetLocale() or "enUS"
+    local result = Skills.RotationFor(record, {
+        rotations = rotations,
+        nameOf = nameOf,
+        locale = locale,
+    })
+
+    if not result or (#result.single == 0 and #result.aoe == 0) then
+        stripFrame:Hide()
+        return
+    end
+
+    -- Title.
+    local dateFn = function(fmt, stamp)
+        if type(date) == "function" then
+            return date(fmt, stamp)
+        end
+        return tostring(stamp)
+    end
+    stripTitle:SetText(UI.StripTitle(result, dateFn))
+    stripTitle:SetTextColor(unpack(DETAIL_COLOR))
+    stripTitle:Show()
+
+    -- Ensure the measuring FontString exists.
+    if not stripMeasure then
+        stripMeasure = frame:CreateFontString(nil, "HIDDEN", "GameFontHighlightSmall")
+        stripMeasure:SetWordWrap(false)
+        stripMeasure:SetMaxLines(1)
+    end
+
+    -- Fits function: measures candidate text against the available width.
+    local availableWidth = numericGetter(stripFrame, "GetWidth") or 200
+    stripMeasure:SetWidth(0)
+    local function fits(candidateText)
+        stripMeasure:SetText(candidateText or "")
+        local w = numericGetter(stripMeasure, "GetStringWidth") or 0
+        return w <= availableWidth - 12
+    end
+
+    -- Single line.
+    if #result.single > 0 then
+        local text, _, truncated = UI.StripLine("Single:", result.single, fits)
+        if text == "" then
+            stripSingle:Hide()
+        else
+            stripSingle:SetText(text)
+            stripSingle:Show()
+        end
+    else
+        stripSingle:Hide()
+    end
+
+    -- Aoe line.
+    if #result.aoe > 0 then
+        local text, _, truncated = UI.StripLine("Groups:", result.aoe, fits)
+        if text == "" then
+            stripAoe:Hide()
+        else
+            stripAoe:SetText(text)
+            stripAoe:Show()
+        end
+    else
+        stripAoe:Hide()
+    end
+
+    -- Tooltip.
+    stripFrame:SetScript("OnEnter", function()
+        local tooltip = _G.GameTooltip
+        if not tooltip then
+            return
+        end
+        local lines = UI.StripTooltipLines(result)
+        if #lines == 0 then
+            return
+        end
+        tooltip:SetOwner(stripFrame, "ANCHOR_TOPLEFT")
+        for _, line in ipairs(lines) do
+            tooltip:AddLine(line)
+        end
+        tooltip:Show()
+    end)
+    stripFrame:SetScript("OnLeave", function()
+        if _G.GameTooltip then
+            _G.GameTooltip:Hide()
+        end
+    end)
+
+    -- Dropdown for build selection.
+    if stripDropdown and record then
+        local classToken = record.class
+        local choices = Skills.RotationBuildChoices(rotations, classToken)
+        local selected = UI.StripBuildSelected(record)
+        if #choices > 1 then
+            stripDropdown:Show()
+            if stripDropdown.SetupMenu then
+                stripDropdown:SetSelectionTranslator(function(selection)
+                    for _, c in ipairs(choices) do
+                        if c.key == selection.data then
+                            return c.label
+                        end
+                    end
+                    return selection.data or "Auto"
+                end)
+                stripDropdown:SetupMenu(function(_, root)
+                    for _, c in ipairs(choices) do
+                        root:CreateRadio(c.label,
+                            function(value) return selected == value end,
+                            function(value)
+                                UI.StripBuildChoice(record, value)
+                                UI.Refresh()
+                            end,
+                            c.key)
+                    end
+                end)
+            end
+        else
+            stripDropdown:Hide()
+        end
+    end
+
+    stripFrame:Show()
+end
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
@@ -2211,6 +2530,7 @@ function UI.Refresh()
     refreshDetail()
     refreshSummary()
     refreshTrainerBar()
+    refreshStrip()
 end
 
 local function buildFrame()
@@ -2267,11 +2587,12 @@ local function buildFrame()
         local fw = numericGetter(frame, "GetWidth")
         if fw and fw ~= lastFrameWidth then
             lastFrameWidth = fw
-            -- Determine if the current record has trainer data for the offset.
+            -- Determine offsets for the trainer bar or strip.
             local record = selectedEntry and selectedEntry.record or nil
             local hasTrainer = record and type(record.trainer) == "table"
                 and type(record.trainer.seen) == "number" and record.trainer.seen > 0
-            local botOffset = UI.ListBottomOffset(selectedView, hasTrainer)
+            local stripState = UI.StripState(record, settings())
+            local botOffset = UI.ListBottomOffset(selectedView, hasTrainer, stripState)
             placeListWell(botOffset)
             UI.Refresh()
         end
@@ -2448,7 +2769,7 @@ local function buildFrame()
     detailName:SetJustifyH("LEFT")
     detailName:SetWordWrap(true)
     detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, -4)
-    detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, 0)
+    detailName:SetPoint("RIGHT", detailChild, "RIGHT", -4, 0)
 
     detailRank = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     detailRank:SetJustifyH("LEFT")
@@ -2465,7 +2786,7 @@ local function buildFrame()
     detailDivider:SetColorTexture(1, 1, 1, 0.15)
     detailDivider:SetHeight(1)
     detailDivider:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -56)
-    detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, 0)
+    detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, -56)
 
     detailStats = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     detailStats:SetJustifyH("LEFT")
@@ -2505,6 +2826,40 @@ local function buildFrame()
     trainerBarRight:SetJustifyH("RIGHT")
     trainerBarRight:SetPoint("RIGHT", trainerBarFrame, "RIGHT", -6, 0)
     trainerBarFrame:Hide()
+
+    -- Priority strip under the list well (Spells view only).
+    stripFrame = CreateFrame("Frame", FRAME_NAME .. "Strip", inset, "InsetFrameTemplate")
+    stripFrame:SetHeight(STRIP_HEIGHT)
+    stripFrame:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
+    stripFrame:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 8)
+    stripFrame:Hide()
+
+    stripTitle = stripFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    stripTitle:SetJustifyH("LEFT")
+    stripTitle:SetWordWrap(false)
+    stripTitle:SetMaxLines(1)
+    stripTitle:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 6, -4)
+    stripTitle:SetPoint("RIGHT", stripFrame, "RIGHT", -120, 0)
+
+    -- Build choice dropdown on the same line as the title.
+    stripDropdown = CreateFrame("DropdownButton", FRAME_NAME .. "StripDrop", stripFrame, "WowStyle1DropdownTemplate")
+    stripDropdown:SetSize(110, 20)
+    stripDropdown:SetPoint("RIGHT", stripFrame, "RIGHT", -6, 0)
+    stripDropdown:SetPoint("TOP", stripFrame, "TOP", 0, -3)
+
+    stripSingle = stripFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    stripSingle:SetJustifyH("LEFT")
+    stripSingle:SetWordWrap(false)
+    stripSingle:SetMaxLines(1)
+    stripSingle:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 6, -24)
+    stripSingle:SetPoint("RIGHT", stripFrame, "RIGHT", -6, 0)
+
+    stripAoe = stripFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    stripAoe:SetJustifyH("LEFT")
+    stripAoe:SetWordWrap(false)
+    stripAoe:SetMaxLines(1)
+    stripAoe:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 6, -42)
+    stripAoe:SetPoint("RIGHT", stripFrame, "RIGHT", -6, 0)
 
     MehloSkillsFrame = frame
 end

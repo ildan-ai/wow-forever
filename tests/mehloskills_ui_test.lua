@@ -18,6 +18,13 @@ uiChunk("MehloSkills", ns2)
 local SkillsUI = ns2.SkillsUI
 assert(type(SkillsUI) == "table", "UI.lua did not define ns.SkillsUI")
 
+-- Rotations.lua provides the rotation data; it loads after UI.lua.
+local rotChunk = loadfile("MehloSkills/Rotations.lua")
+assert(rotChunk, "cannot load MehloSkills/Rotations.lua")
+rotChunk("MehloSkills", ns2)
+local rotations = ns2.Rotations
+assert(type(rotations) == "table", "Rotations.lua did not define ns.Rotations")
+
 -- Permissive fake frame: every field (a child like .Inset or a method) is the
 -- fake itself, and calling it returns the fake, so frame:Method() and
 -- frame.Child:Method() both work. SetText is real, so the drawn list text
@@ -1307,6 +1314,9 @@ function tests.ListBottomOffsetTrainer(ns, assert_eq)
     assert_eq(SkillsUI.ListBottomOffset("Trainer", false), 0, "trainer without data")
     assert_eq(SkillsUI.ListBottomOffset("Spells", true), 0, "spells tab ignores data")
     assert_eq(SkillsUI.ListBottomOffset("Professions", true), 0, "professions tab ignores data")
+    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "ok"), 70, "spells with strip = 66 + 4")
+    assert_eq(SkillsUI.ListBottomOffset("Spells", false, nil), 0, "no strip, no offset")
+    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "unsupported"), 70, "unsupported strip gives same offset")
 end
 
 -- Selection on a spell draws detail without error (needs frame).
@@ -1382,7 +1392,7 @@ function tests.ToggleThenTrainerBarTextReachesFrame(ns, assert_eq)
     SkillsUI.SelectView("Trainer")
     SkillsUI.Refresh()
     -- The trainer bar's left text is set via SetText during Refresh.
-    local countText, copper = SkillsUI.TrainerBar(Skills.TrainerGroups(SAVED_RECORD))
+    local countText, copper = SkillsUI.TrainerBar(ns2.Skills.TrainerGroups(SAVED_RECORD))
     assert_eq(countText, "1 ready now", "count text from TrainerBar with the saved record")
     assert_eq(copper, 4200, "copper total from TrainerBar with the saved record")
     -- Check that a text matching "ready now" reached SetText on the fake frame.
@@ -1451,6 +1461,267 @@ function tests.ToggleThenDrawDetailForEachView(ns, assert_eq)
         end
     end
     assert_eq(found, true, "detail name SetText called with First Aid")
+end
+
+-- Strip state tests (pure helpers).
+function tests.StripStateHiddenWhenShowRotationFalse(_, assert_eq)
+    local state = SkillsUI.StripState(
+        { class = "MAGE", talents = { status = "ok" }, spells = { { spellID = 116, name = "Frostbolt" } }, level = 10 },
+        { showRotation = false })
+    assert_eq(state, "hidden", "showRotation false hides the strip")
+end
+
+function tests.StripStateHiddenWhenNoRecord(_, assert_eq)
+    assert_eq(SkillsUI.StripState(nil, { showRotation = true }), "hidden", "nil record hides the strip")
+end
+
+function tests.StripStateHiddenWhenNoTalents(_, assert_eq)
+    assert_eq(SkillsUI.StripState({ class = "MAGE" }, { showRotation = true }), "hidden", "no talent data hides the strip")
+end
+
+function tests.StripStateHiddenWhenNoClassData(_, assert_eq)
+    assert_eq(SkillsUI.StripState(
+        { class = "WARRIOR", talents = { status = "ok" }, spells = {}, level = 10 },
+        { showRotation = true }),
+        "hidden", "class without rotation data hides the strip")
+end
+
+function tests.StripStateUnsupported(_, assert_eq)
+    local state = SkillsUI.StripState(
+        { class = "MAGE", talents = { status = "unsupported" }, spells = { { spellID = 116, name = "Frostbolt" } }, level = 10 },
+        { showRotation = true })
+    assert_eq(state, "unsupported", "unsupported client returns unsupported")
+end
+
+function tests.StripStateOk(_, assert_eq)
+    local state = SkillsUI.StripState(
+        { class = "MAGE", talents = { status = "ok", groups = { [101] = 30, [102] = 5, [103] = 0 }, order = { 101, 102, 103 }, at = 1000 },
+            spells = { { spellID = 116, name = "Frostbolt", icon = 1, level = 4 } }, level = 10 },
+        { showRotation = true })
+    assert_eq(state, "ok", "ok talents with mage data returns ok")
+end
+
+-- StripStepText tests.
+function tests.StripStepTextWithoutNote(_, assert_eq)
+    assert_eq(SkillsUI.StripStepText({ text = "Fireball" }), "Fireball", "plain step text")
+end
+
+function tests.StripStepTextWithNote(_, assert_eq)
+    assert_eq(SkillsUI.StripStepText({ text = "Fireball", note = "to finish" }), "Fireball (to finish)", "step with note")
+end
+
+function tests.StripStepTextWithIcon(_, assert_eq)
+    local text = SkillsUI.StripStepText({ text = "Fireball", icon = 135828 }, 14)
+    assert_eq(text, "|T135828:14|t Fireball", "step with inline icon markup")
+end
+
+function tests.StripStepTextWithIconAndNote(_, assert_eq)
+    local text = SkillsUI.StripStepText({ text = "Fireball", note = "to finish", icon = 135828 }, 14)
+    assert_eq(text, "|T135828:14|t Fireball (to finish)", "step with icon and note")
+end
+
+-- StripLine tests.
+function tests.StripLineEmptySteps(_, assert_eq)
+    local text, count, truncated = SkillsUI.StripLine("Single:", {}, nil)
+    assert_eq(text, "", "empty steps returns empty string")
+    assert_eq(count, 0, "zero steps shown")
+    assert_eq(truncated, false, "not truncated")
+end
+
+function tests.StripLineOneStep(_, assert_eq)
+    local text, count, truncated = SkillsUI.StripLine("Single:", {
+        { text = "Fireball", note = "to finish" },
+    }, nil)
+    assert_eq(text, "Single: 1 Fireball (to finish)", "one step, no truncation")
+    assert_eq(count, 1, "one step shown")
+    assert_eq(truncated, false, "not truncated")
+end
+
+function tests.StripLineMultipleSteps(_, assert_eq)
+    local text, count, truncated = SkillsUI.StripLine("Single:", {
+        { text = "Arcane Wrath", note = "to open" },
+        { text = "Arcane Missiles", note = "on Missile Barrage" },
+        { text = "Arcane Blast" },
+    }, nil)
+    assert_eq(text, "Single: 1 Arcane Wrath (to open)  2 Arcane Missiles (on Missile Barrage)  3 Arcane Blast",
+        "three steps with two-space separator")
+    assert_eq(count, 3, "three steps shown")
+    assert_eq(truncated, false, "not truncated")
+end
+
+function tests.StripLineCapsAtFive(_, assert_eq)
+    local steps = {}
+    for i = 1, 6 do
+        steps[i] = { text = "Step" .. i }
+    end
+    local text, count, truncated = SkillsUI.StripLine("Single:", steps, nil)
+    -- Six steps: the line caps at 5 and adds "..."
+    assert_eq(string.find(text, "%.%.%.", 1, true) ~= nil, true, "truncated with ...")
+    assert_eq(count, 5, "five steps shown")
+    assert_eq(truncated, true, "truncated flag set")
+end
+
+function tests.StripLineFitsFirstAlways(_, assert_eq)
+    -- A fits function that only fits the first step.
+    local callCount = 0
+    local function alwaysFalse()
+        callCount = callCount + 1
+        return false
+    end
+    local text, count, truncated = SkillsUI.StripLine("Single:", {
+        { text = "Step1" },
+        { text = "Step2" },
+    }, alwaysFalse)
+    -- The first step always shows.
+    assert_eq(string.find(text, "Step1", 1, true) ~= nil, true, "first step always shown")
+    assert_eq(count, 1, "only one step shown")
+    assert_eq(truncated, true, "truncated")
+end
+
+-- StripTooltipLines tests.
+function tests.StripTooltipLinesWithAoe(_, assert_eq)
+    local result = {
+        title = "Priority (Arcane, level 23)",
+        single = {
+            { text = "Arcane Wrath" },
+            { text = "Arcane Missiles", note = "on Missile Barrage" },
+        },
+        aoe = {
+            { text = "Flamestrike", note = "to open" },
+        },
+    }
+    local lines = SkillsUI.StripTooltipLines(result)
+    assert_eq(#lines, 6, "title + instruction + 2 single + Groups header + 1 aoe")
+    assert_eq(lines[1], "Priority (Arcane, level 23)", "title")
+    assert_eq(lines[2], "Cast the highest one that is ready.", "instruction")
+    assert_eq(lines[3], "1. Arcane Wrath", "first single step numbered")
+    assert_eq(lines[4], "2. Arcane Missiles (on Missile Barrage)", "second single step with note")
+    assert_eq(lines[5], "Groups:", "aoe heading")
+    assert_eq(lines[6], "1. Flamestrike (to open)", "first aoe step")
+end
+
+function tests.StripTooltipLinesWithoutAoe(_, assert_eq)
+    local result = {
+        title = "Priority (basics)",
+        single = {
+            { text = "Frostbolt", note = "core" },
+        },
+    }
+    local lines = SkillsUI.StripTooltipLines(result)
+    assert_eq(#lines, 3, "title + instruction + 1 single, no aoe section")
+    assert_eq(lines[3], "1. Frostbolt (core)", "single step")
+end
+
+-- StripTitle tests.
+function tests.StripTitleNotStale(_, assert_eq)
+    local result = { title = "Priority (Arcane, level 23)" }
+    assert_eq(SkillsUI.StripTitle(result, nil), "Priority (Arcane, level 23)", "not stale, no date")
+end
+
+function tests.StripTitleStale(_, assert_eq)
+    local result = {
+        title = "Priority (Arcane, level 23)",
+        stale = true,
+        talentsAt = 1000000,
+    }
+    local function dateFn(fmt, stamp)
+        assert_eq(fmt, "%Y-%m-%d", "correct format")
+        assert_eq(stamp, 1000000, "stamp forwarded")
+        return "1970-01-12"
+    end
+    assert_eq(SkillsUI.StripTitle(result, dateFn),
+        "Priority (Arcane, level 23)  ·  Talents as of 1970-01-12",
+        "stale with date")
+end
+
+-- StripBuildChoice tests.
+function tests.StripBuildChoiceStoresKey(_, assert_eq)
+    local record = {}
+    local result = SkillsUI.StripBuildChoice(record, "fire")
+    assert_eq(result, "fire", "stores the key")
+    assert_eq(record.rotationBuild, "fire", "stores on record")
+end
+
+function tests.StripBuildChoiceAutoClears(_, assert_eq)
+    local record = { rotationBuild = "fire" }
+    local result = SkillsUI.StripBuildChoice(record, "auto")
+    assert_eq(result, nil, "auto clears the key")
+    assert_eq(record.rotationBuild, nil, "record field cleared")
+end
+
+function tests.StripBuildSelectedReturnsSaved(_, assert_eq)
+    assert_eq(SkillsUI.StripBuildSelected({ rotationBuild = "fire" }), "fire", "returns saved key")
+    assert_eq(SkillsUI.StripBuildSelected({ rotationBuild = "" }), "auto", "empty key returns auto")
+    assert_eq(SkillsUI.StripBuildSelected({}), "auto", "no key returns auto")
+    assert_eq(SkillsUI.StripBuildSelected(nil), "auto", "nil record returns auto")
+end
+
+function tests.StripBuildChoiceSurvivesEnsureDB(_, assert_eq)
+    local db = { version = 1, characters = {
+        ["guid-mage"] = {
+            name = "Mehl", class = "MAGE", level = 15,
+            talents = { status = "ok", groups = { [101] = 30, [102] = 5, [103] = 0 },
+                order = { 101, 102, 103 }, at = 1000 },
+            spells = { { spellID = 133, name = "Fireball", icon = 1, level = 6 } },
+        },
+    } }
+    -- Set a manual build choice.
+    db.characters["guid-mage"].rotationBuild = "fire"
+    local repaired = ns2.Skills.EnsureDB(db)
+    local record = repaired.characters["guid-mage"]
+    assert_eq(record.rotationBuild, "fire", "rotationBuild survives EnsureDB round trip")
+    -- Set to auto (should clear).
+    record.rotationBuild = nil
+    repaired = ns2.Skills.EnsureDB(repaired)
+    assert_eq(repaired.characters["guid-mage"].rotationBuild, nil, "nil rotationBuild stays nil")
+end
+
+-- Draw test: strip title reaches SetText for a MAGE fixture with talents
+-- on the Spells view. Needs the fake frame.
+function tests.ToggleThenStripTitleReachesSetTextWithMage(_, assert_eq)
+    local mageRecord = {
+        name = "Mehl", class = "MAGE", level = 15,
+        talents = { status = "ok", groups = { [101] = 30, [102] = 5, [103] = 0 },
+            order = { 101, 102, 103 }, at = 1000 },
+        spells = {
+            { spellID = 133, name = "Fireball", icon = 1, level = 6 },
+            { spellID = 2136, name = "Fire Blast", icon = 2, level = 10 },
+        },
+        spellLines = { { name = "Fire" } },
+    }
+    local db = { version = 1, characters = { ["guid-mage"] = mageRecord }, settings = { showRotation = true } }
+    buildAndDraw(db)
+    -- The strip builds from the Spells view; ensure we are there.
+    capturedTexts = {}
+    SkillsUI.Refresh()
+    local found = false
+    for _, t in ipairs(capturedTexts) do
+        if type(t) == "string" and string.find(t, "Priority", 1, true) then
+            found = true
+            break
+        end
+    end
+    assert_eq(found, true, "strip title reached SetText with Priority prefix")
+end
+
+function tests.ToggleThenNoStripForClassWithoutData(_, assert_eq)
+    local warriorRecord = {
+        name = "War", class = "WARRIOR", level = 15,
+        talents = { status = "ok", groups = { [101] = 30 }, order = { 101 }, at = 1000 },
+        spells = { { spellID = 1, name = "Charge", icon = 1, level = 1 } },
+    }
+    local db = { version = 1, characters = { ["guid-war"] = warriorRecord }, settings = { showRotation = true } }
+    buildAndDraw(db)
+    capturedTexts = {}
+    SkillsUI.Refresh()
+    local found = false
+    for _, t in ipairs(capturedTexts) do
+        if type(t) == "string" and string.find(t, "Priority", 1, true) then
+            found = true
+            break
+        end
+    end
+    assert_eq(found, false, "no strip title for class without rotation data")
 end
 
 return tests
