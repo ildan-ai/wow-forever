@@ -10,7 +10,7 @@ local FRAME_NAME = "MehloSkillsFrame"
 
 -- The character column on the left side; the Inset and everything in it
 -- keep their size and move right by this much.
-local SIDEBAR_WIDTH = 170
+local SIDEBAR_WIDTH = 150
 local SIDEBAR_ROW_HEIGHT = 24
 -- The column runs from under the portrait to just above the bottom edge.
 local SIDEBAR_TOP = -64
@@ -20,21 +20,18 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
-local CONTENT_WIDTH = 560
-local FRAME_WIDTH = CONTENT_WIDTH + SIDEBAR_WIDTH
 local FRAME_HEIGHT = 520
--- The Inset sits inside the template's border and the scroll keeps an
--- 8px margin each side, so the scroll child is that much narrower.
-local LIST_WIDTH = CONTENT_WIDTH - 48
+-- Minimum frame width; a narrower value clamps to this.
+local MIN_FRAME_WIDTH = 730
+local DEFAULT_FRAME_WIDTH = 820
 
 -- The list: one row per spell, service or profession, with an icon and
--- four columns (name, rank, level and the right-hand detail).
-local ROW_HEIGHT = 20
-local ROW_ICON_SIZE = 18
-local COLUMN_NAME = ROW_ICON_SIZE + 6
-local COLUMN_RANK = 230
-local COLUMN_LEVEL = 310
-local COLUMN_RIGHT = 370
+-- three columns (name, rank, level).
+local ROW_HEIGHT = 24
+local ROW_ICON_SIZE = 20
+local COLUMN_NAME_LEFT = ROW_ICON_SIZE + 6
+local COLUMN_RANK_WIDTH = 46
+local COLUMN_LEVEL_WIDTH = 30
 -- Section titles take a little more room than a row so groups read apart;
 -- each starts with its open or closed mark.
 local TITLE_HEIGHT = 22
@@ -224,12 +221,6 @@ function UI.NextRankText(nextRank)
     return text
 end
 
--- Where a trainer row's grey rank text starts: right after the name and
--- never past the name column.
-function UI.InlineRankLeft(nameWidth)
-    return COLUMN_NAME + math.min(nameWidth, COLUMN_RANK - 4 - COLUMN_NAME) + 6
-end
-
 -- A group's total cost text, with a "+" when a service in it had no
 -- cost, so a partial sum never reads as the whole one. Nothing is
 -- offered when the group had no cost to show.
@@ -329,10 +320,6 @@ function UI.TrainerSummary(groups, level)
     return table.concat(parts, PART_SEPARATOR)
 end
 
--- Minimum frame width; a narrower value clamps to this.
-local MIN_FRAME_WIDTH = 730
-local DEFAULT_FRAME_WIDTH = 820
-
 -- Layout geometry: the frame width clamped to at least 730; sidebar, list,
 -- detail and insets at each width. Non-number input gives the default.
 function UI.Geometry(frameWidth)
@@ -344,6 +331,11 @@ function UI.Geometry(frameWidth)
         list = fw - 150 - 245 - 50,
         insets = 50,
     }
+end
+
+-- The list well width from Geometry at the given frame width.
+function UI.ListWidth(frameWidth)
+    return UI.Geometry(frameWidth).list
 end
 
 -- Short level text: "20" for a positive number, else "".
@@ -1171,7 +1163,9 @@ end
 -- Widget handles; everything is built by buildFrame on the first Toggle, so
 -- loading this file never touches the client and tests can stub freely.
 local frame
-local list
+local listWell
+local listChild
+local detailWell
 local headerText
 local summaryText
 local viewTabs = {}
@@ -1186,12 +1180,16 @@ local sidebarRows = {}
 local rowGuids = {}
 local rowRecords = {}
 local rowRecorded = {}
--- The list's pools: rows (icon and four columns) and group titles.
+-- The list's pools: rows and group titles. Profession rows are 36 px and
+-- carry an extra 6 px skill bar texture.
 local listRows = {}
 local titleLines = {}
 
 local selectedGuid
 local selectedEntry
+local selectedKey
+-- Last drawn entries, for tests and selection navigation.
+local lastEntries = {}
 -- Spells stays the default: it is what every character always has,
 -- while the trainer and profession lists depend on visits.
 local selectedView = "Spells"
@@ -1367,7 +1365,7 @@ end
 -- list grew taller than its view.
 local function updateScrollbars()
     local checks = {
-        { child = list, scroll = listScroll },
+        { child = listChild, scroll = listScroll },
         { child = sidebarChild, scroll = sidebarScroll },
     }
     for index = 1, #checks do
@@ -1464,47 +1462,18 @@ end
 -- Hovering a spell row shows the game's spell tooltip.
 local function listRowOnEnter(row)
     local tooltip = _G.GameTooltip
-    if not tooltip or not row.spellID or not tooltip.SetSpellByID then
+    if not tooltip or not row.entry or not row.entry.spellID or not tooltip.SetSpellByID then
         return
     end
     tooltip:SetOwner(row, "ANCHOR_RIGHT")
-    tooltip:SetSpellByID(row.spellID)
+    tooltip:SetSpellByID(row.entry.spellID)
     tooltip:Show()
 end
 
-local function columnText(row, font, left, right)
-    local text = row:CreateFontString(nil, "OVERLAY", font)
-    text:SetJustifyH("LEFT")
-    text:SetWordWrap(false)
-    text:SetPoint("LEFT", row, "LEFT", left, 0)
-    if right then
-        text:SetPoint("RIGHT", row, "LEFT", right - 4, 0)
-    else
-        text:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+local function rowOnClick(row)
+    if row.entry and type(row.entry.key) == "string" then
+        UI.SelectKey(row.entry.key)
     end
-    return text
-end
-
-local function listRow(index)
-    local row = listRows[index]
-    if row then
-        return row
-    end
-    row = CreateFrame("Button", nil, list)
-    row:SetSize(LIST_WIDTH, ROW_HEIGHT)
-    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    local icon = row:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(ROW_ICON_SIZE, ROW_ICON_SIZE)
-    icon:SetPoint("LEFT", row, "LEFT", 0, 0)
-    row.icon = icon
-    row.nameText = columnText(row, "GameFontHighlight", COLUMN_NAME, COLUMN_RANK)
-    row.rankText = columnText(row, "GameFontHighlightSmall", COLUMN_RANK, COLUMN_LEVEL)
-    row.levelText = columnText(row, "GameFontHighlightSmall", COLUMN_LEVEL, COLUMN_RIGHT)
-    row.rightText = columnText(row, "GameFontHighlightSmall", COLUMN_RIGHT, nil)
-    row:SetScript("OnEnter", listRowOnEnter)
-    row:SetScript("OnLeave", hideTooltip)
-    listRows[index] = row
-    return row
 end
 
 -- A click on a group title opens or closes it.
@@ -1515,11 +1484,110 @@ local function titleOnClick(title)
     end
 end
 
+-- Create a font string anchored left and right within a row.
+local function columnFont(row, font, left)
+    local text = row:CreateFontString(nil, "OVERLAY", font)
+    text:SetJustifyH("LEFT")
+    text:SetWordWrap(false)
+    text:SetPoint("LEFT", row, "LEFT", left, 0)
+    text:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    return text
+end
+
+-- Right-aligned column anchored to the row's right edge.
+local function rightColumnFont(row, font, width)
+    local text = row:CreateFontString(nil, "OVERLAY", font)
+    text:SetJustifyH("RIGHT")
+    text:SetWordWrap(false)
+    text:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    text:SetWidth(width)
+    return text
+end
+
+local function listRow(index)
+    local row = listRows[index]
+    if row then
+        return row
+    end
+    row = CreateFrame("Button", nil, listChild)
+    row:SetHeight(ROW_HEIGHT)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    -- Persistent selection highlight.
+    local selected = row:CreateTexture(nil, "BACKGROUND")
+    selected:SetTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
+    selected:SetBlendMode("ADD")
+    selected:SetAllPoints(row)
+    selected:Hide()
+    row.selected = selected
+    local icon = row:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(ROW_ICON_SIZE, ROW_ICON_SIZE)
+    icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+    row.icon = icon
+    row.nameText = columnFont(row, "GameFontHighlight", COLUMN_NAME_LEFT)
+    row.rankText = rightColumnFont(row, "GameFontHighlightSmall", COLUMN_RANK_WIDTH)
+    row.levelText = rightColumnFont(row, "GameFontHighlightSmall", COLUMN_LEVEL_WIDTH)
+    row.rankText:SetTextColor(unpack(WAITING_COLOR))
+    row.levelText:SetTextColor(unpack(WAITING_COLOR))
+    row:SetScript("OnEnter", listRowOnEnter)
+    row:SetScript("OnLeave", hideTooltip)
+    row:SetScript("OnClick", rowOnClick)
+    listRows[index] = row
+    return row
+end
+
+-- Profession row: 36 px tall, a 24 px icon, name, skillText and a 6 px bar.
+local function professionRow(index)
+    local row = listRows[index]
+    if row then
+        return row
+    end
+    row = CreateFrame("Button", nil, listChild)
+    row:SetHeight(36)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    local selected = row:CreateTexture(nil, "BACKGROUND")
+    selected:SetTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
+    selected:SetBlendMode("ADD")
+    selected:SetAllPoints(row)
+    selected:Hide()
+    row.selected = selected
+    local icon = row:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(24, 24)
+    icon:SetPoint("LEFT", row, "LEFT", 4, 4)
+    row.icon = icon
+    local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    name:SetJustifyH("LEFT")
+    name:SetWordWrap(false)
+    name:SetPoint("LEFT", row, "LEFT", 32, 6)
+    name:SetPoint("RIGHT", row, "RIGHT", -60, 6)
+    row.nameText = name
+    local skill = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    skill:SetJustifyH("RIGHT")
+    skill:SetWordWrap(false)
+    skill:SetPoint("RIGHT", row, "RIGHT", -4, 6)
+    row.skillText = skill
+    -- Skill bar: dark background, 6 px tall, inset from left and right.
+    local barBg = row:CreateTexture(nil, "ARTWORK")
+    barBg:SetTexture(0.2, 0.2, 0.2, 0.5)
+    barBg:SetPoint("LEFT", row, "LEFT", 32, -8)
+    barBg:SetPoint("RIGHT", row, "RIGHT", -4, -8)
+    barBg:SetHeight(6)
+    row.barBg = barBg
+    local barFill = row:CreateTexture(nil, "ARTWORK")
+    barFill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    barFill:SetPoint("LEFT", barBg, "LEFT", 0, 0)
+    barFill:SetHeight(6)
+    barFill:SetWidth(0)
+    row.barFill = barFill
+    row:SetScript("OnClick", rowOnClick)
+    listRows[index] = row
+    return row
+end
+
 local function titleLine(index)
     local line = titleLines[index]
     if not line then
-        line = CreateFrame("Button", nil, list)
-        line:SetSize(LIST_WIDTH, TITLE_HEIGHT)
+        line = CreateFrame("Button", nil, listChild)
+        line:SetHeight(TITLE_HEIGHT)
         line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         local mark = line:CreateTexture(nil, "ARTWORK")
         mark:SetSize(TITLE_MARK_SIZE, TITLE_MARK_SIZE)
@@ -1528,6 +1596,7 @@ local function titleLine(index)
         local text = line:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         text:SetJustifyH("LEFT")
         text:SetPoint("LEFT", line, "LEFT", TITLE_MARK_SIZE + 6, 0)
+        text:SetPoint("RIGHT", line, "RIGHT", -4, 0)
         line.text = text
         line:SetScript("OnClick", titleOnClick)
         titleLines[index] = line
@@ -1536,69 +1605,119 @@ local function titleLine(index)
 end
 
 -- Draw a view's entries top down: titles and rows come from their own
--- pools, so a reused one keeps its font. A placeholder message is a row
--- with only its name column. Returns the list's height.
+-- pools. Rows anchor TOPLEFT and TOPRIGHT so they follow the list well's
+-- width. Returns the list's height.
 local function drawEntries(entries)
+    lastEntries = entries
     local rowIndex, titleIndex = 0, 0
     local y = 0
-    for index = 1, #entries do
-        local entry = entries[index]
+    local listWidth = numericGetter(listChild, "GetWidth") or 100
+    for idx = 1, #entries do
+        local entry = entries[idx]
         if entry.title then
             titleIndex = titleIndex + 1
             local line = titleLine(titleIndex)
-            line.text:SetText(entry.title)
+            line:SetWidth(listWidth)
+            line.text:SetText(UI.TitleMarkup(entry.title))
             line.mark:SetTexture(entry.closed and MARK_CLOSED or MARK_OPEN)
             line.key = entry.key
             line:ClearAllPoints()
-            line:SetPoint("TOPLEFT", list, "TOPLEFT", 0, y)
+            line:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, y)
+            line:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
             line:Show()
             y = y - TITLE_HEIGHT
-        else
+        elseif entry.message then
             rowIndex = rowIndex + 1
             local row = listRow(rowIndex)
+            row.entry = entry
+            row:SetWidth(listWidth)
+            local cell = row.nameText
+            cell:SetText(entry.message)
+            cell:SetTextColor(unpack(entry.grey and WAITING_COLOR or DETAIL_COLOR))
+            row.icon:Hide()
+            row.rankText:SetText("")
+            row.levelText:SetText("")
+            row.selected:Hide()
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, y)
-            if entry.icon then
-                row.icon:SetTexture(entry.icon)
-                row.icon:Show()
-            else
-                row.icon:Hide()
-            end
-            -- A message runs across the whole row; a name keeps its column.
-            row.nameText:SetPoint("RIGHT", row, entry.message and "RIGHT" or "LEFT",
-                entry.message and 0 or (COLUMN_RANK - 4), 0)
-            row.nameText:SetText(entry.message or entry.name or "")
-            row.nameText:SetTextColor(unpack(entry.grey and WAITING_COLOR or DETAIL_COLOR))
-            row.rankText:SetText(entry.rank or "")
-            row.rankText:ClearAllPoints()
-            if entry.rankInline then
-                row.rankText:SetPoint("LEFT", row, "LEFT",
-                    UI.InlineRankLeft(numericGetter(row.nameText, "GetStringWidth") or 0), 0)
-                row.rankText:SetPoint("RIGHT", row, "LEFT", COLUMN_LEVEL - 4, 0)
-                row.rankText:SetTextColor(unpack(WAITING_COLOR))
-            else
-                row.rankText:SetPoint("LEFT", row, "LEFT", COLUMN_RANK, 0)
-                row.rankText:SetPoint("RIGHT", row, "LEFT", COLUMN_LEVEL - 4, 0)
-                row.rankText:SetTextColor(unpack(DETAIL_COLOR))
-            end
-            row.levelText:SetText(entry.level or "")
-            row.rightText:SetText(entry.right or "")
-            local color = entry.color or DETAIL_COLOR
-            row.rightText:SetTextColor(color[1], color[2], color[3])
-            row.spellID = entry.spellID
+            row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 4, y)
+            row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", -4, y)
             row:Show()
             y = y - ROW_HEIGHT
+        else
+            rowIndex = rowIndex + 1
+            local tall = entry.tall
+            local row
+            if tall then
+                row = professionRow(rowIndex)
+            else
+                row = listRow(rowIndex)
+            end
+            row.entry = entry
+            row:SetWidth(listWidth)
+            if tall then
+                -- Profession row layout.
+                if entry.icon then
+                    row.icon:SetTexture(entry.icon)
+                    row.icon:Show()
+                else
+                    row.icon:Hide()
+                end
+                row.nameText:SetText(entry.name or "")
+                row.nameText:SetTextColor(unpack(DETAIL_COLOR))
+                row.skillText:SetText(entry.skillText or "")
+                local barWidth = listWidth - 32 - 4
+                row.barBg:SetWidth(math.max(barWidth, 0))
+                row.barFill:SetWidth(barWidth * (entry.fraction or 0))
+                row.rankText:SetText("")
+                row.levelText:SetText("")
+            else
+                if entry.icon then
+                    row.icon:SetTexture(entry.icon)
+                    row.icon:Show()
+                else
+                    row.icon:Hide()
+                end
+                row.nameText:SetText(entry.name or "")
+                row.nameText:SetTextColor(unpack(DETAIL_COLOR))
+                row.rankText:SetText(entry.rank or "")
+                row.levelText:SetText(entry.level or "")
+                -- Dimmed row: icon desaturated + alpha.
+                if entry.dim then
+                    row.icon:SetDesaturated(true)
+                    row.icon:SetAlpha(0.5)
+                else
+                    row.icon:SetDesaturated(false)
+                    row.icon:SetAlpha(1)
+                end
+                -- Ready rows: green name and rank.
+                if entry.ready then
+                    row.nameText:SetTextColor(unpack(READY_COLOR))
+                    row.rankText:SetTextColor(unpack(READY_COLOR))
+                else
+                    row.nameText:SetTextColor(unpack(DETAIL_COLOR))
+                    row.rankText:SetTextColor(unpack(WAITING_COLOR))
+                end
+            end
+            -- Selection highlight.
+            local isSelected = type(entry.key) == "string" and entry.key == selectedKey
+            row.selected:SetShown(isSelected)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, y)
+            row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
+            row:Show()
+            y = y - (tall and 36 or ROW_HEIGHT)
         end
     end
-    -- Rows past the current list are blanked and hidden, not freed.
-    for index = rowIndex + 1, #listRows do
-        listRows[index].spellID = nil
-        listRows[index]:Hide()
+    -- Hide unused rows.
+    for idx = rowIndex + 1, #listRows do
+        listRows[idx].entry = nil
+        listRows[idx].spellID = nil
+        listRows[idx]:Hide()
     end
-    for index = titleIndex + 1, #titleLines do
-        titleLines[index].text:SetText("")
-        titleLines[index].key = nil
-        titleLines[index]:Hide()
+    for idx = titleIndex + 1, #titleLines do
+        titleLines[idx].text:SetText("")
+        titleLines[idx].key = nil
+        titleLines[idx]:Hide()
     end
     return -y
 end
@@ -1632,6 +1751,55 @@ local function refreshControls()
     end
 end
 
+-- Selection: pick a row by its key and ensure it is visible.
+function UI.SelectKey(key)
+    selectedKey = key
+    UI.Refresh()
+end
+
+function UI.SelectedKey()
+    return selectedKey
+end
+
+-- The last drawn entries; nil when none were drawn yet.
+function UI.CurrentEntries()
+    return lastEntries
+end
+
+-- Move the selection by delta (+1 or -1) using the last drawn entries.
+-- Scrolls the list so the selected row is visible. Does nothing in
+-- combat or when entries are empty.
+function UI.MoveSelection(delta)
+    if InCombatLockdown and InCombatLockdown() then
+        return
+    end
+    local nextKey = UI.NextSelectable(lastEntries, selectedKey, delta)
+    if nextKey then
+        selectedKey = nextKey
+        UI.Refresh()
+        -- Scroll the list well so the selected row is visible.
+        if listScroll then
+            local viewHeight = numericGetter(listScroll, "GetHeight")
+            local scrollVal = numericGetter(listScroll, "GetVerticalScroll") or 0
+            if viewHeight and viewHeight > 0 then
+                for idx = 1, #lastEntries do
+                    local entry = lastEntries[idx]
+                    if type(entry.key) == "string" and entry.key == selectedKey then
+                        local top = (idx - 1) * (entry.tall and 36 or ROW_HEIGHT)
+                        local bottom = top + (entry.tall and 36 or ROW_HEIGHT)
+                        if top < scrollVal then
+                            listScroll:SetVerticalScroll(top)
+                        elseif bottom > scrollVal + viewHeight then
+                            listScroll:SetVerticalScroll(bottom - viewHeight)
+                        end
+                        break
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function refreshList()
     local record = selectedEntry and selectedEntry.record or nil
     local entries, summary = UI.ViewEntries(record, selectedView, {
@@ -1642,7 +1810,21 @@ local function refreshList()
     })
     summaryText:SetText(summary or "")
     local height = drawEntries(entries)
-    list:SetSize(LIST_WIDTH, math.max(height, ROW_HEIGHT))
+    local listWidth = UI.Geometry(numericGetter(frame, "GetWidth")).list
+    listChild:SetSize(listWidth, math.max(height, ROW_HEIGHT))
+    -- Clear selection if the selected key is no longer in the entries.
+    if selectedKey then
+        local found = false
+        for idx = 1, #entries do
+            if entries[idx].key == selectedKey then
+                found = true
+                break
+            end
+        end
+        if not found then
+            selectedKey = nil
+        end
+    end
     updateScrollbars()
 end
 
@@ -1662,25 +1844,35 @@ local function buildFrame()
     end
 
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
-    frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
+    frame:SetSize(DEFAULT_FRAME_WIDTH, FRAME_HEIGHT)
     frame:SetPoint("CENTER")
     frame:SetTitle("Mehlo Skills")
-    -- The portrait shows the selected character's class icon, set on
-    -- every refresh; every template piece is guarded where it is used.
     optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
-    -- Like the game's own windows: a click brings it in front of others.
     frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    -- Resize grip.
+    frame:SetResizable(true)
+    frame:SetResizeBounds(MIN_FRAME_WIDTH, FRAME_HEIGHT, 0, FRAME_HEIGHT)
+    local grip = CreateFrame("Button", nil, frame)
+    grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    grip:SetSize(16, 16)
+    grip:SetNormalTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Up")
+    grip:SetHighlightTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight")
+    grip:SetScript("OnMouseDown", function()
+        frame:StartSizing("BOTTOMRIGHT")
+    end)
+    grip:SetScript("OnMouseUp", function()
+        frame:StopMovingOrSizing()
+    end)
     frame:Hide()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
-    -- Opening the window reads the current character first, so the
-    -- spell list is fresh before it draws, and puts the window in front.
+    -- OnShow: scan and refresh.
     frame:SetScript("OnShow", function()
         frame:Raise()
         if ns.Scan and ns.Scan.RefreshCurrent then
@@ -1690,9 +1882,35 @@ local function buildFrame()
         scrollToSelected()
     end)
 
+    -- OnSizeChanged: update list well width.
+    frame:SetScript("OnSizeChanged", function()
+        if listWell then
+            local w = UI.Geometry(numericGetter(frame, "GetWidth")).list
+            listWell:SetWidth(w)
+        end
+    end)
+
+    -- Keyboard navigation: Up and Down move the selection.
+    frame:EnableKeyboard(true)
+    frame:SetScript("OnKeyDown", function(_, key)
+        if InCombatLockdown and InCombatLockdown() then
+            frame:SetPropagateKeyboardInput(true)
+            return
+        end
+        if key == "UP" then
+            UI.MoveSelection(-1)
+            frame:SetPropagateKeyboardInput(false)
+        elseif key == "DOWN" then
+            UI.MoveSelection(1)
+            frame:SetPropagateKeyboardInput(false)
+        else
+            frame:SetPropagateKeyboardInput(true)
+        end
+    end)
+
     -- The Inset holds the header line, the view tabs and search, the
-    -- summary line and the list. It moves right to make room for the
-    -- character column and keeps its size.
+    -- summary line and the two wells. It moves right to make room for the
+    -- character column.
     local inset = frame.Inset
     UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
 
@@ -1702,10 +1920,7 @@ local function buildFrame()
     sidebarScroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR, SIDEBAR_BOTTOM)
     sidebarChild = CreateFrame("Frame", nil, sidebarScroll)
     sidebarScroll:SetScrollChild(sidebarChild)
-    -- The bar hides while the rows fit the column and comes back on a
-    -- refresh that overflows it.
     sidebarScroll.scrollBarHideable = true
-    -- Rows span the child's width, so the child follows the scroll frame's.
     local function fitSidebarChild()
         local width = numericGetter(sidebarScroll, "GetWidth")
         if width then
@@ -1718,9 +1933,7 @@ local function buildFrame()
     headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     headerText:SetPoint("TOP", inset, "TOP", 0, -8)
 
-    -- The view tabs sit on the template Blizzard's Options window uses;
-    -- its own OnLoad ran before the text was known, so the width is set
-    -- here the same way its OnLoad does.
+    -- View tabs.
     local previousTab
     viewTabs = {}
     for index, view in ipairs(VIEWS) do
@@ -1744,9 +1957,7 @@ local function buildFrame()
         previousTab = tab
     end
 
-    -- Search narrows every view by name as you type. The template keeps
-    -- its own text handler (hint text, clear button); this one is added
-    -- after it.
+    -- Search box.
     local search = CreateFrame("EditBox", FRAME_NAME .. "Search", inset, "SearchBoxTemplate")
     search:SetSize(160, 20)
     search:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -12, -27)
@@ -1754,8 +1965,7 @@ local function buildFrame()
         UI.SetSearch(self:GetText())
     end)
 
-    -- The controls row: sort and group on the right; refreshControls
-    -- shows what the current view uses.
+    -- Controls row: sort and group.
     controlsRow = CreateFrame("Frame", nil, inset)
     controlsRow:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -54)
     controlsRow:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -12, -54)
@@ -1770,10 +1980,6 @@ local function buildFrame()
     sortButton = CreateFrame("DropdownButton", FRAME_NAME .. "Sort", controlsRow, "WowStyle1DropdownTemplate")
     sortButton:SetSize(120, 22)
     sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", -116, 0)
-    -- The menu lists both sort choices as radio entries and marks the
-    -- saved one; the translator turns a choice back into the button's
-    -- label. The guard keeps builds without the menu API loadable, the
-    -- same way the other template pieces are guarded.
     if sortButton.SetupMenu then
         sortButton:SetSelectionTranslator(function(selection)
             return UI.SortLabel(selection.data)
@@ -1796,16 +2002,36 @@ local function buildFrame()
     summaryText:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -84)
     summaryText:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -10, -84)
 
-    local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -102)
-    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -28, 8)
-    list = CreateFrame("Frame", FRAME_NAME .. "List", scroll)
-    list:SetSize(LIST_WIDTH, ROW_HEIGHT)
-    scroll:SetScrollChild(list)
-    -- The bar hides while the list fits the view and comes back on a
-    -- refresh that overflows it.
+    -- Two framed wells inside the Inset: list on left, detail on right.
+    local geom = UI.Geometry(DEFAULT_FRAME_WIDTH)
+
+    listWell = CreateFrame("Frame", FRAME_NAME .. "ListWell", inset, "InsetFrameTemplate")
+    listWell:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -102)
+    listWell:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
+    listWell:SetWidth(geom.list)
+
+    detailWell = CreateFrame("Frame", FRAME_NAME .. "DetailWell", inset, "InsetFrameTemplate")
+    detailWell:SetPoint("TOPLEFT", listWell, "TOPRIGHT", 8, 0)
+    detailWell:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 8)
+    detailWell:SetWidth(geom.detail)
+
+    -- List scroll frame inside the list well.
+    local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", listWell, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", listWell, "TOPLEFT", 4, -4)
+    scroll:SetPoint("BOTTOMRIGHT", listWell, "BOTTOMRIGHT", -22, 4)
+    listChild = CreateFrame("Frame", FRAME_NAME .. "List", scroll)
+    listChild:SetSize(geom.list, ROW_HEIGHT)
+    scroll:SetScrollChild(listChild)
     scroll.scrollBarHideable = true
     listScroll = scroll
+
+    -- OnSizeChanged for the scroll frame: update child width.
+    scroll:SetScript("OnSizeChanged", function()
+        local w = numericGetter(scroll, "GetWidth")
+        if w and listChild then
+            listChild:SetWidth(w)
+        end
+    end)
 
     listRows = {}
     titleLines = {}

@@ -986,11 +986,12 @@ function tests.KnownGroupServiceSupersededWhenHigherRankKnown(_, assert_eq)
     assert_eq(known.services[3].name, "Blink", "third known service")
     assert_eq(known.services[3].superseded, nil, "no rank spell is not superseded")
 
-    -- Now group: Frostbolt Rank 4 should NOT have superseded (it is not known)
-    local now = groups[1]
-    assert_eq(now.key, "now", "first group is now")
-    assert_eq(now.services[1].name, "Frostbolt", "ready now")
-    assert_eq(now.services[1].superseded, nil, "ready now services never have superseded")
+    -- Rank 4 is level 26, character is level 20, so it lands in "later", not "now".
+    local later = groups[3]
+    assert_eq(later.key, "later", "third group is later")
+    assert_eq(later.services[1].name, "Frostbolt", "later service")
+    assert_eq(later.services[1].rank, 4, "rank 4")
+    assert_eq(later.services[1].superseded, nil, "later services never have superseded")
 end
 
 return tests
