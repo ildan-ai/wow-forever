@@ -107,7 +107,7 @@ function tests.WindowSizeDefaultsAndClamps(ns, assert_eq)
     check({ windowWidth = 3000, windowHeight = 3000 }, 1920, 1080, 1400, 1080,
         "a huge size clamps to the max and the screen")
     check({ windowWidth = 1000, windowHeight = 700 }, 900, 600, 900, 600, "the screen caps the window")
-    check({ windowWidth = 1000, windowHeight = 700 }, 800, 500, 780, 520, "the minimum wins on a tiny screen")
+    check({ windowWidth = 1000, windowHeight = 700 }, 700, 500, 780, 520, "the minimum wins on a tiny screen")
     check({ windowWidth = "big", windowHeight = 0 / 0 }, 1920, 1080, 870, 520, "non-number values give the default")
     check("nope", 1920, 1080, 870, 520, "settings that is not a table gives the defaults")
 end
