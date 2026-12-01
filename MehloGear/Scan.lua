@@ -213,9 +213,11 @@ function Scan.ReadSpec(api)
 end
 
 -- Write the spec to the database record. Only status "ok" from ReadSpec
--- writes; "unavailable" and "unsupported" leave the record untouched.
+-- writes ("unavailable" and "unsupported" leave the record untouched),
+-- unless clearOnFailure is true: a non-ok result clears spec and specPoints
+-- to nil so the judge falls back to the class default row.
 -- Returns the record, or nil when there is no record (no guid).
-function Scan.UpdateSpec(db, api)
+function Scan.UpdateSpec(db, api, clearOnFailure)
     local record = ensureRecord(db, currentGuid(api))
     if not record then
         return nil
@@ -224,6 +226,9 @@ function Scan.UpdateSpec(db, api)
     if result.status == "ok" then
         record.spec = result.tree
         record.specPoints = result.points
+    elseif clearOnFailure then
+        record.spec = nil
+        record.specPoints = nil
     end
     return record
 end
@@ -379,8 +384,10 @@ local function handleEvent(_, event, arg1)
         end
         return
     end
+    -- Talent-change events: a failed read must not leave the old tree's
+    -- weights in use, so clearOnFailure is true.
     if event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE" then
-        Scan.UpdateSpec(currentDB(), buildApi())
+        Scan.UpdateSpec(currentDB(), buildApi(), true)
         return
     end
 end

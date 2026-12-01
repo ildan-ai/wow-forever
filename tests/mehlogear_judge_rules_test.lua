@@ -942,4 +942,64 @@ function tests.JudgeOldGatesStillHold(ns, assert_eq)
     assert_eq(result, nil, "18: item not a table nil")
 end
 
+-- 21: JudgeSpeedLabelIsMatchedLiterally
+function tests.JudgeSpeedLabelIsMatchedLiterally(ns, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+    local function judge(...) return F.judge(Gear, ...) end
+
+    -- Copy F.strings and replace the speed label with one containing Lua
+    -- magic characters.
+    local customStrings = {}
+    for k, v in pairs(F.strings) do
+        customStrings[k] = v
+    end
+    customStrings.WEAPON_SPEED = "Spd. [x]"
+
+    local WORN_MH = { [16] = F.slot(9001, "[Worn]", "INVTYPE_WEAPONMAINHAND") }
+
+    -- Explicit tooltip lines with the label "Spd. [x]" (not "Speed")
+    -- for both worn and candidate weapons.
+    local items = {
+        ["[Worn]"] = { stats = { [S.AGI] = 4, [S.DPS] = 10 },
+                       lines = { { left = "Name" }, { left = "+4 Agility" },
+                                 { left = "Sword", right = "Spd. [x] 2.60" } } },
+        ["[Cand]"] = { stats = { [S.AGI] = 8, [S.DPS] = 12 },
+                       lines = { { left = "Name" }, { left = "+8 Agility" },
+                                 { left = "Sword", right = "Spd. [x] 2.60" } } },
+    }
+
+    -- Build the api table, then replace strings with our custom copy.
+    local record = F.record("ROGUE", 40, WORN_MH, { spec = nil, specPoints = 40 })
+    local api = F.api(items)
+    api.strings = customStrings
+
+    local result = F.withVerified(Gear, "ROGUE", function()
+        return Gear.Judge(api, record,
+            { itemID = 9003, link = "[Cand]", itemLevel = 20,
+              equipLoc = "INVTYPE_WEAPONMAINHAND", classID = 2, subclassID = 7 })
+    end)
+    assert_eq(type(result), "table", "21: label with magic chars verdict is a table")
+    assert_eq(result.verdict, "upgrade", "21: label with magic chars upgrade")
+    assert_eq(result.source, "stats", "21: label with magic chars source is stats")
+
+    -- Control: label "Speed" with line "Spd. [x] 2.60" gives nil.
+    local items2 = {
+        ["[Worn]"] = { stats = { [S.AGI] = 4, [S.DPS] = 10 },
+                       lines = { { left = "Name" }, { left = "+4 Agility" },
+                                 { left = "Sword", right = "Spd. [x] 2.60" } } },
+        ["[Cand]"] = { stats = { [S.AGI] = 8, [S.DPS] = 12 },
+                       lines = { { left = "Name" }, { left = "+8 Agility" },
+                                 { left = "Sword", right = "Spd. [x] 2.60" } } },
+    }
+    local api2 = F.api(items2)
+    -- api2.strings already has WEAPON_SPEED = "Speed" from F.strings
+    result = F.withVerified(Gear, "ROGUE", function()
+        return Gear.Judge(api2, record,
+            { itemID = 9003, link = "[Cand]", itemLevel = 20,
+              equipLoc = "INVTYPE_WEAPONMAINHAND", classID = 2, subclassID = 7 })
+    end)
+    assert_eq(result, nil, "21: label Speed with Spd. [x] line gives nil")
+end
+
 return tests

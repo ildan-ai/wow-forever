@@ -939,4 +939,80 @@ function tests.SpecRoundTripReachesTheJudge(ns, assert_eq)
     end)
 end
 
+function tests.ScanUpdateSpecClearsTheSpecOnAFailedReadAfterATalentChange(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+
+    -- Save spec 2 first with 28 points
+    local api = fakeTraitApi({ 5, 20, 3 })
+    Scan.UpdateSpec(db, api)
+    assert_eq(db.characters["guid-rogue"].spec, 2, "saved spec is 2")
+    assert_eq(db.characters["guid-rogue"].specPoints, 28, "saved points is 28")
+
+    -- BrokenGroup read with clearOnFailure=true clears spec and specPoints
+    local broken = fakeTraitApi({ 0, 0, 0 }, { brokenGroup = 2 })
+    Scan.UpdateSpec(db, broken, true)
+    assert_eq(db.characters["guid-rogue"].spec, nil, "broken read with clearOnFailure clears spec")
+    assert_eq(db.characters["guid-rogue"].specPoints, nil, "broken read with clearOnFailure clears points")
+
+    -- Save spec 2 again
+    Scan.UpdateSpec(db, api)
+    assert_eq(db.characters["guid-rogue"].spec, 2, "re-saved spec is 2")
+    assert_eq(db.characters["guid-rogue"].specPoints, 28, "re-saved points is 28")
+
+    -- Unsupported read (noTraits) with clearOnFailure=true also clears
+    local unsupported = fakeTraitApi({ 0, 0, 0 }, { noTraits = true })
+    Scan.UpdateSpec(db, unsupported, true)
+    assert_eq(db.characters["guid-rogue"].spec, nil, "unsupported read with clearOnFailure clears spec")
+    assert_eq(db.characters["guid-rogue"].specPoints, nil, "unsupported read with clearOnFailure clears points")
+
+    -- Save spec 2 once more
+    Scan.UpdateSpec(db, api)
+    assert_eq(db.characters["guid-rogue"].spec, 2, "second re-saved spec is 2")
+    assert_eq(db.characters["guid-rogue"].specPoints, 28, "second re-saved points is 28")
+
+    -- Without clearOnFailure (nil or absent), broken read keeps spec 2
+    local broken2 = fakeTraitApi({ 0, 0, 0 }, { brokenGroup = 3 })
+    Scan.UpdateSpec(db, broken2)
+    assert_eq(db.characters["guid-rogue"].spec, 2, "broken read without clearOnFailure keeps spec")
+    assert_eq(db.characters["guid-rogue"].specPoints, 28, "broken read without clearOnFailure keeps points")
+end
+
+function tests.ScanTalentEventFailedReadClearsTheSpec(ns, assert_eq)
+    -- Save spec 2 first with 28 points
+    local points = { 5, 20, 3 }
+    local initialApi = fakeTraitApi(points)
+    local globals = fakeGlobals({}, nil, nil, initialApi)
+    withGlobals(globals, function()
+        gearNs.db = { version = 1, characters = {} }
+        gearCalls.scripts.OnEvent(nil, "TRAIT_CONFIG_UPDATED")
+        assert_eq(gearNs.db.characters["guid-rogue"].spec, 2, "initial spec saved")
+        assert_eq(gearNs.db.characters["guid-rogue"].specPoints, 28, "initial points saved")
+    end)
+
+    -- Replace the trait globals with broken ones and fire PLAYER_TALENT_UPDATE
+    local brokenTraitApi = fakeTraitApi({ 0, 0, 0 }, { brokenGroup = 2 })
+    local brokenGlobals = globalsFromTraitApi(brokenTraitApi)
+    withGlobals(brokenGlobals, function()
+        gearCalls.scripts.OnEvent(nil, "PLAYER_TALENT_UPDATE")
+        local record = gearNs.db.characters["guid-rogue"]
+        assert_eq(record.spec, nil, "PLAYER_TALENT_UPDATE with broken traits clears spec")
+        assert_eq(record.specPoints, nil, "PLAYER_TALENT_UPDATE with broken traits clears points")
+    end)
+
+    -- Save spec 2 again and verify PLAYER_ENTERING_WORLD keeps it
+    withGlobals(globals, function()
+        gearCalls.scripts.OnEvent(nil, "PLAYER_TALENT_UPDATE")
+        assert_eq(gearNs.db.characters["guid-rogue"].spec, 2, "re-saved spec is 2")
+        assert_eq(gearNs.db.characters["guid-rogue"].specPoints, 28, "re-saved points is 28")
+    end)
+
+    -- PLAYER_ENTERING_WORLD with the same broken fakes keeps spec 2
+    withGlobals(brokenGlobals, function()
+        gearCalls.scripts.OnEvent(nil, "PLAYER_ENTERING_WORLD")
+        local record = gearNs.db.characters["guid-rogue"]
+        assert_eq(record.spec, 2, "PLAYER_ENTERING_WORLD with broken traits keeps spec")
+        assert_eq(record.specPoints, 28, "PLAYER_ENTERING_WORLD with broken traits keeps points")
+    end)
+end
+
 return tests

@@ -174,7 +174,10 @@ local function parseSpeed(api, lines)
     if type(api.strings) == "table" and type(api.strings.WEAPON_SPEED) == "string" then
         speedLabel = api.strings.WEAPON_SPEED
     end
-    local pattern = "^" .. speedLabel .. "%s+(%d+[%.,]?%d*)$"
+    -- Escape Lua magic characters so a label like "Spd. [x]" is matched
+    -- literally.
+    local escapedLabel = escapeMagic(speedLabel)
+    local pattern = "^" .. escapedLabel .. "%s+(%d+[%.,]?%d*)$"
     for i = 1, #lines do
         local line = lines[i]
         local text
