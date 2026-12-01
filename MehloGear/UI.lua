@@ -76,6 +76,9 @@ local HEADER_SEPARATOR = "  ·  "
 -- the dot, so the level and the age read as one quiet run of text.
 local HEADER_LINE_SEPARATOR = " · "
 
+-- The resize grip's tooltip.
+UI.GRIP_TIP = "Drag to resize. Right-click to reset the size."
+
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
 
 -- Numeric getter guard: real frames answer GetWidth/GetHeight with
@@ -634,6 +637,10 @@ local emptyText
 local headerText
 local averageText
 local sheetInset
+local gripButton
+local userSizing = false
+local sizingStartWidth
+local sizingStartHeight
 local slotButtons = {}
 local sidebarScroll
 local sidebarChild
@@ -901,9 +908,10 @@ local function ensureSidebarRows(count)
         icon:SetPoint("LEFT", row, "LEFT", SIDEBAR_PAD, 0)
         row.icon = icon
         local textLeft = SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD
-        -- Two lines per row: the name clips to "..." when it runs out
-        -- of room; the suffix trails the name and is never clipped. The
-        -- suffix is the small font so it reads quieter than the name.
+        -- One line per row: a name and, right after it, a suffix. The
+        -- name clips to "..." when it runs out of room; the suffix
+        -- trails the name and is never clipped. The suffix is the small
+        -- font so it reads quieter than the name.
         local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
@@ -992,6 +1000,9 @@ local function refreshCharacters()
             if type(levelWidth) == "number" then
                 room = room - levelWidth - SIDEBAR_PAD
             end
+        else
+            -- A reused row never keeps a stale level from its last fill.
+            row.levelLine:SetText("")
         end
         row.nameLine:SetWidth(UI.SidebarNameWidth(nameWidth, suffixWidth, room))
         row.icon:SetDesaturated(entry.unrecorded == true)
@@ -1107,26 +1118,99 @@ function UI.Refresh()
     refreshSlots()
 end
 
+-- Remember where the player put the window. Only a placement relative to
+-- the screen is saved; anything else keeps the default next time.
+function UI.SavePlacement()
+    if not frame or type(ns.db) ~= "table" or type(ns.db.settings) ~= "table" then
+        return
+    end
+    local point, relativeTo, relPoint, x, y = frame:GetPoint(1)
+    if relativeTo ~= nil and relativeTo ~= _G.UIParent then
+        return
+    end
+    ns.db.settings.windowPoint = UI.PlacementRecord(point, relPoint, x, y)
+end
+
+-- The screen's size, nil when the client (or a fake) cannot measure it.
+local function screenSize()
+    if not _G.UIParent then
+        return nil, nil
+    end
+    return numericGetter(_G.UIParent, "GetWidth"), numericGetter(_G.UIParent, "GetHeight")
+end
+
+-- Ends a grip drag: stop sizing, remember the size and the position the
+-- drag left behind. Safe to call when no drag is running.
+local function endSizing()
+    if not userSizing then
+        return
+    end
+    userSizing = false
+    frame:StopMovingOrSizing()
+    local width = numericGetter(frame, "GetWidth")
+    local height = numericGetter(frame, "GetHeight")
+    if width and height and type(ns.db) == "table" and type(ns.db.settings) == "table" then
+        -- A click that moves nothing keeps the default size: save only if
+        -- the drag actually changed the size.
+        if width ~= sizingStartWidth or height ~= sizingStartHeight then
+            ns.db.settings.windowWidth = width
+            ns.db.settings.windowHeight = height
+        end
+    end
+    sizingStartWidth = nil
+    sizingStartHeight = nil
+    UI.SavePlacement()
+end
+
+-- Drops the saved size so the window is rebuilt at its default on the
+-- next open, and applies it right away.
+local function resetWindowSize()
+    if type(ns.db) == "table" and type(ns.db.settings) == "table" then
+        ns.db.settings.windowWidth = nil
+        ns.db.settings.windowHeight = nil
+    end
+    local screenWidth, screenHeight = screenSize()
+    frame:SetSize(UI.WindowSize(type(ns.db) == "table" and ns.db.settings or nil,
+        screenWidth, screenHeight))
+end
+
 local function buildFrame()
     if not CreateFrame or not _G.UISpecialFrames then
         return
     end
 
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
-    frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
-    frame:SetPoint("CENTER")
+    -- Width, height and anchor come from the helpers so a saved size and
+    -- position survive a reopen; no save means the build-time defaults.
+    local settings = type(ns.db) == "table" and ns.db.settings or nil
+    local screenWidth, screenHeight = screenSize()
+    frame:SetSize(UI.WindowSize(settings, screenWidth, screenHeight))
+    local anchor = UI.WindowPlacement(settings, screenWidth, screenHeight)
+    frame:SetPoint(anchor.point, UIParent, anchor.relPoint, anchor.x, anchor.y)
     frame:SetTitle("Mehlo Gear")
     -- The portrait shows the selected character's class icon, set on
     -- every refresh; every template piece is guarded where it is used.
     optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
     frame:SetMovable(true)
+    frame:SetResizable(true)
+    -- The window can grow to the screen's size; where the screen cannot be
+    -- measured the minimum is the ceiling, so the window stays at its size.
+    frame:SetResizeBounds(UI.MinWidth(), UI.MinHeight(),
+        math.max(UI.MinWidth(), screenWidth or UI.MinWidth()),
+        math.max(UI.MinHeight(), screenHeight or UI.MinHeight()))
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
     -- Like the game's own windows: a click brings it in front of others.
     frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        UI.SavePlacement()
+    end)
+    -- A window hidden mid-drag never runs its mouse scripts, so the hide
+    -- itself ends the sizing.
+    frame:HookScript("OnHide", endSizing)
     frame:Hide()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
@@ -1203,17 +1287,47 @@ local function buildFrame()
         slotButtons[slot] = button
     end
 
+    -- The resize grip sits in the bottom right corner, like the chat
+    -- window's. It is a plain button of ours: left drag sizes the window,
+    -- right click drops the saved size back to the default.
+    gripButton = CreateFrame("Button", FRAME_NAME .. "Grip", frame)
+    gripButton:SetSize(16, 16)
+    gripButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
+    gripButton:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    gripButton:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    gripButton:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    gripButton:SetScript("OnMouseDown", function(_, button)
+        if button == "RightButton" then
+            resetWindowSize()
+            return
+        end
+        sizingStartWidth = numericGetter(frame, "GetWidth")
+        sizingStartHeight = numericGetter(frame, "GetHeight")
+        userSizing = true
+        frame:StartSizing("BOTTOMRIGHT", true)
+    end)
+    gripButton:SetScript("OnMouseUp", endSizing)
+    gripButton:SetScript("OnEnter", function()
+        local tooltip = _G.GameTooltip
+        if tooltip then
+            tooltip:SetOwner(gripButton, "ANCHOR_TOP")
+            tooltip:SetText(UI.GRIP_TIP)
+            tooltip:Show()
+        end
+    end)
+    gripButton:SetScript("OnLeave", hideTooltip)
+
     MehloGearFrame = frame
 end
 
 function UI.Toggle()
+    currentDB()
     if not frame then
         buildFrame()
     end
     if not frame then
         return
     end
-    currentDB()
     if frame:IsShown() then
         frame:Hide()
     else
