@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The advice line now says "Mehlo: send it to <character> to make <item>" (or "keep it to make <item>" on the character that can use it) for profession reagents one of your characters needs, instead of "sell to vendor" or "auction it".
+- It reads what Mehlo Skills recorded (recipes, reagents, skill) and what Mehlo Bags counts, never writes to them, and stays quiet where data is missing.
+- When a character might need an item but its profession window has not been opened yet, the vendor and auction advice is replaced by a grey hint to open it.
+- A new setting turns this off.
+- The settings and the compartment tooltip say when Mehlo Skills is needed and when the leveling data is for another game build.
+- `/mehlomarket paths` checks the leveling data's item ids.
+
 ## 0.1.0
 
 First release.
