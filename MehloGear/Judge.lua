@@ -373,6 +373,9 @@ local function itemInModel(api, class, link, stats)
     end
 
     local found, setID = setIDOf(api, link)
+    if not found then
+        return false
+    end
     if found and setID ~= nil and setID ~= 0 then
         return false
     end
