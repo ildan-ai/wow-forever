@@ -454,7 +454,7 @@ def closed_text(issue_url, linked, version, state_reason):
     if linked and version:
         return f"Update: {issue_url} is closed and the fix is in {version}."
     if linked:
-        return f"Update: {issue_url} is closed and the fix is out."
+        return f"Update: {issue_url} is closed and a fix was merged."
     return f"Update: {issue_url} is closed."
 
 
