@@ -137,6 +137,12 @@ local function fakeTraitApi(groups, opts)
     api.GetActiveSpecGroup = function() return 1 end
     api.GetCombatConfigIDForSpecGroup = function(g) return 900 + g end
 
+    api.UnitGUID = function() return "guid-rogue" end
+    api.time = function() return 500 end
+    api.UnitName = function() return "Sila", "Dawnvale" end
+    api.UnitClass = function() return "Rogue", "ROGUE" end
+    api.UnitLevel = function() return 40 end
+
     if opts.noTraits then
         return api
     end
@@ -170,12 +176,6 @@ local function fakeTraitApi(groups, opts)
         end
         return result
     end
-
-    api.UnitGUID = function() return "guid-rogue" end
-    api.time = function() return 500 end
-    api.UnitName = function() return "Sila", "Dawnvale" end
-    api.UnitClass = function() return "Rogue", "ROGUE" end
-    api.UnitLevel = function() return 40 end
 
     return api
 end
@@ -991,7 +991,7 @@ function tests.ScanTalentEventFailedReadClearsTheSpec(ns, assert_eq)
 
     -- Replace the trait globals with broken ones and fire PLAYER_TALENT_UPDATE
     local brokenTraitApi = fakeTraitApi({ 0, 0, 0 }, { brokenGroup = 2 })
-    local brokenGlobals = globalsFromTraitApi(brokenTraitApi)
+    local brokenGlobals = fakeGlobals({}, nil, nil, brokenTraitApi)
     withGlobals(brokenGlobals, function()
         gearCalls.scripts.OnEvent(nil, "PLAYER_TALENT_UPDATE")
         local record = gearNs.db.characters["guid-rogue"]
