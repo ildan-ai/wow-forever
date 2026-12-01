@@ -365,8 +365,8 @@ function tests.SettingsPanelRegistersOneCheckboxPerLine(ns, assert_eq)
     local ok, err = pcall(Settings.RegisterCategory)
     _G.Settings = saved
     assert(ok, err)
-    assert_eq(#registered, 5, "five settings")
-    assert_eq(boxes, 5, "five checkboxes")
+    assert_eq(#registered, 6, "six settings")
+    assert_eq(boxes, 6, "six checkboxes")
     assert_eq(added, true, "the category is added")
     assert_eq(registered[2].key, "buyout", "bound by key")
     assert_eq(registered[2].tbl, marketNs.db.settings, "into the saved settings")
@@ -1935,6 +1935,263 @@ function tests.CompartmentClickOpensTheSettingsPageOnlyOutOfCombat(ns, assert_eq
     end
     Settings.category = savedCategory
     assert(ok, err)
+end
+
+-- Keep tests: the verdict from Keep.Verdict can replace or remove the
+-- advice line. Every test keeps the function unique so the test runner
+-- can find it by name.
+
+local function keepPricedDB(now)
+    -- Minimal db with vendor price showing, so the advice line normally
+    -- appears.
+    local db = {
+        version = 1,
+        prices = {
+            [2589] = { unit = 200, seen = now - 7200, auctions = 3 },
+        },
+        enchanters = {},
+        settings = { vendor = true },
+    }
+    return db
+end
+
+local function noPricesDB()
+    return {
+        version = 1,
+        prices = {},
+        enchanters = {},
+        settings = { vendor = true },
+    }
+end
+
+function tests.LinesHasKeepAndDefaultsToTrue(ns, assert_eq)
+    -- The LINES list includes keep and LINE_DEFAULTS has keep = true.
+    local has = false
+    for _, key in ipairs(Market.LINES) do
+        if key == "keep" then has = true end
+    end
+    assert_eq(has, true, "keep is in Market.LINES")
+    assert_eq(Market.LINE_DEFAULTS.keep, true, "keep defaults to true")
+end
+
+function tests.KeepSanitizerDefaultsTrueAndPreservesSavedFalse(ns, assert_eq)
+    -- A save without keep gets true from the default.
+    local db = Market.EnsureDB({})
+    assert_eq(db.settings.keep, true, "missing keep defaults to true")
+    -- A save with keep = false stays false.
+    db = Market.EnsureDB({ settings = { keep = false } })
+    assert_eq(db.settings.keep, false, "saved false stays false")
+    -- A save with keep = true stays true.
+    db = Market.EnsureDB({ settings = { keep = true } })
+    assert_eq(db.settings.keep, true, "saved true stays true")
+    -- A junk value falls back to true.
+    db = Market.EnsureDB({ settings = { keep = "yes" } })
+    assert_eq(db.settings.keep, true, "a junk value falls back to true")
+end
+
+function tests.KeepSendReplacesTheAdviceLine(ns, assert_eq)
+    local now = 100000
+    local db = keepPricedDB(now)
+    local info = { vendor = 50 }
+    local verdict = { kind = "send", to = "AltChar", make = "Bolt of Linen Cloth" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    -- Last line should be the send verdict line.
+    local last = lines[#lines]
+    assert_eq(last.text, "Mehlo: send it to AltChar to make Bolt of Linen Cloth",
+        "send verdict replaces the advice line")
+    assert_eq(last.r, 1, "send verdict uses ADVICE red")
+    assert_eq(last.g, 0.82, "send verdict uses ADVICE green")
+    assert_eq(last.b, 0, "send verdict uses ADVICE blue")
+end
+
+function tests.KeepKeepWordingExact(ns, assert_eq)
+    local now = 100000
+    local db = keepPricedDB(now)
+    local info = { vendor = 50 }
+    local verdict = { kind = "keep", make = "Bolt of Linen Cloth" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    local last = lines[#lines]
+    assert_eq(last.text, "Mehlo: keep it to make Bolt of Linen Cloth",
+        "keep verdict uses the exact wording")
+    assert_eq(last.r, 1, "keep verdict uses ADVICE red")
+    assert_eq(last.g, 0.82, "keep verdict uses ADVICE green")
+    assert_eq(last.b, 0, "keep verdict uses ADVICE blue")
+end
+
+function tests.KeepMaybeRemovesAdviceAndAddsGreyLine(ns, assert_eq)
+    local now = 100000
+    local db = keepPricedDB(now)
+    db.settings.vendor = true
+    db.settings.market = true
+    db.prices[2589] = { unit = 200, seen = now - 7200, auctions = 3, history = {
+        { day = 98, unit = 200 }, { day = 99, unit = 220 }, { day = 100, unit = 200 } } }
+    local info = { vendor = 50 }
+    local verdict = { kind = "maybe", name = "TailorChar", prof = "Tailoring" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    -- Price lines should still show.
+    local foundVendor = false
+    local foundBuyout = false
+    local foundMarket = false
+    local foundAdvice = false
+    local foundMaybe = false
+    for _, l in ipairs(lines) do
+        if string.find(l.text, "Vendor:", 1, true) then foundVendor = true end
+        if string.find(l.text, "Lowest buyout", 1, true) then foundBuyout = true end
+        if string.find(l.text, "Market value", 1, true) then foundMarket = true end
+        if string.find(l.text, "Mehlo:", 1, true) then
+            if string.find(l.text, "may need this", 1, true) then
+                foundMaybe = true
+            else
+                foundAdvice = true
+            end
+        end
+    end
+    assert_eq(foundVendor, true, "vendor price line stays with maybe")
+    assert_eq(foundBuyout, true, "buyout price line stays with maybe")
+    assert_eq(foundMarket, true, "market value line stays with maybe")
+    assert_eq(foundAdvice, false, "no ordinary advice line with maybe")
+    assert_eq(foundMaybe, true, "the maybe grey line replaces the advice")
+    -- The maybe line is grey.
+    local last = lines[#lines]
+    assert_eq(last.text, "Mehlo: TailorChar may need this for Tailoring. Open their profession window to check.",
+        "maybe line has the exact wording")
+    assert_eq(last.r, 0.6, "maybe line uses DOUBTFUL red")
+    assert_eq(last.g, 0.6, "maybe line uses DOUBTFUL green")
+    assert_eq(last.b, 0.6, "maybe line uses DOUBTFUL blue")
+end
+
+function tests.KeepSendNoPricesReturnsOneLine(ns, assert_eq)
+    local now = 100000
+    local db = noPricesDB()
+    local info = {}
+    -- No vendor, no listing, no market value, no disenchant at all.
+    local verdict = { kind = "send", to = "AltChar", make = "Bolt of Linen Cloth" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    assert_eq(#lines, 1, "send with no prices returns exactly one line")
+    assert_eq(lines[1].text, "Mehlo: send it to AltChar to make Bolt of Linen Cloth",
+        "the verdict line shows without any price lines")
+end
+
+function tests.KeepMaybeNoPricesReturnsGreyLine(ns, assert_eq)
+    local now = 100000
+    local db = noPricesDB()
+    local info = {}
+    local verdict = { kind = "maybe", name = "TailorChar", prof = "Tailoring" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    assert_eq(#lines, 1, "maybe with no prices returns exactly one line")
+    assert_eq(lines[1].text, "Mehlo: TailorChar may need this for Tailoring. Open their profession window to check.",
+        "the maybe line shows without any price lines")
+    assert_eq(lines[1].r, 0.6, "maybe line uses grey")
+    assert_eq(lines[1].g, 0.6, "maybe line uses grey")
+    assert_eq(lines[1].b, 0.6, "maybe line uses grey")
+end
+
+function tests.KeepSettingOffReturnsSameLines(ns, assert_eq)
+    -- When shows.keep == false, the verdict is ignored and the output is
+    -- the same as a call without opts.keep.
+    local now = 100000
+    local db = keepPricedDB(now)
+    db.settings.keep = false
+    local info = { vendor = 50 }
+    local verdict = { kind = "send", to = "AltChar", make = "Bolt of Linen Cloth" }
+    local withKeepOff = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    local withoutKeep = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil, {})
+    assert_eq(#withKeepOff, #withoutKeep, "keep off returns the same line count as without keep")
+    for i = 1, #withKeepOff do
+        assert_eq(withKeepOff[i].text, withoutKeep[i].text,
+            "line " .. i .. " text matches when keep is off")
+    end
+end
+
+function tests.KeepAdviceSettingOffHidesVerdictLine(ns, assert_eq)
+    -- When shows.advice == false, the verdict is ignored.
+    local now = 100000
+    local db = keepPricedDB(now)
+    db.settings.advice = false
+    local info = { vendor = 50 }
+    local verdict = { kind = "send", to = "AltChar", make = "Bolt of Linen Cloth" }
+    local withAdviceOff = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    -- Without advice on, and vendor is the only line showing: the vendor
+    -- price alone with no other price line means the block is empty.
+    assert_eq(#withAdviceOff, 0, "advice off and only vendor: no block")
+    -- Same as if keep were not passed.
+    local plain = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil, {})
+    assert_eq(#withAdviceOff, #plain, "advice off matches the same call without keep")
+end
+
+function tests.KeepMalformedVerdictIgnored(ns, assert_eq)
+    -- A malformed verdict (kind unknown, missing make, empty make) is
+    -- ignored, and today's advice shows.
+    local now = 100000
+    local db = keepPricedDB(now)
+    local info = { vendor = 50 }
+
+    -- Unknown kind.
+    local lines1 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "unknown", to = "X", make = "Y" } })
+    local last1 = lines1[#lines1]
+    assert_eq(last1.text, "Mehlo: sell to vendor", "unknown kind is ignored, advice shows")
+
+    -- Missing make field.
+    local lines2 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "keep" } })
+    local last2 = lines2[#lines2]
+    assert_eq(last2.text, "Mehlo: sell to vendor", "missing make in keep is ignored")
+
+    -- Empty make string.
+    local lines3 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "keep", make = "" } })
+    local last3 = lines3[#lines3]
+    assert_eq(last3.text, "Mehlo: sell to vendor", "empty make in keep is ignored")
+
+    -- Nil to for send kind.
+    local lines4 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "send", make = "Bolt" } })
+    local last4 = lines4[#lines4]
+    assert_eq(last4.text, "Mehlo: sell to vendor", "missing to in send is ignored")
+
+    -- Empty to for send kind.
+    local lines5 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "send", to = "", make = "Bolt" } })
+    local last5 = lines5[#lines5]
+    assert_eq(last5.text, "Mehlo: sell to vendor", "empty to in send is ignored")
+
+    -- Nil make for send kind.
+    local lines6 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "send", to = "X" } })
+    local last6 = lines6[#lines6]
+    assert_eq(last6.text, "Mehlo: sell to vendor", "missing make in send is ignored")
+
+    -- Nil name for maybe kind.
+    local lines7 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "maybe", prof = "Tailoring" } })
+    local last7 = lines7[#lines7]
+    assert_eq(last7.text, "Mehlo: sell to vendor", "missing name in maybe is ignored")
+
+    -- Empty name for maybe kind.
+    local lines8 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "maybe", name = "", prof = "Tailoring" } })
+    local last8 = lines8[#lines8]
+    assert_eq(last8.text, "Mehlo: sell to vendor", "empty name in maybe is ignored")
+
+    -- Nil prof for maybe kind.
+    local lines9 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "maybe", name = "X" } })
+    local last9 = lines9[#lines9]
+    assert_eq(last9.text, "Mehlo: sell to vendor", "missing prof in maybe is ignored")
+
+    -- Empty prof for maybe kind.
+    local lines10 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "maybe", name = "X", prof = "" } })
+    local last10 = lines10[#lines10]
+    assert_eq(last10.text, "Mehlo: sell to vendor", "empty prof in maybe is ignored")
 end
 
 return tests

@@ -131,7 +131,42 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         return lines
     end
 
+    -- A verdict from Keep.Verdict: send, keep or maybe. When usable and
+    -- both keep and advice settings are on, it replaces or removes the
+    -- advice line. Read early so the early-return checks below can keep
+    -- a verdict line when no price line would show.
+    local verdict = nil
+    if type(opts) == "table" then
+        local v = opts.keep
+        if type(v) == "table" and type(v.kind) == "string" then
+            if shows.keep ~= false and shows.advice ~= false then
+                local ok = false
+                if v.kind == "send" then
+                    ok = type(v.to) == "string" and v.to ~= ""
+                        and type(v.make) == "string" and v.make ~= ""
+                elseif v.kind == "keep" then
+                    ok = type(v.make) == "string" and v.make ~= ""
+                elseif v.kind == "maybe" then
+                    ok = type(v.name) == "string" and v.name ~= ""
+                        and type(v.prof) == "string" and v.prof ~= ""
+                end
+                if ok then
+                    verdict = v
+                end
+            end
+        end
+    end
+
     if vendor == nil and not listed and marketValue == nil then
+        if verdict then
+            if verdict.kind == "send" then
+                return { line("Mehlo: send it to " .. verdict.to .. " to make " .. verdict.make, ADVICE_COLOR) }
+            elseif verdict.kind == "keep" then
+                return { line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR) }
+            elseif verdict.kind == "maybe" then
+                return { line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL) }
+            end
+        end
         return {}
     end
 
@@ -215,11 +250,33 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
     -- weighs the auction only while the bind state leaves it open.
     local gatedAuction = allow.auction and auction or nil
     if #lines == 0 and gatedAuction == nil and disenchant == nil then
+        if verdict then
+            if verdict.kind == "send" then
+                lines[#lines + 1] = line("Mehlo: send it to " .. verdict.to .. " to make " .. verdict.make, ADVICE_COLOR)
+            elseif verdict.kind == "keep" then
+                lines[#lines + 1] = line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR)
+            elseif verdict.kind == "maybe" then
+                lines[#lines + 1] = line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL)
+            end
+        end
         return lines
     end
-    local advice = Market.Advise(vendor, gatedAuction, disenchant, mine)
-    if advice and shows.advice ~= false then
-        lines[#lines + 1] = line(ADVICE_TEXT[advice], ADVICE_COLOR)
+    if verdict then
+        if verdict.kind == "send" then
+            lines[#lines + 1] = line("Mehlo: send it to " .. verdict.to .. " to make " .. verdict.make, ADVICE_COLOR)
+        elseif verdict.kind == "keep" then
+            lines[#lines + 1] = line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR)
+        elseif verdict.kind == "maybe" then
+            -- Remove the vendor, auction and disenchant advice line that
+            -- would have been added below; the price lines stay.
+            -- The grey line replaces the advice.
+            lines[#lines + 1] = line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL)
+        end
+    else
+        local advice = Market.Advise(vendor, gatedAuction, disenchant, mine)
+        if advice and shows.advice ~= false then
+            lines[#lines + 1] = line(ADVICE_TEXT[advice], ADVICE_COLOR)
+        end
     end
     return lines
 end

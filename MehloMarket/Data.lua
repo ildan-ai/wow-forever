@@ -13,7 +13,7 @@ ns.Market = Market
 --                              many items they held, history = { { day =
 --                              days since the epoch, unit = that day's
 --                              lowest unit price }, ... } newest last } },
---     settings = { vendor, buyout, market, disenchant, advice = whether
+--     settings = { vendor, buyout, market, disenchant, advice, keep = whether
 --                  each tooltip line shows },
 --     enchanters = { [characterKey] = enchanting skill, 0 without },
 --     replicateRequested = epoch seconds of the last ReplicateItems call,
@@ -32,7 +32,7 @@ Market.MIN_CONFIDENT_DAYS = 3
 local SECONDS_PER_DAY = 24 * 60 * 60
 
 -- Which tooltip lines show; each is a checkbox in the settings panel.
-Market.LINES = { "vendor", "buyout", "market", "disenchant", "advice" }
+Market.LINES = { "vendor", "buyout", "market", "disenchant", "advice", "keep" }
 
 -- Asking Blizzard for a full snapshot is only worth so often: a second
 -- auction house visit inside this window reuses the last request.
@@ -138,8 +138,10 @@ end
 -- value line is off by default too: a new player sees one price (the
 -- lowest buyout) and one advice line. A save that already holds a boolean
 -- for it keeps that choice (sanitizeSettings only fills a missing or
--- non-boolean value).
-Market.LINE_DEFAULTS = { vendor = false, buyout = true, market = false, disenchant = true, advice = true }
+-- non-boolean value). Keep shows by default because the verdict
+-- replaces the advice line when it is on anyway; switching keep off
+-- restores the plain advice line.
+Market.LINE_DEFAULTS = { vendor = false, buyout = true, market = false, disenchant = true, advice = true, keep = true }
 
 local function sanitizeSettings(source)
     local settings = type(source) == "table" and source or {}
