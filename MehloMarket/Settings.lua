@@ -21,6 +21,8 @@ Settings.CHECKBOXES = {
       tooltip = "Adds the expected disenchant value when a character you play has Enchanting." },
     { key = "advice", variable = "MEHLOMARKET_SHOW_ADVICE", label = "Show advice line",
       tooltip = "Adds one line saying whether to sell to a vendor, auction it or disenchant it." },
+    { key = "keep", variable = "MEHLOMARKET_SHOW_KEEP", label = "Suggest sending items needed",
+      tooltip = "When one of your characters can use an item to level a profession, the advice line says who to send it to. Needs Mehlo Skills to know what your characters can craft." },
 }
 
 local function currentDB()

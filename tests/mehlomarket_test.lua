@@ -2021,9 +2021,8 @@ function tests.KeepKeepWordingExact(ns, assert_eq)
 end
 
 function tests.KeepMaybeRemovesAdviceAndAddsGreyLine(ns, assert_eq)
-    local now = 100000
+    local now = 100 * DAY
     local db = keepPricedDB(now)
-    db.settings.vendor = true
     db.settings.market = true
     db.prices[2589] = { unit = 200, seen = now - 7200, auctions = 3, history = {
         { day = 98, unit = 200 }, { day = 99, unit = 220 }, { day = 100, unit = 200 } } }
@@ -2110,7 +2109,8 @@ function tests.KeepSettingOffReturnsSameLines(ns, assert_eq)
 end
 
 function tests.KeepAdviceSettingOffHidesVerdictLine(ns, assert_eq)
-    -- When shows.advice == false, the verdict is ignored.
+    -- When shows.advice == false, the verdict is ignored. No verdict
+    -- line and no advice line show, but the vendor price line stays.
     local now = 100000
     local db = keepPricedDB(now)
     db.settings.advice = false
@@ -2118,9 +2118,16 @@ function tests.KeepAdviceSettingOffHidesVerdictLine(ns, assert_eq)
     local verdict = { kind = "send", to = "AltChar", make = "Bolt of Linen Cloth" }
     local withAdviceOff = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = verdict })
-    -- Without advice on, and vendor is the only line showing: the vendor
-    -- price alone with no other price line means the block is empty.
-    assert_eq(#withAdviceOff, 0, "advice off and only vendor: no block")
+    -- The vendor price line still shows; no verdict line and no advice line.
+    assert_eq(#withAdviceOff, 1, "advice off: vendor line stays")
+    assert_eq(withAdviceOff[1].text, "Vendor: 50c", "the vendor line is present")
+    local function hasMehlo(lines)
+        for _, l in ipairs(lines) do
+            if string.find(l.text, "Mehlo:", 1, true) then return true end
+        end
+        return false
+    end
+    assert_eq(hasMehlo(withAdviceOff), false, "no verdict line and no advice line when advice is off")
     -- Same as if keep were not passed.
     local plain = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil, {})
     assert_eq(#withAdviceOff, #plain, "advice off matches the same call without keep")
@@ -2128,70 +2135,72 @@ end
 
 function tests.KeepMalformedVerdictIgnored(ns, assert_eq)
     -- A malformed verdict (kind unknown, missing make, empty make) is
-    -- ignored, and today's advice shows.
+    -- ignored, and today's advice shows. The fixture has vendor 50c and
+    -- auction 2s, so Market.Advise picks auction.
     local now = 100000
     local db = keepPricedDB(now)
     local info = { vendor = 50 }
+    local todayAdvice = "Mehlo: auction it"
 
     -- Unknown kind.
     local lines1 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "unknown", to = "X", make = "Y" } })
     local last1 = lines1[#lines1]
-    assert_eq(last1.text, "Mehlo: sell to vendor", "unknown kind is ignored, advice shows")
+    assert_eq(last1.text, todayAdvice, "unknown kind is ignored, today's advice shows")
 
     -- Missing make field.
     local lines2 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "keep" } })
     local last2 = lines2[#lines2]
-    assert_eq(last2.text, "Mehlo: sell to vendor", "missing make in keep is ignored")
+    assert_eq(last2.text, todayAdvice, "missing make in keep is ignored")
 
     -- Empty make string.
     local lines3 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "keep", make = "" } })
     local last3 = lines3[#lines3]
-    assert_eq(last3.text, "Mehlo: sell to vendor", "empty make in keep is ignored")
+    assert_eq(last3.text, todayAdvice, "empty make in keep is ignored")
 
     -- Nil to for send kind.
     local lines4 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "send", make = "Bolt" } })
     local last4 = lines4[#lines4]
-    assert_eq(last4.text, "Mehlo: sell to vendor", "missing to in send is ignored")
+    assert_eq(last4.text, todayAdvice, "missing to in send is ignored")
 
     -- Empty to for send kind.
     local lines5 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "send", to = "", make = "Bolt" } })
     local last5 = lines5[#lines5]
-    assert_eq(last5.text, "Mehlo: sell to vendor", "empty to in send is ignored")
+    assert_eq(last5.text, todayAdvice, "empty to in send is ignored")
 
     -- Nil make for send kind.
     local lines6 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "send", to = "X" } })
     local last6 = lines6[#lines6]
-    assert_eq(last6.text, "Mehlo: sell to vendor", "missing make in send is ignored")
+    assert_eq(last6.text, todayAdvice, "missing make in send is ignored")
 
     -- Nil name for maybe kind.
     local lines7 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "maybe", prof = "Tailoring" } })
     local last7 = lines7[#lines7]
-    assert_eq(last7.text, "Mehlo: sell to vendor", "missing name in maybe is ignored")
+    assert_eq(last7.text, todayAdvice, "missing name in maybe is ignored")
 
     -- Empty name for maybe kind.
     local lines8 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "maybe", name = "", prof = "Tailoring" } })
     local last8 = lines8[#lines8]
-    assert_eq(last8.text, "Mehlo: sell to vendor", "empty name in maybe is ignored")
+    assert_eq(last8.text, todayAdvice, "empty name in maybe is ignored")
 
     -- Nil prof for maybe kind.
     local lines9 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "maybe", name = "X" } })
     local last9 = lines9[#lines9]
-    assert_eq(last9.text, "Mehlo: sell to vendor", "missing prof in maybe is ignored")
+    assert_eq(last9.text, todayAdvice, "missing prof in maybe is ignored")
 
     -- Empty prof for maybe kind.
     local lines10 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = { kind = "maybe", name = "X", prof = "" } })
     local last10 = lines10[#lines10]
-    assert_eq(last10.text, "Mehlo: sell to vendor", "empty prof in maybe is ignored")
+    assert_eq(last10.text, todayAdvice, "empty prof in maybe is ignored")
 end
 
 return tests

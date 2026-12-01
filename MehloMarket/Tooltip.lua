@@ -34,6 +34,20 @@ local function line(text, color, left, right)
     return { text = text, r = color.r, g = color.g, b = color.b, left = left, right = right }
 end
 
+-- The verdict-to-line for a usable verdict. send and keep use the
+-- ADVICE_COLOR, maybe uses DOUBTFUL. Returns the line table.
+-- Comments say why, never who or when.
+local function verdictLine(verdict)
+    if verdict.kind == "send" then
+        return line("Mehlo: send it to " .. verdict.to .. " to make " .. verdict.make, ADVICE_COLOR)
+    elseif verdict.kind == "keep" then
+        return line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR)
+    elseif verdict.kind == "maybe" then
+        return line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL)
+    end
+    return nil
+end
+
 -- What the bind state allows. A bound item must never be advised to
 -- the auction house, so only evidence of a tradable item says
 -- "unbound": every other answer keeps both doors shut, including no
@@ -159,13 +173,7 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
 
     if vendor == nil and not listed and marketValue == nil then
         if verdict then
-            if verdict.kind == "send" then
-                return { line("Mehlo: send it to " .. verdict.to .. " to make " .. verdict.make, ADVICE_COLOR) }
-            elseif verdict.kind == "keep" then
-                return { line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR) }
-            elseif verdict.kind == "maybe" then
-                return { line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL) }
-            end
+            return { verdictLine(verdict) }
         end
         return {}
     end
@@ -251,27 +259,15 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
     local gatedAuction = allow.auction and auction or nil
     if #lines == 0 and gatedAuction == nil and disenchant == nil then
         if verdict then
-            if verdict.kind == "send" then
-                lines[#lines + 1] = line("Mehlo: send it to " .. verdict.to .. " to make " .. verdict.make, ADVICE_COLOR)
-            elseif verdict.kind == "keep" then
-                lines[#lines + 1] = line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR)
-            elseif verdict.kind == "maybe" then
-                lines[#lines + 1] = line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL)
-            end
+            lines[#lines + 1] = verdictLine(verdict)
         end
         return lines
     end
     if verdict then
-        if verdict.kind == "send" then
-            lines[#lines + 1] = line("Mehlo: send it to " .. verdict.to .. " to make " .. verdict.make, ADVICE_COLOR)
-        elseif verdict.kind == "keep" then
-            lines[#lines + 1] = line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR)
-        elseif verdict.kind == "maybe" then
-            -- Remove the vendor, auction and disenchant advice line that
-            -- would have been added below; the price lines stay.
-            -- The grey line replaces the advice.
-            lines[#lines + 1] = line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL)
-        end
+        -- A maybe verdict removes the vendor, auction and disenchant
+        -- advice line that would have been added below; the price lines
+        -- stay. The grey line replaces the advice.
+        lines[#lines + 1] = verdictLine(verdict)
     else
         local advice = Market.Advise(vendor, gatedAuction, disenchant, mine)
         if advice and shows.advice ~= false then
