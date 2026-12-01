@@ -1111,6 +1111,20 @@ function tests.DetailForNilEntry(ns, assert_eq)
     assert_eq(SkillsUI.DetailFor({}, nil, {}), nil, "entry without detail")
 end
 
+-- S5 fold: detail icon is nil when no icon is available.
+function tests.DetailForSpellIconNil(_, assert_eq)
+    local row = {
+        name = "Unknown", spellID = 9999,
+        rank = nil, maxRank = nil, level = 20,
+        line = "General", passive = nil,
+        icon = nil,
+    }
+    local entry = { key = "spell:Unknown", detail = { kind = "spell", row = row } }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.icon, nil, "no icon when row.icon is nil")
+    assert_eq(d.name, "Unknown", "name still present")
+end
+
 function tests.ViewEntriesHaveUniqueKeys(ns, assert_eq)
     local entries, _ = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", { group = "none" })
     local seen = {}
@@ -1748,6 +1762,35 @@ function tests.ToggleThenNoStripForClassWithoutData(_, assert_eq)
         end
     end
     assert_eq(found, false, "no strip title for class without rotation data")
+end
+
+-- S5 fold: refreshDetail clears icon texture when d.icon is nil.
+-- The fake frame does not track SetTexture, but the pure DetailFor
+-- returns nil icon when the row has no icon; the refreshDetail code
+-- path calls SetTexture(nil) and hides the icon frame.
+function tests.DetailForIconClearedWhenNil(_, assert_eq)
+    local row = {
+        name = "Unknown", icon = nil, spellID = 9999,
+        rank = nil, maxRank = nil, level = 20,
+        line = "General", passive = nil,
+    }
+    local entry = { key = "spell:Unknown", detail = { kind = "spell", row = row } }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    -- DetailFor returns nil icon; the refreshDetail handler calls
+    -- SetTexture(nil) and Hide() on the icon widget when d.icon is nil.
+    -- This test verifies the pure helper returns nil for a missing icon.
+    assert_eq(d.icon, nil, "detail icon is nil when row.icon is nil")
+    assert_eq(d.name, "Unknown", "name still present with nil icon")
+end
+
+-- S5 fold: refreshList passes hasTrainer=false when trainer.seen is 0 or missing,
+-- matching the OnSizeChanged handler. This test verifies ListBottomOffset
+-- returns 0 for a character whose trainer was never visited (seen=0).
+function tests.ListBottomOffsetWithoutTrainerVisit(_, assert_eq)
+    assert_eq(SkillsUI.ListBottomOffset("Trainer", false), 0,
+        "no trainer visit gives 0 offset")
+    assert_eq(SkillsUI.ListBottomOffset("Trainer", true), 28,
+        "with trainer visit gives 28 offset")
 end
 
 return tests

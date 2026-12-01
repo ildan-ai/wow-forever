@@ -377,9 +377,11 @@ end
 
 -- How much the list well's bottom edge rises for the trainer tab's bar.
 -- The bar is 24 px and sits under the list well; when the bar is shown,
--- the list well's bottom moves up by this much.
-function UI.ListBottomOffset(view, hasTrainerData, stripState)
-    if view == "Trainer" and hasTrainerData then
+-- the list well's bottom moves up by this much. hasTrainerSeen is true
+-- only when the character has a trainer.seen stamp that is a positive
+-- number (meaning the trainer was visited and data was recorded).
+function UI.ListBottomOffset(view, hasTrainerSeen, stripState)
+    if view == "Trainer" and hasTrainerSeen then
         -- Trainer bar (24 px) plus gap.
         return 28
     end
@@ -2165,11 +2167,15 @@ local function refreshDetail()
     detailStats:SetTextColor(1, 1, 1)
     detailDesc:SetTextColor(1, 1, 1)
 
-    -- Icon (always shown for a real entry, even without a texture).
+    -- Icon (shown when a texture is available; hidden with a cleared
+    -- texture so the previous entry's icon does not linger).
     if d.icon then
         detailIcon:SetTexture(d.icon)
+        detailIcon:Show()
+    else
+        detailIcon:SetTexture(nil)
+        detailIcon:Hide()
     end
-    detailIcon:Show()
 
     -- Name: anchored TOPLEFT at icon's TOPRIGHT + 6, RIGHT at contentWidth - 4.
     detailName:SetText(d.name or "")
@@ -2325,7 +2331,9 @@ local function refreshList()
 
     -- Adjust the list well's bottom to make room for the trainer bar or strip.
     local stripState = UI.StripState(record, settings())
-    local botOffset = UI.ListBottomOffset(selectedView, record and true or false, stripState)
+    local hasTrainer = record and type(record.trainer) == "table"
+        and type(record.trainer.seen) == "number" and record.trainer.seen > 0
+    local botOffset = UI.ListBottomOffset(selectedView, hasTrainer, stripState)
     placeListWell(botOffset)
 
     summaryText:SetText(summary or "")

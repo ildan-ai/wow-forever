@@ -239,7 +239,10 @@ local function ensureRecord(db, guid)
 end
 
 -- Read the character's current talent points from the trait system.
--- Returns { status, configID, groups, order } and never throws.
+-- Returns { status, configID, groups, order, names } and never throws.
+-- names = { [groupID] = displayName } is evidence only: it records the
+-- client's localized tree names so the in-game check can verify the
+-- group order. It is NEVER used to choose a build (names vary by locale).
 -- Missing API functions return unsupported; a read error or missing
 -- data returns unavailable.
 function Scan.ReadTalents(api)
@@ -270,12 +273,16 @@ function Scan.ReadTalents(api)
             return nil
         end
         local groupIDs = {}
+        local groupNames = {}
         for index = 1, #displays do
             local entry = displays[index]
             if type(entry) ~= "table" or type(entry.groupID) ~= "number" then
                 return nil
             end
             groupIDs[index] = entry.groupID
+            if type(entry.displayName) == "string" and entry.displayName ~= "" then
+                groupNames[entry.groupID] = entry.displayName
+            end
         end
         local currencies = api.GetGroupCurrencyInfo(configID, groupIDs)
         if type(currencies) ~= "table" or #currencies < #groupIDs then
@@ -294,7 +301,13 @@ function Scan.ReadTalents(api)
             end
             groups[gid] = spent
         end
-        return { status = "ok", configID = configID, groups = groups, order = order }
+        return {
+            status = "ok",
+            configID = configID,
+            groups = groups,
+            order = order,
+            names = next(groupNames) and groupNames or nil,
+        }
     end)
     if not ok or not result then
         return { status = "unavailable" }
@@ -303,9 +316,10 @@ function Scan.ReadTalents(api)
 end
 
 -- Save the character's talent data. ok replaces the saved talents with
--- the current read, the config id, groups, order and the read time.
--- unavailable keeps the last good data (configID, groups, order, at)
+-- the current read, the config id, groups, order, names and the read time.
+-- unavailable keeps the last good data (configID, groups, order, names, at)
 -- if any exists; unsupported drops everything but the status.
+-- names is evidence only (see ReadTalents), never used for build selection.
 function Scan.UpdateTalents(db, api)
     local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
     if not record then
@@ -318,6 +332,7 @@ function Scan.UpdateTalents(db, api)
             configID = result.configID,
             groups = result.groups,
             order = result.order,
+            names = result.names,
             at = type(api.time) == "function" and api.time() or 0,
         }
     elseif result.status == "unavailable" then
@@ -328,6 +343,7 @@ function Scan.UpdateTalents(db, api)
                 configID = saved.configID,
                 groups = saved.groups,
                 order = saved.order,
+                names = saved.names,
                 at = saved.at,
             }
         else

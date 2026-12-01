@@ -126,9 +126,10 @@ local function sanitizeProfessions(source)
 end
 
 -- Talent data: an ok read keeps the config id, group spent points (only
--- numeric keys with non-negative values), group order and the read time.
--- An unavailable read keeps the same fields with the old values.
--- An unsupported client keeps only the status (no groups or order).
+-- numeric keys with non-negative values), group order, tree names (evidence
+-- only, see Scan.ReadTalents) and the read time. An unavailable read
+-- keeps the same fields with the old values. An unsupported client keeps
+-- only the status (no groups or order).
 local VALID_TALENT_STATUS = { ok = true, unavailable = true, unsupported = true }
 
 local function sanitizeTalents(source)
@@ -160,6 +161,20 @@ local function sanitizeTalents(source)
                 talents.groups[gid] = spent
             end
         end
+    end
+    -- Tree display names: evidence only, never used for build selection.
+    -- Only numeric keys with string values up to 64 chars survive.
+    talents.names = {}
+    if type(source.names) == "table" then
+        for gid, name in pairs(source.names) do
+            if type(gid) == "number" and type(name) == "string"
+                and name ~= "" and #name <= 64 then
+                talents.names[gid] = name
+            end
+        end
+    end
+    if next(talents.names) == nil then
+        talents.names = nil
     end
     return talents
 end
@@ -755,8 +770,12 @@ function Skills.RotationFor(record, options)
     end
 
     -- Format display text for an either-or step.
+    -- When a step has spell ids and nameOf resolves them, the display
+    -- uses the resolved (localized) name for each known alternative.
+    -- Otherwise the English name from the data is shown.
     local function stepDisplayText(step, knownNames)
         local names = type(step.name) == "table" and step.name or nil
+        local stepIds = step.spell and (type(step.spell) == "table" and step.spell or { step.spell }) or nil
 
         -- Single name form: use it directly.
         if not names then
@@ -764,10 +783,19 @@ function Skills.RotationFor(record, options)
         end
 
         -- Collect which alternatives are known, in listed order.
+        -- Use the localized name for a step that resolved one.
         local shown = {}
-        for _, n in ipairs(names) do
-            if knownNames[n] then
-                shown[#shown + 1] = n
+        for idx, n in ipairs(names) do
+            -- Resolve the localized name for this alternative when available.
+            local displayName = n
+            if stepIds and stepIds[idx] and type(nameOf) == "function" then
+                local localized = nameOf(stepIds[idx])
+                if type(localized) == "string" and localized ~= "" then
+                    displayName = localized
+                end
+            end
+            if knownNames[displayName] then
+                shown[#shown + 1] = displayName
             end
         end
 

@@ -579,4 +579,82 @@ function tests.NonCoreUnknownStepDropsWithNote(_, assert_eq)
     assert_eq(hasFireBlastWithNote, true, "Fire Blast present with its note")
 end
 
+-- S5 fold: either-or display uses localized names from nameOf.
+function tests.LocalizedEitherOrDisplay(_, assert_eq)
+    -- Start build has either-or {Frostbolt, Fireball} (core).
+    -- nameOf returns German names: "Frostblitz" for 116, "Feuerball" for 133.
+    -- The spellbook has "Frostblitz" (German locale). The stepKnown check
+    -- matches "Frostblitz" against the book, and stepDisplayText should
+    -- show "Frostblitz" (not "Frostbolt") as the display text.
+    local record = {
+        class = "MAGE",
+        level = 10,
+        spells = {
+            { spellID = 116, name = "Frostblitz", icon = 135846, level = 4 },
+        },
+        talents = { status = "ok", groups = { [101] = 0, [102] = 0, [103] = 0 },
+            order = { 101, 102, 103 }, at = 1000 },
+    }
+    local nameOf = function(id)
+        if id == 116 then return "Frostblitz" end
+        if id == 133 then return "Feuerball" end
+        return nil
+    end
+    local result = Skills.RotationFor(record, {
+        rotations = rotations,
+        locale = "deDE",
+        nameOf = nameOf,
+    })
+    assert_eq(result ~= nil, true, "localized either-or result exists")
+    assert_eq(#result.single, 1, "one known step (Frostblitz)")
+    assert_eq(result.single[1].text, "Frostblitz", "display text uses localized name from nameOf")
+    assert_eq(result.single[1].spellID, 116, "spell id is Frostbolt's id")
+end
+
+function tests.LocalizedEitherOrBothKnown(_, assert_eq)
+    -- Both Frostblitz and Feuerball are known; display should show
+    -- "Frostblitz / Feuerball".
+    local record = {
+        class = "MAGE",
+        level = 10,
+        spells = {
+            { spellID = 116, name = "Frostblitz", icon = 135846, level = 4 },
+            { spellID = 133, name = "Feuerball", icon = 135828, level = 6 },
+        },
+        talents = { status = "ok", groups = { [101] = 0, [102] = 0, [103] = 0 },
+            order = { 101, 102, 103 }, at = 1000 },
+    }
+    local nameOf = function(id)
+        if id == 116 then return "Frostblitz" end
+        if id == 133 then return "Feuerball" end
+        return nil
+    end
+    local result = Skills.RotationFor(record, {
+        rotations = rotations,
+        locale = "deDE",
+        nameOf = nameOf,
+    })
+    assert_eq(result ~= nil, true, "localized both known result exists")
+    assert_eq(result.single[1].text, "Frostblitz / Feuerball", "both shown with localized names")
+end
+
+function tests.LocalizedEnglishNameFallbackWhenNameOfNil(_, assert_eq)
+    -- Without nameOf, the English name is used for display.
+    local record = {
+        class = "MAGE",
+        level = 10,
+        spells = {
+            { spellID = 116, name = "Frostbolt", icon = 135846, level = 4 },
+        },
+        talents = { status = "ok", groups = { [101] = 0, [102] = 0, [103] = 0 },
+            order = { 101, 102, 103 }, at = 1000 },
+    }
+    local result = Skills.RotationFor(record, {
+        rotations = rotations,
+        locale = "enUS",
+    })
+    assert_eq(result ~= nil, true, "no nameOf result exists")
+    assert_eq(result.single[1].text, "Frostbolt", "English name shown when nameOf is nil")
+end
+
 return tests

@@ -556,4 +556,81 @@ function tests.WiringFrameRegisterEventPcallSafe(_, assert_eq)
     assert_eq(type(ns3.Scan), "table", "Scan.ns defined after pcall-safe registration")
 end
 
+-- S5 fold: names field (evidence only) in ReadTalents.
+function tests.ReadTalentsRecordsNames(_, assert_eq)
+    local api = fullTraitApi()
+    local result = Scan.ReadTalents(api)
+    assert_eq(result.names[101], "Arcane", "names record the displayName for group 101")
+    assert_eq(result.names[102], "Fire", "names record the displayName for group 102")
+    assert_eq(result.names[103], "Frost", "names record the displayName for group 103")
+end
+
+function tests.ReadTalentsEmptyDisplayNameNotInNames(_, assert_eq)
+    local api = fullTraitApi()
+    api.GetGroupDisplayInfoByTreeID = function()
+        return {
+            { groupID = 101, displayName = "", icon = 1 },
+            { groupID = 102, displayName = "Fire", icon = 2 },
+        }
+    end
+    local result = Scan.ReadTalents(api)
+    assert_eq(result.names[101], nil, "empty displayName is not recorded")
+    assert_eq(result.names[102], "Fire", "non-empty displayName is recorded")
+end
+
+function tests.UpdateTalentsOkSavesNames(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = identityApi()
+    api.time = function() return 1000 end
+    for name, fn in pairs(fullTraitApi()) do
+        api[name] = fn
+    end
+    Scan.UpdateTalents(db, api)
+    local t = db.characters["guid-mage"].talents
+    assert_eq(t.names[101], "Arcane", "names saved by UpdateTalents")
+    assert_eq(t.names[102], "Fire", "names saved by UpdateTalents")
+end
+
+function tests.TalentNamesSurviveSanitizerRoundTrip(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = identityApi()
+    api.time = function() return 1000 end
+    for name, fn in pairs(fullTraitApi()) do
+        api[name] = fn
+    end
+    Scan.UpdateTalents(db, api)
+    Skills.EnsureDB(db)
+    local t = db.characters["guid-mage"].talents
+    assert_eq(t.names[101], "Arcane", "names survive sanitizer")
+    assert_eq(t.names[102], "Fire", "names survive sanitizer")
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].talents.names[101], "Arcane", "names survive second load")
+end
+
+function tests.TalentJunkNamesDropped(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = identityApi()
+    api.time = function() return 1000 end
+    for name, fn in pairs(fullTraitApi()) do
+        api[name] = fn
+    end
+    Scan.UpdateTalents(db, api)
+    -- Inject a junk name entry.
+    db.characters["guid-mage"].talents.names.junk = "Junk"
+    Skills.EnsureDB(db)
+    local t = db.characters["guid-mage"].talents
+    assert_eq(t.names.junk, nil, "non-numeric key dropped")
+end
+
+function tests.TalentNamesIgnoredBySelectBuild(_, assert_eq)
+    -- names field must never influence build selection.
+    -- Arcane-heavy fixture should still select Arcane, even with garbage names.
+    local t = { status = "ok", groups = { [101] = 30, [102] = 5, [103] = 0 },
+        order = { 101, 102, 103 }, names = { [101] = "Frost", [102] = "Arcane", [103] = "Fire" },
+        at = 1000 }
+    local build, how = Skills.SelectBuild(rotations.classes.MAGE, t, "auto")
+    assert_eq(build.key, "arcane", "names do not affect build selection, still Arcane")
+    assert_eq(how, "auto", "auto selection works despite swapped names")
+end
+
 return tests
