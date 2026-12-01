@@ -1248,7 +1248,7 @@ end
 
 -- Guard against pool reuse: draw Professions, then Spells, then Professions
 -- again through Refresh, and assert the entries are profession entries.
-function tests.ProfessionViewRoundTripThroughRefresh(ns, assert_eq)
+function tests.ToggleThenProfessionViewRoundTripThroughRefresh(ns, assert_eq)
     buildAndDraw(savedDB())
     SkillsUI.SelectView("Professions")
     SkillsUI.Refresh()
@@ -1290,6 +1290,122 @@ function tests.RowKindHelper(ns, assert_eq)
     assert_eq(SkillsUI.RowKind({ name = "Fireball" }), "plain", "plain entry")
     assert_eq(SkillsUI.RowKind({}), "plain", "empty entry is plain")
     assert_eq(SkillsUI.RowKind(nil), "plain", "nil entry is plain")
+end
+
+-- EmptyDetailText tests: pure helper, no frame needed.
+function tests.EmptyDetailTextSpells(ns, assert_eq)
+    assert_eq(SkillsUI.EmptyDetailText("Spells"), "Select a spell.", "Spells view")
+    assert_eq(SkillsUI.EmptyDetailText("Trainer"), "Select a skill.", "Trainer view")
+    assert_eq(SkillsUI.EmptyDetailText("Professions"), "Select a profession.", "Professions view")
+    assert_eq(SkillsUI.EmptyDetailText(nil), "Select a spell.", "nil view defaults to spell")
+    assert_eq(SkillsUI.EmptyDetailText(""), "Select a spell.", "empty view defaults to spell")
+end
+
+-- ListBottomOffset tests: pure helper, no frame needed.
+function tests.ListBottomOffsetTrainer(ns, assert_eq)
+    assert_eq(SkillsUI.ListBottomOffset("Trainer", true), 28, "trainer with data")
+    assert_eq(SkillsUI.ListBottomOffset("Trainer", false), 0, "trainer without data")
+    assert_eq(SkillsUI.ListBottomOffset("Spells", true), 0, "spells tab ignores data")
+    assert_eq(SkillsUI.ListBottomOffset("Professions", true), 0, "professions tab ignores data")
+end
+
+-- Selection on a spell draws detail without error (needs frame).
+function tests.ToggleThenSelectSpellDrawsDetail(ns, assert_eq)
+    buildAndDraw(savedDB())
+    capturedTexts = {}
+    SkillsUI.SelectKey("spell:Smite")
+    -- The fake frame does not render, but the pure DetailFor returns data.
+    local entries = SkillsUI.CurrentEntries()
+    local found, detailEntry = false
+    for _, e in ipairs(entries) do
+        if e.key == "spell:Smite" then
+            found = true
+            detailEntry = e
+            break
+        end
+    end
+    assert_eq(found, true, "Smite entry found in current entries")
+    local d = SkillsUI.DetailFor(detailEntry, SAVED_RECORD, {})
+    assert_eq(d.kind, "spell", "detail kind")
+    assert_eq(d.name, "Smite", "detail name")
+    assert_eq(d.detail, nil, "no detail field on the detail result itself")
+end
+
+-- Selection on a trainer service draws detail without error (needs frame).
+function tests.ToggleThenSelectTrainerDrawsDetail(ns, assert_eq)
+    buildAndDraw(savedDB())
+    capturedTexts = {}
+    SkillsUI.SelectView("Trainer")
+    SkillsUI.SelectKey("service:Power Word: Fortitude:1")
+    local entries = SkillsUI.CurrentEntries()
+    local found = false
+    for _, e in ipairs(entries) do
+        if e.key == "service:Power Word: Fortitude:1" then
+            found = true
+            local d = SkillsUI.DetailFor(e, SAVED_RECORD, {})
+            assert_eq(d.kind, "service", "service detail kind")
+            assert_eq(d.name, "Power Word: Fortitude", "service name")
+            assert_eq(d.status, "Ready to train", "ready status")
+            break
+        end
+    end
+    assert_eq(found, true, "trainer entry found")
+    SkillsUI.SelectView("Spells")
+end
+
+-- Selection on a profession draws detail without error (needs frame).
+function tests.ToggleThenSelectProfessionDrawsDetail(ns, assert_eq)
+    buildAndDraw(savedDB())
+    capturedTexts = {}
+    SkillsUI.SelectView("Professions")
+    SkillsUI.SelectKey("profession:First Aid")
+    local entries = SkillsUI.CurrentEntries()
+    local found = false
+    for _, e in ipairs(entries) do
+        if e.key == "profession:First Aid" then
+            found = true
+            local d = SkillsUI.DetailFor(e, SAVED_RECORD, {})
+            assert_eq(d.kind, "profession", "profession detail kind")
+            assert_eq(d.name, "First Aid", "profession name")
+            assert_eq(d.status, "Recipes 1/2", "recipe status")
+            break
+        end
+    end
+    assert_eq(found, true, "profession entry found")
+    SkillsUI.SelectView("Spells")
+end
+
+-- TrainerBar text reaches the fake frame's SetText (needs frame).
+function tests.ToggleThenTrainerBarTextReachesFrame(ns, assert_eq)
+    buildAndDraw(savedDB())
+    capturedTexts = {}
+    SkillsUI.SelectView("Trainer")
+    SkillsUI.Refresh()
+    -- The trainer bar's left text is set via SetText during Refresh.
+    local countText, copper = SkillsUI.TrainerBar(Skills.TrainerGroups(SAVED_RECORD))
+    assert_eq(countText, "1 ready now", "count text from TrainerBar with the saved record")
+    assert_eq(copper, 4200, "copper total from TrainerBar with the saved record")
+    -- Check that a text matching "ready now" reached SetText on the fake frame.
+    local found = false
+    for _, t in ipairs(capturedTexts) do
+        if type(t) == "string" and string.find(t, "ready", 1, true) then
+            found = true
+            break
+        end
+    end
+    assert_eq(found, true, "trainer bar text reached SetText")
+    SkillsUI.SelectView("Spells")
+end
+
+-- Select a spell that does not match the current view, verify no detail error.
+function tests.ToggleThenSelectKeyClearsWhenViewChanges(ns, assert_eq)
+    buildAndDraw(savedDB())
+    SkillsUI.SelectKey("spell:Smite")
+    assert_eq(SkillsUI.SelectedKey(), "spell:Smite", "selected before view switch")
+    SkillsUI.SelectView("Professions")
+    assert_eq(SkillsUI.SelectedKey(), nil, "selection cleared on view change")
+    SkillsUI.SelectView("Spells")
+    assert_eq(SkillsUI.SelectedKey(), nil, "still cleared after switching back")
 end
 
 return tests

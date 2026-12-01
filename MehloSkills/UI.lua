@@ -372,6 +372,16 @@ function UI.TitleMarkup(title)
     return title
 end
 
+-- How much the list well's bottom edge rises for the trainer tab's bar.
+-- The bar is 24 px and sits under the list well; when the bar is shown,
+-- the list well's bottom moves up by this much.
+function UI.ListBottomOffset(view, hasTrainerData)
+    if view == "Trainer" and hasTrainerData then
+        return 28
+    end
+    return 0
+end
+
 -- Key of the next selectable row (entries that have a key and are not
 -- titles or messages) one step up (-1) or down (+1) from currentKey,
 -- clamped at the ends. With no current key, delta +1 gives the first row
@@ -464,6 +474,17 @@ function UI.TrainerNextText(groups, level)
         return text
     end
     return ""
+end
+
+-- Empty state text for the detail pane: what the view is about when
+-- nothing is selected.
+function UI.EmptyDetailText(view)
+    if view == "Trainer" then
+        return "Select a skill."
+    elseif view == "Professions" then
+        return "Select a profession."
+    end
+    return "Select a spell."
 end
 
 -- Skill bar fraction: a number 0..1 (0 when invalid).
@@ -1176,6 +1197,22 @@ local sidebarScroll
 local sidebarChild
 -- The list's scroll frame; refreshes check it for the scrollbar.
 local listScroll
+-- Detail pane widgets.
+local detailScroll
+local detailChild
+local detailIcon
+local detailName
+local detailRank
+local detailMeta
+local detailDivider
+local detailStats
+local detailStatus
+local detailCost
+local detailDesc
+-- Trainer bar under the list well.
+local trainerBarFrame
+local trainerBarLeft
+local trainerBarRight
 local sidebarRows = {}
 local rowGuids = {}
 local rowRecords = {}
@@ -1381,6 +1418,7 @@ local function updateScrollbars()
     local checks = {
         { child = listChild, scroll = listScroll },
         { child = sidebarChild, scroll = sidebarScroll },
+        { child = detailChild, scroll = detailScroll },
     }
     for index = 1, #checks do
         local check = checks[index]
@@ -1821,6 +1859,197 @@ function UI.MoveSelection(delta)
     end
 end
 
+-- Draw the detail pane for the selected entry. Hides all elements and
+-- sets them per type. Returns the scroll child height.
+local function refreshDetail()
+    local record = selectedEntry and selectedEntry.record or nil
+    local entries = lastEntries
+    local entry
+    if selectedKey and entries then
+        for idx = 1, #entries do
+            if entries[idx].key == selectedKey then
+                entry = entries[idx]
+                break
+            end
+        end
+    end
+
+    -- Hide all detail elements by default.
+    detailIcon:Hide()
+    detailName:SetText("")
+    detailRank:SetText("")
+    detailMeta:SetText("")
+    detailDivider:Hide()
+    detailStats:SetText("")
+    detailStatus:SetText("")
+    detailCost:SetText("")
+    detailDesc:SetText("")
+
+    if not entry then
+        -- Empty state.
+        detailName:SetText(UI.EmptyDetailText(selectedView))
+        detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -10)
+        detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -10, 0)
+        detailName:Show()
+        if detailScroll then
+            detailScroll:SetVerticalScroll(0)
+        end
+        detailChild:SetHeight(100)
+        return
+    end
+
+    -- Reset name anchor to default for filled content.
+    detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, -4)
+    detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, 0)
+
+    local geom = UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH)
+    local contentWidth = geom.detail - 16
+
+    -- Build api from the client, wrapped in pcalls.
+    local api = {}
+    if C_Spell then
+        if C_Spell.GetSpellInfo then
+            api.GetSpellInfo = function(id)
+                local info = C_Spell.GetSpellInfo(id)
+                if info then
+                    return { castTime = info.castTime, minRange = info.minRange, maxRange = info.maxRange }
+                end
+                return nil
+            end
+        end
+        if C_Spell.GetSpellDescription then
+            api.GetSpellDescription = C_Spell.GetSpellDescription
+        end
+    end
+    if C_TooltipInfo and C_TooltipInfo.GetSpellByID then
+        api.TooltipLines = function(id)
+            local tt = C_TooltipInfo.GetSpellByID(id)
+            if tt and tt.lines then
+                local lines = {}
+                for idx = 1, #tt.lines do
+                    if type(tt.lines[idx].leftText) == "string" then
+                        lines[#lines + 1] = tt.lines[idx].leftText
+                    end
+                end
+                return lines
+            end
+            return nil
+        end
+    end
+
+    local d = UI.DetailFor(entry, record, api)
+    if not d then
+        detailName:SetText(UI.EmptyDetailText(selectedView))
+        detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -10)
+        detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -10, 0)
+        detailName:Show()
+        detailChild:SetHeight(100)
+        return
+    end
+
+    -- Icon.
+    if d.icon then
+        detailIcon:SetTexture(d.icon)
+        detailIcon:Show()
+    end
+
+    -- Name.
+    detailName:SetText(d.name or "")
+    detailName:Show()
+
+    -- Rank.
+    if d.rank and d.rank ~= "" then
+        detailRank:SetText(d.rank)
+        detailRank:Show()
+    end
+
+    -- Meta line (school, level, passive).
+    if d.meta then
+        detailMeta:SetText(d.meta)
+        detailMeta:Show()
+    end
+
+    -- Divider.
+    detailDivider:Show()
+
+    -- Stats.
+    local yOffset = -62
+    if d.stats and #d.stats > 0 then
+        detailStats:SetText(table.concat(d.stats, "  ·  "))
+        detailStats:Show()
+        yOffset = -78
+    end
+
+    -- Status and cost.
+    local statusY = yOffset - 16
+    if d.status then
+        detailStatus:SetText(d.status)
+        if d.kind == "service" then
+            local statusKey = entry.detail and entry.detail.status or ""
+            if statusKey == "now" or statusKey == "known" then
+                detailStatus:SetTextColor(unpack(READY_COLOR))
+            else
+                detailStatus:SetTextColor(unpack(WAITING_COLOR))
+            end
+        elseif type(entry.ready) == "boolean" and entry.ready then
+            detailStatus:SetTextColor(unpack(READY_COLOR))
+        else
+            detailStatus:SetTextColor(unpack(WAITING_COLOR))
+        end
+        detailStatus:Show()
+        if d.cost then
+            detailCost:SetText(d.cost)
+            detailCost:SetTextColor(unpack(WAITING_COLOR))
+            detailCost:Show()
+        end
+        statusY = -78
+    elseif d.cost then
+        detailStatus:SetText(d.cost)
+        detailStatus:SetTextColor(unpack(WAITING_COLOR))
+        detailStatus:Show()
+        statusY = -78
+    end
+
+    -- Description or recipe lines.
+    if d.kind == "profession" and d.lines then
+        local text = ""
+        for idx, line in ipairs(d.lines) do
+            if idx > 1 then
+                text = text .. "\n"
+            end
+            if line.learned then
+                text = text .. line.name
+            else
+                text = text .. "|cff808080" .. line.name .. "|r"
+            end
+        end
+        detailDesc:SetWidth(contentWidth)
+        detailDesc:SetText(text)
+        detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, statusY)
+        detailDesc:Show()
+    elseif d.description then
+        detailDesc:SetWidth(contentWidth)
+        detailDesc:SetText(d.description)
+        detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, statusY)
+        detailDesc:Show()
+    end
+
+    -- Calculate the scroll child height from the used content.
+    local usedY = statusY
+    if d.description or (d.kind == "profession" and d.lines) then
+        local textHeight = detailDesc:GetHeight and detailDesc:GetHeight()
+        if type(textHeight) == "number" and textHeight > 0 then
+            usedY = usedY - textHeight - 8
+        else
+            usedY = usedY - 200
+        end
+    end
+    detailChild:SetSize(contentWidth, math.max(-usedY + 10, 100))
+    if detailScroll then
+        detailScroll:SetVerticalScroll(0)
+    end
+end
+
 local function refreshList()
     local record = selectedEntry and selectedEntry.record or nil
     local entries, summary = UI.ViewEntries(record, selectedView, {
@@ -1829,6 +2058,17 @@ local function refreshList()
         group = settings().group,
         closed = closedGroups,
     })
+
+    -- Adjust the list well's bottom to make room for the trainer bar.
+    local botOffset = UI.ListBottomOffset(selectedView, record and true or false)
+    local inFrame = frame and frame.Inset or nil
+    if inFrame then
+        listWell:ClearAllPoints()
+        listWell:SetPoint("TOPLEFT", inFrame, "TOPLEFT", 8, -102)
+        listWell:SetPoint("BOTTOMLEFT", inFrame, "BOTTOMLEFT", 8, 8 + botOffset)
+    end
+    listWell:SetWidth(UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH).list)
+
     summaryText:SetText(summary or "")
     local height = drawEntries(entries)
     local listWidth = UI.Geometry(numericGetter(frame, "GetWidth")).list
@@ -1849,6 +2089,49 @@ local function refreshList()
     updateScrollbars()
 end
 
+-- The summary line above the wells: on the Trainer tab it shows the
+-- next levels text (the existing TrainerSummary stays for tests); on
+-- other tabs the existing summary stands.
+local function refreshSummary()
+    local record = selectedEntry and selectedEntry.record or nil
+    if selectedView == "Trainer" then
+        local groups = record and Skills.TrainerGroups(record) or nil
+        if groups then
+            local countText, copper = UI.TrainerBar(groups)
+            local nextText = UI.TrainerNextText(groups, record and record.level or nil)
+            if nextText and nextText ~= "" then
+                summaryText:SetText(countText .. "  ·  " .. nextText)
+            else
+                summaryText:SetText(countText)
+            end
+        end
+    end
+    -- Other views keep the existing summary from refreshList.
+end
+
+local function refreshTrainerBar()
+    local record = selectedEntry and selectedEntry.record or nil
+    if selectedView == "Trainer" and record then
+        local groups = Skills.TrainerGroups(record)
+        local countText, copper = UI.TrainerBar(groups)
+        trainerBarLeft:SetText(countText)
+        if copper then
+            local money = UI.MoneyText(copper)
+            if money then
+                trainerBarRight:SetText(money)
+                trainerBarRight:Show()
+            else
+                trainerBarRight:Hide()
+            end
+        else
+            trainerBarRight:Hide()
+        end
+        trainerBarFrame:Show()
+    else
+        trainerBarFrame:Hide()
+    end
+end
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
@@ -1857,6 +2140,9 @@ function UI.Refresh()
     refreshHeader()
     refreshControls()
     refreshList()
+    refreshDetail()
+    refreshSummary()
+    refreshTrainerBar()
 end
 
 local function buildFrame()
@@ -2064,6 +2350,82 @@ local function buildFrame()
 
     listRows = {}
     titleLines = {}
+
+    -- Detail pane (inside the detail well, scrollable).
+    detailScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "DetailScroll", detailWell, "UIPanelScrollFrameTemplate")
+    detailScroll:SetPoint("TOPLEFT", detailWell, "TOPLEFT", 4, -4)
+    detailScroll:SetPoint("BOTTOMRIGHT", detailWell, "BOTTOMRIGHT", -22, 4)
+    detailChild = CreateFrame("Frame", FRAME_NAME .. "Detail", detailScroll)
+    detailChild:SetSize(geom.detail, 200)
+    detailScroll:SetScrollChild(detailChild)
+    detailScroll.scrollBarHideable = true
+
+    -- Detail pane elements, created once and reused.
+    detailIcon = detailChild:CreateTexture(nil, "ARTWORK")
+    detailIcon:SetSize(36, 36)
+    detailIcon:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -4)
+
+    detailName = detailChild:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    detailName:SetJustifyH("LEFT")
+    detailName:SetWordWrap(true)
+    detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, -4)
+    detailName:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, 0)
+
+    detailRank = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailRank:SetJustifyH("LEFT")
+    detailRank:SetWordWrap(false)
+    detailRank:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, -28)
+
+    detailMeta = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailMeta:SetJustifyH("LEFT")
+    detailMeta:SetWordWrap(false)
+    detailMeta:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -48)
+    detailMeta:SetTextColor(unpack(WAITING_COLOR))
+
+    detailDivider = detailChild:CreateTexture(nil, "ARTWORK")
+    detailDivider:SetColorTexture(1, 1, 1, 0.15)
+    detailDivider:SetHeight(1)
+    detailDivider:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -56)
+    detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, 0)
+
+    detailStats = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailStats:SetJustifyH("LEFT")
+    detailStats:SetWordWrap(false)
+    detailStats:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -62)
+
+    detailStatus = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailStatus:SetJustifyH("LEFT")
+    detailStatus:SetWordWrap(false)
+    detailStatus:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -78)
+
+    detailCost = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailCost:SetJustifyH("LEFT")
+    detailCost:SetWordWrap(false)
+    detailCost:SetPoint("LEFT", detailStatus, "RIGHT", 8, 0)
+    detailCost:SetPoint("TOP", detailStatus, "TOP", 0, 0)
+
+    detailDesc = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    detailDesc:SetJustifyH("LEFT")
+    detailDesc:SetWordWrap(true)
+    detailDesc:SetWidth(geom.detail - 16)
+    detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -102)
+
+    -- Trainer bar under the list well (shown only on the Trainer tab).
+    trainerBarFrame = CreateFrame("Frame", FRAME_NAME .. "TrainerBar", inset)
+    trainerBarFrame:SetHeight(24)
+    trainerBarFrame:SetPoint("TOPLEFT", listWell, "BOTTOMLEFT", 0, 0)
+    trainerBarFrame:SetPoint("TOPRIGHT", listWell, "BOTTOMRIGHT", 0, 0)
+    -- Bottom border so it sits on the inset's lower edge.
+    local barBg = trainerBarFrame:CreateTexture(nil, "BACKGROUND")
+    barBg:SetColorTexture(0.1, 0.1, 0.1, 0.5)
+    barBg:SetAllPoints(trainerBarFrame)
+    trainerBarLeft = trainerBarFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    trainerBarLeft:SetJustifyH("LEFT")
+    trainerBarLeft:SetPoint("LEFT", trainerBarFrame, "LEFT", 6, 0)
+    trainerBarRight = trainerBarFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    trainerBarRight:SetJustifyH("RIGHT")
+    trainerBarRight:SetPoint("RIGHT", trainerBarFrame, "RIGHT", -6, 0)
+    trainerBarFrame:Hide()
 
     MehloSkillsFrame = frame
 end
