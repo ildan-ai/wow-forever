@@ -3,8 +3,9 @@ local _, ns = ...
 local Gear = ns.Gear
 
 -- The judge scores by class and spec weights; anything outside the model
--- (set items, unidentified stats, non-class armor or weapons) gets no
--- verdict.  The weights table is read at call time.
+-- (set items, unidentified stats, non-class armor or weapons) or without a
+-- weights row for its tree and level band gets no verdict.  The weights
+-- table is read at call time.
 
 -- Weapon inventory types used for multiple checks.
 local WEAPON_LOCS = {
@@ -615,6 +616,14 @@ function Gear.Judge(api, record, item)
         return nil
     end
 
+    -- A tree or level band without a row has no verdict (the "not" answer
+    -- above comes from the class armor and weapon rules, which need no
+    -- weights).
+    local row = W.Row(class, specFor(record, W), record.level)
+    if row == nil then
+        return nil
+    end
+
     local stats = readStats(api, item.link)
     if stats == nil then
         return { verdict = "unknown", source = "stats", percent = nil, slot = slots[1] }
@@ -624,7 +633,6 @@ function Gear.Judge(api, record, item)
         return nil
     end
 
-    local row = W.Row(class, specFor(record, W))
     local ranged = RANGED_LOCS[item.equipLoc] ~= nil
     local isWeapon = WEAPON_LOCS[item.equipLoc] ~= nil
     local margin = isWeapon and W.MARGIN.weapon or W.MARGIN.armor
