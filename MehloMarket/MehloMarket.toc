@@ -12,6 +12,7 @@
 
 Data.lua
 Keep.lua
+Paths.lua
 Disenchant.lua
 Scan.lua
 Tooltip.lua
