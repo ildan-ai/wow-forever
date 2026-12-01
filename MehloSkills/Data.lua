@@ -769,7 +769,7 @@ function Skills.RotationFor(record, options)
         return false, nil, nil, nil
     end
 
-    -- Format display text for an either-or step.
+    -- Format display text for a step.
     -- When a step has spell ids and nameOf resolves them, the display
     -- uses the resolved (localized) name for each known alternative.
     -- Otherwise the English name from the data is shown.
@@ -777,8 +777,15 @@ function Skills.RotationFor(record, options)
         local names = type(step.name) == "table" and step.name or nil
         local stepIds = step.spell and (type(step.spell) == "table" and step.spell or { step.spell }) or nil
 
-        -- Single name form: use it directly.
+        -- Single name form: try nameOf when a spell id is available.
         if not names then
+            local localized
+            if stepIds and stepIds[1] and type(nameOf) == "function" then
+                localized = nameOf(stepIds[1])
+            end
+            if type(localized) == "string" and localized ~= "" then
+                return localized
+            end
             return step.name
         end
 

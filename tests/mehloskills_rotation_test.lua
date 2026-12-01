@@ -657,4 +657,60 @@ function tests.LocalizedEnglishNameFallbackWhenNameOfNil(_, assert_eq)
     assert_eq(result.single[1].text, "Frostbolt", "English name shown when nameOf is nil")
 end
 
+-- S6 fold: scalar step display uses localized name from nameOf.
+-- Uses the Fire build's 10-19 band which has scalar steps (single id/name).
+function tests.LocalizedScalarStepDisplayName(_, assert_eq)
+    -- The Fire build has scalar step Fireball (133, name "Fireball") as core.
+    -- nameOf returns a German name "Feuerball" for id 133.
+    -- The step's display text should be "Feuerball", not "Fireball".
+    local record = {
+        class = "MAGE",
+        level = 15,
+        spells = {
+            { spellID = 133, name = "Feuerball", icon = 135828, level = 6 },
+        },
+        talents = { status = "ok", groups = { [101] = 5, [102] = 30, [103] = 0 },
+            order = { 101, 102, 103 }, at = 1000 },
+    }
+    local nameOf = function(id)
+        if id == 133 then return "Feuerball" end
+        if id == 2136 then return "Fire Blast" end
+        return nil
+    end
+    local result = Skills.RotationFor(record, {
+        rotations = rotations,
+        locale = "deDE",
+        nameOf = nameOf,
+    })
+    assert_eq(result ~= nil, true, "localized scalar step result exists")
+    assert_eq(result.build.key, "fire", "fire build selected for scalar test")
+    assert_eq(result.single[1].text, "Feuerball",
+        "scalar step display uses localized name from nameOf")
+    assert_eq(result.single[1].spellID, 133, "spell id preserved for scalar step")
+end
+
+function tests.LocalizedScalarStepDisplayUsesEnglishNameWithEnUS(_, assert_eq)
+    -- On enUS locale, when nameOf is absent, the English name is used.
+    -- Use Fire build with scalar step Fireball (133) as core.
+    local record = {
+        class = "MAGE",
+        level = 15,
+        spells = {
+            { spellID = 133, name = "Fireball", icon = 135828, level = 6 },
+            { spellID = 2136, name = "Fire Blast", icon = 3, level = 10 },
+        },
+        talents = { status = "ok", groups = { [101] = 5, [102] = 30, [103] = 0 },
+            order = { 101, 102, 103 }, at = 1000 },
+    }
+    -- Without nameOf, the English name from data is used for both matching and display.
+    local result = Skills.RotationFor(record, {
+        rotations = rotations,
+        locale = "enUS",
+    })
+    assert_eq(result ~= nil, true, "enUS scalar result exists")
+    assert_eq(result.build.key, "fire", "fire build selected")
+    assert_eq(result.single[1].text, "Fireball",
+        "scalar step shows English name on enUS without nameOf")
+end
+
 return tests

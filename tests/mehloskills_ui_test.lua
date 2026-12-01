@@ -1793,4 +1793,56 @@ function tests.ListBottomOffsetWithoutTrainerVisit(_, assert_eq)
         "with trainer visit gives 28 offset")
 end
 
+-- S6 fold: EntryHeight helpers.
+function tests.EntryHeightPlainRow(_, assert_eq)
+    assert_eq(SkillsUI.EntryHeight({ name = "Fireball" }), 24, "plain row is ROW_HEIGHT")
+end
+
+function tests.EntryHeightTallRow(_, assert_eq)
+    assert_eq(SkillsUI.EntryHeight({ name = "Tailoring", tall = true }), 36, "tall row is 36")
+end
+
+function tests.EntryHeightTitle(_, assert_eq)
+    assert_eq(SkillsUI.EntryHeight({ title = "Group" }), 22, "title is TITLE_HEIGHT")
+end
+
+function tests.EntryHeightNilOrMissing(_, assert_eq)
+    assert_eq(SkillsUI.EntryHeight(nil), nil, "nil entry returns nil")
+    assert_eq(SkillsUI.EntryHeight({}), 24, "empty table defaults to ROW_HEIGHT")
+end
+
+-- S6 fold: EntryTop helpers.
+function tests.EntryTopFirstEntry(_, assert_eq)
+    local entries = {
+        { title = "Group1" },
+        { name = "A" },
+    }
+    assert_eq(SkillsUI.EntryTop(entries, 1), 0, "first entry top is 0")
+end
+
+function tests.EntryTopSecondEntry(_, assert_eq)
+    local entries = {
+        { title = "Group1" },
+        { name = "A" },
+    }
+    -- Entry 2 is preceded by 1 title (TITLE_HEIGHT=22).
+    assert_eq(SkillsUI.EntryTop(entries, 2), 22, "second entry top is 22 after title")
+end
+
+function tests.EntryTopWithTallMixed(_, assert_eq)
+    local entries = {
+        { title = "Group" },
+        { name = "Spell", tall = true },
+        { name = "Spell2" },
+    }
+    -- Entry 3: title(22) + tall(36) = 58.
+    assert_eq(SkillsUI.EntryTop(entries, 3), 58, "third entry: 22 + 36")
+end
+
+function tests.EntryTopOutOfRange(_, assert_eq)
+    assert_eq(SkillsUI.EntryTop({}, 1), 0, "empty entries returns 0")
+    assert_eq(SkillsUI.EntryTop(nil, 1), 0, "nil entries returns 0")
+    assert_eq(SkillsUI.EntryTop({ { name = "A" } }, 0), 0, "index 0 returns 0")
+end
+
 return tests

@@ -115,8 +115,8 @@ function tests.ReadTalentsZeroPointsOk(_, assert_eq)
     assert_eq(result.groups[103], 0, "zero frost points")
 end
 
-function tests.ReadTalentsMissingCurrencyInfosDefaultsToZero(_, assert_eq)
-    -- When currencyInfos[1] is missing, spent defaults to 0.
+function tests.ReadTalentsMissingCurrencyInfosIsUnavailable(_, assert_eq)
+    -- When currencyInfos[1] is missing, the whole read is unavailable.
     local api = fullTraitApi()
     api.GetGroupCurrencyInfo = function(_, groupIDs)
         local result = {}
@@ -126,9 +126,22 @@ function tests.ReadTalentsMissingCurrencyInfosDefaultsToZero(_, assert_eq)
         return result
     end
     local result = Scan.ReadTalents(api)
-    assert_eq(result.status, "ok", "missing currencyInfos[1] still ok")
-    assert_eq(result.groups[101], 0, "defaults to 0")
-    assert_eq(result.groups[102], 0, "defaults to 0")
+    assert_eq(result.status, "unavailable", "missing currencyInfos[1] is unavailable")
+    assert_eq(result.groups, nil, "no groups when unavailable")
+end
+
+function tests.ReadTalentsMalformedSpentIsUnavailable(_, assert_eq)
+    -- When a spent value is a string (not a number), the whole read is unavailable.
+    local api = fullTraitApi()
+    api.GetGroupCurrencyInfo = function(_, groupIDs)
+        local result = {}
+        for i = 1, #groupIDs do
+            result[i] = { currencyInfos = { { spent = "not a number" } } }
+        end
+        return result
+    end
+    local result = Scan.ReadTalents(api)
+    assert_eq(result.status, "unavailable", "malformed spent is unavailable")
 end
 
 function tests.ReadTalentsMissingGetActiveSpecGroupIsUnsupported(_, assert_eq)

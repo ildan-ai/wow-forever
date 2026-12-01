@@ -293,13 +293,14 @@ function Scan.ReadTalents(api)
         for index, gid in ipairs(groupIDs) do
             order[index] = gid
             local currencyEntry = currencies[index]
-            local spent = 0
-            if type(currencyEntry) == "table" and type(currencyEntry.currencyInfos) == "table"
-                and type(currencyEntry.currencyInfos[1]) == "table" then
-                spent = type(currencyEntry.currencyInfos[1].spent) == "number"
-                    and currencyEntry.currencyInfos[1].spent or 0
+            if type(currencyEntry) ~= "table" or type(currencyEntry.currencyInfos) ~= "table"
+                or type(currencyEntry.currencyInfos[1]) ~= "table" then
+                return nil
             end
-            groups[gid] = spent
+            if type(currencyEntry.currencyInfos[1].spent) ~= "number" then
+                return nil
+            end
+            groups[gid] = currencyEntry.currencyInfos[1].spent
         end
         return {
             status = "ok",

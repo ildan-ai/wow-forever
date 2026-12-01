@@ -25,6 +25,12 @@ local FRAME_HEIGHT = 520
 local MIN_FRAME_WIDTH = 730
 local DEFAULT_FRAME_WIDTH = 820
 
+-- Chrome around the list well's scroll frame: 4 px left inset plus
+-- 22 px scrollbar margin (UIPanelScrollFrameTemplate draws the bar
+-- outside the scroll frame's right edge). Subtract from the Geometry
+-- list width to get the scroll frame's content area.
+local LIST_WELL_CHROME = 26
+
 -- The list: one row per spell, service or profession, with an icon and
 -- three columns (name, rank, level).
 local ROW_HEIGHT = 24
@@ -1311,16 +1317,55 @@ end
 -- The SetVerticalScroll value that brings row index into view: 0 shows
 -- the first row and the value grows downwards. A row already in view
 -- keeps the current value; otherwise the list moves the least it can.
-function UI.SidebarScrollFor(index, rowHeight, viewHeight, current)
-    local top = (index - 1) * rowHeight
-    local bottom = top + rowHeight
-    if top < current then
-        return top
+-- When top is passed as a non-nil number, it is used directly instead
+-- of computing (index - 1) * rowHeight (for mixed-height lists). The
+-- rowHeight parameter then carries the entry's own height.
+function UI.SidebarScrollFor(index, rowHeight, viewHeight, current, top)
+    local t
+    if type(top) == "number" then
+        t = top
+    else
+        t = (index - 1) * rowHeight
+    end
+    local bottom = t + rowHeight
+    if t < current then
+        return t
     end
     if bottom > current + viewHeight then
         return math.max(bottom - viewHeight, 0)
     end
     return current
+end
+
+-- The height of a single entry (title, tall row, or plain row).
+-- Returns nil for a nil entry.
+function UI.EntryHeight(entry)
+    if type(entry) ~= "table" then
+        return nil
+    end
+    if entry.title then
+        return TITLE_HEIGHT
+    end
+    if entry.tall then
+        return 36
+    end
+    return ROW_HEIGHT
+end
+
+-- The y offset (negative, down from 0) of an entry in the drawn list,
+-- summing the heights of all entries before it. index 1 returns 0.
+-- Returns 0 when entries is not a list or index is out of range.
+function UI.EntryTop(entries, index)
+    if type(entries) ~= "table" or type(index) ~= "number" or index < 1 then
+        return 0
+    end
+    local top = 0
+    for idx = 1, index - 1 do
+        local entry = entries[idx]
+        local h = UI.EntryHeight(entry) or ROW_HEIGHT
+        top = top + h
+    end
+    return top
 end
 
 -- Whether the list overflows its view: both sizes must be finite
@@ -1812,7 +1857,9 @@ local function drawEntries(entries)
     lastEntries = entries
     local rowIndex, titleIndex = 0, 0
     local y = 0
-    local listWidth = numericGetter(listChild, "GetWidth") or 100
+    local listWidth = numericGetter(listScroll, "GetWidth")
+        or (UI.Geometry(numericGetter(frame, "GetWidth")).list - LIST_WELL_CHROME)
+        or 100
     for idx = 1, #entries do
         local entry = entries[idx]
         if entry.title then
@@ -2025,13 +2072,10 @@ function UI.MoveSelection(delta)
                 for idx = 1, #lastEntries do
                     local entry = lastEntries[idx]
                     if type(entry.key) == "string" and entry.key == selectedKey then
-                        local top = (idx - 1) * (entry.tall and 36 or ROW_HEIGHT)
-                        local bottom = top + (entry.tall and 36 or ROW_HEIGHT)
-                        if top < scrollVal then
-                            listScroll:SetVerticalScroll(top)
-                        elseif bottom > scrollVal + viewHeight then
-                            listScroll:SetVerticalScroll(bottom - viewHeight)
-                        end
+                        local entryHeight = UI.EntryHeight(entry) or ROW_HEIGHT
+                        local top = UI.EntryTop(lastEntries, idx)
+                        listScroll:SetVerticalScroll(UI.SidebarScrollFor(
+                            nil, entryHeight, viewHeight, scrollVal, top))
                         break
                     end
                 end
@@ -2338,8 +2382,10 @@ local function refreshList()
 
     summaryText:SetText(summary or "")
     local height = drawEntries(entries)
-    local listWidth = UI.Geometry(numericGetter(frame, "GetWidth")).list
-    listChild:SetSize(listWidth, math.max(height, ROW_HEIGHT))
+    local scrollWidth = numericGetter(listScroll, "GetWidth")
+        or (UI.Geometry(numericGetter(frame, "GetWidth")).list - LIST_WELL_CHROME)
+        or 100
+    listChild:SetSize(scrollWidth, math.max(height, ROW_HEIGHT))
     -- Clear selection if the selected key is no longer in the entries.
     if selectedKey then
         local found = false
