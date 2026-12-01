@@ -3,7 +3,9 @@
 ## 0.2.0
 
 - The upgrade line now judges by your class and talent spec, with the stat weights built into the addon. Pawn is no longer used.
-- It stays silent when it cannot be sure: set pieces, items with extra effects, stats it does not know, weapons of a different speed, items that have not loaded yet, and any class not yet checked in game.
+- The upgrade line now says how sure it is (high, medium or low confidence) and adds one grey line with the reason.
+- An item with a stat or effect the addon cannot value (an unknown stat, a set bonus, a Use or Equip effect) is still judged, at low confidence, and the reason names what was ignored.
+- It stays silent when it cannot judge at all: no talent read, a class not yet checked in game, items that have not loaded, weapons of a different speed.
 - Every class ships switched off in this version, so no upgrade line shows until a class passes its in game checks.
 - Item level never decides an upgrade.
 
