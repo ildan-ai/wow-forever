@@ -10,8 +10,8 @@ local FRAME_NAME = "MehloGearFrame"
 
 -- The character column on the left side; the Inset and everything in it
 -- keep their size and move right by this much.
-local SIDEBAR_WIDTH = 170
-local SIDEBAR_ROW_HEIGHT = 22
+local SIDEBAR_WIDTH = 200
+local SIDEBAR_ROW_HEIGHT = 30
 -- The column runs from under the portrait to just above the bottom edge.
 local SIDEBAR_TOP = -64
 local SIDEBAR_BOTTOM = 8
@@ -20,6 +20,11 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
+-- The row spans the scroll frame (its left edge 2*SIDEBAR_PAD in, its
+-- right edge SIDEBAR_SCROLLBAR short of the column), minus the icon and
+-- its padding and a right pad.
+local SIDEBAR_TEXT_ROOM = SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR - 2 * SIDEBAR_PAD
+    - (SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD) - SIDEBAR_PAD
 -- The slot sheet needs room for the one-line header and the four-slot
 -- bottom row, not a wide empty middle.
 local CONTENT_WIDTH = 290
@@ -707,6 +712,15 @@ local function classWrap(record)
     end
 end
 
+-- A wrapper in the game's disabled grey, for names with no data behind
+-- them; the raw text when the client lacks the color object.
+local function grayWrap(text)
+    if _G.GRAY_FONT_COLOR and _G.GRAY_FONT_COLOR.WrapTextInColorCode then
+        return _G.GRAY_FONT_COLOR:WrapTextInColorCode(text)
+    end
+    return text
+end
+
 local function slotOnEnter(button)
     local tooltip = _G.GameTooltip
     if not tooltip or not (button.link or button.itemID) then
@@ -864,11 +878,10 @@ local function rowOnClick(row)
     end
 end
 
--- One row per character: class icon and a single name line, never
--- wrapped, with a separate quiet "(you)" mark at the right for the
--- logged-in character. Both anchors of the name line are set per
--- refresh, so a name too long for the column ends in "..." instead of
--- running out.
+-- One row per character: a class icon plus a name line and a suffix
+-- after it, anchored from the left, so a name too long for the column
+-- ends in "..." instead of running out. The level keeps its own line at
+-- the row's right edge.
 local function ensureSidebarRows(count)
     for index = #sidebarRows + 1, count do
         local row = CreateFrame("Button", nil, sidebarChild)
@@ -888,19 +901,20 @@ local function ensureSidebarRows(count)
         icon:SetPoint("LEFT", row, "LEFT", SIDEBAR_PAD, 0)
         row.icon = icon
         local textLeft = SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD
+        -- Two lines per row: the name clips to "..." when it runs out
+        -- of room; the suffix trails the name and is never clipped. The
+        -- suffix is the small font so it reads quieter than the name.
         local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
         name:SetMaxLines(1)
+        name:SetPoint("LEFT", row, "LEFT", textLeft, 0)
         row.nameLine = name
-        -- The "(you)" mark is one of the row's right-edge suffixes;
-        -- placeNameLine anchors it beside the level line each refresh, so
-        -- the suffixes themselves are never truncated.
-        local youLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        youLine:SetWordWrap(false)
-        youLine:SetMaxLines(1)
-        youLine:SetText("(you)")
-        row.youLine = youLine
+        local suffix = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        suffix:SetWordWrap(false)
+        suffix:SetMaxLines(1)
+        suffix:SetPoint("LEFT", name, "RIGHT", 0, 0)
+        row.suffixLine = suffix
         -- The average item level sits at the row's right edge as a quiet
         -- grey suffix; shown only for recorded characters.
         local levelLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -914,36 +928,6 @@ local function ensureSidebarRows(count)
         row:SetScript("OnEnter", rowOnEnter)
         row:SetScript("OnLeave", hideTooltip)
         sidebarRows[index] = row
-    end
-end
-
--- The name line is one line per character, vertically centred in the
--- row. The "(you)" mark and the level are right-edge suffixes, and the
--- name's right anchor stops before the leftmost visible one: the mark
--- when the row is the logged-in character, else the level, else the
--- row's right edge. The suffixes are never truncated, only the name is.
--- Both anchors are set per refresh, so a name too long for the column
--- ends in "..." instead of running out.
-local function placeNameLine(row, isCurrent, hasLevel)
-    local name = row.nameLine
-    name:ClearAllPoints()
-    name:SetPoint("LEFT", row, "LEFT", row.textLeft, 0)
-    -- The mark sits left of the level when a level is shown, else at the
-    -- row's right edge; re-anchored every call because the level comes
-    -- and goes between refreshes.
-    local youLine = row.youLine
-    youLine:ClearAllPoints()
-    if hasLevel then
-        youLine:SetPoint("RIGHT", row.levelLine, "LEFT", -SIDEBAR_PAD, 0)
-    else
-        youLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
-    end
-    if isCurrent then
-        name:SetPoint("RIGHT", row.youLine, "LEFT", -SIDEBAR_PAD, 0)
-    elseif hasLevel then
-        name:SetPoint("RIGHT", row.levelLine, "LEFT", -SIDEBAR_PAD, 0)
-    else
-        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
     end
 end
 
@@ -984,31 +968,34 @@ local function refreshCharacters()
         local row = sidebarRows[index]
         local record = entry.record
         local isCurrent = entry.guid == currentGuid()
-        local name, surname = UI.SidebarRowText(record)
-        row.nameLine:SetText(surname and (name .. " " .. surname) or name)
-        -- A recorded entry wears its class color; one known only from
-        -- another addon's save reads quiet grey. Set on every row, so a
-        -- reused row always matches its entry.
-        if entry.unrecorded == true then
-            row.nameLine:SetTextColor(greyRGB())
-        else
-            local color = C_ClassColor and C_ClassColor.GetClassColor
-                and C_ClassColor.GetClassColor(record.class or "UNKNOWN")
-            if color and color.r then
-                row.nameLine:SetTextColor(color.r, color.g, color.b)
-            else
-                row.nameLine:SetTextColor(1, 1, 1)
-            end
-        end
-        row.icon:SetDesaturated(entry.unrecorded == true)
+        -- The color is embedded in the text: class color for characters
+        -- with data, grey for the sibling-only ones.
+        local nameText, suffixText = UI.SidebarRowLine(record, isCurrent,
+            entry.unrecorded == true, classWrap(record), grayWrap)
+        row.suffixLine:SetText(suffixText)
+        -- Measure the name unclipped, then give it the room it needs: the
+        -- suffix starts right after the name and never gets clipped. When
+        -- the level shows at the row's right edge, its width plus a pad
+        -- comes off the room first, so the suffix never runs into it.
+        row.nameLine:SetWidth(4096)
+        row.nameLine:SetText(nameText)
+        local nameWidth = row.nameLine:GetStringWidth()
+        local suffixWidth = row.suffixLine:GetStringWidth()
+        local room = SIDEBAR_TEXT_ROOM
         -- A recorded entry shows the sheet's average item level as a grey
         -- suffix; one known only from another addon's save shows nothing,
         -- since it was never measured here.
         local levelText = entry.unrecorded ~= true and UI.SidebarLevelText(record) or nil
-        row.levelLine:SetText(levelText or "")
+        if levelText then
+            row.levelLine:SetText(levelText)
+            local levelWidth = row.levelLine:GetStringWidth()
+            if type(levelWidth) == "number" then
+                room = room - levelWidth - SIDEBAR_PAD
+            end
+        end
+        row.nameLine:SetWidth(UI.SidebarNameWidth(nameWidth, suffixWidth, room))
+        row.icon:SetDesaturated(entry.unrecorded == true)
         row.levelLine:SetShown(levelText ~= nil)
-        row.youLine:SetShown(isCurrent)
-        placeNameLine(row, isCurrent, levelText ~= nil)
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
             row.icon:SetAtlas(atlasName)
@@ -1056,13 +1043,7 @@ local function refreshHeader()
     -- Only treat the entry as this character when it comes from our own save; unrecorded entries (known only via another addon) must not claim "this character".
     local isCurrent = selectedEntry ~= nil and selectedEntry.unrecorded ~= true and selectedEntry.guid == currentGuid()
     local now = _G.time and _G.time() or 0
-    headerText:SetText(UI.HeaderLine(record, isCurrent, now, classWrap(record), function(text)
-        local grey = _G.GRAY_FONT_COLOR
-        if grey and grey.WrapTextInColorCode then
-            return grey:WrapTextInColorCode(text)
-        end
-        return text
-    end))
+    headerText:SetText(UI.HeaderLine(record, isCurrent, now, classWrap(record), grayWrap))
     local atlasName = record and GetClassAtlas
         and GetClassAtlas(record.class or "UNKNOWN") or nil
     local portrait = frame.PortraitContainer and frame.PortraitContainer.portrait or nil
