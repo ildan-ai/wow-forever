@@ -406,14 +406,7 @@ local function mark(text, tone, class)
     return "<" .. tone .. (class and (":" .. class) or "") .. ">" .. text .. "</>"
 end
 
-function tests.SidebarHelpersSplitNamesAndScroll(ns, assert_eq)
-    assert_eq(SkillsUI.SidebarRowLabel({ name = "Mehlowyn", surname = "Plainstrider", class = "MAGE" },
-        false, true, mark), "<class:MAGE>Mehlowyn Plainstrider</>", "recorded row, class tone")
-    assert_eq(SkillsUI.SidebarRowLabel({ name = "Mehlowyn", surname = "Plainstrider", class = "MAGE" },
-        true, true, mark), "<class:MAGE>Mehlowyn Plainstrider</><grey> (you)</>", "current character marked")
-    assert_eq(SkillsUI.SidebarRowLabel({ name = "Solo", class = "MAGE" }, false, false, mark),
-        "<grey>Solo</>", "unrecorded row is grey")
-    assert_eq(SkillsUI.SidebarRowLabel({ name = "Solo" }, true, true), "Solo (you)", "no painter, plain text")
+function tests.SidebarHelpersOffsetAndScroll(ns, assert_eq)
     assert_eq(SkillsUI.SidebarRowOffset(3, 30), -60, "third row offset")
     assert_eq(SkillsUI.SidebarScrollFor(10, 30, 120, 0), 180, "scrolls down to row 10")
     assert_eq(SkillsUI.SidebarScrollFor(1, 30, 120, 90), 0, "scrolls up to row 1")
@@ -429,20 +422,23 @@ function tests.ToTrainTextCountsWhatCanBeTrainedNow(ns, assert_eq)
     assert_eq(SkillsUI.ToTrainText(nil), "", "no record at all")
 end
 
-function tests.SidebarRowLabelShowsToTrain(ns, assert_eq)
-    assert_eq(SkillsUI.SidebarRowLabel(SAVED_RECORD, true, true, mark),
-        "<class:PRIEST>Rook Ash</><grey> 1 to train</><grey> (you)</>",
+function tests.SidebarRowLineShowsToTrain(ns, assert_eq)
+    local name, suffix = SkillsUI.SidebarRowLine(SAVED_RECORD, true, true, mark)
+    assert_eq(name, "<class:PRIEST>Rook Ash</>", "the class toned name")
+    assert_eq(suffix, "<grey> 1 to train</><grey> (you)</>",
         "the count trails the name and leads the (you)")
-    assert_eq(SkillsUI.SidebarRowLabel(SAVED_RECORD, false, true, mark),
-        "<class:PRIEST>Rook Ash</><grey> 1 to train</>",
-        "another character keeps the count")
-    assert_eq(SkillsUI.SidebarRowLabel(
-        { name = "Rook", class = "MAGE", trainer = { seen = 0 } }, false, true, mark),
-        "<class:MAGE>Rook</>", "no count when the trainer was never visited")
-    assert_eq(SkillsUI.SidebarRowLabel(
+    _, suffix = SkillsUI.SidebarRowLine(SAVED_RECORD, false, true, mark)
+    assert_eq(suffix, "<grey> 1 to train</>", "another character keeps the count")
+    name, suffix = SkillsUI.SidebarRowLine(
+        { name = "Rook", class = "MAGE", trainer = { seen = 0 } }, false, true, mark)
+    assert_eq(name, "<class:MAGE>Rook</>", "the class toned bare name")
+    assert_eq(suffix, "", "no count when the trainer was never visited")
+    name, suffix = SkillsUI.SidebarRowLine(
         { name = "Sib", trainer = { seen = 900, services = {
             { name = "Blink", category = "available", level = 12 } } } },
-        false, false, mark), "<grey>Sib</>", "an unrecorded row never shows the count")
+        false, false, mark)
+    assert_eq(name, "<grey>Sib</>", "the unrecorded name is grey")
+    assert_eq(suffix, "", "an unrecorded row never shows the count")
 end
 
 -- Whether the list overflows its view: only measured finite sizes count.
@@ -629,12 +625,12 @@ function tests.DefaultViewIsSpells(ns, assert_eq)
     assert_eq(SkillsUI.SelectedView(), "Spells", "Spells is the default view key")
 end
 
-function tests.ListWidthAt730(ns, assert_eq)
-    assert_eq(SkillsUI.ListWidth(730), 285, "list width at 730")
+function tests.ListWidthAt780(ns, assert_eq)
+    assert_eq(SkillsUI.ListWidth(780), 285, "list width at 780")
 end
 
-function tests.ListWidthAt820(ns, assert_eq)
-    assert_eq(SkillsUI.ListWidth(820), 375, "list width at 820")
+function tests.ListWidthAt870(ns, assert_eq)
+    assert_eq(SkillsUI.ListWidth(870), 375, "list width at 870")
 end
 
 -- ChooseWidth: the measured value is used only when it is a positive
@@ -808,32 +804,32 @@ end
 -- New helpers: Geometry, LevelShort, RankShort, TitleMarkup, NextSelectable,
 -- TrainerBar, TrainerNextText, SkillBarFraction, DetailFor.
 
-function tests.GeometryAt730(ns, assert_eq)
-    local g = SkillsUI.Geometry(730)
-    assert_eq(g.frame, 730, "frame at 730")
-    assert_eq(g.sidebar, 150, "sidebar 150")
+function tests.GeometryAtMinimum(ns, assert_eq)
+    local g = SkillsUI.Geometry(780)
+    assert_eq(g.frame, 780, "frame at 780")
+    assert_eq(g.sidebar, 200, "sidebar 200")
     assert_eq(g.detail, 245, "detail 245")
-    assert_eq(g.list, 285, "list = 730 - 150 - 245 - 50")
+    assert_eq(g.list, 285, "list = 780 - 200 - 245 - 50")
     assert_eq(g.insets, 50, "insets 50")
 end
 
-function tests.GeometryAt820(ns, assert_eq)
-    local g = SkillsUI.Geometry(820)
-    assert_eq(g.frame, 820, "frame at 820")
-    assert_eq(g.list, 375, "list = 820 - 150 - 245 - 50")
+function tests.GeometryAtDefault(ns, assert_eq)
+    local g = SkillsUI.Geometry(870)
+    assert_eq(g.frame, 870, "frame at 870")
+    assert_eq(g.list, 375, "list = 870 - 200 - 245 - 50")
 end
 
 function tests.GeometryBelowMinimum(ns, assert_eq)
     local g = SkillsUI.Geometry(600)
-    assert_eq(g.frame, 730, "below minimum clamps to 730")
+    assert_eq(g.frame, 780, "below minimum clamps to 780")
     assert_eq(g.list, 285, "list at minimum")
 end
 
 function tests.GeometryNonNumberInput(ns, assert_eq)
     local g = SkillsUI.Geometry(nil)
-    assert_eq(g.frame, 820, "nil gives default width")
+    assert_eq(g.frame, 870, "nil gives default width")
     g = SkillsUI.Geometry("x")
-    assert_eq(g.frame, 820, "string gives default width")
+    assert_eq(g.frame, 870, "string gives default width")
 end
 
 function tests.LevelShort(ns, assert_eq)
@@ -1351,13 +1347,13 @@ end
 
 -- ListBottomOffset tests: pure helper, no frame needed.
 function tests.ListBottomOffsetTrainer(ns, assert_eq)
-    assert_eq(SkillsUI.ListBottomOffset("Trainer", true), 28, "trainer with data")
+    assert_eq(SkillsUI.ListBottomOffset("Trainer", true), 32, "trainer with data = 24 px bar + 8 px gap")
     assert_eq(SkillsUI.ListBottomOffset("Trainer", false), 0, "trainer without data")
     assert_eq(SkillsUI.ListBottomOffset("Spells", true), 0, "spells tab ignores data")
     assert_eq(SkillsUI.ListBottomOffset("Professions", true), 0, "professions tab ignores data")
-    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "ok"), 84, "spells with strip = 80 + 4")
+    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "ok"), 88, "spells with strip = 80 + 8")
     assert_eq(SkillsUI.ListBottomOffset("Spells", false, nil), 0, "no strip, no offset")
-    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "unsupported"), 84, "unsupported strip gives same offset")
+    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "unsupported"), 88, "unsupported strip gives same offset")
 end
 
 -- Selection on a spell draws detail without error (needs frame).
@@ -1816,8 +1812,8 @@ end
 function tests.ListBottomOffsetWithoutTrainerVisit(_, assert_eq)
     assert_eq(SkillsUI.ListBottomOffset("Trainer", false), 0,
         "no trainer visit gives 0 offset")
-    assert_eq(SkillsUI.ListBottomOffset("Trainer", true), 28,
-        "with trainer visit gives 28 offset")
+    assert_eq(SkillsUI.ListBottomOffset("Trainer", true), 32,
+        "with trainer visit gives 32 offset")
 end
 
 -- S6 fold: EntryHeight helpers.
