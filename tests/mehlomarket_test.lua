@@ -1837,7 +1837,7 @@ function tests.CompartmentEnterShowsTheTooltipAndLeaveHidesIt(ns, assert_eq)
     -- The handlers read the client globals directly: save them, stub
     -- them for one hover, and put everything back so the other tests
     -- see a clean world.
-    local names = { "GameTooltip", "time" }
+    local names = { "GameTooltip", "time", "MehloSkillsDB", "GetBuildInfo" }
     local saved = {}
     for _, name in ipairs(names) do
         saved[name] = _G[name]
@@ -1857,10 +1857,12 @@ function tests.CompartmentEnterShowsTheTooltipAndLeaveHidesIt(ns, assert_eq)
             Hide = function() note("Hide") end,
         }
         _G.time = function() return 100000 end
+        _G.MehloSkillsDB = nil
+        _G.GetBuildInfo = nil
         marketNs.db = Market.EnsureDB({ replicateDelivered = 100000 - 3600 })
 
         _G.MehloMarket_OnCompartmentEnter("MehloMarket", "button")
-        assert_eq(#calls, 4, "owner, title, status, show")
+        assert_eq(#calls, 5, "owner, title, status, note, show")
         assert_eq(calls[1].kind, "SetOwner", "the tooltip is owned first")
         assert_eq(calls[1].args[1], "button", "anchored to the compartment button")
         assert_eq(calls[1].args[2], "ANCHOR_LEFT", "to the left of it")
@@ -1869,7 +1871,10 @@ function tests.CompartmentEnterShowsTheTooltipAndLeaveHidesIt(ns, assert_eq)
         assert_eq(calls[3].kind, "AddLine", "the status is one added line")
         assert_eq(calls[3].args[1], "Prices from 1h ago", "an hours old delivery says its age")
         assert_eq(calls[3].args[2], 0.6, "the status reads grey")
-        assert_eq(calls[4].kind, "Show", "then the tooltip shows")
+        assert_eq(calls[4].kind, "AddLine", "the note is another added line")
+        assert_eq(calls[4].args[1], "Needs Mehlo Skills to know what your other characters can craft", "the note text")
+        assert_eq(calls[4].args[2], 0.6, "the note reads grey")
+        assert_eq(calls[5].kind, "Show", "then the tooltip shows")
 
         calls = {}
         _G.MehloMarket_OnCompartmentLeave()

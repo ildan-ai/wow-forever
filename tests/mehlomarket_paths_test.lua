@@ -90,7 +90,6 @@ function tests.PathsShape(_, assert_eq)
     -- build is a non-empty string.
     assert_eq(type(paths.build), "string", "Paths.build is a string")
     assert_eq(#paths.build > 0, true, "Paths.build is non-empty")
-    assert_eq(type(paths.build ~= ""), true, "Paths.build non-empty check")
 
     -- entries is a table with at least one entry.
     assert_eq(type(paths.entries), "table", "Paths.entries is a table")
