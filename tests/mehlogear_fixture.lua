@@ -252,4 +252,14 @@ function F.withVerified(Gear, classes, fn)
     return results[2]
 end
 
+-- Runs Gear.Judge with the record and api built from the arguments.
+-- Verifies the class through F.withVerified before calling Judge.
+function F.judge(Gear, class, level, wornSlots, itemsTable, item, apiOpts, recordExtra)
+    local record = F.record(class, level, wornSlots, recordExtra)
+    local api = F.api(itemsTable, apiOpts)
+    return F.withVerified(Gear, class, function()
+        return Gear.Judge(api, record, item)
+    end)
+end
+
 return F

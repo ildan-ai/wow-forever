@@ -230,8 +230,8 @@ function tests.WeightsArmorUsable(ns, assert_eq)
     -- Non-number level -> nil for body armor but true for a ring
     assert_eq(Weights.ArmorUsable("WARRIOR", "40", 4, 4, "INVTYPE_CHEST"), nil,
         "string level on chest is nil")
-    assert_eq(Weights.ArmorUsable("WARRIOR", "40", 4, 1, "INVTYPE_FINGER"), nil,
-        "string level on ring is nil (classID check passes but level check fails)")
+    assert_eq(Weights.ArmorUsable("WARRIOR", "40", 4, 1, "INVTYPE_FINGER"), true,
+        "ring is usable with a non-number level (exempt slot)")
 
     -- subclassID nil -> nil for body armor
     local result = Weights.ArmorUsable("WARRIOR", 40, 4, nil, "INVTYPE_CHEST")
