@@ -50,6 +50,11 @@ local function chest(subclassID, overrides)
     return item
 end
 
+-- Helper for default worn slots.
+local function defaultWornSlots()
+    return { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") }
+end
+
 -- Helper to build item spec tables.
 local function itemSpec(stats, extra)
     local spec = { stats = stats }
@@ -115,8 +120,8 @@ function tests.MediumByCloseMargin(_, assert_eq)
 
     -- SP 108 vs 100: +8%, below 2 * 5% = 10% so medium.
     local api = F.api({
-        ["[Cand]"] = itemSpec({ [S.SP] = 108, [S.INT] = 5 }),
-        ["[Worn]"] = itemSpec({ [S.SP] = 100, [S.INT] = 5 }),
+        ["[Cand]"] = itemSpec({ [S.SP] = 108 }),
+        ["[Worn]"] = itemSpec({ [S.SP] = 100 }),
     })
     withVerifiedDirect(Gear, "PRIEST", function()
         local v = Gear.Judge(api, record, chest(1))
@@ -139,8 +144,8 @@ function tests.HighFromExactWideMargin(_, assert_eq)
     local record = F.record("PRIEST", 60, wornSlots, { spec = 3, specPoints = 60 })
 
     local api = F.api({
-        ["[Cand]"] = itemSpec({ [S.SP] = 110, [S.INT] = 5 }),
-        ["[Worn]"] = itemSpec({ [S.SP] = 100, [S.INT] = 5 }),
+        ["[Cand]"] = itemSpec({ [S.SP] = 110 }),
+        ["[Worn]"] = itemSpec({ [S.SP] = 100 }),
     })
     withVerifiedDirect(Gear, "PRIEST", function()
         local v = Gear.Judge(api, record, chest(1))
@@ -365,7 +370,7 @@ function tests.LowForSpellOnly(_, assert_eq)
 
     local record = F.record("PRIEST", 60, {}, { spec = 3, specPoints = 60 })
     local api = F.api({
-        ["[Cand]"] = itemSpec({ [S.SP] = 40 },
+        ["[Cand]"] = itemSpec({ [S.STA] = 10 },
             { spell = "Foo" }),
     })
 
@@ -386,11 +391,6 @@ function tests.LowForSetAndExpertise(_, assert_eq)
 
     local record = F.record("PRIEST", 60, {}, { spec = 3, specPoints = 60 })
     local api = F.api({
-        ["[Cand]"] = itemSpec({ [S.SP] = 40 },
-            { set = 7, stats_extra = { ["ITEM_MOD_EXPERTISE_RATING_SHORT"] = 8 } }),
-    })
-    -- Override with set + expertise in stats
-    local api2 = F.api({
         ["[Cand]"] = {
             stats = { [S.SP] = 40, ["ITEM_MOD_EXPERTISE_RATING_SHORT"] = 8 },
             set = 7,
@@ -398,7 +398,7 @@ function tests.LowForSetAndExpertise(_, assert_eq)
     })
 
     withVerifiedDirect(Gear, "PRIEST", function()
-        local v = Gear.Judge(api2, record, chest(1))
+        local v = Gear.Judge(api, record, chest(1))
         assert_eq(type(v), "table", "set and expertise returns a table")
         assert_eq(v.verdict, "upgrade", "set and expertise verdict is upgrade")
         assert_eq(v.confidence, "low", "set and expertise confidence is low")
@@ -595,7 +595,7 @@ function tests.NotFromRuleMageMail(_, assert_eq)
         ["[Cand]"] = { stats = { [S.INT] = 50 } },
     }
     local api = F.api(items, { noLines = true })
-    local cand = chest(4) -- plate chest
+    local cand = chest(3) -- mail chest
 
     withVerifiedDirect(Gear, "MAGE", function()
         local v = Gear.Judge(api, record, cand)
@@ -604,6 +604,17 @@ function tests.NotFromRuleMageMail(_, assert_eq)
         assert_eq(v.confidence, "high", "mage mail confidence is high")
         assert_eq(v.reason, "Mages cannot wear mail",
             "Mages cannot wear mail reason matches")
+    end)
+
+    -- Also test plate for MAGE (level 40)
+    local cand2 = chest(4) -- plate chest
+    withVerifiedDirect(Gear, "MAGE", function()
+        local v = Gear.Judge(api, record, cand2)
+        assert_eq(type(v), "table", "mage plate returns a table")
+        assert_eq(v.verdict, "not", "mage plate verdict is not")
+        assert_eq(v.confidence, "high", "mage plate confidence is high")
+        assert_eq(v.reason, "Mages cannot wear plate",
+            "Mages cannot wear plate reason matches")
     end)
 end
 
@@ -689,7 +700,7 @@ function tests.NotFromRuleWornTwoHander(_, assert_eq)
     local record = F.record("WARRIOR", 40, WORN_2H, { spec = nil, specPoints = 40 })
     local items = {
         ["[Worn]"] = { stats = { [S.STR] = 20 }, speed = 3.4 },
-        ["[Cand]"] = { stats = { [S.STA] = 5, [S.ARMOR] = 200 } },
+        ["[Cand]"] = { stats = { [S.STA] = 5 } },
     }
     local api = F.api(items)
     local cand = {
@@ -893,11 +904,6 @@ function tests.WeightsRowsStayPlain(_, assert_eq)
         assert_eq(keys[i], "string",
             "row keys are strings only, got " .. tostring(keys[i]))
     end
-end
-
--- Helper for default worn slots.
-local function defaultWornSlots()
-    return { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") }
 end
 
 return tests
