@@ -8,7 +8,13 @@ Every 15 minutes, a GitHub Actions run starts the bot. Until the `DISCORD_SUPPOR
 
 The bot then replies once in the Discord thread. The reply holds the issue link and a four item checklist: the addon and its version, what you did, what you saw, and the output of `/console taintLog 1` if the game said an addon was blocked.
 
-When the issue closes, the bot posts one notice in the thread. The notice includes a version when a trusted comment on the issue, or the title of a linked pull request, contains a pattern like `v1.2.3`.
+When the issue closes, the bot posts one notice in the thread. A trusted fix is a merged pull request that mentions the issue (any author, because only someone with write access can merge), or a comment from the owner, a member or a collaborator that names a version like `v1.2.3`. There are three closing messages:
+
+- `Update: <url> is closed.` when no trusted fix is linked.
+- `Update: <url> is closed and a fix was merged.` when a trusted fix is linked but without a known version.
+- `Update: <url> is closed and the fix is in vX.` when a trusted fix is linked and the version is known.
+
+If the issue was closed as "not planned", the bot says "Update: <url> was closed without a code change." instead.
 
 ## How it never double posts
 

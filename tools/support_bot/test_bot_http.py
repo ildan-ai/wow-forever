@@ -160,7 +160,7 @@ class BotHttpTests(unittest.TestCase):
                 "event": "cross-referenced",
                 "source": {
                     "issue": {
-                        "pull_request": {},
+                        "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
                         "title": "fix: bags v2.1.0",
                         "author_association": "MEMBER",
                     }

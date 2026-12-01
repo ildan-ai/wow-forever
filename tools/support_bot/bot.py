@@ -410,7 +410,12 @@ def add_label(api, repo, number, label):
 
 
 def find_version(api, repo, issue):
-    """Version string from trusted comments or cross-referenced pull requests, else None."""
+    """Return (linked, version) for a closed issue.
+
+    linked is True when a trusted comment names a version or any merged pull
+    request mentions the issue.  version is the version string (e.g. "v1.2.3")
+    when one was found, otherwise None.
+    """
     comments = api.github(
         "GET", f"/repos/{repo}/issues/{issue['number']}/comments?per_page=100"
     ) or []
@@ -419,10 +424,11 @@ def find_version(api, repo, issue):
             continue
         match = VERSION_RE.search(comment.get("body") or "")
         if match:
-            return "v" + match.group(1)
+            return True, "v" + match.group(1)
     events = api.github(
         "GET", f"/repos/{repo}/issues/{issue['number']}/timeline?per_page=100"
     ) or []
+    linked = False
     for event in events:
         if event.get("event") != "cross-referenced":
             continue
@@ -430,20 +436,24 @@ def find_version(api, repo, issue):
         source_issue = source.get("issue") or {}
         if "pull_request" not in source_issue:
             continue
-        if source_issue.get("author_association") not in TRUSTED:
+        pr = source_issue["pull_request"]
+        if not isinstance(pr, dict) or not pr.get("merged_at"):
             continue
+        linked = True
         match = VERSION_RE.search(source_issue.get("title") or "")
         if match:
-            return "v" + match.group(1)
-    return None
+            return True, "v" + match.group(1)
+    return linked, None
 
 
-def closed_text(issue_url, version, state_reason):
+def closed_text(issue_url, linked, version, state_reason):
     if state_reason == "not_planned":
         return f"Update: {issue_url} was closed without a code change."
-    if version:
+    if linked and version:
         return f"Update: {issue_url} is closed and the fix is in {version}."
-    return f"Update: {issue_url} is closed and the fix is out."
+    if linked:
+        return f"Update: {issue_url} is closed and a fix was merged."
+    return f"Update: {issue_url} is closed."
 
 
 def run(config, send, sleep):
@@ -511,7 +521,7 @@ def run(config, send, sleep):
             print("warning: skipping thread with bad id")
             continue
         issue_url = issue.get("html_url") or ""
-        version = find_version(api, config.repo, issue)
+        linked, version = find_version(api, config.repo, issue)
         said = bot_said(api, checked_id, issue_url, "Update:", bot_id)
         if said is UNCONFIRMED:
             print(f"warning: could not confirm announcement in thread {checked_id} for issue #{issue['number']} within lookback")
@@ -523,7 +533,7 @@ def run(config, send, sleep):
             continue
         if not said:
             posted = post_message(
-                api, checked_id, closed_text(issue_url, version, issue.get("state_reason"))
+                api, checked_id, closed_text(issue_url, linked, version, issue.get("state_reason"))
             )
             if not posted:
                 print(f"warning: thread {checked_id} is gone, treating as done")
