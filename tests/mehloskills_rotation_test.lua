@@ -252,13 +252,19 @@ function tests.DataShapeWalk(_, assert_eq)
             -- Check bands.
             assert_eq(type(build.bands), "table", "build has bands")
             assert(#build.bands > 0, "build bands non-empty")
-            local prevTo = 0
+            local prevToByForm = {}
             for _, band in ipairs(build.bands) do
                 assert_eq(type(band.from), "number", "band has numeric from")
                 assert_eq(type(band.to), "number", "band has numeric to")
                 assert(band.from <= band.to, "band from <= to")
-                assert(band.from > prevTo, "bands are ascending and non-overlapping")
-                prevTo = band.to
+                local formKey = band.form or "any"
+                assert(band.from > (prevToByForm[formKey] or 0), "bands are ascending and non-overlapping")
+                prevToByForm[formKey] = band.to
+                if build.byForm then
+                    assert(band.form == "cat" or band.form == "bear", "form-aware band names a form")
+                else
+                    assert(band.form == nil, "plain band has no form")
+                end
 
                 -- Check single steps.
                 assert_eq(type(band.single), "table", "band has single")
