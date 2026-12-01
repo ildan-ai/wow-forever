@@ -17,7 +17,7 @@ _G.CreateFrame = function()
 end
 
 local gearNs = {}
-local FILES = { "Data.lua", "Judge.lua", "Scan.lua" }
+local FILES = { "Data.lua", "Weights.lua", "Judge.lua", "Scan.lua" }
 for index = 1, #FILES do
     local chunk = loadfile("MehloGear/" .. FILES[index])
     assert(chunk, "cannot load MehloGear/" .. FILES[index])
@@ -27,8 +27,11 @@ local Gear = gearNs.Gear
 assert(type(Gear) == "table", "MehloGear did not define ns.Gear")
 assert(type(Gear.EnsureDB) == "function", "Data.lua did not define Gear.EnsureDB")
 assert(type(Gear.Judge) == "function", "Judge.lua did not define Gear.Judge")
+assert(type(Gear.Weights) == "table", "Weights.lua did not define Gear.Weights")
 local Scan = gearNs.Scan
 assert(type(Scan) == "table", "Scan.lua did not define ns.Scan")
+
+local F = loadfile("tests/mehlogear_fixture.lua")()
 
 -- A saved record with a helm and both ring slots filled.
 local function savedRecord()
@@ -43,25 +46,15 @@ local function savedRecord()
     }
 end
 
--- Judge reads Pawn and the current guid off the api table, never off _G.
-local function judgeApi(opts)
-    opts = opts or {}
-    return {
-        UnitGUID = function() return opts.guid or "guid-rogue" end,
-        PawnShouldItemLinkHaveUpgradeArrow = opts.pawn,
-        PawnGetItemData = opts.itemData,
-        PawnIsItemAnUpgrade = opts.isUpgrade,
-    }
-end
-
 -- A fake of the client globals Scan's wiring reads: `equipped` maps slot
 -- to { itemID, link, level }, and ids in `uncached` report as not cached
--- until a load request clears them.
-local function fakeGlobals(equipped, uncached, requests)
+-- until a load request clears them.  An optional fourth parameter
+-- `traitSpec` adds C_SpecializationInfo and C_Traits fakes built from it.
+local function fakeGlobals(equipped, uncached, requests, traitSpec)
     equipped = equipped or {}
     uncached = uncached or {}
     requests = requests or {}
-    return {
+    local globals = {
         UnitGUID = function() return "guid-rogue" end,
         UnitName = function() return "Sila", "Dawnvale" end,
         UnitClass = function() return "Rogue", "ROGUE" end,
@@ -95,12 +88,26 @@ local function fakeGlobals(equipped, uncached, requests)
         },
         C_Timer = { After = function(_, callback) callback() end },
     }
+    if traitSpec then
+        local api = traitSpec
+        globals.C_SpecializationInfo = {
+            GetActiveSpecGroup = api.GetActiveSpecGroup,
+            GetCombatConfigIDForSpecGroup = api.GetCombatConfigIDForSpecGroup,
+        }
+        globals.C_Traits = {
+            GetConfigInfo = api.GetConfigInfo,
+            GetGroupDisplayInfoByTreeID = api.GetGroupDisplayInfoByTreeID,
+            GetGroupCurrencyInfo = api.GetGroupCurrencyInfo,
+        }
+    end
+    return globals
 end
 
 -- Stub just the client globals the wiring reads, run fn, then put the
 -- globals back so other tests see a clean world.
 local GLOBAL_NAMES = { "UnitGUID", "UnitName", "UnitClass", "UnitLevel", "time",
-    "GetInventoryItemID", "GetInventoryItemLink", "C_Item", "C_Timer" }
+    "GetInventoryItemID", "GetInventoryItemLink", "C_Item", "C_Timer",
+    "C_SpecializationInfo", "C_Traits" }
 
 local function withGlobals(globals, fn)
     local saved = {}
@@ -115,6 +122,78 @@ local function withGlobals(globals, fn)
         _G[name] = saved[name]
     end
     assert(ok, err)
+end
+
+-- Builds an api-style table for Scan.ReadSpec / Scan.UpdateSpec.
+-- `groups` is an array of three numbers (points spent per tree in tree
+-- order, e.g. { 5, 20, 3 }).  `opts` can set:
+--   noTraits = true     (omit all five trait functions, the "unsupported" case)
+--   brokenGroup = n     (the n-th group's currency entry is { currencyInfos = {} })
+--   errorOn = "GetConfigInfo"  (that function raises error("boom"))
+local function fakeTraitApi(groups, opts)
+    opts = opts or {}
+    local api = {}
+
+    api.GetActiveSpecGroup = function() return 1 end
+    api.GetCombatConfigIDForSpecGroup = function(g) return 900 + g end
+
+    if opts.noTraits then
+        return api
+    end
+
+    api.GetConfigInfo = function(configID)
+        if opts.errorOn == "GetConfigInfo" then
+            error("boom")
+        end
+        return { treeIDs = { 77 } }
+    end
+
+    api.GetGroupDisplayInfoByTreeID = function(treeID)
+        return {
+            { groupID = 101, displayName = "A" },
+            { groupID = 102, displayName = "B" },
+            { groupID = 103, displayName = "C" },
+        }
+    end
+
+    api.GetGroupCurrencyInfo = function(configID, groupIDs)
+        local result = {}
+        for i = 1, #groupIDs do
+            local gid = groupIDs[i]
+            -- Find the position in the group list (101 -> 1, 102 -> 2, 103 -> 3)
+            local pos = gid - 100
+            if opts.brokenGroup == pos then
+                result[i] = { currencyInfos = {} }
+            else
+                result[i] = { currencyInfos = { { spent = groups[pos] or 0 } } }
+            end
+        end
+        return result
+    end
+
+    api.UnitGUID = function() return "guid-rogue" end
+    api.time = function() return 500 end
+    api.UnitName = function() return "Sila", "Dawnvale" end
+    api.UnitClass = function() return "Rogue", "ROGUE" end
+    api.UnitLevel = function() return 40 end
+
+    return api
+end
+
+-- Converts a trait api table (from fakeTraitApi) into the globals shape
+-- for the event wiring tests (ScanRegistersGearEvents, ScanTalentEvents).
+local function globalsFromTraitApi(api)
+    return {
+        C_SpecializationInfo = {
+            GetActiveSpecGroup = api.GetActiveSpecGroup,
+            GetCombatConfigIDForSpecGroup = api.GetCombatConfigIDForSpecGroup,
+        },
+        C_Traits = {
+            GetConfigInfo = api.GetConfigInfo,
+            GetGroupDisplayInfoByTreeID = api.GetGroupDisplayInfoByTreeID,
+            GetGroupCurrencyInfo = api.GetGroupCurrencyInfo,
+        },
+    }
 end
 
 local tests = {}
@@ -169,228 +248,6 @@ function tests.EnsureDBKeepsCharacters(ns, assert_eq)
     assert_eq(fresh.version, 1, "fresh db versioned")
 end
 
-function tests.JudgeByItemLevelUpgrade(ns, assert_eq)
-    local verdict = Gear.Judge(judgeApi(), savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "upgrade", "higher item level is an upgrade")
-    assert_eq(verdict.source, "itemlevel", "no pawn in the api, item level answers")
-    assert_eq(verdict.delta, 5, "delta is the level difference")
-    assert_eq(verdict.slot, 1, "compared against the helm slot")
-end
-
-function tests.JudgeByItemLevelNot(ns, assert_eq)
-    local verdict = Gear.Judge(judgeApi(), savedRecord(),
-        { link = "[Dim Helm]", itemLevel = 8, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "not", "lower item level is not an upgrade")
-    assert_eq(verdict.source, "itemlevel", "item level answered")
-    assert_eq(verdict.delta, -2, "delta goes negative for a loss")
-    assert_eq(verdict.slot, 1, "compared against the helm slot")
-end
-
-function tests.JudgeNoVerdictAboveTheCharacterLevel(ns, assert_eq)
-    local verdict = Gear.Judge(judgeApi(), savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 41 })
-    assert_eq(verdict, nil, "item above the character level gets no verdict")
-
-    local record = savedRecord()
-    record.level = 15
-    verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 20 })
-    assert_eq(verdict, nil, "item above a level 15 character gets no verdict")
-end
-
-function tests.JudgeVerdictAtExactlyTheCharacterLevel(ns, assert_eq)
-    local verdict = Gear.Judge(judgeApi(), savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 40 })
-    assert_eq(verdict.verdict, "upgrade", "item at exactly the character level is an upgrade")
-
-    verdict = Gear.Judge(judgeApi(), savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 1 })
-    assert_eq(verdict.verdict, "upgrade", "item well below the character level is an upgrade")
-end
-
-function tests.JudgeKeepsTheVerdictWithoutLevelData(ns, assert_eq)
-    local record = savedRecord()
-    record.level = nil
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 99 })
-    assert_eq(verdict.verdict, "upgrade", "no character level skips the required level rule")
-
-    record = savedRecord()
-    record.level = "40"
-    verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = 99 })
-    assert_eq(verdict.verdict, "upgrade", "string character level skips the required level rule")
-
-    verdict = Gear.Judge(judgeApi(), savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = nil })
-    assert_eq(verdict.verdict, "upgrade", "no required level skips the required level rule")
-
-    verdict = Gear.Judge(judgeApi(), savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD", minLevel = "99" })
-    assert_eq(verdict.verdict, "upgrade", "string required level skips the required level rule")
-end
-
-function tests.JudgeEmptySlotIsUpgrade(ns, assert_eq)
-    local record = savedRecord()
-    record.slots = {}
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "upgrade", "an empty slot counts as an upgrade")
-    assert_eq(verdict.delta, 15, "the empty slot levels from nothing")
-    assert_eq(verdict.slot, 1, "the empty candidate slot is named")
-end
-
-function tests.JudgeRingComparesLowerRing(ns, assert_eq)
-    local record = savedRecord()
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Ring]", itemLevel = 22, equipLoc = "INVTYPE_FINGER" })
-    assert_eq(verdict.verdict, "upgrade", "above the weaker ring")
-    assert_eq(verdict.slot, 11, "the weaker ring slot is compared")
-    assert_eq(verdict.delta, 2, "delta against the weaker ring")
-
-    verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Dim Ring]", itemLevel = 18, equipLoc = "INVTYPE_FINGER" })
-    assert_eq(verdict.verdict, "not", "below the weaker ring")
-    assert_eq(verdict.slot, 11, "still compared against the weaker ring")
-    assert_eq(verdict.delta, -2, "negative against the weaker ring")
-end
-
-function tests.JudgeWornItemGetsNoVerdict(ns, assert_eq)
-    local record = savedRecord()
-    record.slots[2] = { itemID = 7100, link = "[Old Neck]", itemLevel = 12, equipLoc = "INVTYPE_NECK" }
-    local verdict = Gear.Judge(judgeApi(), record,
-        { itemID = 7100, link = "[Old Neck]", itemLevel = 12, equipLoc = "INVTYPE_NECK" })
-    assert_eq(verdict, nil, "the worn neck itself gets no verdict")
-
-    verdict = Gear.Judge(judgeApi(), record,
-        { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict, nil, "the worn helm itself gets no verdict")
-end
-
-function tests.JudgeDifferentItemStillGetsVerdict(ns, assert_eq)
-    local record = savedRecord()
-    record.slots[2] = { itemID = 7100, link = "[Old Neck]", itemLevel = 12, equipLoc = "INVTYPE_NECK" }
-    local verdict = Gear.Judge(judgeApi(), record,
-        { itemID = 7101, link = "[New Neck]", itemLevel = 20, equipLoc = "INVTYPE_NECK" })
-    assert_eq(verdict.verdict, "upgrade", "a different neck is still an upgrade")
-    assert_eq(verdict.slot, 2, "compared against the neck slot")
-
-    verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "upgrade", "no itemID means no self-check")
-end
-
-function tests.JudgeRingWornInEitherSlotGetsNoVerdict(ns, assert_eq)
-    local record = savedRecord()
-    local verdict = Gear.Judge(judgeApi(), record,
-        { itemID = 7300, link = "[Old Ring]", itemLevel = 20, equipLoc = "INVTYPE_FINGER" })
-    assert_eq(verdict, nil, "the ring worn in slot 11 gets no verdict")
-
-    verdict = Gear.Judge(judgeApi(), record,
-        { itemID = 7301, link = "[Plain Ring]", itemLevel = 25, equipLoc = "INVTYPE_FINGER" })
-    assert_eq(verdict, nil, "the ring worn in slot 12 gets no verdict")
-
-    verdict = Gear.Judge(judgeApi(), record,
-        { itemID = 7302, link = "[Bright Ring]", itemLevel = 30, equipLoc = "INVTYPE_FINGER" })
-    assert_eq(verdict.verdict, "upgrade", "a different ring still gets a verdict")
-end
-
-function tests.JudgePawnUpgradePercent(ns, assert_eq)
-    local upgradeInfo = {
-        { ScaleName = "HeadScale", LocalizedScaleName = "Head Scale",
-          PercentUpgrade = 0.05 },
-        { ScaleName = "RingScale", LocalizedScaleName = "Ring Scale",
-          PercentUpgrade = 0.12, ExistingItemLink = "[Old Ring]" },
-    }
-    local api = judgeApi({
-        pawn = function(link, forUpgrade) return true end,
-        itemData = function(link) return { link = link } end,
-        isUpgrade = function(itemTable) return upgradeInfo end,
-    })
-    local verdict = Gear.Judge(api, savedRecord(),
-        { link = "[Bright Ring]", itemLevel = 30, equipLoc = "INVTYPE_FINGER" })
-    assert_eq(verdict.verdict, "upgrade", "pawn's upgrade arrow decides")
-    assert_eq(verdict.source, "pawn", "pawn answered")
-    assert_eq(verdict.percent, 0.12, "the best percent upgrade wins")
-    assert_eq(verdict.slot, 11, "the slot pawn upgraded from is named")
-end
-
-function tests.JudgePawnSaysNot(ns, assert_eq)
-    local api = judgeApi({
-        pawn = function() return false end,
-    })
-    local verdict = Gear.Judge(api, savedRecord(),
-        { link = "[Dim Ring]", itemLevel = 30, equipLoc = "INVTYPE_FINGER" })
-    assert_eq(verdict.verdict, "not", "pawn's no arrow is a no")
-    assert_eq(verdict.source, "pawn", "pawn answered")
-    assert_eq(verdict.percent, nil, "no percent without upgrade info")
-end
-
-function tests.JudgePawnCannotAnswerYet(ns, assert_eq)
-    local api = judgeApi({
-        pawn = function() return nil end,
-    })
-    local verdict = Gear.Judge(api, savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "unknown", "nil from pawn means ask again later")
-    assert_eq(verdict.source, "pawn", "pawn was asked, it just could not say")
-end
-
-function tests.JudgePawnErrorIsNotACrash(ns, assert_eq)
-    local api = judgeApi({
-        pawn = function() error("pawn blew up") end,
-    })
-    local verdict = Gear.Judge(api, savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "unknown", "an erroring pawn counts as no answer")
-    assert_eq(verdict.source, "pawn", "pawn was still the source asked")
-
-    -- The upgrade arrow works but the scales blow up: still an upgrade,
-    -- just without a percent.
-    api = judgeApi({
-        pawn = function() return true end,
-        itemData = function() return { link = "[Bright Helm]" } end,
-        isUpgrade = function() error("no scales loaded") end,
-    })
-    verdict = Gear.Judge(api, savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "upgrade", "the arrow alone still decides")
-    assert_eq(verdict.percent, nil, "no percent without usable upgrade info")
-
-    -- With no upgrade info at all the verdict survives too.
-    api = judgeApi({ pawn = function() return true end })
-    verdict = Gear.Judge(api, savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "upgrade", "pawn true with no helpers is an upgrade")
-    assert_eq(verdict.percent, nil, "no percent without upgrade info")
-end
-
-function tests.JudgePawnIgnoredForOtherCharacter(ns, assert_eq)
-    local api = judgeApi({
-        guid = "guid-mage",
-        pawn = function() return true end,
-        itemData = function() return {} end,
-        isUpgrade = function() return { { PercentUpgrade = 0.5 } } end,
-    })
-    local verdict = Gear.Judge(api, savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "upgrade", "pawn saw the mage's helm, item level still says upgrade")
-    assert_eq(verdict.source, "itemlevel", "another character's record never asks pawn")
-    assert_eq(verdict.delta, 5, "delta comes from the item levels")
-    assert_eq(verdict.slot, 1, "compared against the helm slot")
-end
-
-function tests.JudgeWithoutPawnFallsBackToItemLevel(ns, assert_eq)
-    -- An api that names no pawn functions at all, like the game without
-    -- Pawn installed.
-    local api = { UnitGUID = function() return "guid-rogue" end }
-    local verdict = Gear.Judge(api, savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "upgrade", "higher item level wins without pawn")
-    assert_eq(verdict.source, "itemlevel", "item level is the only source left")
-end
-
 function tests.ScanRegistersGearEvents(ns, assert_eq)
     local registered = {}
     for _, event in ipairs(gearCalls.events) do
@@ -400,6 +257,8 @@ function tests.ScanRegistersGearEvents(ns, assert_eq)
     assert_eq(registered.PLAYER_ENTERING_WORLD, true, "entering world registered")
     assert_eq(registered.PLAYER_EQUIPMENT_CHANGED, true, "equipment changes registered")
     assert_eq(registered.ITEM_DATA_LOAD_RESULT, true, "item data loads registered")
+    assert_eq(registered.TRAIT_CONFIG_UPDATED, true, "trait config updated registered")
+    assert_eq(registered.PLAYER_TALENT_UPDATE, true, "player talent update registered")
     assert_eq(type(gearCalls.scripts.OnEvent), "function", "the addon frame handles its own events")
 end
 
@@ -473,84 +332,6 @@ function tests.ScanEquipmentChangedUpdatesOneSlot(ns, assert_eq)
     end)
 end
 
-function tests.JudgeUnknownItemLevelEquipped(ns, assert_eq)
-    -- An equipped slot whose item level is not known yet yields unknown.
-    local record = savedRecord()
-    record.slots[1].itemLevel = nil
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "unknown", "unknown equipped level")
-    assert_eq(verdict.source, "itemlevel", "item level source")
-    assert_eq(verdict.slot, 1, "the candidate slot with unknown level")
-    assert_eq(verdict.delta, nil, "no delta when unknown")
-end
-
-function tests.JudgeUnknownItemLevelCompetingSlot(ns, assert_eq)
-    -- A ring slot whose level is unknown makes the ring verdict unknown.
-    local record = savedRecord()
-    record.slots[11].itemLevel = nil
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Ring]", itemLevel = 22, equipLoc = "INVTYPE_FINGER" })
-    assert_eq(verdict.verdict, "unknown", "a ring with unknown competing slot")
-    assert_eq(verdict.source, "itemlevel", "item level source")
-end
-
-function tests.JudgeUnknownCandidateItemLevel(ns, assert_eq)
-    -- A candidate with no item level yet cannot be compared at all.
-    local record = savedRecord()
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Mystery Helm]", equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "unknown", "no candidate item level is unknown")
-    assert_eq(verdict.source, "itemlevel", "item level source")
-    assert_eq(verdict.slot, 1, "the compared slot is still named")
-    assert_eq(verdict.delta, nil, "no delta without a candidate level")
-end
-
-function tests.JudgeTwoHandAgainstBothHands(ns, assert_eq)
-    local record = savedRecord()
-    record.slots[16] = { itemID = 8000, link = "[Sword]", itemLevel = 15 }
-    record.slots[17] = { itemID = 8001, link = "[Dagger]", itemLevel = 20 }
-    -- Two-hander compares against the higher: 20.
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Greatsword]", itemLevel = 22, equipLoc = "INVTYPE_2HWEAPON" })
-    assert_eq(verdict.verdict, "upgrade", "above the higher off-hand")
-    assert_eq(verdict.source, "itemlevel", "item level source")
-    assert_eq(verdict.delta, 2, "delta against the higher level")
-
-    verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Weak Greatsword]", itemLevel = 18, equipLoc = "INVTYPE_2HWEAPON" })
-    assert_eq(verdict.verdict, "not", "below the higher off-hand")
-    assert_eq(verdict.delta, -2, "negative delta against the higher")
-end
-
-function tests.JudgeTwoHandAgainstMainHandOnly(ns, assert_eq)
-    local record = savedRecord()
-    record.slots[16] = { itemID = 8000, link = "[Sword]", itemLevel = 15 }
-    record.slots[17] = nil
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Greatsword]", itemLevel = 22, equipLoc = "INVTYPE_2HWEAPON" })
-    assert_eq(verdict.verdict, "upgrade", "above the main hand")
-    assert_eq(verdict.delta, 7, "delta against the main hand")
-    assert_eq(verdict.slot, 16, "compared against the main hand slot")
-end
-
-function tests.JudgePawnMissingGuidUsesItemLevel(ns, assert_eq)
-    -- A record without a guid falls back to item level even when Pawn
-    -- is available.
-    local api = judgeApi({
-        pawn = function() return true end,
-        itemData = function() return {} end,
-        isUpgrade = function() return { { PercentUpgrade = 0.5 } } end,
-    })
-    local record = savedRecord()
-    record.guid = nil
-    local verdict = Gear.Judge(api, record,
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD" })
-    assert_eq(verdict.verdict, "upgrade", "item level judges without a guid")
-    assert_eq(verdict.source, "itemlevel", "item level used")
-    assert_eq(verdict.delta, 5, "delta from item levels")
-end
-
 function tests.ScanPartialReadKeepsUnreadableSlot(ns, assert_eq)
     -- A full read that cannot read one slot keeps that slot's saved item.
     local record = savedRecord()
@@ -592,82 +373,6 @@ function tests.ScanRequestsUncachedItemAndFillsOnLoad(ns, assert_eq)
         gearCalls.scripts.OnEvent(nil, "ITEM_DATA_LOAD_RESULT", 9999)
         assert_eq(record.slots[7].itemLevel, 15, "still the level just filled in")
     end)
-end
-
-function tests.JudgeShieldWithTwoHanderIsNot(ns, assert_eq)
-    local record = savedRecord()
-    record.slots[16] = { itemID = 8000, link = "[Great Axe]", itemLevel = 20,
-        equipLoc = "INVTYPE_2HWEAPON" }
-    record.slots[17] = nil
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Shield]", itemLevel = 15, equipLoc = "INVTYPE_SHIELD" })
-    assert_eq(verdict.verdict, "not", "a shield beside a two-hander is not an upgrade")
-    assert_eq(verdict.source, "itemlevel", "item level source")
-    assert_eq(verdict.slot, 16, "the two-hander's slot is named")
-    assert_eq(verdict.delta, nil, "no delta without a level comparison")
-    assert_eq(verdict.percent, nil, "no percent either")
-end
-
-function tests.JudgeOneHanderWithTwoHanderIsNot(ns, assert_eq)
-    local record = savedRecord()
-    record.slots[16] = { itemID = 8000, link = "[Great Axe]", itemLevel = 20,
-        equipLoc = "INVTYPE_2HWEAPON" }
-    record.slots[17] = nil
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Sword]", itemLevel = 30, equipLoc = "INVTYPE_WEAPON" })
-    assert_eq(verdict.verdict, "not", "a one-hander beside a two-hander is not an upgrade")
-    assert_eq(verdict.source, "itemlevel", "item level source")
-    assert_eq(verdict.slot, 16, "the two-hander's slot is named")
-    for _, equipLoc in ipairs({ "INVTYPE_HOLDABLE", "INVTYPE_WEAPONOFFHAND", "INVTYPE_WEAPONMAINHAND" }) do
-        local other = Gear.Judge(judgeApi(), record,
-            { link = "[Other]", itemLevel = 30, equipLoc = equipLoc })
-        assert_eq(other.verdict, "not", equipLoc .. " beside a two-hander is not an upgrade")
-    end
-end
-
-function tests.JudgeShieldWithOneHanderStillCompares(ns, assert_eq)
-    local record = savedRecord()
-    record.slots[16] = { itemID = 8000, link = "[Sword]", itemLevel = 15,
-        equipLoc = "INVTYPE_WEAPON" }
-    record.slots[17] = nil
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Shield]", itemLevel = 15, equipLoc = "INVTYPE_SHIELD" })
-    assert_eq(verdict.verdict, "upgrade", "a shield beside a one-hander fills the empty off hand")
-    assert_eq(verdict.slot, 17, "compared against the off hand slot")
-end
-
-function tests.JudgeShieldWithoutRecordedEquipLocKeepsOldRule(ns, assert_eq)
-    local record = savedRecord()
-    -- Records saved before the equipLoc field existed have none here.
-    record.slots[16] = { itemID = 8000, link = "[Great Axe]", itemLevel = 20 }
-    record.slots[17] = nil
-    local verdict = Gear.Judge(judgeApi(), record,
-        { link = "[Bright Shield]", itemLevel = 15, equipLoc = "INVTYPE_SHIELD" })
-    assert_eq(verdict.verdict, "upgrade", "without a recorded equip loc the old rule stands")
-    assert_eq(verdict.slot, 17, "compared against the off hand slot")
-end
-
-function tests.JudgeToolGetsNoVerdict(ns, assert_eq)
-    -- 2 is Enum.ItemClass.Weapon, 14 Miscellaneous (mining picks), 20
-    -- Fishing pole. The pawn arrow that would say true is ignored too.
-    local api = judgeApi({
-        pawn = function() return true end,
-        itemData = function() return {} end,
-        isUpgrade = function() return { { PercentUpgrade = 0.5 } } end,
-    })
-    local pick = { link = "[Mining Pick]", itemLevel = 30,
-        equipLoc = "INVTYPE_WEAPONMAINHAND", classID = 2, subclassID = 14 }
-    local verdict = Gear.Judge(api, savedRecord(), pick)
-    assert_eq(verdict, nil, "a mining pick gets no verdict")
-    local pole = { link = "[Fishing Pole]", itemLevel = 30,
-        equipLoc = "INVTYPE_WEAPONMAINHAND", classID = 2, subclassID = 20 }
-    verdict = Gear.Judge(api, savedRecord(), pole)
-    assert_eq(verdict, nil, "a fishing pole gets no verdict")
-    -- Not a tool: the same class without a tool subclass answers as usual.
-    verdict = Gear.Judge(api, savedRecord(),
-        { link = "[Bright Helm]", itemLevel = 15, equipLoc = "INVTYPE_HEAD",
-          classID = 2, subclassID = 1 })
-    assert_eq(verdict.verdict, "upgrade", "a weapon that is no tool is still judged")
 end
 
 function tests.ScanRecordsEquipLoc(ns, assert_eq)
@@ -912,6 +617,326 @@ function tests.EnsureDBRepairsUsesAmmoAndAmmoSlot(ns, assert_eq)
         "usesAmmo true survives two loads")
     assert_eq(again.characters["guid-rogue"].slots[0].itemID, 2512,
         "the ammo slot survives two loads")
+end
+
+-- New talent spec tests below.
+
+function tests.ScanReadSpecPicksTheTreeWithMostPoints(ns, assert_eq)
+    local r1 = Scan.ReadSpec(fakeTraitApi({ 5, 20, 3 }))
+    assert_eq(r1.status, "ok", "three-tree read is ok")
+    assert_eq(r1.tree, 2, "tree 2 has the most points (20)")
+    assert_eq(r1.points, 28, "total points is 28")
+
+    local r2 = Scan.ReadSpec(fakeTraitApi({ 31, 0, 0 }))
+    assert_eq(r2.status, "ok", "single-tree read is ok")
+    assert_eq(r2.tree, 1, "tree 1 has the most points (31)")
+    assert_eq(r2.points, 31, "total points is 31")
+
+    local r3 = Scan.ReadSpec(fakeTraitApi({ 0, 2, 40 }))
+    assert_eq(r3.status, "ok", "tail-tree read is ok")
+    assert_eq(r3.tree, 3, "tree 3 has the most points (40)")
+    assert_eq(r3.points, 42, "total points is 42")
+end
+
+function tests.ScanReadSpecTieOrNothingIsNoTree(ns, assert_eq)
+    local r1 = Scan.ReadSpec(fakeTraitApi({ 10, 10, 4 }))
+    assert_eq(r1.status, "ok", "tie read is ok")
+    assert_eq(r1.tree, nil, "tie gives no tree")
+    assert_eq(r1.points, 24, "total points is 24")
+
+    local r2 = Scan.ReadSpec(fakeTraitApi({ 0, 0, 0 }))
+    assert_eq(r2.status, "ok", "zero read is ok")
+    assert_eq(r2.tree, nil, "zero gives no tree")
+    assert_eq(r2.points, 0, "total points is 0")
+end
+
+function tests.ScanReadSpecWithoutTraitCallsIsUnsupported(ns, assert_eq)
+    local r = Scan.ReadSpec(fakeTraitApi({ 5, 20, 3 }, { noTraits = true }))
+    assert_eq(r.status, "unsupported", "no traits gives unsupported")
+    assert_eq(r.tree, nil, "tree is nil")
+    assert_eq(r.points, nil, "points is nil")
+end
+
+function tests.ScanReadSpecPartialReadIsUnavailableNotZero(ns, assert_eq)
+    local r1 = Scan.ReadSpec(fakeTraitApi({ 5, 20, 3 }, { brokenGroup = 2 }))
+    assert_eq(r1.status, "unavailable", "broken group gives unavailable")
+    assert_eq(r1.tree, nil, "tree is nil when unavailable")
+    assert_eq(r1.points, nil, "points is nil when unavailable")
+
+    local r2 = Scan.ReadSpec(fakeTraitApi({ 5, 20, 3 }, { errorOn = "GetConfigInfo" }))
+    assert_eq(r2.status, "unavailable", "error on GetConfigInfo gives unavailable")
+    assert_eq(r2.tree, nil, "tree is nil on error")
+    assert_eq(r2.points, nil, "points is nil on error")
+end
+
+function tests.ScanUpdateSpecSavesSpecAndPoints(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeTraitApi({ 5, 20, 3 })
+
+    local r1 = Scan.UpdateSpec(db, api)
+    assert_eq(r1.spec, 2, "first save spec is tree 2")
+    assert_eq(r1.specPoints, 28, "first save points is 28")
+    assert_eq(db.characters["guid-rogue"].spec, 2, "db spec saved")
+    assert_eq(db.characters["guid-rogue"].specPoints, 28, "db specPoints saved")
+
+    -- Respec without reload
+    local api2 = fakeTraitApi({ 31, 0, 0 })
+    local r2 = Scan.UpdateSpec(db, api2)
+    assert_eq(r2.spec, 1, "respec sets spec 1")
+    assert_eq(r2.specPoints, 31, "respec sets points 31")
+    assert_eq(db.characters["guid-rogue"].spec, 1, "db spec updated")
+    assert_eq(db.characters["guid-rogue"].specPoints, 31, "db specPoints updated")
+
+    -- Tie
+    local api3 = fakeTraitApi({ 10, 10, 4 })
+    local r3 = Scan.UpdateSpec(db, api3)
+    assert_eq(r3.spec, nil, "tie sets spec nil")
+    assert_eq(r3.specPoints, 24, "tie sets points 24")
+    assert_eq(db.characters["guid-rogue"].spec, nil, "db spec nil")
+    assert_eq(db.characters["guid-rogue"].specPoints, 24, "db specPoints 24")
+end
+
+function tests.ScanUpdateSpecKeepsTheLastGoodSpecWhenUnreadable(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+
+    -- Save spec 2 first
+    local api = fakeTraitApi({ 5, 20, 3 })
+    Scan.UpdateSpec(db, api)
+    assert_eq(db.characters["guid-rogue"].spec, 2, "saved spec is 2")
+    assert_eq(db.characters["guid-rogue"].specPoints, 28, "saved points is 28")
+
+    -- Broken read leaves spec 2 untouched
+    local broken = fakeTraitApi({ 0, 0, 0 }, { brokenGroup = 2 })
+    Scan.UpdateSpec(db, broken)
+    assert_eq(db.characters["guid-rogue"].spec, 2, "broken read keeps spec 2")
+    assert_eq(db.characters["guid-rogue"].specPoints, 28, "broken read keeps points 28")
+
+    -- Unsupported read also leaves spec 2 untouched
+    local unsupported = fakeTraitApi({ 0, 0, 0 }, { noTraits = true })
+    Scan.UpdateSpec(db, unsupported)
+    assert_eq(db.characters["guid-rogue"].spec, 2, "unsupported read keeps spec 2")
+    assert_eq(db.characters["guid-rogue"].specPoints, 28, "unsupported read keeps points 28")
+end
+
+function tests.ScanTalentEventsRefreshTheSpec(ns, assert_eq)
+    -- First trait api: tree 2 (most points)
+    local points1 = { 5, 20, 3 }
+    local api1 = fakeTraitApi(points1)
+    local globals = fakeGlobals({}, nil, nil, api1)
+    withGlobals(globals, function()
+        gearNs.db = { version = 1, characters = {} }
+
+        -- TRAIT_CONFIG_UPDATED should read the spec
+        gearCalls.scripts.OnEvent(nil, "TRAIT_CONFIG_UPDATED")
+        assert_eq(gearNs.db.characters["guid-rogue"].spec, 2,
+            "TRAIT_CONFIG_UPDATED saves spec 2")
+        assert_eq(gearNs.db.characters["guid-rogue"].specPoints, 28,
+            "TRAIT_CONFIG_UPDATED saves points 28")
+
+        -- Change the fake points to tree 1 and fire PLAYER_TALENT_UPDATE
+        local points2 = { 31, 0, 0 }
+        local api2 = fakeTraitApi(points2)
+        -- Replace the globals with the new api
+        for name, value in pairs(globalsFromTraitApi(api2)) do
+            _G[name] = value
+        end
+        gearCalls.scripts.OnEvent(nil, "PLAYER_TALENT_UPDATE")
+        assert_eq(gearNs.db.characters["guid-rogue"].spec, 1,
+            "PLAYER_TALENT_UPDATE updates spec to 1")
+        assert_eq(gearNs.db.characters["guid-rogue"].specPoints, 31,
+            "PLAYER_TALENT_UPDATE updates points to 31")
+    end)
+
+    -- PLAYER_ENTERING_WORLD reads identity, slots and spec together
+    local points3 = { 0, 2, 40 }
+    local api3 = fakeTraitApi(points3)
+    local globals3 = fakeGlobals({
+        [5] = { itemID = 9001, link = "[Chest]", level = 10 },
+    }, nil, nil, api3)
+    withGlobals(globals3, function()
+        gearNs.db = { version = 1, characters = {} }
+        gearCalls.scripts.OnEvent(nil, "PLAYER_ENTERING_WORLD")
+        local record = gearNs.db.characters["guid-rogue"]
+        assert_eq(record.spec, 3, "PLAYER_ENTERING_WORLD saves spec 3")
+        assert_eq(record.specPoints, 42, "PLAYER_ENTERING_WORLD saves points 42")
+        assert_eq(record.name, "Sila", "identity recorded as well")
+        assert_eq(record.slots[5].itemID, 9001, "slots recorded as well")
+    end)
+end
+
+function tests.EnsureDBKeepsAValidSpec(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-a"] = {
+                guid = "guid-a", name = "A", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = 2, specPoints = 28,
+            },
+            ["guid-b"] = {
+                guid = "guid-b", name = "B", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = 3, specPoints = 0,
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-a"].spec, 2, "spec 2 kept")
+    assert_eq(fixed.characters["guid-a"].specPoints, 28, "specPoints 28 kept")
+    assert_eq(fixed.characters["guid-b"].spec, 3, "spec 3 kept")
+    assert_eq(fixed.characters["guid-b"].specPoints, 0, "specPoints 0 kept")
+end
+
+function tests.EnsureDBDropsAMalformedSpec(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-a"] = {
+                guid = "guid-a", name = "A", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = "2", specPoints = 28,
+            },
+            ["guid-b"] = {
+                guid = "guid-b", name = "B", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = 4, specPoints = 28,
+            },
+            ["guid-c"] = {
+                guid = "guid-c", name = "C", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = 0, specPoints = 28,
+            },
+            ["guid-d"] = {
+                guid = "guid-d", name = "D", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = 2.5, specPoints = 28,
+            },
+            ["guid-e"] = {
+                guid = "guid-e", name = "E", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = true, specPoints = 28,
+            },
+            ["guid-f"] = {
+                guid = "guid-f", name = "F", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = false, specPoints = 28,
+            },
+            ["guid-g"] = {
+                guid = "guid-g", name = "G", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = 2, specPoints = -3,
+            },
+            ["guid-h"] = {
+                guid = "guid-h", name = "H", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = 2, specPoints = "28",
+            },
+            ["guid-i"] = {
+                guid = "guid-i", name = "I", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = 2, specPoints = false,
+            },
+            ["guid-j"] = {
+                guid = "guid-j", name = "J", class = "WARRIOR", level = 40, lastSeen = 1,
+                spec = 2, specPoints = 0,
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+
+    -- Bad specs become nil
+    assert_eq(fixed.characters["guid-a"].spec, nil, "string spec becomes nil")
+    assert_eq(fixed.characters["guid-b"].spec, nil, "spec 4 becomes nil (out of range)")
+    assert_eq(fixed.characters["guid-c"].spec, nil, "spec 0 becomes nil")
+    assert_eq(fixed.characters["guid-d"].spec, nil, "spec 2.5 becomes nil")
+    assert_eq(fixed.characters["guid-e"].spec, nil, "spec true becomes nil")
+    assert_eq(fixed.characters["guid-f"].spec, nil, "spec false becomes nil")
+
+    -- Bad specPoints become nil
+    assert_eq(fixed.characters["guid-g"].specPoints, nil, "specPoints -3 becomes nil")
+    assert_eq(fixed.characters["guid-h"].specPoints, nil, "specPoints string becomes nil")
+    assert_eq(fixed.characters["guid-i"].specPoints, nil, "specPoints false becomes nil")
+
+    -- Valid spec with bad specPoints: spec kept, specPoints nil
+    assert_eq(fixed.characters["guid-j"].spec, 2, "spec 2 kept even with 0 points")
+    assert_eq(fixed.characters["guid-j"].specPoints, 0, "specPoints 0 kept")
+end
+
+function tests.SpecRoundTripReachesTheJudge(ns, assert_eq)
+    local S = {
+        STR = "ITEM_MOD_STRENGTH_SHORT",
+        STA = "ITEM_MOD_STAMINA_SHORT",
+        ARMOR = "RESISTANCE0_NAME",
+    }
+
+    -- Build an api with UnitClass returning Warrior, level 40
+    local identityApi = {
+        UnitGUID = function() return "guid-rogue" end,
+        UnitName = function() return "Sila", "Dawnvale" end,
+        UnitClass = function() return "Warrior", "WARRIOR" end,
+        UnitLevel = function() return 40 end,
+        time = function() return 500 end,
+        GetInventoryItemID = function() end,
+        GetInventoryItemLink = function() end,
+    }
+
+    -- Build a db and write identity
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, identityApi, { identity = true })
+
+    -- Now write spec: tree 3 (tank) with 40 points
+    local traitApi = fakeTraitApi({ 3, 2, 35 })
+    -- Override UnitClass to return Warrior for the spec write
+    traitApi.UnitClass = function() return "Warrior", "WARRIOR" end
+    Scan.UpdateSpec(db, traitApi)
+
+    -- Verify the record has spec 3 and specPoints 40
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.spec, 3, "spec is 3 (tank tree)")
+    assert_eq(record.specPoints, 40, "specPoints is 40")
+
+    -- Deep copy the db
+    local function deepCopy(t)
+        if type(t) ~= "table" then
+            return t
+        end
+        local copy = {}
+        for k, v in pairs(t) do
+            copy[deepCopy(k)] = deepCopy(v)
+        end
+        return copy
+    end
+    local copied = deepCopy(db)
+
+    -- Round trip through EnsureDB
+    local loaded = Gear.EnsureDB(copied)
+    local loadedRecord = loaded.characters["guid-rogue"]
+
+    -- Build items: worn dps chest { STR 9, STA 3, ARMOR 150 },
+    -- cand tank chest { STA 8, STR 3, ARMOR 150 }
+    local items = {
+        ["[Worn]"] = { stats = { [S.STR] = 9, [S.STA] = 3, [S.ARMOR] = 150 } },
+        ["[Cand]"] = { stats = { [S.STA] = 8, [S.STR] = 3, [S.ARMOR] = 150 } },
+    }
+
+    local candItem = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        equipLoc = "INVTYPE_CHEST", classID = 4, subclassID = 4,
+    }
+
+    local api = F.api(items, { guid = "guid-rogue" })
+
+    -- Build the record with the loaded record's spec and a slot for the worn chest
+    loadedRecord.slots[5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST")
+    loadedRecord.guid = "guid-rogue"
+
+    local gearNs2 = F.load()
+    local Gear2 = gearNs2.Gear
+
+    -- With spec 3 (tank row): upgrade
+    F.withVerified(Gear2, "WARRIOR", function()
+        loadedRecord.spec = 3
+        loadedRecord.specPoints = 40
+        local verdict = Gear2.Judge(api, loadedRecord, candItem)
+        assert_eq(type(verdict), "table", "spec 3 verdict is a table")
+        assert_eq(verdict.verdict, "upgrade", "spec 3 tank row gives upgrade")
+    end)
+
+    -- With spec removed: not (default STR_MELEE rows)
+    F.withVerified(Gear2, "WARRIOR", function()
+        loadedRecord.spec = nil
+        loadedRecord.specPoints = 40
+        local verdict = Gear2.Judge(api, loadedRecord, candItem)
+        assert_eq(type(verdict), "table", "spec nil verdict is a table")
+        assert_eq(verdict.verdict, "not", "spec nil default row gives not")
+    end)
 end
 
 return tests
