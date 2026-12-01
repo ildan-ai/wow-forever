@@ -232,9 +232,10 @@ Weights.CLASSES = {
         [3] = copy(CASTER),
         default = defaultRow(HEALER),
     },
+    -- Shamans cannot dual wield on Forever.
     SHAMAN = {
         verified = false,
-        dualWield = true,
+        dualWield = false,
         [1] = copy(CASTER),
         [2] = copy(STR_MELEE),
         [3] = copy(HEALER),
@@ -340,7 +341,7 @@ Weights.WEAPONS_BY_CLASS = {
     HUNTER = {
         [0] = true, [1] = true, [2] = true, [3] = true, [6] = true,
         [7] = true, [8] = true, [10] = true, [13] = true, [15] = true,
-        [18] = true,
+        [16] = true, [18] = true,
     },
     ROGUE = {
         [0] = true, [2] = true, [3] = true, [4] = true, [7] = true,
@@ -359,15 +360,19 @@ Weights.WEAPONS_BY_CLASS = {
     WARLOCK = {
         [7] = true, [10] = true, [15] = true, [19] = true,
     },
+    -- Polearms are new for Druids on Forever.
     DRUID = {
-        [4] = true, [5] = true, [10] = true, [13] = true, [15] = true,
+        [4] = true, [5] = true, [6] = true, [10] = true, [13] = true,
+        [15] = true,
     },
 }
 
--- These wordings are recorded from the client in game and anything not
--- listed means no verdict.
+-- These wordings are recorded from the client in game (entries read from
+-- the client: "+%d Attack Power." and "Increases damage and healing done
+-- by magical spells and effects by up to %d.") and anything not listed
+-- means no verdict.
 Weights.EQUIP_FORMATS = {
-    { format = "Increases attack power by %d.", key = "ITEM_MOD_ATTACK_POWER_SHORT" },
+    { format = "+%d Attack Power.", key = "ITEM_MOD_ATTACK_POWER_SHORT" },
     { format = "Increases ranged attack power by %d.", key = "ITEM_MOD_RANGED_ATTACK_POWER_SHORT" },
     { format = "+%d Attack Power when fighting Cats, Bears, Dire Bears, and Moonkin forms only.", key = "ITEM_MOD_FERAL_ATTACK_POWER_SHORT" },
     { format = "Increases damage and healing done by magical spells and effects by up to %d.", key = "ITEM_MOD_SPELL_POWER_SHORT" },

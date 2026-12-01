@@ -175,20 +175,50 @@ function Scan.ReadSpec(api)
         return { status = "unavailable", tree = nil, points = nil }
     end
     ok, currencies = pcall(api.GetGroupCurrencyInfo, configID, groupIDs)
-    if not ok or type(currencies) ~= "table" or #currencies < #groupIDs then
+    if not ok or type(currencies) ~= "table" then
         return { status = "unavailable", tree = nil, points = nil }
     end
-    local spentValues = {}
-    for i = 1, #groupIDs do
+    -- Build a lookup by traitNodeGroupID.  Groups with no entry have 0.
+    local spentByGroup = {}
+    for i = 1, #currencies do
         local entry = currencies[i]
-        if type(entry) ~= "table" or type(entry.currencyInfos) ~= "table" then
+        if type(entry) ~= "table" or type(entry.traitNodeGroupID) ~= "number" then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        local gid = entry.traitNodeGroupID
+        -- Must be one of the three display groupIDs.
+        local valid = false
+        for j = 1, #groupIDs do
+            if groupIDs[j] == gid then
+                valid = true
+                break
+            end
+        end
+        if not valid then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        -- No duplicate traitNodeGroupID.
+        if spentByGroup[gid] ~= nil then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        if type(entry.currencyInfos) ~= "table" then
             return { status = "unavailable", tree = nil, points = nil }
         end
         local firstInfo = entry.currencyInfos[1]
         if type(firstInfo) ~= "table" or type(firstInfo.spent) ~= "number" then
             return { status = "unavailable", tree = nil, points = nil }
         end
-        spentValues[i] = firstInfo.spent
+        -- Points spent are a whole count; NaN, negative, fractional or
+        -- infinite values are not a talent read.
+        local spent = firstInfo.spent
+        if not (spent >= 0 and spent < math.huge and spent == math.floor(spent)) then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        spentByGroup[gid] = spent
+    end
+    local spentValues = {}
+    for i = 1, #groupIDs do
+        spentValues[i] = spentByGroup[groupIDs[i]] or 0
     end
     local total = spentValues[1] + spentValues[2] + spentValues[3]
     -- Tree is the index (1, 2 or 3, in display order) with the strictly

@@ -127,9 +127,11 @@ end
 -- Builds an api-style table for Scan.ReadSpec / Scan.UpdateSpec.
 -- `groups` is an array of three numbers (points spent per tree in tree
 -- order, e.g. { 5, 20, 3 }).  `opts` can set:
---   noTraits = true     (omit all five trait functions, the "unsupported" case)
---   brokenGroup = n     (the n-th group's currency entry is { currencyInfos = {} })
+--   noTraits = true        (omit all five trait functions, the "unsupported" case)
+--   brokenGroup = n        (the n-th group's currency entry has empty currencyInfos)
 --   errorOn = "GetConfigInfo"  (that function raises error("boom"))
+--   unknownGroup = true    (add an entry with a non-matching traitNodeGroupID)
+--   duplicateGroup = n     (add a second entry with the same traitNodeGroupID)
 local function fakeTraitApi(groups, opts)
     opts = opts or {}
     local api = {}
@@ -166,13 +168,18 @@ local function fakeTraitApi(groups, opts)
         local result = {}
         for i = 1, #groupIDs do
             local gid = groupIDs[i]
-            -- Find the position in the group list (101 -> 1, 102 -> 2, 103 -> 3)
             local pos = gid - 100
             if opts.brokenGroup == pos then
-                result[i] = { currencyInfos = {} }
-            else
-                result[i] = { currencyInfos = { { spent = groups[pos] or 0 } } }
+                result[#result + 1] = { traitNodeGroupID = gid, currencyInfos = {} }
+            elseif (groups[pos] or 0) > 0 then
+                result[#result + 1] = { traitNodeGroupID = gid, currencyInfos = { { spent = groups[pos] } } }
             end
+            if opts.duplicateGroup == pos then
+                result[#result + 1] = { traitNodeGroupID = gid, currencyInfos = { { spent = groups[pos] or 0 } } }
+            end
+        end
+        if opts.unknownGroup then
+            result[#result + 1] = { traitNodeGroupID = 999, currencyInfos = { { spent = 3 } } }
         end
         return result
     end
@@ -667,6 +674,53 @@ function tests.ScanReadSpecPartialReadIsUnavailableNotZero(ns, assert_eq)
     assert_eq(r2.status, "unavailable", "error on GetConfigInfo gives unavailable")
     assert_eq(r2.tree, nil, "tree is nil on error")
     assert_eq(r2.points, nil, "points is nil on error")
+end
+
+function tests.ScanReadSpecRealMageShape(ns, assert_eq)
+    -- Level 14 Mage with 5 points in Arcane only: one entry for the first
+    -- group (spent 5), the other two groups have no entry.
+    local r = Scan.ReadSpec(fakeTraitApi({ 5, 0, 0 }))
+    assert_eq(r.status, "ok", "mage shape is ok")
+    assert_eq(r.tree, 1, "tree 1 has the most points (5)")
+    assert_eq(r.points, 5, "total points is 5")
+end
+
+-- A points value that is not a whole, non-negative count fails closed.
+function tests.ScanReadSpecBadSpentValue(ns, assert_eq)
+    local bad = { -1, 2.5, 0 / 0, math.huge }
+    for i = 1, #bad do
+        local api = fakeTraitApi({ 5, 0, 0 })
+        local value = bad[i]
+        api.GetGroupCurrencyInfo = function()
+            return { { traitNodeGroupID = 101, currencyInfos = { { spent = value } } } }
+        end
+        local r = Scan.ReadSpec(api)
+        assert_eq(r.status, "unavailable", "bad spent value " .. i .. " is unavailable")
+    end
+end
+
+function tests.ScanReadSpecZeroEntries(ns, assert_eq)
+    -- No entries at all: every group has spent 0.
+    local r = Scan.ReadSpec(fakeTraitApi({ 0, 0, 0 }))
+    assert_eq(r.status, "ok", "zero entries is ok")
+    assert_eq(r.tree, nil, "no tree when all zero")
+    assert_eq(r.points, 0, "total points is 0")
+end
+
+function tests.ScanReadSpecUnknownGroupID(ns, assert_eq)
+    -- An entry with traitNodeGroupID not among the three display groupIDs.
+    local r = Scan.ReadSpec(fakeTraitApi({ 5, 0, 0 }, { unknownGroup = true }))
+    assert_eq(r.status, "unavailable", "unknown groupID gives unavailable")
+    assert_eq(r.tree, nil, "tree is nil")
+    assert_eq(r.points, nil, "points is nil")
+end
+
+function tests.ScanReadSpecDuplicateGroupID(ns, assert_eq)
+    -- Two entries with the same traitNodeGroupID.
+    local r = Scan.ReadSpec(fakeTraitApi({ 5, 0, 0 }, { duplicateGroup = 1 }))
+    assert_eq(r.status, "unavailable", "duplicate groupID gives unavailable")
+    assert_eq(r.tree, nil, "tree is nil")
+    assert_eq(r.points, nil, "points is nil")
 end
 
 function tests.ScanUpdateSpecSavesSpecAndPoints(ns, assert_eq)

@@ -269,6 +269,14 @@ function tests.WeightsWeaponUsable(ns, assert_eq)
         "unknown class is nil")
 end
 
+-- Forever class rules that differ from Classic or were missing.
+function tests.WeightsForeverClassRules(ns, assert_eq)
+    assert_eq(Weights.WeaponUsable("DRUID", 2, 6), true, "Druid polearm is true")
+    assert_eq(Weights.WeaponUsable("HUNTER", 2, 16), true, "Hunter thrown is true")
+    assert_eq(Weights.WeaponUsable("ROGUE", 2, 0), true, "Rogue one-handed axe is true")
+    assert_eq(Weights.CLASSES.SHAMAN.dualWield, false, "Shaman cannot dual wield")
+end
+
 -- 9: Equip formats are closed.
 function tests.WeightsEquipFormatsAreClosed(ns, assert_eq)
     local seen = {}

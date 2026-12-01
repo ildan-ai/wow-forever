@@ -127,13 +127,13 @@ function tests.JudgeItemSpells(ns, assert_eq)
         cand())
     assert_eq(result, nil, "10e: nil for unexplained Equip line without spell")
 
-    -- (f) AP 20 but explicit lines say "Equip: Increases attack power by 25.".
+    -- (f) AP 20 but explicit lines say "Equip: +25 Attack Power.".
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
                  { [S.AP] = 20 },
                  { spell = "Equip effect",
                    lines = { { left = "Cand" },
-                             { left = "Equip: Increases attack power by 25." } } }),
+                             { left = "Equip: +25 Attack Power." } } }),
         cand())
     assert_eq(result, nil, "10f: nil for mismatched Equip line value")
 
@@ -176,6 +176,36 @@ function tests.JudgeItemSpells(ns, assert_eq)
                  { [S.AGI] = 5, [S.AP] = 20 }, { spell = "Equip effect" }),
         cand(), { noSpell = true, noLines = true })
     assert_eq(result, nil, "10i: nil when both noSpell and noLines")
+end
+
+-- 10j: JudgeEquipAttackPowerShort
+function tests.JudgeEquipAttackPowerShort(ns, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+    local function judge(...) return F.judge(Gear, ...) end
+
+    -- Tooltip line "Equip: +4 Attack Power." with stats AP=4: explained,
+    -- no early false from the Equip check.
+    local result = judge("ROGUE", 40, WORN_SLOT,
+        itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
+                 { [S.AGI] = 5, [S.AP] = 4 },
+                 { spell = "Equip effect",
+                   lines = { { left = "Cand" }, { left = "+5 Agility" },
+                             { left = "Equip: +4 Attack Power." } } }),
+        cand())
+    assert_eq(type(result), "table", "10j: AP short line verdict is a table")
+    assert_eq(result.verdict, "upgrade", "10j: AP short line upgrade")
+    assert_eq(result.source, "stats", "10j: AP short line source is stats")
+
+    -- Same line but stats have AP=5: mismatch, nil.
+    result = judge("ROGUE", 40, WORN_SLOT,
+        itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
+                 { [S.AGI] = 5, [S.AP] = 5 },
+                 { spell = "Equip effect",
+                   lines = { { left = "Cand" }, { left = "+5 Agility" },
+                             { left = "Equip: +4 Attack Power." } } }),
+        cand())
+    assert_eq(result, nil, "10j: AP short line mismatch nil")
 end
 
 -- 11: JudgeUnknownStatKeysAreSilent
