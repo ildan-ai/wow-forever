@@ -54,7 +54,7 @@ local function copyReagents(r)
         out[i] = { id = id, qty = qty }
     end
     if #r > 20 then
-        -- truncated
+        return nil
     end
     return out
 end
@@ -103,9 +103,7 @@ local function copyCharacter(guid, charEntry)
                         count = count + 1
                     end
                 end
-                if #copiedRecipes > 0 then
-                    copied.recipes = copiedRecipes
-                end
+                copied.recipes = copiedRecipes
             end
             c.professions[profName] = copied
         end
@@ -125,15 +123,22 @@ local function copyCounts(bagsDB, guid, wanted)
     end
     local counts = {}
     for itemID in pairs(wanted) do
-        local function safeSum(field)
-            local v = charData[field]
-            if type(v) == "number" and v == v and v >= 0 then
+        local function safeFieldSum(field)
+            local t = charData[field]
+            if type(t) ~= "table" then
+                return 0
+            end
+            local v = t[itemID]
+            if type(v) ~= "number" then
+                return 0
+            end
+            if v == v and v >= 0 and v < math.huge then
                 return math.floor(v)
             end
             return 0
         end
-        local total = safeSum("bags") + safeSum("bank")
-            + safeSum("mail") + safeSum("equipped")
+        local total = safeFieldSum("bags") + safeFieldSum("bank")
+            + safeFieldSum("mail") + safeFieldSum("equipped")
         counts[itemID] = total
     end
     return counts
@@ -336,16 +341,20 @@ local function canMailTo(c, playerGUID, snapshot, bind)
         return false
     end
     -- must share the same faction as the logged-in character
+    local cChar = snapshot.characters[c.guid]
+    if not cChar then
+        return false
+    end
+    local cFaction = cChar.faction
     local playerChar = playerGUID and snapshot.characters[playerGUID]
-    if not playerChar then
-        return false
-    end
-    local playerFaction = playerChar.faction
-    if type(playerFaction) ~= "string" or type(c.faction) ~= "string" then
-        return false
-    end
-    if c.faction ~= playerFaction then
-        return false
+    if playerChar then
+        local playerFaction = playerChar.faction
+        if type(playerFaction) ~= "string" or type(cFaction) ~= "string" then
+            return false
+        end
+        if cFaction ~= playerFaction then
+            return false
+        end
     end
     -- must be on the same realm
     local playerRealm = guidRealm(playerGUID)
@@ -509,13 +518,13 @@ function Keep.Verdict(snapshot, itemID, ctx)
 
     if #ranked == 0 then
         -- No candidate at all: check maybe candidates.
-        -- The mailing rules from rule 4 do not apply for maybe, but
-        -- bind must still be unbound-or-nil for a non-player C.
+        -- Mailing rules apply the same as for send, except the player
+        -- character always qualifies.
         local maybeRanked = {}
         for _, cand in pairs(maybeChars) do
             if cand.guid == playerGUID then
                 maybeRanked[#maybeRanked + 1] = cand
-            elseif bind ~= "bound" and bind ~= "unknown" then
+            elseif canMailTo(cand, playerGUID, snapshot, bind) then
                 maybeRanked[#maybeRanked + 1] = cand
             end
         end
@@ -551,7 +560,9 @@ function Keep.Verdict(snapshot, itemID, ctx)
     -- on rules b-e only.  If player is not strictly worse on those,
     -- keep wins.
     if keepCandidate then
-        local function beatsBE(a, b)
+        -- Compare winner vs player on bestDiff then skill only.
+        -- Name and guid NEVER make a candidate beat the logged-in character.
+        local function beatsBDiffSkill(a, b)
             if a.bestDiff ~= b.bestDiff then
                 if a.bestDiff == nil then return false end
                 if b.bestDiff == nil then return true end
@@ -560,13 +571,11 @@ function Keep.Verdict(snapshot, itemID, ctx)
             if a.skill ~= b.skill then
                 return a.skill < b.skill
             end
-            if a.name ~= b.name then
-                return a.name < b.name
-            end
-            return a.guid < b.guid
+            -- Equal on both bestDiff and skill: keep wins (not strictly better)
+            return false
         end
-        -- keep wins when winner is not strictly better on b-e
-        if not beatsBE(winner, keepCandidate) then
+        -- keep wins when winner is not strictly better on bestDiff then skill
+        if not beatsBDiffSkill(winner, keepCandidate) then
             return { kind = "keep", make = keepCandidate.make }
         end
     end

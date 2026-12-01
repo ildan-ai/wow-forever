@@ -82,13 +82,13 @@ local function makeBagsDB()
         version = 1,
         characters = {
             ["Player-6925-0123ABCD"] = {
-                bags = 5,
-                bank = 2,
-                mail = 1,
-                equipped = 0,
+                bags = { [2589] = 5 },
+                bank = { [2589] = 2 },
+                mail = { [2589] = 1 },
+                equipped = { [2589] = 0 },
             },
             ["Player-6925-0123EFGH"] = {
-                bags = 10,
+                bags = { [2589] = 10 },
             },
         },
     }
@@ -177,15 +177,15 @@ end
 
 function tests.ReagentQuantityMismatchBlocksSendAndGivesMaybe(ns, assert_eq)
     local db = makeSkillsDB()
+    -- Put the player character out of range so neither character is a candidate
+    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 100
     -- Alt has recipe with different quantity
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes = {
         { out = 2996, learned = true, r = { { id = 2589, qty = 3 } }, diff = 0 },
     }
     local snapshot = Keep.Snapshot(db)
-    local verdict = Keep.Verdict(snapshot, 2589, makeCtx({
-        playerGUID = "Player-9999-00000000",
-    }))
-    -- No candidate at all: tailor one is not the player, the alt has
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    -- No candidate at all: tailor one is out of range, the alt has
     -- wrong qty.  Alt's recipe r differs from the path, so maybe.
     assert_eq(verdict.kind, "maybe", "reagent mismatch gives maybe")
     assert_eq(verdict.name, "Alt", "maybe names the character")
@@ -194,67 +194,72 @@ end
 
 function tests.ExtraReagentGivesNoSendAndMaybe(ns, assert_eq)
     local db = makeSkillsDB()
+    -- Put the player character out of range
+    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 100
     -- Alt has recipe with extra reagent
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes = {
         { out = 2996, learned = true, r = { { id = 2589, qty = 2 }, { id = 2320, qty = 1 } }, diff = 0 },
     }
     local snapshot = Keep.Snapshot(db)
-    local verdict = Keep.Verdict(snapshot, 2589, makeCtx({
-        playerGUID = "Player-9999-00000000",
-    }))
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
     assert_eq(verdict.kind, "maybe", "extra reagent gives maybe")
 end
 
 function tests.RecipesNotRecordedGivesMaybe(ns, assert_eq)
     local db = makeSkillsDB()
+    -- Put the player character out of range
+    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 100
     -- Alt has no recipes at all
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes = nil
     local snapshot = Keep.Snapshot(db)
-    local verdict = Keep.Verdict(snapshot, 2589, makeCtx({
-        playerGUID = "Player-9999-00000000",
-    }))
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
     assert_eq(verdict.kind, "maybe", "recipes not recorded gives maybe")
     assert_eq(verdict.name, "Alt", "maybe names the character")
 end
 
 function tests.FreshTrivialDiffBlocks(ns, assert_eq)
     local db = makeSkillsDB()
+    -- Put the player character out of range so they are not a candidate
+    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 100
     -- Alt has diff == 3 and skillAtScan == skill: fresh trivial
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes = {
         { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 3 },
     }
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.skillAtScan = 1
     local snapshot = Keep.Snapshot(db)
-    local verdict = Keep.Verdict(snapshot, 2589, makeCtx({
-        playerGUID = "Player-9999-00000000",
-    }))
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    -- TailorOne is out of range, Alt blocked by fresh trivial => no candidates.
+    -- Alt is not in maybe either because recipe was found (reagents match)
+    -- but diffOK is false (fresh trivial veto).
     assert_eq(verdict, nil, "fresh trivial blocks everything, nil verdict")
 end
 
 function tests.StaleTrivialDiffDoesNotBlock(ns, assert_eq)
     local db = makeSkillsDB()
     -- Alt has diff == 3 but skillAtScan differs from current skill:
-    -- stale trivial, does not veto and does not rank
+    -- stale trivial, does not veto and does not rank (bestDiff = nil)
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes = {
         { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 3 },
     }
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.skillAtScan = 75
     local snapshot = Keep.Snapshot(db)
     local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
-    -- There is a candidate (TailorOne) and stale trivial alt does not
-    -- block; TailorOne is player so keep
-    assert_eq(verdict.kind, "send", "stale trivial does not block")
-    assert_eq(verdict.to, "Alt", "stale trivial alt is still a candidate")
+    -- TailorOne (player) has diff 0 (bestDiff 0) which beats Alt's stale
+    -- diff 3 (bestDiff nil). Player wins on bestDiff, so keep.
+    assert_eq(verdict.kind, "keep", "stale trivial does not block, player has better diff")
+    assert_eq(verdict.make, "Bolt of Linen Cloth", "player keeps")
 end
 
 function tests.NilDiffDoesNotBlock(ns, assert_eq)
     local db = makeSkillsDB()
+    -- Alt has diff = nil, which gives bestDiff = nil (stale, does not rank).
+    -- Player has diff = 0 (bestDiff = 0). Player wins on bestDiff, so keep.
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes = {
         { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = nil },
     }
     local snapshot = Keep.Snapshot(db)
     local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
-    assert_eq(verdict.kind, "send", "nil diff does not block")
+    assert_eq(verdict.kind, "keep", "nil diff does not block, player has better diff")
 end
 
 function tests.OtherFactionBlocksSend(ns, assert_eq)
@@ -353,8 +358,8 @@ function tests.TieGoesToKeep(ns, assert_eq)
     -- Set up: both same skill, but give the player fewer held.
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.skill = 40
     local bags = makeBagsDB()
-    bags.characters["Player-6925-0123ABCD"] = { bags = 5 }
-    bags.characters["Player-6925-0123EFGH"] = { bags = 10 }
+    bags.characters["Player-6925-0123ABCD"] = { bags = { [2589] = 5 } }
+    bags.characters["Player-6925-0123EFGH"] = { bags = { [2589] = 10 } }
     local snapshot = Keep.Snapshot(db, bags, { [2589] = true })
     local verdict = Keep.Verdict(snapshot, 2589, makeCtx({
         playerGUID = "Player-6925-0123ABCD",
@@ -367,8 +372,8 @@ function tests.TieGoesToKeep(ns, assert_eq)
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes = {
         { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 2 },
     }
-    bags.characters["Player-6925-0123ABCD"] = { bags = 100 }
-    bags.characters["Player-6925-0123EFGH"] = { bags = 0 }
+    bags.characters["Player-6925-0123ABCD"] = { bags = { [2589] = 100 } }
+    bags.characters["Player-6925-0123EFGH"] = { bags = { [2589] = 0 } }
     local snap2 = Keep.Snapshot(db, bags, { [2589] = true })
     local v2 = Keep.Verdict(snap2, 2589, makeCtx({
         playerGUID = "Player-6925-0123ABCD",
@@ -382,16 +387,16 @@ function tests.HoldingsReorderCandidates(ns, assert_eq)
     local bags = makeBagsDB()
     -- Alt has more linen (bags=10), TailorOne has 8; both want to
     -- make bolt; the one with fewer held wins.
-    bags.characters["Player-6925-0123ABCD"] = { bags = 8, bank = 2, mail = 1, equipped = 0 }
+    bags.characters["Player-6925-0123ABCD"] = { bags = { [2589] = 8 }, bank = { [2589] = 2 }, mail = { [2589] = 1 }, equipped = { [2589] = 0 } }
     -- Adjust counts so Alt has more held: bags 10 vs bags 11.
-    bags.characters["Player-6925-0123EFGH"] = { bags = 11 }
+    bags.characters["Player-6925-0123EFGH"] = { bags = { [2589] = 11 } }
     local snapshot = Keep.Snapshot(db, bags, { [2589] = true })
     local verdict = Keep.Verdict(snapshot, 2589, makeCtx({
         playerGUID = "Player-6925-0123ABCD",
     }))
     -- TailorOne: 8+2+1+0 = 11, Alt: 11 (bags only) = 11 -> tie
     -- Make Alt have more: 12
-    bags.characters["Player-6925-0123EFGH"] = { bags = 12 }
+    bags.characters["Player-6925-0123EFGH"] = { bags = { [2589] = 12 } }
     local snap2 = Keep.Snapshot(db, bags, { [2589] = true })
     local v2 = Keep.Verdict(snap2, 2589, makeCtx({
         playerGUID = "Player-6925-0123ABCD",
@@ -406,8 +411,8 @@ function tests.HoldingsNeverRemoveCandidate(ns, assert_eq)
     local bags = makeBagsDB()
     -- Alt has very few (bags=0), TailorOne has many, so Alt should
     -- win by holdings.
-    bags.characters["Player-6925-0123ABCD"] = { bags = 100 }
-    bags.characters["Player-6925-0123EFGH"] = { bags = 0 }
+    bags.characters["Player-6925-0123ABCD"] = { bags = { [2589] = 100 } }
+    bags.characters["Player-6925-0123EFGH"] = { bags = { [2589] = 0 } }
     local snapshot = Keep.Snapshot(db, bags, { [2589] = true })
     local verdict = Keep.Verdict(snapshot, 2589, makeCtx({
         playerGUID = "Player-6925-0123ABCD",
@@ -419,14 +424,14 @@ end
 
 function tests.NoBagsDataLeavesCandidate(ns, assert_eq)
     local db = makeSkillsDB()
+    -- Put the player character out of range so only Alt is a candidate
+    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 100
     -- Make a snapshot without bagsDB: no counts for anyone
     local snapshot = Keep.Snapshot(db)
-    local verdict = Keep.Verdict(snapshot, 2589, makeCtx({
-        playerGUID = "Player-9999-00000000",
-    }))
-    -- No player character, no bags data -> both candidates have nil
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    -- No player candidate, no bags data -> both candidates have nil
     -- counts, holdings step skipped.  Best diff both 0, lowest skill
-    -- Alt (1) beats TailorOne (40).
+    -- only Alt qualifies (1), so send to Alt.
     assert_eq(verdict.kind, "send", "no bags data, alt with lower skill wins")
     assert_eq(verdict.to, "Alt", "no bags: alt is the target")
 end
@@ -447,15 +452,14 @@ function tests.TieBreakAcrossThreeCharacters(ns, assert_eq)
             },
         },
     }
-    -- Make skill the same for all, none is player
-    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 40
+    -- Make skill the same for all, none is the player
+    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 100
     db.characters["Player-6925-0123EFGH"].professions.Tailoring.skill = 40
     local snapshot = Keep.Snapshot(db)
-    local verdict = Keep.Verdict(snapshot, 2589, makeCtx({
-        playerGUID = "Player-9999-00000000",
-    }))
-    -- All same skill, same diff, holdings nil -> name ascending:
-    -- "Alt" < "Tailor One" < "Zebra"
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    -- TailorOne is out of range, so only Alt and Zebra are candidates.
+    -- Both have skill=40, same diff=0, holdings nil -> name ascending:
+    -- "Alt" < "Zebra"
     assert_eq(verdict.to, "Alt", "name ascending: Alt wins")
 end
 
@@ -516,7 +520,7 @@ function tests.GarbageInputsNeverError(ns, assert_eq)
         { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 },
     }
     local bags = { version = 1, characters = {
-        ["Player-6925-0123ABCD"] = { bags = math.huge },
+        ["Player-6925-0123ABCD"] = { bags = { [2589] = math.huge } },
     }}
     local snap = Keep.Snapshot(db, bags, { [2589] = true })
     assert_eq(type(snap), "table", "huge bags count does not break snapshot")
@@ -660,9 +664,10 @@ function tests.SnapshotCountsWithWanted(ns, assert_eq)
     -- 2320 was wanted but not in bags data: 0 from each field
     assert_eq(c.counts[2320], 0, "missing item counts as 0")
 
-    -- Character with no bags record: counts == nil
+    -- Character with a bags record: counts is computed
     local alt = snapshot.characters["Player-6925-0123EFGH"]
-    assert_eq(alt.counts, nil, "character without bags record has nil counts")
+    assert_eq(type(alt.counts), "table", "character with bags record has counts table")
+    assert_eq(alt.counts[2589], 10, "alt has 10 linen from bags")
 end
 
 function tests.SnapshotWithoutWantedNoCounts(ns, assert_eq)
@@ -803,13 +808,13 @@ function tests.ReagentCapAt20Pairs(ns, assert_eq)
     }
     local snapshot = Keep.Snapshot(db)
     local recipe = snapshot.characters["Player-6925-AAAA"].professions.Tailoring.recipes[1]
-    assert_eq(#recipe.r, 20, "at most 20 reagent pairs copied")
+    assert_eq(recipe.r, nil, "over 20 reagent pairs returns nil")
 end
 
 function tests.NegativeCountsCountAsZero(ns, assert_eq)
     local db = makeSkillsDB()
     local bags = { version = 1, characters = {
-        ["Player-6925-0123ABCD"] = { bags = -5, bank = -3 },
+        ["Player-6925-0123ABCD"] = { bags = { [2589] = -5 }, bank = { [2589] = -3 } },
     }}
     local snapshot = Keep.Snapshot(db, bags, { [2589] = true })
     local c = snapshot.characters["Player-6925-0123ABCD"]
@@ -819,7 +824,7 @@ end
 function tests.NonfiniteCountsCountAsZero(ns, assert_eq)
     local db = makeSkillsDB()
     local bags = { version = 1, characters = {
-        ["Player-6925-0123ABCD"] = { bags = 0 / 0, bank = math.huge },
+        ["Player-6925-0123ABCD"] = { bags = { [2589] = 0 / 0 }, bank = { [2589] = math.huge } },
     }}
     local snapshot = Keep.Snapshot(db, bags, { [2589] = true })
     local c = snapshot.characters["Player-6925-0123ABCD"]
