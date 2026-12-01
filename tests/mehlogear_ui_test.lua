@@ -2,6 +2,7 @@
 -- run directly; the frame build is exercised once with a permissive fake
 -- frame, because the real build must be deferred until the first Toggle.
 local shared = ...
+local F = loadfile("tests/mehlogear_fixture.lua")()
 
 -- MehloGear loads into its own namespace, never the shared one.
 local ns = {}
@@ -181,18 +182,33 @@ function tests.TooltipRegistersOneItemPostCall(_, assert_eq)
     assert_eq(type(postCalls[1].handler), "function", "the handler was captured")
 end
 
--- Small helper that sets a class as verified, runs fn, and restores the
--- original value, rethrowing any error.
+-- Small helper that sets a class as verified, and also swaps in the
+-- frozen mechanics rows from the shared fixture so Row(class, spec,
+-- level) returns F.LEGACY[class][spec] for spec 1..3 (falling back to
+-- default), or nil for an unknown class. Both the verified flag and the
+-- original Row are restored, and any error is rethrown.
 local function withVerified(classToken, fn)
     local entry = ns.Gear.Weights.CLASSES[classToken]
     local saved = entry and entry.verified
     if entry then
         entry.verified = true
     end
+    local savedRow = ns.Gear.Weights.Row
+    ns.Gear.Weights.Row = function(class, spec, level)
+        local rows = F.LEGACY[class]
+        if not rows then
+            return nil
+        end
+        if type(spec) == "integer" and spec >= 1 and spec <= 3 and rows[spec] then
+            return rows[spec]
+        end
+        return rows.default
+    end
     local ok, err = pcall(fn)
     if entry then
         entry.verified = saved
     end
+    ns.Gear.Weights.Row = savedRow
     if not ok then
         error(err, 2)
     end

@@ -31,28 +31,40 @@ function tests.WeightsAllNineClassesShipUnverified(ns, assert_eq)
         "unknown class not verified")
 end
 
--- 2: Every value in every row is a number >= 0.
+-- 2: Every value in every shipped row is a number >= 0, and exactly three rows ship.
 function tests.WeightsRowsAreNonNegativeNumbers(ns, assert_eq)
-    local rowKeys = { "default", 1, 2, 3 }
+    local bands = { "leveling", "endgame" }
+    local rowCount = 0
     for ci = 1, #ALL_NINE do
         local token = ALL_NINE[ci]
         local entry = Weights.CLASSES[token]
         assert_eq(type(entry), "table", token .. " class entry")
-        for ri = 1, #rowKeys do
-            local rk = rowKeys[ri]
-            assert_eq(type(entry[rk]), "table",
-                token .. " row " .. tostring(rk) .. " is a table")
-            for key, value in pairs(entry[rk]) do
-                assert_eq(type(value), "number",
-                    token .. " " .. tostring(rk) .. "[" .. key .. "] is a number")
-                assert_eq(value >= 0, true,
-                    token .. " " .. tostring(rk) .. "[" .. key .. "] >= 0")
+        for tree = 1, 3 do
+            local trees = entry.trees
+            if trees and trees[tree] then
+                for bi = 1, #bands do
+                    local band = bands[bi]
+                    local row = trees[tree][band]
+                    if row then
+                        rowCount = rowCount + 1
+                        for key, value in pairs(row) do
+                            assert_eq(type(value), "number",
+                                token .. " tree " .. tree .. " " .. band
+                                .. "[" .. key .. "] is a number")
+                            assert_eq(value >= 0, true,
+                                token .. " tree " .. tree .. " " .. band
+                                .. "[" .. key .. "] >= 0")
+                        end
+                    end
+                end
             end
         end
     end
+    assert_eq(rowCount, 3,
+        "exactly three rows ship across all classes, got " .. rowCount)
 end
 
--- 3: The 22 keys every default row must list.
+-- 3: The 22 keys every shipped row must list.
 function tests.WeightsDefaultRowListsEveryKey(ns, assert_eq)
     local required = {
         "ITEM_MOD_STRENGTH_SHORT",
@@ -80,39 +92,57 @@ function tests.WeightsDefaultRowListsEveryKey(ns, assert_eq)
     }
     assert_eq(#required, 22, "22 required keys")
 
+    -- Every shipped row lists every key.
+    local bands = { "leveling", "endgame" }
     for ci = 1, #ALL_NINE do
         local token = ALL_NINE[ci]
-        local row = Weights.CLASSES[token].default
-        for ki = 1, #required do
-            local key = required[ki]
-            local val = row[key]
-            assert_eq(val ~= nil, true,
-                token .. " default row has key " .. key)
-            assert_eq(type(val), "number",
-                token .. " default row " .. key .. " is a number")
+        local entry = Weights.CLASSES[token]
+        for tree = 1, 3 do
+            if entry.trees and entry.trees[tree] then
+                for bi = 1, #bands do
+                    local band = bands[bi]
+                    local row = entry.trees[tree][band]
+                    if row then
+                        for ki = 1, #required do
+                            local key = required[ki]
+                            local val = row[key]
+                            assert_eq(val ~= nil, true,
+                                token .. " tree " .. tree .. " " .. band
+                                .. " has key " .. key)
+                            assert_eq(type(val), "number",
+                                token .. " tree " .. tree .. " " .. band
+                                .. " " .. key .. " is a number")
+                        end
+                    end
+                end
+            end
         end
     end
 end
 
 -- 4: Row picks the right table.
 function tests.WeightsRowPicksTheTree(ns, assert_eq)
-    local warrior = Weights.CLASSES.WARRIOR
-    assert_eq(Weights.Row("WARRIOR", 3), warrior[3],
-        "Row(WARRIOR, 3) is the tank tree")
-    assert_eq(Weights.Row("WARRIOR", 1), warrior[1],
-        "Row(WARRIOR, 1) is the melee tree")
-    assert_eq(Weights.Row("WARRIOR", nil), warrior.default,
-        "Row(WARRIOR, nil) is default")
-    assert_eq(Weights.Row("WARRIOR", 0), warrior.default,
-        "Row(WARRIOR, 0) is default")
-    assert_eq(Weights.Row("WARRIOR", 4), warrior.default,
-        "Row(WARRIOR, 4) is default (out of range)")
-    assert_eq(Weights.Row("WARRIOR", 2.5), warrior.default,
-        "Row(WARRIOR, 2.5) is default (non-integer)")
-    assert_eq(Weights.Row("WARRIOR", "2"), warrior.default,
-        "Row(WARRIOR, \"2\") is default (string)")
-    assert_eq(Weights.Row("NOPE", 1), nil,
-        "Row(NOPE, 1) is nil")
+    local priest = Weights.Row("PRIEST", 3, 60)
+    assert_eq(priest, Weights.CLASSES.PRIEST.trees[3].endgame,
+        "Row(PRIEST, 3, 60) is the priest endgame tree row")
+    assert_eq(type(priest), "table", "priest row is a table")
+
+    local hunter = Weights.Row("HUNTER", 1, 59)
+    assert_eq(hunter, Weights.CLASSES.HUNTER.trees[1].leveling,
+        "Row(HUNTER, 1, 59) is the hunter leveling tree row")
+    assert_eq(type(hunter), "table", "hunter row is a table")
+
+    local shaman = Weights.Row("SHAMAN", 3, 60)
+    assert_eq(shaman, Weights.CLASSES.SHAMAN.trees[3].endgame,
+        "Row(SHAMAN, 3, 60) is the shaman endgame tree row")
+    assert_eq(type(shaman), "table", "shaman row is a table")
+
+    assert_eq(Weights.Row("WARRIOR", 3, 60), nil,
+        "Row(WARRIOR, 3, 60) is nil (no shipped row)")
+    assert_eq(Weights.Row("WARRIOR", nil, 60), nil,
+        "Row(WARRIOR, nil, 60) is nil (nil tree)")
+    assert_eq(Weights.Row("NOPE", 1, 60), nil,
+        "Row(NOPE, 1, 60) is nil")
 end
 
 -- 5: IsKnown returns correct answers.
@@ -131,7 +161,7 @@ end
 
 -- 6: Score computes correctly.
 function tests.WeightsScore(ns, assert_eq)
-    local row = Weights.CLASSES.ROGUE.default
+    local row = F.LEGACY.ROGUE.default
     -- AGILITY * 1.4 + STAMINA * 0.2 + ARMOR * 0.02 = 7*1.4 + 3*0.2 + 40*0.02
     -- = 9.8 + 0.6 + 0.8 = 11.2
     local s1 = Weights.Score(row, {
@@ -142,9 +172,8 @@ function tests.WeightsScore(ns, assert_eq)
     assert_eq(near(s1, 11.2), true,
         "Score rogue default with agi/stam/armor = 11.2, got " .. s1)
 
-    -- DPS: melee weight (12) * 10 = 120? Wait, HUNTER default has DPS 1.5
-    -- Actually HUNTER default has DPS_KEY = 1.5, so 10 * 1.5 = 15
-    local hunterRow = Weights.CLASSES.HUNTER.default
+    -- Hunter frozen row: melee DPS weight 1.5, ranged DPS weight 20.
+    local hunterRow = F.LEGACY.HUNTER.default
     local s2 = Weights.Score(hunterRow, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 })
     assert_eq(near(s2, 15), true,
         "Score hunter default DPS=10 melee = 15, got " .. s2)

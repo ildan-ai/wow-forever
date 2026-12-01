@@ -92,7 +92,7 @@ local BEAST_MASTERY_LEVELING = {
     ["ITEM_MOD_STRENGTH_SHORT"] = 0.4,
     ["ITEM_MOD_STAMINA_SHORT"] = 0.4,
     ["RESISTANCE0_NAME"] = 0.02,
-    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 1.5,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 1.0,
 }
 
 -- Every key that can appear in a row, used so defaultRow lists every key.
