@@ -1379,11 +1379,11 @@ end
 
 -- A row's two lines: the painted name and a painted suffix. The name
 -- takes the class color when the row is recorded, grey when it is not;
--- the suffix gathers the level, the to-train count and " (you)" in that
--- order. paint wraps each part; without one the text stays plain. The
--- suffix is a separate string so a long name can be clipped without
--- ever cutting the level, the count or the marker. A nil record is
--- safe: the class is read only on a table.
+-- the suffix gathers the level and " (you)" only, in that order. paint
+-- wraps each part; without one the text stays plain. The suffix is a
+-- separate string so a long name can be clipped without ever cutting
+-- the level or the marker. A nil record is safe: the class is read
+-- only on a table.
 function UI.SidebarRowLine(record, isCurrent, recorded, paint)
     paint = paint or function(text) return text end
     local name, surname = UI.SidebarRowText(record)
@@ -1400,12 +1400,6 @@ function UI.SidebarRowLine(record, isCurrent, recorded, paint)
     local suffixText = ""
     if type(record) == "table" and type(record.level) == "number" then
         suffixText = suffixText .. paint(" (" .. record.level .. ")", "grey")
-    end
-    if recorded then
-        local toTrain = UI.ToTrainText(record)
-        if type(toTrain) == "string" and toTrain ~= "" then
-            suffixText = suffixText .. paint(" " .. toTrain, "grey")
-        end
     end
     if isCurrent then
         suffixText = suffixText .. paint(" (you)", "grey")
@@ -1431,6 +1425,25 @@ end
 function UI.NotRecordedTooltip(record)
     return "Not recorded yet",
         "Log in on " .. UI.DisplayName(record) .. " to record skills."
+end
+
+-- The hover lines under a character row's name: the not-recorded
+-- placeholder lines for a row with no save, otherwise the last seen
+-- stamp and, when one waits, the to-train count.
+function UI.RowTooltipLines(record, recorded, isCurrent, dateFn)
+    local lines = {}
+    if not recorded then
+        local title, how = UI.NotRecordedTooltip(record)
+        lines[#lines + 1] = title
+        lines[#lines + 1] = how
+        return lines
+    end
+    lines[#lines + 1] = "Last seen: " .. UI.LastSeenText(record, isCurrent, dateFn)
+    local toTrain = UI.ToTrainText(record)
+    if type(toTrain) == "string" and toTrain ~= "" then
+        lines[#lines + 1] = toTrain
+    end
+    return lines
 end
 
 -- A row's top offset inside the column's scroll child.
@@ -1648,8 +1661,7 @@ function UI.SelectedGuid()
 end
 
 -- Hovering a character row: the full display name in the class color
--- and, for a row with no save of its own, the lines saying so and how
--- to fill it; otherwise the last seen stamp under it.
+-- and, under it, the lines from UI.RowTooltipLines.
 local function rowOnEnter(row)
     local tooltip = _G.GameTooltip
     local record = rowRecords[row.index]
@@ -1664,13 +1676,10 @@ local function rowOnEnter(row)
     end
     tooltip:SetOwner(row, "ANCHOR_RIGHT")
     tooltip:AddLine(name)
-    if not rowRecorded[row.index] then
-        local title, how = UI.NotRecordedTooltip(record)
-        tooltip:AddLine(title)
-        tooltip:AddLine(how)
-    else
-        local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
-        tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
+    local lines = UI.RowTooltipLines(record, rowRecorded[row.index], isCurrent, date)
+    for lineIndex = 1, #lines do
+        tooltip:AddLine(lines[lineIndex])
     end
     tooltip:Show()
 end

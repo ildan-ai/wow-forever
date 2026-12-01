@@ -423,23 +423,29 @@ function tests.ToTrainTextCountsWhatCanBeTrainedNow(ns, assert_eq)
 end
 
 function tests.SidebarRowLineShowsToTrain(ns, assert_eq)
-    local name, suffix = SkillsUI.SidebarRowLine(SAVED_RECORD, true, true, mark)
-    assert_eq(name, "<class:PRIEST>Rook Ash</>", "the class toned name")
-    assert_eq(suffix, "<grey> (20)</><grey> 1 to train</><grey> (you)</>",
-        "the count trails the name and leads the (you)")
+    local _, suffix = SkillsUI.SidebarRowLine(SAVED_RECORD, true, true, mark)
+    assert_eq(suffix, "<grey> (20)</><grey> (you)</>",
+        "the current character shows the level and (you), no count")
     _, suffix = SkillsUI.SidebarRowLine(SAVED_RECORD, false, true, mark)
-    assert_eq(suffix, "<grey> (20)</><grey> 1 to train</>",
-        "another character keeps the count")
-    name, suffix = SkillsUI.SidebarRowLine(
-        { name = "Rook", class = "MAGE", trainer = { seen = 0 } }, false, true, mark)
-    assert_eq(name, "<class:MAGE>Rook</>", "the class toned bare name")
-    assert_eq(suffix, "", "no count when the trainer was never visited")
-    name, suffix = SkillsUI.SidebarRowLine(
-        { name = "Sib", trainer = { seen = 900, services = {
-            { name = "Blink", category = "available", level = 12 } } } },
-        false, false, mark)
-    assert_eq(name, "<grey>Sib</>", "the unrecorded name is grey")
-    assert_eq(suffix, "", "an unrecorded row never shows the count")
+    assert_eq(suffix, "<grey> (20)</>",
+        "another character shows only the level, no count")
+    _, suffix = SkillsUI.SidebarRowLine({ name = "Rook" }, false, true, mark)
+    assert_eq(suffix, "", "a record with no level shows no suffix")
+end
+
+function tests.RowTooltipLinesCarryTheToTrainCount(ns, assert_eq)
+    local lines = SkillsUI.RowTooltipLines(SAVED_RECORD, true, true, os.date)
+    assert_eq(#lines, 2, "the last seen and the count")
+    assert_eq(lines[1], "Last seen: now", "the last seen line comes first")
+    assert_eq(lines[2], "1 to train", "the count trails the last seen")
+    lines = SkillsUI.RowTooltipLines(
+        { name = "Rook", trainer = { seen = 0 } }, true, false, os.date)
+    assert_eq(#lines, 1, "an unvisited trainer has only the last seen")
+    assert_eq(lines[1], "Last seen: never", "the last seen line stands alone")
+    lines = SkillsUI.RowTooltipLines(SAVED_RECORD, false, false, os.date)
+    assert_eq(#lines, 2, "an unrecorded row has the two placeholder lines")
+    assert_eq(lines[1], "Not recorded yet", "the state line")
+    assert_eq(lines[2], "Log in on Rook Ash to record skills.", "the how line")
 end
 
 -- Whether the list overflows its view: only measured finite sizes count.
@@ -703,7 +709,7 @@ function tests.UIDrawsSpellRows(ns, assert_eq)
     assert_eq(contains(capturedTexts, "Power Word: Fortitude"), false,
         "trainer rows stay in their own view")
     assert_eq(contains(capturedTexts, "Rook Ash"), true, "character name drawn")
-    assert_eq(contains(capturedTexts, " (20) 1 to train"), true,
+    assert_eq(contains(capturedTexts, " (20)"), true,
         "character suffix drawn")
 end
 

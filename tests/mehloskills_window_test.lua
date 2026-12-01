@@ -62,11 +62,13 @@ function tests.SidebarRowLinePaintsRecordedRows(ns, assert_eq)
     assert_eq(plainSuffix, " (5) (you)", "no paint leaves the suffix plain")
 end
 
-function tests.SidebarRowLineShowsTheToTrainCount(ns, assert_eq)
+function tests.SidebarRowLineHasNoToTrainCount(ns, assert_eq)
     local nameText, suffixText = SkillsUI.SidebarRowLine(SAVED_RECORD, true, true, mark)
     assert_eq(nameText, "<class:PRIEST>Rook Ash</>", "the saved record name")
-    assert_eq(suffixText, "<grey> (20)</><grey> 1 to train</><grey> (you)</>",
-        "level, then the count, then the (you)")
+    assert_eq(suffixText, "<grey> (20)</><grey> (you)</>",
+        "the suffix is the level and the (you) only")
+    _, suffixText = SkillsUI.SidebarRowLine(SAVED_RECORD, false, true, mark)
+    assert_eq(suffixText, "<grey> (20)</>", "another character keeps only the level")
 end
 
 -- How much of the sidebar width the name may take.
