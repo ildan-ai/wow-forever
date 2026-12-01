@@ -16,6 +16,10 @@ Weights.RANGED_DPS_KEY = "RANGED_DPS"
 Weights.MARGIN = { armor = 0.05, weapon = 0.10 }
 Weights.STALE_LEVEL_OFFSET = 9
 
+-- Level band switch: below this level the leveling row is used, at or
+-- above it the endgame row.
+Weights.ENDGAME_LEVEL = 60
+
 Weights.NO_LINE_KEYS = {
     [Weights.ARMOR_KEY] = true,
     [Weights.DPS_KEY] = true,
@@ -39,117 +43,59 @@ Weights.NEUTRAL_KEYS = {
     ["RESISTANCE6_NAME"] = true,
 }
 
--- Copies a weight template into a fresh table for a tree row or default
--- row.  The table returned owns all keys and values.
-local function copy(row)
-    local r = {}
-    for key, value in pairs(row) do
-        r[key] = value
-    end
-    return r
-end
+-- Band rows for the specs where three or more independent publishers agree
+-- on the top three stats.  Every row lists every key from ALL_DEFAULT_KEYS
+-- (defaultRow starts them all at 0 and then overwrites from the template).
 
--- Weight templates (archetypes).
-local STR_MELEE = {
-    ["ITEM_MOD_STRENGTH_SHORT"] = 2.0,
-    ["ITEM_MOD_AGILITY_SHORT"] = 1.0,
-    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
-    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 1.0,
-    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
-    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
-    ["ITEM_MOD_DODGE_RATING_SHORT"] = 0.2,
-    ["ITEM_MOD_PARRY_RATING_SHORT"] = 0.2,
-    ["RESISTANCE0_NAME"] = 0.03,
-    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
-    ["RANGED_DPS"] = 3,
-}
-
-local AGI_MELEE = {
-    ["ITEM_MOD_AGILITY_SHORT"] = 1.4,
-    ["ITEM_MOD_STRENGTH_SHORT"] = 1.0,
-    ["ITEM_MOD_STAMINA_SHORT"] = 0.2,
-    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 1.0,
-    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
-    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
-    ["ITEM_MOD_DODGE_RATING_SHORT"] = 0.2,
-    ["RESISTANCE0_NAME"] = 0.02,
-    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 12,
-    ["RANGED_DPS"] = 3,
-}
-
-local FERAL = {
-    ["ITEM_MOD_STRENGTH_SHORT"] = 1.2,
-    ["ITEM_MOD_AGILITY_SHORT"] = 1.2,
-    ["ITEM_MOD_STAMINA_SHORT"] = 0.6,
-    ["ITEM_MOD_FERAL_ATTACK_POWER_SHORT"] = 1.0,
-    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.3,
-    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.0,
-    ["ITEM_MOD_HIT_RATING_SHORT"] = 1.5,
-    ["ITEM_MOD_DODGE_RATING_SHORT"] = 0.4,
-    ["RESISTANCE0_NAME"] = 0.04,
-    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 0,
-    ["RANGED_DPS"] = 0,
-}
-
-local TANK = {
-    ["ITEM_MOD_STAMINA_SHORT"] = 2.0,
-    ["ITEM_MOD_STRENGTH_SHORT"] = 0.8,
-    ["ITEM_MOD_AGILITY_SHORT"] = 1.0,
-    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.3,
-    ["RESISTANCE0_NAME"] = 0.1,
-    ["ITEM_MOD_DEFENSE_SKILL_RATING_SHORT"] = 2.0,
-    ["ITEM_MOD_DODGE_RATING_SHORT"] = 1.8,
-    ["ITEM_MOD_PARRY_RATING_SHORT"] = 1.5,
-    ["ITEM_MOD_BLOCK_RATING_SHORT"] = 1.2,
-    ["ITEM_MOD_BLOCK_VALUE_SHORT"] = 0.5,
-    ["ITEM_MOD_HIT_RATING_SHORT"] = 1.0,
-    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.5,
-    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 4,
-    ["RANGED_DPS"] = 1,
-}
-
-local HUNTER_RANGED = {
-    ["ITEM_MOD_AGILITY_SHORT"] = 2.2,
-    ["ITEM_MOD_RANGED_ATTACK_POWER_SHORT"] = 1.0,
-    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.4,
-    ["ITEM_MOD_STRENGTH_SHORT"] = 0.4,
-    ["ITEM_MOD_STAMINA_SHORT"] = 0.4,
-    ["ITEM_MOD_INTELLECT_SHORT"] = 0.5,
-    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
-    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
-    ["RESISTANCE0_NAME"] = 0.02,
-    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 1.5,
-    ["RANGED_DPS"] = 20,
-}
-
-local CASTER = {
-    ["ITEM_MOD_INTELLECT_SHORT"] = 1.0,
+-- Shadow Priest at 60: Hit, then spell damage, then crit; then Intellect,
+-- then Spirit.  Rests on Warcraft Tavern, Icy Veins and wow.gg (counted as
+-- one publisher), Conquest Capped, Method, Mobalytics.
+-- Hit only counts at endgame.
+local SHADOW_ENDGAME = {
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.4,
     ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
     ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 2.0,
-    ["ITEM_MOD_STAMINA_SHORT"] = 0.5,
-    ["ITEM_MOD_SPIRIT_SHORT"] = 0.3,
     ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
-    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
-    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.8,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.0,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.6,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.3,
     ["RESISTANCE0_NAME"] = 0.005,
-    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 0,
     ["RANGED_DPS"] = 1.0,
 }
 
-local HEALER = {
+-- Restoration Shaman at 60: Healing power, then crit, then Intellect;
+-- healers do not value Hit.  Rests on Icy Veins and wow.gg (counted as one
+-- publisher), Conquest Capped, Method.
+-- Damage and healing spell power is healing power too.
+local RESTORATION_SHAMAN_ENDGAME = {
     ["ITEM_MOD_SPELL_HEALING_DONE_SHORT"] = 2.0,
-    ["ITEM_MOD_SPELL_POWER_SHORT"] = 1.0,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
     ["ITEM_MOD_INTELLECT_SHORT"] = 1.2,
-    ["ITEM_MOD_SPIRIT_SHORT"] = 0.8,
-    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 2.0,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.6,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.4,
     ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
-    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.0,
     ["RESISTANCE0_NAME"] = 0.005,
-    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 0,
-    ["RANGED_DPS"] = 0.5,
 }
 
--- Every key that appears in any template, used for class default rows.
+-- Beast Mastery Hunter below 60: Ranged weapon DPS and Agility first, then
+-- Hit.  Rests on wow.gg, Warcraft Tavern, wowhandbook, Mobalytics.
+local BEAST_MASTERY_LEVELING = {
+    ["RANGED_DPS"] = 20,
+    ["ITEM_MOD_AGILITY_SHORT"] = 2.2,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 1.5,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.2,
+    ["ITEM_MOD_RANGED_ATTACK_POWER_SHORT"] = 1.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 0.5,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.4,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 0.4,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.4,
+    ["RESISTANCE0_NAME"] = 0.02,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 1.5,
+}
+
+-- Every key that can appear in a row, used so defaultRow lists every key.
 local ALL_DEFAULT_KEYS = {
     ["ITEM_MOD_STRENGTH_SHORT"] = true,
     ["ITEM_MOD_AGILITY_SHORT"] = true,
@@ -175,8 +121,8 @@ local ALL_DEFAULT_KEYS = {
     ["RANGED_DPS"] = true,
 }
 
--- Builds a default row: every key from ALL_DEFAULT_KEYS set to 0, then
--- overwritten by the template copy.
+-- Builds a row: every key from ALL_DEFAULT_KEYS set to 0, then overwritten
+-- from the template, so every row lists every key.
 local function defaultRow(template)
     local r = {}
     for key in pairs(ALL_DEFAULT_KEYS) do
@@ -188,82 +134,67 @@ local function defaultRow(template)
     return r
 end
 
--- Tree order per class is read from the game and checked in game before
--- verified is set to true, and the armor and weapon tables are checked
--- against the client rules in the same step.
+local SHADOW_ENDGAME_ROW = defaultRow(SHADOW_ENDGAME)
+local RESTORATION_SHAMAN_ENDGAME_ROW = defaultRow(RESTORATION_SHAMAN_ENDGAME)
+local BEAST_MASTERY_LEVELING_ROW = defaultRow(BEAST_MASTERY_LEVELING)
+
+-- A tree and level band with no row here has no verdict: a row ships only
+-- where three or more independent publishers agree on the top three stats.
+-- Every class stays unverified until its tree order and weights are checked
+-- in game; the armor and weapon tables are checked against the client
+-- rules in the same step.
 Weights.CLASSES = {
     WARRIOR = {
         verified = false,
         dualWield = true,
-        [1] = copy(STR_MELEE),
-        [2] = copy(STR_MELEE),
-        [3] = copy(TANK),
-        default = defaultRow(STR_MELEE),
+        trees = {},
     },
     PALADIN = {
         verified = false,
         dualWield = false,
-        [1] = copy(HEALER),
-        [2] = copy(TANK),
-        [3] = copy(STR_MELEE),
-        default = defaultRow(STR_MELEE),
+        trees = {},
     },
     HUNTER = {
         verified = false,
         dualWield = true,
-        [1] = copy(HUNTER_RANGED),
-        [2] = copy(HUNTER_RANGED),
-        [3] = copy(HUNTER_RANGED),
-        default = defaultRow(HUNTER_RANGED),
+        trees = {
+            [1] = { leveling = BEAST_MASTERY_LEVELING_ROW },
+        },
     },
     ROGUE = {
         verified = false,
         dualWield = true,
-        [1] = copy(AGI_MELEE),
-        [2] = copy(AGI_MELEE),
-        [3] = copy(AGI_MELEE),
-        default = defaultRow(AGI_MELEE),
+        trees = {},
     },
     PRIEST = {
         verified = false,
         dualWield = false,
-        [1] = copy(HEALER),
-        [2] = copy(HEALER),
-        [3] = copy(CASTER),
-        default = defaultRow(HEALER),
+        trees = {
+            [3] = { endgame = SHADOW_ENDGAME_ROW },
+        },
     },
     -- Shamans cannot dual wield on Forever.
     SHAMAN = {
         verified = false,
         dualWield = false,
-        [1] = copy(CASTER),
-        [2] = copy(STR_MELEE),
-        [3] = copy(HEALER),
-        default = defaultRow(STR_MELEE),
+        trees = {
+            [3] = { endgame = RESTORATION_SHAMAN_ENDGAME_ROW },
+        },
     },
     MAGE = {
         verified = false,
         dualWield = false,
-        [1] = copy(CASTER),
-        [2] = copy(CASTER),
-        [3] = copy(CASTER),
-        default = defaultRow(CASTER),
+        trees = {},
     },
     WARLOCK = {
         verified = false,
         dualWield = false,
-        [1] = copy(CASTER),
-        [2] = copy(CASTER),
-        [3] = copy(CASTER),
-        default = defaultRow(CASTER),
+        trees = {},
     },
     DRUID = {
         verified = false,
         dualWield = false,
-        [1] = copy(CASTER),
-        [2] = copy(FERAL),
-        [3] = copy(HEALER),
-        default = defaultRow(FERAL),
+        trees = {},
     },
 }
 
@@ -393,18 +324,28 @@ function Weights.IsVerified(class)
     return entry.verified == true
 end
 
-function Weights.Row(class, spec)
+-- Returns the weight row for a class, tree and level band, or nil when
+-- there is no row: spec must be a whole number 1..3, level a number, and
+-- the band is "endgame" when level >= Weights.ENDGAME_LEVEL, else
+-- "leveling".  A tree and band with no row returns nil (no verdict).
+function Weights.Row(class, spec, level)
     local entry = Weights.CLASSES[class]
     if type(entry) ~= "table" then
         return nil
     end
-    if type(spec) == "number" and spec >= 1 and spec <= 3 then
-        local row = entry[spec]
-        if row ~= nil then
-            return row
-        end
+    if type(spec) ~= "number" or math.floor(spec) ~= spec
+        or spec < 1 or spec > 3 then
+        return nil
     end
-    return entry.default
+    if type(level) ~= "number" then
+        return nil
+    end
+    local band = level >= Weights.ENDGAME_LEVEL and "endgame" or "leveling"
+    local trees = entry.trees
+    if type(trees) ~= "table" then
+        return nil
+    end
+    return trees[spec] and trees[spec][band] or nil
 end
 
 function Weights.IsKnown(class, key)
@@ -412,11 +353,7 @@ function Weights.IsKnown(class, key)
     if type(entry) ~= "table" then
         return false
     end
-    local row = entry.default
-    if row ~= nil and row[key] ~= nil then
-        return true
-    end
-    if Weights.NEUTRAL_KEYS[key] then
+    if ALL_DEFAULT_KEYS[key] or Weights.NEUTRAL_KEYS[key] then
         return true
     end
     return false
