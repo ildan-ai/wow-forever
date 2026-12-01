@@ -1,6 +1,6 @@
 -- Tests for the pure MehloGear window helpers: the sidebar row and name
--- width helpers, the window size and placement clamps, and the settings
--- sanitizer's saved window fields. No frame is needed.
+-- width helpers, the sheet height, the window size and placement clamps,
+-- and the settings sanitizer's saved window fields. No frame is needed.
 local _ = ...
 local ns = {}
 _G.UISpecialFrames = {}
@@ -61,7 +61,26 @@ function tests.MinSizeIsTheWindowSize(_, assert_eq)
     assert_eq(UI.MinHeight(), 520, "the minimum height")
 end
 
--- 4. A placement record validates points and offsets.
+-- 4. The sheet height is the content from the header line top to the
+-- bottom weapon row tail plus an 8 px bottom margin. With the current
+-- constants: SLOTS_TOP = -28, #LEFT_SLOTS = 8, SLOT_SIZE = 37,
+-- SLOT_GAP = 4, so:
+--   bottomRowY = -28 - 8 * 41 - 4 = -360
+--   bottomRowBottom = -360 - 37 = -397
+--   the sheet's own top edge is y = 0 (the header sits 8 px inside it)
+--   contentHeight = 0 - (-397) = 397
+--   plus margin: 397 + 8 = 405
+-- The result must be positive and must fit within the window at minimum
+-- height (UI.MinHeight = 520) after accounting for the title area, which
+-- keeps the sheet from hitting the frame's bottom edge.
+function tests.SheetHeightIsPositiveAndFitsInTheWindow(_, assert_eq)
+    local h = UI.SheetHeight()
+    assert_eq(h > 0, true, "SheetHeight is positive")
+    assert_eq(h, 405, "SheetHeight from current constants")
+    assert_eq(h <= UI.MinHeight(), true, "SheetHeight fits inside the minimum window height")
+end
+
+-- 5. A placement record validates points and offsets.
 function tests.PlacementRecordValidatesPointsAndOffsets(_, assert_eq)
     local record = UI.PlacementRecord("TOPLEFT", "TOPLEFT", 12, -30)
     assert_eq(record ~= nil, true, "a valid placement gives a record")

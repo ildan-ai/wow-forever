@@ -96,6 +96,14 @@ local function numericGetter(obj, method)
     return nil
 end
 
+-- The character sheet's content height: from the top of the header line
+-- (y = -8) to the bottom of the bottom weapon row plus an 8 px margin.
+-- The bottom row sits below the left column, so the height uses the same
+-- arithmetic slotAnchor uses for bottomY, then adds SLOT_SIZE and the margin.
+function UI.SheetHeight()
+    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8
+end
+
 -- Pure helpers, shared with the tests.
 
 -- The shared text for a missing enchant, used wherever the addon names one.
@@ -1228,12 +1236,19 @@ local function buildFrame()
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 
-    -- The Inset holds the header line, the sheet and the average item
-    -- level. It moves right to make room for the character column and
-    -- keeps its size.
+    -- The Inset holds the character sheet and the sidebar. A child frame
+    -- ("sheet") contains the header, level line, empty text and all slot
+    -- buttons, centred vertically so a tall window never leaves empty space
+    -- at the top. The fixed height matches the content, and LEFT/RIGHT
+    -- anchors on the vertical midline keep it centred.
     local inset = frame.Inset
-    sheetInset = inset
     UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
+
+    local sheet = CreateFrame("Frame", nil, inset)
+    sheet:SetPoint("LEFT", inset, "LEFT", 0, 0)
+    sheet:SetPoint("RIGHT", inset, "RIGHT", 0, 0)
+    sheet:SetHeight(UI.SheetHeight())
+    sheetInset = sheet
 
     -- The character column fills the window's left side under the portrait.
     sidebarScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Characters", frame, "UIPanelScrollFrameTemplate")
@@ -1251,36 +1266,36 @@ local function buildFrame()
     sidebarScroll:SetScript("OnSizeChanged", fitSidebarChild)
     fitSidebarChild()
 
-    -- The character header line takes the top of the Inset, under the
-    -- window title; the sheet starts below it. The narrower sheet leaves
-    -- little room for the line, so both anchors stop at SLOT_EDGE from
-    -- the Inset's edges and the text is kept to a single centred line: a
-    -- long name ends in "..." instead of running out of the window.
-    headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    headerText:SetPoint("TOPLEFT", inset, "TOPLEFT", SLOT_EDGE, -8)
-    headerText:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -SLOT_EDGE, -8)
+    -- The character header line takes the top of the sheet, under the
+    -- window title. The narrower sheet leaves little room for the line,
+    -- so both anchors stop at SLOT_EDGE from the sheet's edges and the
+    -- text is kept to a single centred line: a long name ends in "..."
+    -- instead of running out of the window.
+    headerText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    headerText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, -8)
+    headerText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, -8)
     headerText:SetJustifyH("CENTER")
     headerText:SetWordWrap(false)
     headerText:SetMaxLines(1)
 
     -- The average item level sits between the two slot columns.
-    averageText = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    averageText:SetPoint("TOP", inset, "TOP", 0, SLOTS_TOP - 8)
+    averageText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    averageText:SetPoint("TOP", sheet, "TOP", 0, SLOTS_TOP - 8)
 
     -- Empty state message, shown when no character is saved or the
     -- selected character has no saved slots.
-    emptyText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    emptyText:SetPoint("TOP", inset, "TOP", 0, -32)
+    emptyText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    emptyText:SetPoint("TOP", sheet, "TOP", 0, -32)
     emptyText:Hide()
 
     -- The ammo slot is slot 0, so it joins the loop; its empty art comes
     -- from emptySlotTexture through SLOT_KEYS[0] = "AmmoSlot".
     slotButtons = {}
     for slot = AMMO_SLOT, MAX_SLOT do
-        local button = CreateFrame("ItemButton", nil, inset)
+        local button = CreateFrame("ItemButton", nil, sheet)
         button.slot = slot
         button:SetSize(SLOT_SIZE, SLOT_SIZE)
-        button:SetPoint(slotAnchor(slot, inset, true))
+        button:SetPoint(slotAnchor(slot, sheet, true))
         button:SetScript("OnEnter", slotOnEnter)
         button:SetScript("OnLeave", slotOnLeave)
         button:SetScript("OnClick", slotOnClick)
