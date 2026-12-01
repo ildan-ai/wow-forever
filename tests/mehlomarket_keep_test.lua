@@ -1177,7 +1177,7 @@ function tests.ReplacementEntryUpdatesSkill(ns, assert_eq)
     local ctx = {
         paths = {
             entries = {
-                { prof = "Tailoring", out = 2996, from = 1, to = 43,
+                { prof = "Tailoring", out = 2996, from = 1, to = 60,
                     r = { { id = 2589, n = 2 } } },
                 { prof = "Leatherworking", out = 2996, from = 1, to = 150,
                     r = { { id = 2589, n = 2 } } },
