@@ -293,16 +293,22 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
             [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
         }) } }
 
-        local oldHelmStats = { ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 20 }
+        -- Worn [Old Helm] with AGI=3, ARMOR=20 scores 4.6 for a rogue (agi*1.4 + armor*0.02).
+        -- Hovered [Bright Helm] with AGI=8, ARMOR=20 scores 11.6 (upgrade, +152%).
+        -- Hovered with AGI=1, ARMOR=20 scores 1.8 (not an upgrade, 61% lower).
+        local items = {
+            ["[Old Helm]"] = {
+                info = { name = "Old Helm", link = "[Old Helm]", quality = 2, itemLevel = 10, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
+            [7001] = {
+                info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
+            },
+        }
 
         withVerified("ROGUE", function()
             -- A better helm: AGILITY 8, ARMOR 20 -> "Upgrade" green.
-            local items = {
-                [7001] = {
-                    info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
-                    stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
-                },
-            }
             _G.C_Item = fakeClient(items)
             handler(tooltip, { id = 7001 })
             assert_eq(added[1].text, "Upgrade", "a better helm is an upgrade")
@@ -331,6 +337,10 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
 
         -- With the class NOT verified (the shipped state) nothing is added.
         _G.C_Item = fakeClient({
+            ["[Old Helm]"] = {
+                info = { name = "Old Helm", link = "[Old Helm]", quality = 2, itemLevel = 10, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
             [7001] = {
                 info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
                 stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
@@ -361,14 +371,21 @@ function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
             [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
         }) } }
 
+        -- Worn [Old Helm] with AGI=3, ARMOR=20 scores 4.6 for a rogue (agi*1.4 + armor*0.02).
+        -- Hovered [Bright Helm] with AGI=8, ARMOR=20 scores 11.6 (upgrade).
+        local items = {
+            ["[Old Helm]"] = {
+                info = { name = "Old Helm", link = "[Old Helm]", quality = 2, itemLevel = 10, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
+            [7001] = {
+                info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = 41, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
+            },
+        }
+
         withVerified("ROGUE", function()
             -- minLevel 41 > level 40: no line.
-            local items = {
-                [7001] = {
-                    info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = 41, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
-                    stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
-                },
-            }
             _G.C_Item = fakeClient(items)
             handler(tooltip, { id = 7001 })
             assert_eq(#added, 0, "an item above the character level adds no line")
@@ -864,8 +881,13 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
                 [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
             }) } }
 
-        -- A better helm for the verified rogue, used in all three cases.
+        -- Worn [Old Helm] with AGI=3, ARMOR=20 scores 4.6 for a rogue (agi*1.4 + armor*0.02).
+        -- Hovered [Bright Helm] with AGI=8, ARMOR=20 scores 11.6 (upgrade).
         local items = {
+            ["[Old Helm]"] = {
+                info = { name = "Old Helm", link = "[Old Helm]", quality = 2, itemLevel = 10, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
             [7001] = {
                 info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
                 stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
