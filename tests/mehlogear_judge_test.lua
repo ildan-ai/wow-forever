@@ -45,7 +45,8 @@ local function driverItems(wornAgi, wornSta, wornArmor, candAgi, candSta, candAr
 end
 
 -- 1. JudgeUnverifiedClassIsSilent
-function tests.JudgeUnverifiedClassIsSilent(gearNs, assert_eq)
+function tests.JudgeUnverifiedClassIsSilent(_, assert_eq)
+    local gearNs = F.load()
     local Gear = gearNs.Gear
     local items = driverItems(7, 3, 40, 5, 5, 40)
     local record = F.record("ROGUE", 40, defaultWornSlots)
@@ -70,7 +71,8 @@ function tests.JudgeUnverifiedClassIsSilent(gearNs, assert_eq)
 end
 
 -- 2. JudgeStatsNotLoadedIsUnknown
-function tests.JudgeStatsNotLoadedIsUnknown(gearNs, assert_eq)
+function tests.JudgeStatsNotLoadedIsUnknown(_, assert_eq)
+    local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
 
@@ -127,7 +129,8 @@ function tests.JudgeStatsNotLoadedIsUnknown(gearNs, assert_eq)
 end
 
 -- 3. JudgeItemLevelNeverDecides
-function tests.JudgeItemLevelNeverDecides(gearNs, assert_eq)
+function tests.JudgeItemLevelNeverDecides(_, assert_eq)
+    local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
 
@@ -169,7 +172,8 @@ function tests.JudgeItemLevelNeverDecides(gearNs, assert_eq)
 end
 
 -- 4. JudgeUnusableArmorIsNot
-function tests.JudgeUnusableArmorIsNot(gearNs, assert_eq)
+function tests.JudgeUnusableArmorIsNot(_, assert_eq)
+    local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
 
@@ -240,7 +244,8 @@ function tests.JudgeUnusableArmorIsNot(gearNs, assert_eq)
 end
 
 -- 5. JudgeTooltipRedLineMeansNot
-function tests.JudgeTooltipRedLineMeansNot(gearNs, assert_eq)
+function tests.JudgeTooltipRedLineMeansNot(_, assert_eq)
+    local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
 
@@ -279,7 +284,8 @@ function tests.JudgeTooltipRedLineMeansNot(gearNs, assert_eq)
 end
 
 -- 6. JudgeOtherCharacterNeedsACleanTooltip
-function tests.JudgeOtherCharacterNeedsACleanTooltip(gearNs, assert_eq)
+function tests.JudgeOtherCharacterNeedsACleanTooltip(_, assert_eq)
+    local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
 
@@ -361,7 +367,8 @@ function tests.JudgeOtherCharacterNeedsACleanTooltip(gearNs, assert_eq)
 end
 
 -- 7. JudgeSpecRowsAndStaleSpec
-function tests.JudgeSpecRowsAndStaleSpec(gearNs, assert_eq)
+function tests.JudgeSpecRowsAndStaleSpec(_, assert_eq)
+    local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
 
@@ -431,7 +438,8 @@ function tests.JudgeSpecRowsAndStaleSpec(gearNs, assert_eq)
 end
 
 -- 8. JudgeMarginEdges
-function tests.JudgeMarginEdges(gearNs, assert_eq)
+function tests.JudgeMarginEdges(_, assert_eq)
+    local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
 
@@ -518,7 +526,8 @@ function tests.JudgeMarginEdges(gearNs, assert_eq)
 end
 
 -- 9. JudgeSetPiecesAreSilent
-function tests.JudgeSetPiecesAreSilent(gearNs, assert_eq)
+function tests.JudgeSetPiecesAreSilent(_, assert_eq)
+    local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
 
