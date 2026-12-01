@@ -60,8 +60,8 @@ function tests.WeightsRowsAreNonNegativeNumbers(ns, assert_eq)
             end
         end
     end
-    assert_eq(rowCount, 9,
-        "exactly nine rows ship across all classes, got " .. rowCount)
+    assert_eq(rowCount, 16,
+        "exactly sixteen rows ship across all classes, got " .. rowCount)
 end
 
 -- 3: The 22 keys every shipped row must list.
@@ -137,8 +137,8 @@ function tests.WeightsRowPicksTheTree(ns, assert_eq)
         "Row(SHAMAN, 3, 60) is the shaman endgame tree row")
     assert_eq(type(shaman), "table", "shaman row is a table")
 
-    assert_eq(Weights.Row("WARRIOR", 3, 60), nil,
-        "Row(WARRIOR, 3, 60) is nil (no shipped row)")
+    assert_eq(type(Weights.Row("WARRIOR", 3, 60)), "table",
+        "Row(WARRIOR, 3, 60) is a table (now a shipped row)")
     assert_eq(Weights.Row("WARRIOR", nil, 60), nil,
         "Row(WARRIOR, nil, 60) is nil (nil tree)")
     assert_eq(Weights.Row("NOPE", 1, 60), nil,

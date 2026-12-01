@@ -146,14 +146,23 @@ end
 
 -- The tooltip line for a verdict: pure, needs no judge.
 function tests.VerdictLineAnswersByVerdict(_, assert_eq)
-    local line = Tooltip.VerdictLine({ verdict = "upgrade" })
-    assert_eq(line.text, "Upgrade", "upgrade text")
-    assert_eq(string.find(line.text, "Mehlo", 1, true) == nil, true,
-        "no Mehlo prefix on the verdict line")
+    -- Upgrade with medium confidence.
+    local line = Tooltip.VerdictLine({ verdict = "upgrade", confidence = "medium", reason = "x" })
+    assert_eq(line.text, "Mehlo: upgrade (medium confidence)", "upgrade medium text")
+    assert_eq(line.detail, "x", "upgrade medium detail")
     assert_eq(line.g > line.r, true, "upgrade is green")
-    line = Tooltip.VerdictLine({ verdict = "not" })
-    assert_eq(line.text, "Not an upgrade", "not an upgrade text")
+
+    -- Not an upgrade with high confidence.
+    line = Tooltip.VerdictLine({ verdict = "not", confidence = "high" })
+    assert_eq(line.text, "Mehlo: not an upgrade (high confidence)", "not high text")
     assert_eq(line.r == line.g and line.g == line.b, true, "not an upgrade is grey")
+
+    -- Verdict without confidence: no detail.
+    line = Tooltip.VerdictLine({ verdict = "upgrade" })
+    assert_eq(line.text, "Mehlo: upgrade", "no confidence text")
+    assert_eq(line.detail, nil, "no confidence detail nil")
+
+    -- unknown adds no line.
     assert_eq(Tooltip.VerdictLine({ verdict = "unknown" }), nil,
         "unknown adds no line")
     assert_eq(Tooltip.VerdictLine(nil), nil, "no verdict, no line")
@@ -390,17 +399,29 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
         _G.C_TooltipInfo = tooltipInfoFor(items)
 
         withVerified("ROGUE", function()
-            -- A better helm: AGILITY 8, ARMOR 20 -> "Upgrade" green.
+            -- A better helm: AGILITY 8, ARMOR 20 -> upgrade green.
             _G.C_Item = fakeClient(items)
             handler(tooltip, { id = 7001 })
-            assert_eq(added[1].text, "Upgrade", "a better helm is an upgrade")
+            local foundMehlo = string.find(added[1].text or "", "Mehlo: upgrade", 1, true)
+            assert_eq(foundMehlo ~= nil, true,
+                "a better helm line starts with Mehlo: upgrade, got "
+                .. tostring(added[1].text))
             assert_eq(added[1].g > added[1].r, true, "and the line is green")
+            -- A second detail line follows, grey.
+            assert_eq(#added >= 2, true, "at least two lines added for upgrade")
+            assert_eq(type(added[2]), "table", "second line is a table")
+            assert_eq(added[2].g, 0.6,
+                "detail line grey channel is 0.6, got " .. tostring(added[2].g))
 
-            -- A worse helm: AGILITY 1, ARMOR 20 -> "Not an upgrade" grey.
+            -- A worse helm: AGILITY 1, ARMOR 20 -> "not" grey.
             items[7001].stats = { ITEM_MOD_AGILITY_SHORT = 1, RESISTANCE0_NAME = 20 }
             handler(tooltip, { id = 7001 })
-            assert_eq(added[2].text, "Not an upgrade", "a worse helm says so")
-            assert_eq(added[2].r == added[2].g and added[2].g == added[2].b, true, "and the line is grey")
+            local foundNot = string.find(added[3].text or "", "Mehlo: not an upgrade", 1, true)
+            assert_eq(foundNot ~= nil, true,
+                "a worse helm line starts with Mehlo: not an upgrade, got "
+                .. tostring(added[3].text))
+            assert_eq(added[3].r == added[3].g and added[3].g == added[3].b, true,
+                "and the line is grey")
 
             -- An item whose stats are not loaded (GetItemStats returns nil) adds nothing.
             items[7001].stats = nil
@@ -431,7 +452,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
         handler(tooltip, { id = 7001 })
     end)
     ns.db = nil
-    assert_eq(#added, 2, "only the two verdict items add lines")
+    assert_eq(#added, 4, "two verdict items each add two lines")
 end
 
 function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
@@ -487,12 +508,18 @@ function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
             -- minLevel 40, same as character level: line appears.
             items[7001].info.minLevel = 40
             handler(tooltip, { id = 7001 })
-            assert_eq(added[1].text, "Upgrade", "an item at the character level gets its line")
+            local found1 = string.find(added[1].text or "", "Mehlo: upgrade", 1, true)
+            assert_eq(found1 ~= nil, true,
+                "an item at the character level starts with Mehlo: upgrade, got "
+                .. tostring(added[1].text))
 
             -- nil minLevel: line appears.
             items[7001].info.minLevel = nil
             handler(tooltip, { id = 7001 })
-            assert_eq(added[2].text, "Upgrade", "an item with no required level keeps its line")
+            local found2 = string.find(added[2].text or "", "Mehlo: upgrade", 1, true)
+            assert_eq(found2 ~= nil, true,
+                "an item with no required level starts with Mehlo: upgrade, got "
+                .. tostring(added[2].text))
         end)
     end)
     ns.db = nil
@@ -538,7 +565,10 @@ function tests.TooltipSkipsToolsAndShieldsBesideATwoHander(_, assert_eq)
             }
             _G.C_Item = fakeClient(shieldItems)
             handler(tooltip, { id = 8001 })
-            assert_eq(added[1], "Not an upgrade", "a shield beside a two-hander is not an upgrade")
+            local foundShield = string.find(added[1] or "", "Mehlo: not an upgrade", 1, true)
+            assert_eq(foundShield ~= nil, true,
+                "a shield beside a two-hander starts with Mehlo: not an upgrade, got "
+                .. tostring(added[1]))
         end)
     end)
     ns.db = nil
@@ -1006,11 +1036,14 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
             handler(tooltip, { id = 7001 })
             assert_eq(#added, 0, "tooltipLine false adds no line")
 
-            -- tooltipLine = true adds "Upgrade".
+            -- tooltipLine = true adds the upgrade line.
             ns.db.settings.tooltipLine = true
             handler(tooltip, { id = 7001 })
-            assert_eq(#added, 1, "tooltipLine true adds the upgrade line")
-            assert_eq(added[1], "Upgrade", "and it is the verdict")
+            assert_eq(#added >= 1, true, "tooltipLine true adds at least one line")
+            local foundSetting = string.find(added[1] or "", "Mehlo: upgrade", 1, true)
+            assert_eq(foundSetting ~= nil, true,
+                "tooltipLine true line starts with Mehlo: upgrade, got "
+                .. tostring(added[1]))
 
             -- No settings table keeps the line on.
             ns.db.settings = nil
@@ -1285,8 +1318,11 @@ function tests.TooltipHandlerSeesTooltipLines(_, assert_eq)
 
         withVerified("ROGUE", function()
             handler(tooltip, { id = 7001 })
-            assert_eq(#added, 1, "one line added with tooltip lines available")
-            assert_eq(added[1], "Upgrade", "a better helm is an upgrade")
+            assert_eq(#added >= 1, true, "at least one line added with tooltip lines available")
+            local foundUp = string.find(added[1] or "", "Mehlo: upgrade", 1, true)
+            assert_eq(foundUp ~= nil, true,
+                "a better helm starts with Mehlo: upgrade, got "
+                .. tostring(added[1]))
         end)
 
         -- Case 2: A hovered helm with a red line (Plate, leftColor red) -> "Not an upgrade".
@@ -1311,7 +1347,10 @@ function tests.TooltipHandlerSeesTooltipLines(_, assert_eq)
         withVerified("ROGUE", function()
             handler(tooltip, { id = 7001 })
             assert_eq(#added, 1, "one line added for red line item")
-            assert_eq(added[1], "Not an upgrade", "red line makes it not an upgrade")
+            local foundRed = string.find(added[1] or "", "Mehlo: not an upgrade", 1, true)
+            assert_eq(foundRed ~= nil, true,
+                "red line starts with Mehlo: not an upgrade, got "
+                .. tostring(added[1]))
         end)
     end)
     ns.db = nil

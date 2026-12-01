@@ -70,6 +70,7 @@ local function cand(overrides)
 end
 
 -- 10: JudgeItemSpells
+-- Some cases that were silent are now low confidence with an ignored reason.
 function tests.JudgeItemSpells(ns, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
@@ -85,30 +86,47 @@ function tests.JudgeItemSpells(ns, assert_eq)
     assert_eq(result.source, "stats", "10a: source is stats")
 
     -- (b) AGI 5 with spell "Proc": no Equip line, the spell is unexplained.
+    -- Now low confidence, ignores the spell effect.
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
                  { [S.AGI] = 5 }, { spell = "Proc" }),
         cand())
-    assert_eq(result, nil, "10b: nil for unexplained spell")
+    assert_eq(type(result), "table", "10b: verdict is a table")
+    assert_eq(result.verdict, "upgrade", "10b: upgrade")
+    assert_eq(result.confidence, "low", "10b: low confidence")
+    local found, _ = string.find(tostring(result.reason), "Ignores the Proc effect")
+    assert_eq(found ~= nil, true,
+        "10b: reason contains Ignores the Proc effect, got " .. tostring(result.reason))
 
-    -- (c) AGI 5 with extra Use line and spell set: nil.
+    -- (c) AGI 5 with extra Use line and spell set: now low, Ignores a Use effect.
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
                  { [S.AGI] = 5 },
                  { spell = "Equip effect", extra = { "Use: Restores 10 health." } }),
         cand())
-    assert_eq(result, nil, "10c: nil for Use line with spell")
+    assert_eq(type(result), "table", "10c: verdict is a table")
+    assert_eq(result.verdict, "upgrade", "10c: upgrade")
+    assert_eq(result.confidence, "low", "10c: low confidence")
+    local foundC, _ = string.find(tostring(result.reason), "Ignores a Use effect")
+    assert_eq(foundC ~= nil, true,
+        "10c: reason contains Ignores a Use effect, got " .. tostring(result.reason))
 
-    -- (d) extra Chance on hit line and spell set: nil.
+    -- (d) extra Chance on hit line and spell set: now low, Ignores a proc effect.
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
                  { [S.AGI] = 5 },
                  { spell = "Equip effect",
                    extra = { "Chance on hit: Wounds the target." } }),
         cand())
-    assert_eq(result, nil, "10d: nil for Chance on hit with spell")
+    assert_eq(type(result), "table", "10d: verdict is a table")
+    assert_eq(result.verdict, "upgrade", "10d: upgrade")
+    assert_eq(result.confidence, "low", "10d: low confidence")
+    local foundD, _ = string.find(tostring(result.reason), "Ignores a proc effect")
+    assert_eq(foundD ~= nil, true,
+        "10d: reason contains Ignores a proc effect, got " .. tostring(result.reason))
 
     -- (e) explicit lines with "Equip: Makes you happy." and spell set.
+    -- Now low, Ignores an Equip effect.
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
                  { [S.AGI] = 5 },
@@ -116,7 +134,12 @@ function tests.JudgeItemSpells(ns, assert_eq)
                    lines = { { left = "Cand" }, { left = "+5 Agility" },
                              { left = "Equip: Makes you happy." } } }),
         cand())
-    assert_eq(result, nil, "10e: nil for unexplained Equip line with spell")
+    assert_eq(type(result), "table", "10e: verdict is a table")
+    assert_eq(result.verdict, "upgrade", "10e: upgrade")
+    assert_eq(result.confidence, "low", "10e: low confidence")
+    local foundE, _ = string.find(tostring(result.reason), "Ignores an Equip effect")
+    assert_eq(foundE ~= nil, true,
+        "10e: reason contains Ignores an Equip effect, got " .. tostring(result.reason))
 
     -- Same lines but api has no GetItemSpell (spec without spell key).
     result = judge("ROGUE", 40, WORN_SLOT,
@@ -125,7 +148,12 @@ function tests.JudgeItemSpells(ns, assert_eq)
                  { lines = { { left = "Cand" }, { left = "+5 Agility" },
                              { left = "Equip: Makes you happy." } } }),
         cand())
-    assert_eq(result, nil, "10e: nil for unexplained Equip line without spell")
+    assert_eq(type(result), "table", "10e: no-spell verdict is a table")
+    assert_eq(result.verdict, "upgrade", "10e: no-spell upgrade")
+    assert_eq(result.confidence, "low", "10e: no-spell low confidence")
+    local foundENo, _ = string.find(tostring(result.reason), "Ignores an Equip effect")
+    assert_eq(foundENo ~= nil, true,
+        "10e: no-spell reason contains Ignores an Equip effect, got " .. tostring(result.reason))
 
     -- (f) AP 20 but explicit lines say "Equip: +25 Attack Power.".
     result = judge("ROGUE", 40, WORN_SLOT,
@@ -160,7 +188,7 @@ function tests.JudgeItemSpells(ns, assert_eq)
     assert_eq(result.verdict, "upgrade", "10i(a): upgrade")
     assert_eq(result.source, "stats", "10i(a): source is stats")
 
-    -- noSpell = true with unexplained Equip line: nil.
+    -- noSpell = true with unexplained Equip line: now low.
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
                  { [S.AGI] = 5 },
@@ -168,7 +196,12 @@ function tests.JudgeItemSpells(ns, assert_eq)
                    lines = { { left = "Cand" }, { left = "+5 Agility" },
                              { left = "Equip: Makes you happy." } } }),
         cand(), { noSpell = true })
-    assert_eq(result, nil, "10i: nil for unexplained Equip line with noSpell")
+    assert_eq(type(result), "table", "10i: noSpell verdict is a table")
+    assert_eq(result.verdict, "upgrade", "10i: noSpell upgrade")
+    assert_eq(result.confidence, "low", "10i: noSpell low confidence")
+    local foundINo, _ = string.find(tostring(result.reason), "Ignores an Equip effect")
+    assert_eq(foundINo ~= nil, true,
+        "10i: noSpell reason contains Ignores an Equip effect, got " .. tostring(result.reason))
 
     -- noSpell = true and noLines = true: nil.
     result = judge("ROGUE", 40, WORN_SLOT,
@@ -208,25 +241,36 @@ function tests.JudgeEquipAttackPowerShort(ns, assert_eq)
     assert_eq(result, nil, "10j: AP short line mismatch nil")
 end
 
--- 11: JudgeUnknownStatKeysAreSilent
-function tests.JudgeUnknownStatKeysAreSilent(ns, assert_eq)
+-- 11: JudgeUnknownStatKeysAreLow
+-- Unknown stat keys now produce a low confidence verdict instead of nil.
+function tests.JudgeUnknownStatKeysAreLow(ns, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
 
-    -- Cand with an unknown key: nil.
+    -- Cand with an unknown key: now low.
     local result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
                  { [S.AGI] = 5, ITEM_MOD_FOOBAR_SHORT = 3 }, nil),
         cand())
-    assert_eq(result, nil, "11: cand with unknown key returns nil")
+    assert_eq(type(result), "table", "11: cand with unknown key returns a table")
+    assert_eq(result.verdict, "upgrade", "11: candidate upgrade")
+    assert_eq(result.confidence, "low", "11: low confidence")
+    local found, _ = string.find(tostring(result.reason), "Ignores")
+    assert_eq(found ~= nil, true,
+        "11: reason contains Ignores, got " .. tostring(result.reason))
 
-    -- Worn with an unknown key: nil.
+    -- Worn with an unknown key: now low.
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40, ITEM_MOD_FOOBAR_SHORT = 3 }, nil,
                  { [S.AGI] = 5 }, nil),
         cand())
-    assert_eq(result, nil, "11: worn with unknown key returns nil")
+    assert_eq(type(result), "table", "11: worn with unknown key returns a table")
+    assert_eq(result.verdict, "upgrade", "11: worn upgrade")
+    assert_eq(result.confidence, "low", "11: worn low confidence")
+    local foundW, _ = string.find(tostring(result.reason), "Ignores")
+    assert_eq(foundW ~= nil, true,
+        "11: worn reason contains Ignores, got " .. tostring(result.reason))
 
     -- Known key with weight 0 (SP for rogue) with Equip line and spell:
     -- still judged.
@@ -691,7 +735,7 @@ function tests.JudgeEmptySlotsAndRings(ns, assert_eq)
     assert_eq(result.percent, nil, "16d: percent nil")
     assert_eq(result.source, "stats", "16d: source is stats")
 
-    -- Worn ring with set = 7 in either ring slot: nil.
+    -- Worn ring with set = 7 in either ring slot: now low.
     local RING_SLOTS_SET = {
         [11] = F.slot(9101, "[Ring A]", "INVTYPE_FINGER"),
         [12] = F.slot(9102, "[Ring B]", "INVTYPE_FINGER"),
@@ -709,9 +753,15 @@ function tests.JudgeEmptySlotsAndRings(ns, assert_eq)
             { itemID = 9002, link = "[Cand]", itemLevel = 20,
               equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 })
     end)
-    assert_eq(result, nil, "16e: ring with set 7 in both slots nil")
+    assert_eq(type(result), "table", "16e: ring with set 7 in both slots returns a table")
+    assert_eq(result.verdict, "upgrade", "16e: ring with set 7 both slots upgrade")
+    assert_eq(result.confidence, "low", "16e: ring with set 7 both slots low confidence")
+    local foundBoth, _ = string.find(tostring(result.reason), "Ignores the set bonus")
+    assert_eq(foundBoth ~= nil, true,
+        "16e: both slots set reason contains Ignores the set bonus, got "
+        .. tostring(result.reason))
 
-    -- A worn ring with set = 7 in just slot 11: nil.
+    -- A worn ring with set = 7 in just slot 11: now low.
     local ringItemsSetOne = {
         ["[Ring A]"] = { stats = { [S.AGI] = 3 }, set = 7 },
         ["[Ring B]"] = { stats = { [S.AGI] = 10 } },
@@ -725,7 +775,13 @@ function tests.JudgeEmptySlotsAndRings(ns, assert_eq)
             { itemID = 9002, link = "[Cand]", itemLevel = 20,
               equipLoc = "INVTYPE_FINGER", classID = 4, subclassID = 0 })
     end)
-    assert_eq(result, nil, "16e: ring with set 7 in slot 11 nil")
+    assert_eq(type(result), "table", "16e: ring with set 7 in slot 11 returns a table")
+    assert_eq(result.verdict, "upgrade", "16e: ring with set 7 slot 11 upgrade")
+    assert_eq(result.confidence, "low", "16e: ring with set 7 slot 11 low confidence")
+    local foundOne, _ = string.find(tostring(result.reason), "Ignores the set bonus")
+    assert_eq(foundOne ~= nil, true,
+        "16e: slot 11 set reason contains Ignores the set bonus, got "
+        .. tostring(result.reason))
 
     -- Same cand but both rings stronger by margin: "not".
     local ringItemsBothStronger = {

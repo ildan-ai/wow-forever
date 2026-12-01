@@ -523,8 +523,9 @@ function tests.JudgeMarginEdges(_, assert_eq)
     assert_eq(v.source, "stats", "STR 450 source is stats")
 end
 
--- 9. JudgeSetPiecesAreSilent
-function tests.JudgeSetPiecesAreSilent(_, assert_eq)
+-- 9. JudgeSetPiecesAreLow
+-- Set pieces now produce a low confidence verdict instead of nil.
+function tests.JudgeSetPiecesAreLow(_, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
     local function judge(...) return F.judge(Gear, ...) end
@@ -534,16 +535,26 @@ function tests.JudgeSetPiecesAreSilent(_, assert_eq)
         ["[Cand]"] = { stats = { [S.AGI] = 8, [S.STA] = 3, [S.ARMOR] = 40 } },
     }
 
-    -- cand spec set = 12 -> nil.
+    -- cand spec set = 12 -> low.
     items["[Cand]"] = { stats = { [S.AGI] = 8, [S.STA] = 3, [S.ARMOR] = 40 }, set = 12 }
     local v = judge("ROGUE", 40, defaultWornSlots, items, defaultCand)
-    assert_eq(v, nil, "cand set 12 gives nil")
+    assert_eq(type(v), "table", "cand set 12 returns a table")
+    assert_eq(v.verdict, "upgrade", "cand set 12 is upgrade")
+    assert_eq(v.confidence, "low", "cand set 12 low confidence")
+    local foundCandSet, _ = string.find(tostring(v.reason), "Ignores the set bonus")
+    assert_eq(foundCandSet ~= nil, true,
+        "cand set 12 reason contains Ignores the set bonus, got " .. tostring(v.reason))
 
-    -- worn spec set = 12 -> nil.
+    -- worn spec set = 12 -> low.
     items["[Cand]"] = { stats = { [S.AGI] = 8, [S.STA] = 3, [S.ARMOR] = 40 } }
     items["[Worn]"] = { stats = { [S.AGI] = 5, [S.STA] = 5, [S.ARMOR] = 40 }, set = 12 }
     v = judge("ROGUE", 40, defaultWornSlots, items, defaultCand)
-    assert_eq(v, nil, "worn set 12 gives nil")
+    assert_eq(type(v), "table", "worn set 12 returns a table")
+    assert_eq(v.verdict, "upgrade", "worn set 12 is upgrade")
+    assert_eq(v.confidence, "low", "worn set 12 low confidence")
+    local foundWornSet, _ = string.find(tostring(v.reason), "Ignores the set bonus")
+    assert_eq(foundWornSet ~= nil, true,
+        "worn set 12 reason contains Ignores the set bonus, got " .. tostring(v.reason))
 
     -- apiOpts noInfo = true -> nil (GetItemInfo returns nil, no set known).
     items["[Worn]"] = { stats = { [S.AGI] = 5, [S.STA] = 5, [S.ARMOR] = 40 } }
