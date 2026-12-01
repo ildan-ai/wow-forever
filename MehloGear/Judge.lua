@@ -90,7 +90,7 @@ local function formatPattern(fmt)
     -- Escape magic chars.
     local escaped = escapeMagic(fmt)
     -- Replace %c and %d with capture groups.
-    local pattern = escaped:gsub("%%c", "([%%+%%%-])"):gsub("%%d", "(%d+)")
+    local pattern = escaped:gsub("%%c", "([%%+%%%-])"):gsub("%%d", "(%%d+)")
     return "^" .. pattern .. "$"
 end
 
