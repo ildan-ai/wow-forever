@@ -199,7 +199,7 @@ local function withVerified(classToken, fn)
         if not rows then
             return nil
         end
-        if type(spec) == "integer" and spec >= 1 and spec <= 3 and rows[spec] then
+        if type(spec) == "number" and math.floor(spec) == spec and spec >= 1 and spec <= 3 and rows[spec] then
             return rows[spec]
         end
         return rows.default
