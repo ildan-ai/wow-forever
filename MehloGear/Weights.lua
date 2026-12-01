@@ -48,9 +48,10 @@ Weights.NEUTRAL_KEYS = {
 -- (defaultRow starts them all at 0 and then overwrites from the template).
 
 -- Only the stats named in each row's comment come from the publishers.  The
--- other small weights (Stamina, armor, mana regeneration, weapon DPS and the
--- like) are our own tie-breakers, all set below the third agreed stat, so
--- that giving up armor or Stamina still costs score.
+-- other small weights (Stamina, armor, mana regeneration, melee weapon DPS
+-- and the like) are our own tie-breakers, all set below the third agreed
+-- stat, so that giving up armor or Stamina still costs score.  Ranged
+-- weapon DPS in the Beast Mastery row is an agreed stat, not a tie-breaker.
 
 -- Shadow Priest at 60: Hit, then spell damage, then crit; then Intellect,
 -- then Spirit.  Rests on Warcraft Tavern, Icy Veins and wow.gg (counted as

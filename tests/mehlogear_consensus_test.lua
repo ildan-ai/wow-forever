@@ -36,13 +36,16 @@ local PINNED = {
         tiers = { { S.HIT }, { S.SP, S.SPD }, { S.CRIT } },
         zeros = { [S.SPH] = true },
         pairs = { { S.INT, S.SPI } },
+        publishers = { "Warcraft Tavern", "Icy Veins/wow.gg", "Conquest Capped", "Method", "Mobalytics" },
     },
     ["SHAMAN:3:endgame"] = {
         tiers = { { S.SPH, S.SP }, { S.CRIT }, { S.INT } },
         zeros = { [S.HIT] = true, [S.SPD] = true },
+        publishers = { "Icy Veins/wow.gg", "Conquest Capped", "Method" },
     },
     ["HUNTER:1:leveling"] = {
         tiers = { { S.RDPS, S.AGI }, { S.HIT } },
+        publishers = { "wow.gg", "Warcraft Tavern", "wowhandbook", "Mobalytics" },
     },
 }
 
@@ -321,6 +324,63 @@ function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
         assert_eq(v == nil or v.verdict ~= "upgrade", true,
             "a SPH-only chest is not an upgrade for Shadow")
     end)
+end
+
+-- 8: ConsensusEveryRowRestsOnThreePublishers
+-- Every pinned row must record at least three distinct publishers, and the
+-- combined "Icy Veins/wow.gg" entry must never be split into two names.
+function tests.ConsensusEveryRowRestsOnThreePublishers(_, assert_eq)
+    for key, pinned in pairs(PINNED) do
+        local publishers = pinned.publishers
+        assert_eq(type(publishers), "table",
+            key .. " records a publishers list")
+        assert_eq(#publishers >= 3, true,
+            key .. " rests on at least three publishers (has "
+                .. #publishers .. ")")
+        local seen = {}
+        local hasIcyVeins, hasWowGg = false, false
+        for i = 1, #publishers do
+            local name = publishers[i]
+            assert_eq(seen[name] == nil, true,
+                key .. " lists " .. tostring(name) .. " more than once")
+            seen[name] = true
+            if name == "Icy Veins" then
+                hasIcyVeins = true
+            end
+            if name == "wow.gg" then
+                hasWowGg = true
+            end
+        end
+        assert_eq(hasIcyVeins and hasWowGg, false,
+            key .. " splits \"Icy Veins/wow.gg\" into two separate names")
+    end
+end
+
+-- 9: ConsensusRowCommentsNameTheirPublishers
+-- The publisher short names recorded here must appear in the shipped row
+-- comments of MehloGear/Weights.lua, so the ledger stays tied to the text.
+function tests.ConsensusRowCommentsNameTheirPublishers(_, assert_eq)
+    local handle = io.open("MehloGear/Weights.lua", "r")
+    assert_eq(handle ~= nil, true, "MehloGear/Weights.lua opens for reading")
+    local text = handle:read("*a")
+    handle:close()
+    for key, pinned in pairs(PINNED) do
+        for i = 1, #pinned.publishers do
+            -- A combined entry covers two sites that publish identical lists.
+            local names = {}
+            local count = 0
+            for piece in pinned.publishers[i]:gmatch("[^/]+") do
+                count = count + 1
+                names[count] = piece
+            end
+            for n = 1, count do
+                local name = names[n]
+                assert_eq(string.find(text, name, 1, true) ~= nil, true,
+                    key .. " publisher " .. name
+                        .. " appears in the Weights.lua row comments")
+            end
+        end
+    end
 end
 
 return tests
