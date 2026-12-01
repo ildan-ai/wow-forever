@@ -8,32 +8,36 @@ local Gear = ns.Gear
 
 -- Weapon inventory types used for multiple checks.
 local WEAPON_LOCS = {
-    [INVTYPE_WEAPON] = true,
-    [INVTYPE_WEAPONMAINHAND] = true,
-    [INVTYPE_2HWEAPON] = true,
-    [INVTYPE_WEAPONOFFHAND] = true,
-    [INVTYPE_RANGED] = true,
-    [INVTYPE_RANGEDRIGHT] = true,
-    [INVTYPE_THROWN] = true,
+    ["INVTYPE_WEAPON"] = true,
+    ["INVTYPE_WEAPONMAINHAND"] = true,
+    ["INVTYPE_2HWEAPON"] = true,
+    ["INVTYPE_WEAPONOFFHAND"] = true,
+    ["INVTYPE_RANGED"] = true,
+    ["INVTYPE_RANGEDRIGHT"] = true,
+    ["INVTYPE_THROWN"] = true,
 }
 local RANGED_LOCS = {
-    [INVTYPE_RANGED] = true,
-    [INVTYPE_RANGEDRIGHT] = true,
-    [INVTYPE_THROWN] = true,
+    ["INVTYPE_RANGED"] = true,
+    ["INVTYPE_RANGEDRIGHT"] = true,
+    ["INVTYPE_THROWN"] = true,
 }
 local OFFHAND_LOCS = {
-    [INVTYPE_SHIELD] = true,
-    [INVTYPE_HOLDABLE] = true,
-    [INVTYPE_WEAPONOFFHAND] = true,
+    ["INVTYPE_SHIELD"] = true,
+    ["INVTYPE_HOLDABLE"] = true,
+    ["INVTYPE_WEAPONOFFHAND"] = true,
 }
 local ONE_HAND_MAIN_LOCS = {
-    [INVTYPE_WEAPON] = true,
-    [INVTYPE_WEAPONMAINHAND] = true,
+    ["INVTYPE_WEAPON"] = true,
+    ["INVTYPE_WEAPONMAINHAND"] = true,
 }
+
+-- Caches for stat patterns (keyed by strings table) and format patterns.
+local statPatternCache = setmetatable({}, { __mode = "k" })
+local formatPatternCache = {}
 
 -- Strip coloring: remove "|c" followed by 8 hex digits and "|r".
 local function stripColors(text)
-    return (text:gsub("|c[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]|r", ""))
+    return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
 
 -- The Lua magic characters that need escaping in a pattern.
@@ -68,11 +72,11 @@ local function formatPattern(fmt)
     end
     -- Check for any unconverted %-seq that is not %c or %d.
     local i = 1
-    while i < #fmt do
+    while i <= #fmt do
         local c = fmt:sub(i, i)
         if c == "%" then
             local nextc = fmt:sub(i + 1, i + 1)
-            if nextc ~= "c" and nextc ~= "d" then
+            if nextc == "" or (nextc ~= "c" and nextc ~= "d") then
                 return nil
             end
             i = i + 2
@@ -169,7 +173,14 @@ local function parseSpeed(api, lines)
     local pattern = "^" .. speedLabel .. "%s+(%d+[%.,]?%d*)$"
     for i = 1, #lines do
         local line = lines[i]
-        local text = stripColors(line.right or line.left or "")
+        local text
+        if type(line.right) == "string" then
+            text = stripColors(line.right)
+        elseif type(line.left) == "string" then
+            text = stripColors(line.left)
+        else
+            text = ""
+        end
         local m = { text:match(pattern) }
         if #m > 0 then
             local s = m[1]
@@ -251,16 +262,20 @@ local function effectsAndStatsOk(api, class, link, stats, lines)
         return false
     end
 
-    -- Build stat format patterns from strings.
-    local statPatterns = {}
-    for name, fmt in pairs(strings) do
-        if name:sub(1, 9) == "ITEM_MOD_" and name:sub(-6) ~= "_SHORT" and type(fmt) == "string" then
-            local key = name .. "_SHORT"
-            local pat = formatPattern(fmt)
-            if pat ~= nil then
-                statPatterns[key] = pat
+    -- Build stat format patterns from strings (cached per strings table).
+    local statPatterns = statPatternCache[strings]
+    if statPatterns == nil then
+        statPatterns = {}
+        for name, fmt in pairs(strings) do
+            if type(name) == "string" and name:sub(1, 9) == "ITEM_MOD_" and name:sub(-6) ~= "_SHORT" and type(fmt) == "string" then
+                local key = name .. "_SHORT"
+                local pat = formatPattern(fmt)
+                if pat ~= nil then
+                    statPatterns[key] = pat
+                end
             end
         end
+        statPatternCache[strings] = statPatterns
     end
 
     local matched = {}
@@ -304,7 +319,11 @@ local function effectsAndStatsOk(api, class, link, stats, lines)
                 local equipMatch = false
                 for ei = 1, #W.EQUIP_FORMATS do
                     local ef = W.EQUIP_FORMATS[ei]
-                    local pat = formatPattern(ef.format)
+                    local pat = formatPatternCache[ef.format]
+                    if pat == nil then
+                        pat = formatPattern(ef.format)
+                        formatPatternCache[ef.format] = pat
+                    end
                     if pat then
                         local n = matchValue(pat, rest)
                         if n ~= nil then
@@ -577,7 +596,7 @@ function Gear.Judge(api, record, item)
             playerGuid = guid
         end
     end
-    local isCurrent = playerGuid == record.guid
+    local isCurrent = type(record.guid) == "string" and playerGuid == record.guid
 
     local lines = readLines(api, item.link)
     local u = usable(api, record, item, isCurrent, lines)
@@ -696,8 +715,9 @@ function Gear.Judge(api, record, item)
                 end
                 local ohRanged = RANGED_LOCS[ohEntry.equipLoc] == true or false
                 options[1].worn = options[1].worn + score(W, row, ohStats, ohRanged)
+            else
+                return unknownVerdict
             end
-            -- If ohLink is not a string, just ignore it (the score stays as MH only).
         end
     end
 
