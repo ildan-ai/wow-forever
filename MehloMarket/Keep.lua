@@ -280,7 +280,9 @@ end
 
 -- Best difficulty value among fresh diffs for a character's recipes
 -- matching an entry.  Returns nil when no matching recipe found or
--- all are stale/nil.
+-- all are stale/nil.  A diff is fresh only when skillAtScan equals
+-- the character's current skill s; otherwise it is stale and does
+-- not rank.
 local function bestDiff(prof, out, s)
     local recipe = findRecipe(prof, out)
     if not recipe then
@@ -294,21 +296,28 @@ local function bestDiff(prof, out, s)
         -- stale or nil: does not rank
         return nil
     end
+    -- A fresh diff requires skillAtScan to match current skill
+    if type(prof.skillAtScan) ~= "number" or prof.skillAtScan ~= s then
+        return nil
+    end
     return recipe.diff
 end
 
--- Candidate ranking comparison function.
+-- Candidate ranking comparison function.  decideHoldings must be a
+-- boolean computed once (before sorting) that is true when every
+-- ranked candidate has a non-nil counts[itemID]; when false, the
+-- holdings step is skipped for every pair.
 -- Returns true if a should sort before b.
 -- Rules: (a) fewer held (counts[itemID]), (b) best difficulty among
 -- fresh diffs, (c) lowest skill, (d) name ascending, (e) guid ascending.
 -- Holdings only reorder and never remove a candidate; when any
 -- candidate has nil counts the step is skipped.
-local function candidateLess(a, b, itemID)
+local function candidateLess(a, b, itemID, decideHoldings)
     -- (a) fewest held
-    local aCount = a.counts and a.counts[itemID]
-    local bCount = b.counts and b.counts[itemID]
-    if aCount ~= nil and bCount ~= nil then
-        if aCount ~= bCount then
+    if decideHoldings then
+        local aCount = a.counts and a.counts[itemID]
+        local bCount = b.counts and b.counts[itemID]
+        if aCount ~= nil and bCount ~= nil and aCount ~= bCount then
             return aCount < bCount
         end
     end
@@ -471,6 +480,7 @@ function Keep.Verdict(snapshot, itemID, ctx)
                                                             end
                                                             if replace then
                                                                 cur.profName = entry.prof
+                                                                cur.skill = s
                                                                 cur.make = make
                                                                 cur.bestDiff = bestHere
                                                                 cur.to = entry.to
@@ -557,9 +567,23 @@ function Keep.Verdict(snapshot, itemID, ctx)
         return nil
     end
 
-    -- Sort all ranked candidates.
+    -- Sort all ranked candidates.  Decide once whether every candidate
+    -- has non-nil counts[itemID]; if any lacks counts, skip holdings
+    -- for every pair to maintain a consistent ordering.
+    local decideHoldings = true
+    for _, cand in ipairs(ranked) do
+        if cand.counts ~= nil then
+            if cand.counts[itemID] == nil then
+                decideHoldings = false
+                break
+            end
+        else
+            decideHoldings = false
+            break
+        end
+    end
     table.sort(ranked, function(a, b)
-        return candidateLess(a, b, itemID)
+        return candidateLess(a, b, itemID, decideHoldings)
     end)
 
     local winner = ranked[1]

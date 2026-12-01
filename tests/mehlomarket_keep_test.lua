@@ -928,4 +928,252 @@ function tests.NaNQtyDropsReagentList(ns, assert_eq)
     assert_eq(verdict.name, "Alt", "NaN qty maybe names the alt")
 end
 
+-- === Defect 1: bestDiff must require skillAtScan == s for freshness ===
+function tests.FreshDiffRequiresMatchingSkillAtScan(ns, assert_eq)
+    -- Two characters with the same recipe and equal skill (both 40).
+    -- Char A has skillAtScan = 75 (stale diff 0 -> nil bestDiff).
+    -- Char B has skillAtScan = 40 (fresh diff 1).
+    -- B's fresh diff 1 ranks; A's stale diff 0 does not.  B wins by
+    -- (b) best difficulty (A has nil, B has 1).
+    local db = {
+        version = 1,
+        characters = {
+            ["Player-6925-AAAA"] = {
+                name = "StaleChar",
+                faction = "Alliance",
+                level = 80,
+                professions = {
+                    Tailoring = {
+                        skill = 40,
+                        max = 450,
+                        skillAtScan = 75,  -- stale: skillAtScan ~= skill
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 },
+                        },
+                    },
+                },
+            },
+            ["Player-6925-BBBB"] = {
+                name = "FreshChar",
+                faction = "Alliance",
+                level = 80,
+                professions = {
+                    Tailoring = {
+                        skill = 40,
+                        max = 450,
+                        skillAtScan = 40,  -- fresh: matches skill
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 1 },
+                        },
+                    },
+                },
+            },
+        },
+    }
+    local snapshot = Keep.Snapshot(db)
+    -- No playerGUID: all are send candidates
+    local ctx = {
+        paths = {
+            entries = {
+                { prof = "Tailoring", out = 2996, from = 1, to = 43,
+                    r = { { id = 2589, n = 2 } } },
+            },
+        },
+        itemName = function(id)
+            if id == 2996 then return "Bolt of Linen Cloth" end
+            return nil
+        end,
+        playerGUID = nil,
+        bind = "unbound",
+    }
+    local verdict = Keep.Verdict(snapshot, 2589, ctx)
+    -- FreshChar has bestDiff=1, StaleChar has bestDiff=nil
+    -- FreshChar wins by rule (b)
+    assert_eq(verdict.kind, "send", "fresh char with matching skillAtScan wins")
+    assert_eq(verdict.to, "FreshChar", "fresh char is the target")
+    assert_eq(verdict.guid, "Player-6925-BBBB", "fresh char guid")
+end
+
+-- === Defect 2: consistent holdings ordering when some lack counts ===
+function tests.ConsistentOrderingWhenSomeLackCounts(ns, assert_eq)
+    -- Three candidates A, B, C.  A and B have counts[itemID] (non-nil),
+    -- C has no Bags record at all (counts is nil).  With nil counts on C,
+    -- holdings are ignored for ALL pairs, so the winner is decided by
+    -- difficulty, skill, name, guid only (rule a skipped).
+    -- Build so the old pairwise comparator would form a cycle: A beats B
+    -- on diff, B beats C on diff, C would need to beat A on holdings but
+    -- can't because C lacks counts.  Instead, with holdings skipped
+    -- globally, the ordering is deterministic by diff then name.
+    local db = {
+        version = 1,
+        characters = {
+            ["Player-6925-AAAA"] = {
+                name = "A",
+                faction = "Alliance",
+                professions = {
+                    Tailoring = {
+                        skill = 40,
+                        max = 450,
+                        skillAtScan = 40,
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 },
+                        },
+                    },
+                },
+            },
+            ["Player-6925-BBBB"] = {
+                name = "B",
+                faction = "Alliance",
+                professions = {
+                    Tailoring = {
+                        skill = 40,
+                        max = 450,
+                        skillAtScan = 40,
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 1 },
+                        },
+                    },
+                },
+            },
+            ["Player-6925-CCCC"] = {
+                name = "C",
+                faction = "Alliance",
+                professions = {
+                    Tailoring = {
+                        skill = 40,
+                        max = 450,
+                        skillAtScan = 40,
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 2 },
+                        },
+                    },
+                },
+            },
+        },
+    }
+    -- A and B get Bags records; C gets none (counts stays nil)
+    local bags = {
+        version = 1,
+        characters = {
+            ["Player-6925-AAAA"] = { bags = { [2589] = 100 } },
+            ["Player-6925-BBBB"] = { bags = { [2589] = 50 } },
+            -- C has no bags record
+        },
+    }
+    local snapshot = Keep.Snapshot(db, bags, { [2589] = true })
+    -- Verify C has nil counts
+    local cChar = snapshot.characters["Player-6925-CCCC"]
+    assert_eq(cChar.counts, nil, "C has no counts data")
+    -- A and B have counts
+    local aChar = snapshot.characters["Player-6925-AAAA"]
+    assert_eq(type(aChar.counts), "table", "A has counts table")
+    assert_eq(aChar.counts[2589], 100, "A holds 100")
+    local bChar = snapshot.characters["Player-6925-BBBB"]
+    assert_eq(bChar.counts[2589], 50, "B holds 50")
+
+    local ctx = {
+        paths = {
+            entries = {
+                { prof = "Tailoring", out = 2996, from = 1, to = 43,
+                    r = { { id = 2589, n = 2 } } },
+            },
+        },
+        itemName = function(id)
+            if id == 2996 then return "Bolt of Linen Cloth" end
+            return nil
+        end,
+        playerGUID = nil,
+        bind = "unbound",
+    }
+    local verdict = Keep.Verdict(snapshot, 2589, ctx)
+    -- With holdings skipped globally (C lacks counts), ordering is by
+    -- diff then name.  A has diff 0 (best), B diff 1, C diff 2.
+    -- Winner is A, the one with the best diff regardless of holdings.
+    assert_eq(verdict.kind, "send", "consistent ordering when some lack counts")
+    assert_eq(verdict.to, "A", "A wins on best diff with holdings skipped")
+    assert_eq(verdict.guid, "Player-6925-AAAA", "A guid")
+end
+
+-- === Defect 3: cur.skill updates when a better path entry replaces ===
+function tests.ReplacementEntryUpdatesSkill(ns, assert_eq)
+    -- One character (TailorOne) has Tailoring skill 10 and Leatherworking
+    -- skill 100.  Both professions have a path entry using item 2589.
+    -- The Leatherworking entry has the better fresh diff (0 vs 2).
+    -- A second character (Alt) has Tailoring skill 50 and the same
+    -- recipe with diff 0.  Both characters have the same bestDiff (0),
+    -- so rule (c) lowest skill decides.  TailorOne's skill should be
+    -- 100 (from Leatherworking, the replacing entry), not 10.
+    -- Alt has skill 50 < 100, so Alt wins.
+    local db = {
+        version = 1,
+        characters = {
+            ["Player-6925-0123ABCD"] = {
+                name = "TailorOne",
+                faction = "Alliance",
+                level = 80,
+                professions = {
+                    Tailoring = {
+                        skill = 10,
+                        max = 450,
+                        skillAtScan = 10,
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 2 },
+                        },
+                    },
+                    Leatherworking = {
+                        skill = 100,
+                        max = 450,
+                        skillAtScan = 100,
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 },
+                        },
+                    },
+                },
+            },
+            ["Player-6925-0123EFGH"] = {
+                name = "Alt",
+                faction = "Alliance",
+                level = 30,
+                professions = {
+                    Tailoring = {
+                        skill = 50,
+                        max = 450,
+                        skillAtScan = 50,
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 },
+                        },
+                    },
+                },
+            },
+        },
+    }
+    local snapshot = Keep.Snapshot(db)
+    local ctx = {
+        paths = {
+            entries = {
+                { prof = "Tailoring", out = 2996, from = 1, to = 43,
+                    r = { { id = 2589, n = 2 } } },
+                { prof = "Leatherworking", out = 2996, from = 1, to = 150,
+                    r = { { id = 2589, n = 2 } } },
+            },
+        },
+        itemName = function(id)
+            if id == 2996 then return "Bolt of Linen Cloth" end
+            return nil
+        end,
+        playerGUID = nil,
+        bind = "unbound",
+    }
+    -- Verify: TailorOne has Tailoring (skill=10, diff=2) and
+    -- Leatherworking (skill=100, diff=0).  Leatherworking path has a
+    -- better diff (0 < 2) so it replaces.  After replacement,
+    -- TailorOne's skill should be 100.
+    -- Alt has Tailoring skill=50, diff=0.  bestDiff ties (both 0),
+    -- skill decides: Alt skill=50 < TailorOne skill=100, so Alt wins.
+    local verdict = Keep.Verdict(snapshot, 2589, ctx)
+    assert_eq(verdict.kind, "send", "alt with lower skill wins after replacement updates skill")
+    assert_eq(verdict.to, "Alt", "alt is the target")
+    assert_eq(verdict.guid, "Player-6925-0123EFGH", "alt guid")
+end
+
 return tests
