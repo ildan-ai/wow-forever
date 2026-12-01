@@ -117,11 +117,66 @@ local function sanitizeProfessions(source)
                     max = type(profession.max) == "number" and profession.max or nil,
                     recipesSeen = type(profession.recipesSeen) == "number" and profession.recipesSeen or nil,
                     recipes = sanitizeRecipes(profession.recipes),
+                    icon = numberAtLeast(profession.icon, 1),
                 }
             end
         end
     end
     return professions
+end
+
+-- Talent data: an ok read keeps the config id, group spent points (only
+-- numeric keys with non-negative values), group order, tree names (evidence
+-- only, see Scan.ReadTalents) and the read time. An unavailable read
+-- keeps the same fields with the old values. An unsupported client keeps
+-- only the status (no groups or order).
+local VALID_TALENT_STATUS = { ok = true, unavailable = true, unsupported = true }
+
+local function sanitizeTalents(source)
+    if type(source) ~= "table" then
+        return nil
+    end
+    if type(source.status) ~= "string" or not VALID_TALENT_STATUS[source.status] then
+        return nil
+    end
+    local talents = { status = source.status }
+    if source.status == "unsupported" then
+        return talents
+    end
+    talents.configID = type(source.configID) == "number" and source.configID or nil
+    talents.at = type(source.at) == "number" and source.at or nil
+    talents.order = {}
+    if type(source.order) == "table" then
+        for index = 1, #source.order do
+            local gid = source.order[index]
+            if type(gid) == "number" then
+                talents.order[#talents.order + 1] = gid
+            end
+        end
+    end
+    talents.groups = {}
+    if type(source.groups) == "table" then
+        for gid, spent in pairs(source.groups) do
+            if type(gid) == "number" and type(spent) == "number" and spent >= 0 and spent < math.huge then
+                talents.groups[gid] = spent
+            end
+        end
+    end
+    -- Tree display names: evidence only, never used for build selection.
+    -- Only numeric keys with string values up to 64 chars survive.
+    talents.names = {}
+    if type(source.names) == "table" then
+        for gid, name in pairs(source.names) do
+            if type(gid) == "number" and type(name) == "string"
+                and name ~= "" and #name <= 64 then
+                talents.names[gid] = name
+            end
+        end
+    end
+    if next(talents.names) == nil then
+        talents.names = nil
+    end
+    return talents
 end
 
 -- The spell book's tabs in book order, each a name and an icon; entries
@@ -144,6 +199,43 @@ end
 local SORTS = { level = true, name = true }
 local GROUPINGS = { school = true, none = true }
 
+-- Valid window anchor points: the nine standard WoW frames anchors.
+local ANCHOR_POINTS = {
+    TOPLEFT = true,
+    TOP = true,
+    TOPRIGHT = true,
+    LEFT = true,
+    CENTER = true,
+    RIGHT = true,
+    BOTTOMLEFT = true,
+    BOTTOM = true,
+    BOTTOMRIGHT = true,
+}
+
+-- Accepts a valid anchor point name. Guarded with a type check because a
+-- NaN or nil index must not raise an error when indexing the lookup.
+function Skills.IsAnchorPoint(value)
+    return type(value) == "string" and ANCHOR_POINTS[value] == true
+end
+
+-- A finite number greater than zero: sizes must be usable, not zero,
+-- negative, NaN or infinite.
+local function finitePositive(value)
+    if type(value) == "number" and value > 0 and value < math.huge and value == value then
+        return value
+    end
+    return nil
+end
+
+-- Any finite number: positions may be negative but must be real numbers,
+-- not NaN or +/- infinity.
+local function finiteNumber(value)
+    if type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge then
+        return value
+    end
+    return nil
+end
+
 local function sanitizeSettings(source)
     local settings = type(source) == "table" and source or {}
     if not SORTS[settings.sort] then
@@ -151,6 +243,33 @@ local function sanitizeSettings(source)
     end
     if not GROUPINGS[settings.group] then
         settings.group = "school"
+    end
+    -- showRotation defaults to true; any non-boolean value becomes true.
+    if type(settings.showRotation) ~= "boolean" then
+        settings.showRotation = true
+    end
+    -- The window size and position survive sanitization so the frame
+    -- reopens where the player left it. A corrupted save must never reach
+    -- the window code, which clamps to the screen at apply time, so only
+    -- clean values pass through here.
+    settings.windowWidth = finitePositive(settings.windowWidth)
+    settings.windowHeight = finitePositive(settings.windowHeight)
+    local point = settings.windowPoint
+    if type(point) == "table"
+        and Skills.IsAnchorPoint(point.point)
+        and Skills.IsAnchorPoint(point.relPoint)
+        and finiteNumber(point.x)
+        and finiteNumber(point.y) then
+        -- Rebuilt as a fresh table so unknown keys from a tampered save
+        -- are dropped.
+        settings.windowPoint = {
+            point = point.point,
+            relPoint = point.relPoint,
+            x = point.x,
+            y = point.y,
+        }
+    else
+        settings.windowPoint = nil
     end
     return settings
 end
@@ -178,6 +297,11 @@ local function sanitizeRecord(record)
     record.spellLines = sanitizeSpellLines(record.spellLines)
     record.trainer = sanitizeTrainer(record.trainer)
     record.professions = sanitizeProfessions(record.professions)
+    record.talents = sanitizeTalents(record.talents)
+    local rb = record.rotationBuild
+    if type(rb) ~= "string" or #rb < 1 or #rb > 32 then
+        record.rotationBuild = nil
+    end
     return record
 end
 
@@ -345,6 +469,20 @@ function Skills.TrainerGroups(record, query, sort)
     end
     local known = knownSpells(record)
     local source = trainerServices(record)
+
+    -- Collect superseded info: a known group service is superseded when
+    -- the character knows a strictly higher rank of the same spell name.
+    local function isSuperseded(service, rank, spellsByName)
+        if not rank then
+            return false
+        end
+        local spell = spellsByName[service.name]
+        if not spell or not spell.rank then
+            return false
+        end
+        return spell.rank > rank
+    end
+
     for index = 1, #source do
         local service = source[index]
         if type(service) == "table" and type(service.name) == "string" and service.name ~= ""
@@ -358,6 +496,7 @@ function Skills.TrainerGroups(record, query, sort)
                 icon = service.icon,
                 level = service.level,
                 cost = service.cost,
+                superseded = (group.key == "known" and isSuperseded(service, rank, known)) or nil,
             }
             if type(service.cost) == "number" then
                 group.cost = group.cost + service.cost
@@ -502,4 +641,381 @@ function Skills.RecipeCounts(profession)
         end
     end
     return known, total
+end
+
+-- The current talent data status for a record: ok, unavailable, unsupported
+-- or nil when the record has no talent data saved.
+function Skills.TalentStatus(record)
+    local talents = type(record) == "table" and record.talents or nil
+    if type(talents) ~= "table" then
+        return nil
+    end
+    return talents.status
+end
+
+-- Available build choices for a class, with "Auto" first. Returns a list
+-- of { key, label } pairs; empty when the class has no rotation data.
+function Skills.RotationBuildChoices(rotations, classToken)
+    local choices = {}
+    local classData = rotations and rotations.classes and rotations.classes[classToken]
+    if not classData or not classData.builds then
+        return choices
+    end
+    choices[#choices + 1] = { key = "auto", label = "Auto" }
+    for _, build in ipairs(classData.builds) do
+        choices[#choices + 1] = { key = build.key, label = build.label }
+    end
+    return choices
+end
+
+-- Select a build given a class's rotation data, the saved talents and
+-- a manual key. Returns the build and the selection method: "manual",
+-- "auto" or "start". A build with an empty or missing match table never
+-- auto-matches. Talents with status "unsupported" or nil always fall
+-- back to start. "unavailable" uses the kept points.
+function Skills.SelectBuild(classData, talents, manualKey)
+    if type(classData) ~= "table" then
+        return nil, "start"
+    end
+    local talentsOk = type(talents) == "table" and talents.status ~= "unsupported"
+    local groups = talentsOk and talents.groups or nil
+    local order = talentsOk and talents.order or nil
+
+    -- Manual override: if manualKey is a string other than "auto" and
+    -- matches a build key, use it.
+    if type(manualKey) == "string" and manualKey ~= "auto" and #manualKey > 0 then
+        if classData.builds then
+            for _, build in ipairs(classData.builds) do
+                if build.key == manualKey then
+                    return build, "manual"
+                end
+            end
+        end
+    end
+
+    -- Auto: first build whose match rules all hold.
+    if talentsOk and groups and order and classData.builds then
+        for _, build in ipairs(classData.builds) do
+            local match = build.match
+            if type(match) == "table" and #match > 0 then
+                local allHold = true
+                for _, rule in ipairs(match) do
+                    local gid = order[rule.group]
+                    if type(gid) ~= "number" then
+                        allHold = false
+                    else
+                        local spent = groups[gid] or 0
+                        if type(rule.min) == "number" and spent < rule.min then
+                            allHold = false
+                        end
+                        if rule.most then
+                            for otherIndex, otherGid in ipairs(order) do
+                                if otherIndex ~= rule.group then
+                                    local otherSpent = groups[otherGid] or 0
+                                    if spent <= otherSpent then
+                                        allHold = false
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    if not allHold then
+                        break
+                    end
+                end
+                if allHold then
+                    return build, "auto"
+                end
+            end
+        end
+    end
+
+    -- Fall back to the start build.
+    local start = classData.start
+    if type(start) ~= "table" then
+        return nil, "start"
+    end
+    return start, "start"
+end
+
+-- The rotation priority list for a character record. Returns nil when
+-- the class has no rotation data. options accepts:
+--   rotations - the rotations table (defaults to ns.Rotations)
+--   nameOf - function(spellID) -> localized name or nil
+--   locale - locale string (default "enUS")
+--   level - override the record's level
+function Skills.RotationFor(record, options)
+    if type(record) ~= "table" then
+        return nil
+    end
+    local opts = type(options) == "table" and options or {}
+    local rotations = opts.rotations or ns.Rotations
+    local nameOf = opts.nameOf
+    local locale = type(opts.locale) == "string" and opts.locale or "enUS"
+    local level = type(opts.level) == "number" and opts.level or record.level
+
+    if not rotations or not rotations.classes then
+        return nil
+    end
+    local classToken = record.class
+    local classData = rotations.classes[classToken]
+    if not classData then
+        return nil
+    end
+
+    -- Select a build.
+    local talents = record.talents
+    local manualKey = record.rotationBuild
+    local build, how = Skills.SelectBuild(classData, talents, manualKey)
+    if not build then
+        return nil
+    end
+
+    -- Build the set of known spell names from the record's spells.
+    local known = {}
+    if type(record.spells) == "table" then
+        for _, entry in ipairs(record.spells) do
+            local name = type(entry) == "table" and entry.name or nil
+            if type(name) == "string" and name ~= "" then
+                local existing = known[name]
+                local r = Skills.RankNumber(entry.rank)
+                local rank = r or 0
+                if not existing or rank > (existing.rank or 0) then
+                    known[name] = {
+                        name = name,
+                        spellID = entry.spellID,
+                        rank = rank,
+                        icon = entry.icon,
+                    }
+                end
+            end
+        end
+    end
+
+    -- Resolve a single step to known status.
+    local function stepKnown(step)
+        local ids = type(step.spell) == "table" and step.spell or (step.spell and { step.spell } or nil)
+        local names = type(step.name) == "table" and step.name or (step.name and { step.name } or nil)
+        local canMatchByName = locale == "enUS" or locale == "enGB"
+
+        if ids then
+            for idx, id in ipairs(ids) do
+                local resolved
+                if type(nameOf) == "function" then
+                    resolved = nameOf(id)
+                end
+                if not resolved then
+                    if canMatchByName and names and type(names[idx]) == "string" then
+                        resolved = names[idx]
+                    end
+                end
+                if resolved and known[resolved] then
+                    return true, id, resolved, known[resolved].icon
+                end
+            end
+        end
+
+        -- Name-only match (no spell id).
+        if canMatchByName and names then
+            for _, n in ipairs(names) do
+                local info = known[n]
+                if info then
+                    return true, names[1], n, info.icon
+                end
+            end
+        end
+
+        return false, nil, nil, nil
+    end
+
+    -- Format display text for a step.
+    -- When a step has spell ids and nameOf resolves them, the display
+    -- uses the resolved (localized) name for each known alternative.
+    -- Otherwise the English name from the data is shown.
+    local function stepDisplayText(step, knownNames)
+        local names = type(step.name) == "table" and step.name or nil
+        local stepIds = step.spell and (type(step.spell) == "table" and step.spell or { step.spell }) or nil
+
+        -- Single name form: try nameOf when a spell id is available.
+        if not names then
+            local localized
+            if stepIds and stepIds[1] and type(nameOf) == "function" then
+                localized = nameOf(stepIds[1])
+            end
+            if type(localized) == "string" and localized ~= "" then
+                return localized
+            end
+            return step.name
+        end
+
+        -- Collect which alternatives are known, in listed order.
+        -- Use the localized name for a step that resolved one.
+        local shown = {}
+        for idx, n in ipairs(names) do
+            -- Resolve the localized name for this alternative when available.
+            local displayName = n
+            if stepIds and stepIds[idx] and type(nameOf) == "function" then
+                local localized = nameOf(stepIds[idx])
+                if type(localized) == "string" and localized ~= "" then
+                    displayName = localized
+                end
+            end
+            if knownNames[displayName] then
+                shown[#shown + 1] = displayName
+            end
+        end
+
+        if #shown == 0 then
+            return names[1]
+        end
+        return table.concat(shown, " / ")
+    end
+
+    -- Find the right band.
+    local startBuild = classData.start
+    local function findBand(buildObj, lvl)
+        if not buildObj or not buildObj.bands then
+            return nil, nil
+        end
+        for index, band in ipairs(buildObj.bands) do
+            if lvl >= band.from and lvl <= band.to then
+                return band, index
+            end
+        end
+        return nil, nil
+    end
+
+    -- Check if every core step in a list is known.
+    local function bandUsable(band)
+        if not band then
+            return false
+        end
+        local single = band.single or {}
+        for _, step in ipairs(single) do
+            if step.core then
+                local ok = stepKnown(step)
+                if not ok then
+                    return false
+                end
+            end
+        end
+        return true
+    end
+
+    -- Find the previous band in the same build (one band down).
+    local function previousBand(buildObj, bandIndex)
+        if bandIndex and bandIndex > 1 and buildObj and buildObj.bands then
+            return buildObj.bands[bandIndex - 1], bandIndex - 1
+        end
+        return nil, nil
+    end
+
+    local simplified = false
+    local basics = false
+    local band, bandIndex = findBand(build, level)
+    local resultBuild = build
+    local resultHow = how
+
+    -- For the start build, always use its band.
+    if build.key == "start" then
+        basics = true
+        if not bandUsable(band) then
+            return nil
+        end
+    else
+        if not bandUsable(band) then
+            local prev, prevIndex = previousBand(build, bandIndex)
+            if bandUsable(prev) then
+                band = prev
+                bandIndex = prevIndex
+                simplified = true
+            else
+                -- Fall back to the start build.
+                basics = true
+                simplified = false
+                local startBand = findBand(startBuild, level)
+                if bandUsable(startBand) then
+                    band = startBand
+                    resultBuild = startBuild
+                    resultHow = "start"
+                else
+                    return nil
+                end
+            end
+        end
+    end
+
+    -- Build the known set of step names for either-or display.
+    local knownNames = {}
+    for name, info in pairs(known) do
+        knownNames[name] = info
+    end
+
+    -- Filter steps: keep only known ones.
+    local function filterSteps(steps)
+        local out = {}
+        if not steps then
+            return out
+        end
+        for _, step in ipairs(steps) do
+            local ok, firstId, _, firstIcon = stepKnown(step)
+            if ok then
+                local text = stepDisplayText(step, knownNames)
+                out[#out + 1] = {
+                    text = text,
+                    spellID = firstId,
+                    icon = firstIcon,
+                    note = step.note,
+                }
+            end
+            -- Unknown steps drop entirely.
+        end
+        return out
+    end
+
+    local single = filterSteps(band.single)
+    local aoe = filterSteps(band.aoe)
+
+    -- Build the title.
+    local strings = rotations.strings or {}
+    local function lookup(key)
+        if type(key) ~= "string" then
+            return key
+        end
+        local found = strings[key]
+        if type(found) == "string" then
+            return found
+        end
+        return key
+    end
+
+    local title
+    if basics then
+        title = "Priority (basics)"
+    else
+        local label = lookup(build.label)
+        if simplified then
+            title = "Priority (" .. label .. ", level " .. tostring(level) .. "; simplified)"
+        else
+            title = "Priority (" .. label .. ", level " .. tostring(level) .. ")"
+        end
+    end
+
+    -- Check stale/unsupported.
+    local talentStatus = Skills.TalentStatus(record)
+
+    return {
+        title = title,
+        build = resultBuild,
+        how = resultHow,
+        band = band,
+        simplified = simplified,
+        basics = basics,
+        single = single,
+        aoe = aoe,
+        stale = talentStatus == "unavailable",
+        unsupported = talentStatus == "unsupported",
+        talentsAt = type(talents) == "table" and talents.at or nil,
+    }
 end

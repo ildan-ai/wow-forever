@@ -10,8 +10,8 @@ local FRAME_NAME = "MehloSkillsFrame"
 
 -- The character column on the left side; the Inset and everything in it
 -- keep their size and move right by this much.
-local SIDEBAR_WIDTH = 170
-local SIDEBAR_ROW_HEIGHT = 24
+local SIDEBAR_WIDTH = 200
+local SIDEBAR_ROW_HEIGHT = 30
 -- The column runs from under the portrait to just above the bottom edge.
 local SIDEBAR_TOP = -64
 local SIDEBAR_BOTTOM = 8
@@ -20,21 +20,29 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
-local CONTENT_WIDTH = 560
-local FRAME_WIDTH = CONTENT_WIDTH + SIDEBAR_WIDTH
+-- Room the row's text gets: the row spans the scroll frame (left edge
+-- 2*SIDEBAR_PAD in, right edge SIDEBAR_SCROLLBAR short of the column)
+-- minus the icon and its padding and a right pad.
+local SIDEBAR_TEXT_ROOM = SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR - 2 * SIDEBAR_PAD - (SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD) - SIDEBAR_PAD
 local FRAME_HEIGHT = 520
--- The Inset sits inside the template's border and the scroll keeps an
--- 8px margin each side, so the scroll child is that much narrower.
-local LIST_WIDTH = CONTENT_WIDTH - 48
+-- Minimum frame width; a narrower value clamps to this.
+local MIN_FRAME_WIDTH = 780
+local DEFAULT_FRAME_WIDTH = 870
+local MAX_FRAME_WIDTH = 1400
+
+-- Chrome around the list well's scroll frame: 4 px left inset plus
+-- 22 px scrollbar margin (UIPanelScrollFrameTemplate draws the bar
+-- outside the scroll frame's right edge). Subtract from the Geometry
+-- list width to get the scroll frame's content area.
+local LIST_WELL_CHROME = 26
 
 -- The list: one row per spell, service or profession, with an icon and
--- four columns (name, rank, level and the right-hand detail).
-local ROW_HEIGHT = 20
-local ROW_ICON_SIZE = 18
-local COLUMN_NAME = ROW_ICON_SIZE + 6
-local COLUMN_RANK = 230
-local COLUMN_LEVEL = 310
-local COLUMN_RIGHT = 370
+-- three columns (name, rank, level).
+local ROW_HEIGHT = 24
+local ROW_ICON_SIZE = 20
+local COLUMN_NAME_LEFT = ROW_ICON_SIZE + 6
+local COLUMN_RANK_WIDTH = 46
+local COLUMN_LEVEL_WIDTH = 30
 -- Section titles take a little more room than a row so groups read apart;
 -- each starts with its open or closed mark.
 local TITLE_HEIGHT = 22
@@ -46,6 +54,10 @@ local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true }
 -- The controls row under the view tabs; it sets the row's height.
 local TAB_SIZE = 24
 local OTHER_GROUP = "No tab"
+
+-- The priority strip is 80 px tall (F2: one title line plus two step
+-- lines), with room for the build dropdown inside the border.
+local STRIP_HEIGHT = 80
 
 -- Header line under the window title: the level follows this separator.
 local HEADER_SEPARATOR = " · "
@@ -224,12 +236,6 @@ function UI.NextRankText(nextRank)
     return text
 end
 
--- Where a trainer row's grey rank text starts: right after the name and
--- never past the name column.
-function UI.InlineRankLeft(nameWidth)
-    return COLUMN_NAME + math.min(nameWidth, COLUMN_RANK - 4 - COLUMN_NAME) + 6
-end
-
 -- A group's total cost text, with a "+" when a service in it had no
 -- cost, so a partial sum never reads as the whole one. Nothing is
 -- offered when the group had no cost to show.
@@ -327,6 +333,642 @@ function UI.TrainerSummary(groups, level)
         end
     end
     return table.concat(parts, PART_SEPARATOR)
+end
+
+-- Layout geometry: the frame width clamped to at least MIN_FRAME_WIDTH; sidebar, list,
+-- detail and insets at each width. Non-number input gives the default.
+function UI.Geometry(frameWidth)
+    local fw = type(frameWidth) == "number" and math.max(frameWidth, MIN_FRAME_WIDTH) or DEFAULT_FRAME_WIDTH
+    return {
+        frame = fw,
+        sidebar = SIDEBAR_WIDTH,
+        detail = 245,
+        list = fw - SIDEBAR_WIDTH - 245 - 50,
+        insets = 50,
+    }
+end
+
+-- The list well width from Geometry at the given frame width.
+function UI.ListWidth(frameWidth)
+    return UI.Geometry(frameWidth).list
+end
+
+-- True for a finite number: not NaN and not +/- math.huge.
+local function isFinite(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+-- A validated anchor record, or nil when the points are not anchor point
+-- strings or the offsets are not finite numbers.
+function UI.PlacementRecord(point, relPoint, x, y)
+    if not Skills.IsAnchorPoint(point) or not Skills.IsAnchorPoint(relPoint) then
+        return nil
+    end
+    if not isFinite(x) or not isFinite(y) then
+        return nil
+    end
+    return { point = point, relPoint = relPoint, x = x, y = y }
+end
+
+-- Size to build the frame at: the default unless a saved size survives
+-- validation. A saved size always wins over the default; the minimum wins on
+-- a very small screen; height is free up to the screen. The default width is
+-- NOT screen-capped, so a wide screen never stretches an unsaved frame.
+function UI.WindowSize(settings, screenWidth, screenHeight)
+    local width = DEFAULT_FRAME_WIDTH
+    local height = FRAME_HEIGHT
+    if type(settings) == "table" then
+        if isFinite(settings.windowWidth) and settings.windowWidth > 0 then
+            width = math.min(math.max(settings.windowWidth, MIN_FRAME_WIDTH), MAX_FRAME_WIDTH)
+            if isFinite(screenWidth) and screenWidth > 0 then
+                width = math.max(MIN_FRAME_WIDTH, math.min(width, math.floor(screenWidth)))
+            end
+        end
+        if isFinite(settings.windowHeight) and settings.windowHeight > 0 then
+            height = math.max(settings.windowHeight, FRAME_HEIGHT)
+            if isFinite(screenHeight) and screenHeight > 0 then
+                height = math.max(FRAME_HEIGHT, math.min(height, math.floor(screenHeight)))
+            end
+        end
+    end
+    return width, height
+end
+
+-- The default anchor, used whenever no valid placement can be restored.
+function UI.WindowAnchor()
+    return { point = "CENTER", relPoint = "CENTER", x = 0, y = 0 }
+end
+
+-- The saved anchor as a PlacementRecord when it fits on the current screen;
+-- an off-screen or corrupted position falls back to the default anchor.
+function UI.WindowPlacement(settings, screenWidth, screenHeight)
+    if type(settings) == "table" and type(settings.windowPoint) == "table" then
+        local p = settings.windowPoint
+        local record = UI.PlacementRecord(p.point, p.relPoint, p.x, p.y)
+        if record
+            and (not (isFinite(screenWidth) and screenWidth > 0) or math.abs(record.x) <= screenWidth)
+            and (not (isFinite(screenHeight) and screenHeight > 0) or math.abs(record.y) <= screenHeight)
+        then
+            return record
+        end
+    end
+    return UI.WindowAnchor()
+end
+
+-- Bounds the frame build clamps resizing to, kept in one place so callers
+-- never hardcode the minimum size.
+function UI.MinWindowSize()
+    return MIN_FRAME_WIDTH, FRAME_HEIGHT
+end
+
+-- Upper width bound for the frame build, matching the saved-size clamp.
+function UI.MaxWindowWidth()
+    return MAX_FRAME_WIDTH
+end
+
+-- Return measured width only when it is a positive finite number, else
+-- the fallback. GetWidth may return 0 before layout, and 0 is truthy.
+function UI.ChooseWidth(measured, fallback)
+    if type(measured) == "number" and measured > 0 and measured < math.huge then
+        return measured
+    end
+    return fallback
+end
+
+-- Short level text: "20" for a positive number, else "".
+function UI.LevelShort(level)
+    if type(level) == "number" and level > 0 then
+        return tostring(level)
+    end
+    return ""
+end
+
+-- Short rank text without the word "Rank": "3", "3/5", "".
+function UI.RankShort(rank, maxRank)
+    if type(rank) ~= "number" then
+        return ""
+    end
+    if type(maxRank) == "number" and maxRank > rank then
+        return rank .. "/" .. maxRank
+    end
+    return tostring(rank)
+end
+
+-- A group title such as "Arcane (7)" returns the name part unchanged and
+-- the trailing "(N)" in a dim grey color code. Text without a trailing
+-- "(N)" part returns unchanged.
+function UI.TitleMarkup(title)
+    if type(title) ~= "string" then
+        return ""
+    end
+    local count = string.match(title, " %((%d+)%)$")
+    if count then
+        local prefix = string.sub(title, 1, #title - #count - 3)
+        return prefix .. " |cff808080(" .. count .. ")|r"
+    end
+    return title
+end
+
+-- How much the list well's bottom edge rises for the trainer tab's bar.
+-- The bar is 24 px and sits under the list well with an 8 px gap; when
+-- the bar is shown, the list well's bottom moves up by that total.
+-- hasTrainerSeen is true only when the character has a trainer.seen
+-- stamp that is a positive number (meaning the trainer was visited and
+-- data was recorded).
+function UI.ListBottomOffset(view, hasTrainerSeen, stripState)
+    if view == "Trainer" and hasTrainerSeen then
+        -- Trainer bar (24 px) plus 8 px gap.
+        return 32
+    end
+    if view == "Spells" and (stripState == "ok" or stripState == "unsupported") then
+        -- Strip (80 px) plus 8 px gap. The unsupported state still needs
+        -- the strip frame to show a dim line.
+        return STRIP_HEIGHT + 8
+    end
+    return 0
+end
+
+-- Key of the next selectable row (entries that have a key and are not
+-- titles or messages) one step up (-1) or down (+1) from currentKey,
+-- clamped at the ends. With no current key, delta +1 gives the first row
+-- and -1 the last. Returns nil when there are no selectable rows.
+function UI.NextSelectable(entries, currentKey, delta)
+    if type(entries) ~= "table" or #entries == 0 then
+        return nil
+    end
+    local selectable = {}
+    for index = 1, #entries do
+        local entry = entries[index]
+        if type(entry.key) == "string" and not entry.title and not entry.message then
+            selectable[#selectable + 1] = { key = entry.key, index = index }
+        end
+    end
+    if #selectable == 0 then
+        return nil
+    end
+    if type(currentKey) ~= "string" or currentKey == "" then
+        if delta > 0 then
+            return selectable[1].key
+        end
+        return selectable[#selectable].key
+    end
+    local currentIndex
+    for idx = 1, #selectable do
+        if selectable[idx].key == currentKey then
+            currentIndex = idx
+            break
+        end
+    end
+    if not currentIndex then
+        if delta > 0 then
+            return selectable[1].key
+        end
+        return selectable[#selectable].key
+    end
+    local target = currentIndex + delta
+    if target < 1 then
+        target = 1
+    elseif target > #selectable then
+        target = #selectable
+    end
+    return selectable[target].key
+end
+
+-- Trainer bar: countText (e.g. "3 ready now" or "Nothing to train right
+-- now") and copper total for the ready group (nil when 0 or missing).
+function UI.TrainerBar(groups)
+    if type(groups) ~= "table" or #groups < 1 then
+        return NOTHING_TO_TRAIN, nil
+    end
+    local now = groups[1]
+    if type(now) ~= "table" or now.key ~= "now" then
+        return NOTHING_TO_TRAIN, nil
+    end
+    if #now.services == 0 then
+        return NOTHING_TO_TRAIN, nil
+    end
+    local countText = #now.services .. " ready now"
+    local copper = type(now.cost) == "number" and now.cost > 0 and now.cost or nil
+    return countText, copper
+end
+
+-- The "next levels" part of the existing TrainerSummary (the text after
+-- the first part), "" when none.
+function UI.TrainerNextText(groups, level)
+    if type(groups) ~= "table" or #groups < 2 then
+        return ""
+    end
+    local nextGroup = groups[2]
+    if type(nextGroup) ~= "table" then
+        return ""
+    end
+    if #nextGroup.services > 0 then
+        local text = #nextGroup.services .. " more" .. nextLevelText(nextGroup, level)
+        local cost = groupCostText(nextGroup)
+        if cost then
+            text = text .. " for " .. cost
+        end
+        return text
+    end
+    local unlock = Skills.NextUnlock(groups)
+    if unlock then
+        local text = "Next at level " .. unlock.level .. ": " .. unlock.count
+        local cost = groupCostText(unlock)
+        if cost then
+            text = text .. " for " .. cost
+        end
+        return text
+    end
+    return ""
+end
+
+-- Empty state text for the detail pane: what the view is about when
+-- nothing is selected.
+function UI.EmptyDetailText(view)
+    if view == "Trainer" then
+        return "Select a skill."
+    elseif view == "Professions" then
+        return "Select a profession."
+    end
+    return "Select a spell."
+end
+
+-- Skill bar fraction: a number 0..1 (0 when invalid).
+function UI.SkillBarFraction(skill, max)
+    if type(skill) == "number" and type(max) == "number" and max > 0 then
+        return math.max(0, math.min(1, skill / max))
+    end
+    return 0
+end
+
+-- Shared rotation options for the strip: rotations table, nameOf function
+-- (pcall-wrapped C_Spell.GetSpellName or nil), and locale string.
+local function rotationOptions()
+    local rotations = type(ns.Rotations) == "table" and ns.Rotations or nil
+    local nameOf = nil
+    if C_Spell and C_Spell.GetSpellName then
+        nameOf = function(id)
+            local ok, name = pcall(C_Spell.GetSpellName, id)
+            if ok and type(name) == "string" and name ~= "" then
+                return name
+            end
+            return nil
+        end
+    end
+    local locale = GetLocale and GetLocale() or "enUS"
+    return {
+        rotations = rotations,
+        nameOf = nameOf,
+        locale = locale,
+    }
+end
+
+-- The priority strip state: "hidden", "unsupported" or "ok".
+-- options is passed through to RotationFor; when nil, uses the default
+-- rotationOptions (enUS locale, no nameOf).
+function UI.StripState(record, settings, options)
+    if type(settings) ~= "table" or settings.showRotation == false then
+        return "hidden"
+    end
+    if type(record) ~= "table" then
+        return "hidden"
+    end
+    local status = Skills.TalentStatus(record)
+    if not status then
+        return "hidden"
+    end
+    local classToken = record.class
+    local opts = options or rotationOptions()
+    local rotations = opts.rotations or type(ns.Rotations) == "table" and ns.Rotations or nil
+    if not rotations or not rotations.classes or not rotations.classes[classToken] then
+        return "hidden"
+    end
+    local result = Skills.RotationFor(record, {
+        rotations = rotations,
+        locale = opts.locale or "enUS",
+        nameOf = opts.nameOf,
+    })
+    if not result then
+        return "hidden"
+    end
+    if status == "unsupported" then
+        return "unsupported"
+    end
+    return "ok"
+end
+
+-- Format a step for display: "(Fireball (on Missile Barrage))".
+-- When withIcon is a positive number, prepend |T<icon>:14|t .
+function UI.StripStepText(step, withIcon)
+    local text = step.text or ""
+    if step.note and step.note ~= "" then
+        text = text .. " (" .. step.note .. ")"
+    end
+    if type(withIcon) == "number" and withIcon > 0 and step.icon then
+        text = "|T" .. step.icon .. ":14|t " .. text
+    end
+    return text
+end
+
+-- Build a line of numbered steps: "Single: 1 Arcane Wrath (to open)  2 Arcane Missiles ..."
+-- label is the prefix ("Single:" or "Groups:"); steps is the list of {text, note, icon};
+-- fits(candidateText) returns true when the candidate fits the available width.
+-- Returns text, shownCount, truncated. Always shows the first step; caps at 5.
+-- Joining is always with two spaces: label + " " + step1 + "  " + step2 + "  " + "..." (two spaces before terminator).
+function UI.StripLine(label, steps, fits)
+    if type(steps) ~= "table" or #steps == 0 then
+        return "", 0, false
+    end
+    local parts = { label }
+    local shown = 0
+    for idx, step in ipairs(steps) do
+        if idx > 5 then
+            parts[#parts + 1] = "..."
+            return table.concat(parts, "  "), shown, true
+        end
+        local candidate
+        if shown == 0 then
+            -- The first step always fits.
+            candidate = label .. " 1 " .. UI.StripStepText(step)
+        else
+            candidate = table.concat(parts, "  ") .. "  " .. (idx) .. " " .. UI.StripStepText(step)
+        end
+        if idx > 1 and fits and not fits(candidate) then
+            parts[#parts + 1] = "..."
+            return table.concat(parts, "  "), shown, true
+        end
+        -- Add the step.
+        if shown == 0 then
+            parts[1] = label .. " 1 " .. UI.StripStepText(step)
+        else
+            parts[#parts + 1] = (idx) .. " " .. UI.StripStepText(step)
+        end
+        shown = shown + 1
+    end
+    return table.concat(parts, "  "), shown, false
+end
+
+-- Full tooltip lines for the strip: title, instruction, numbered single
+-- steps, then Groups heading and numbered aoe steps.
+function UI.StripTooltipLines(result)
+    if type(result) ~= "table" then
+        return {}
+    end
+    local lines = {}
+    lines[#lines + 1] = result.title or ""
+    lines[#lines + 1] = "Cast the highest one that is ready."
+    if type(result.single) == "table" and #result.single > 0 then
+        for idx, step in ipairs(result.single) do
+            lines[#lines + 1] = tostring(idx) .. ". " .. UI.StripStepText(step)
+        end
+    end
+    if type(result.aoe) == "table" and #result.aoe > 0 then
+        lines[#lines + 1] = "Groups:"
+        for idx, step in ipairs(result.aoe) do
+            lines[#lines + 1] = tostring(idx) .. ". " .. UI.StripStepText(step)
+        end
+    end
+    return lines
+end
+
+-- The strip title, with a stale date when applicable.
+function UI.StripTitle(result, dateFn)
+    if type(result) ~= "table" then
+        return ""
+    end
+    local title = result.title or ""
+    if result.stale and result.talentsAt and type(dateFn) == "function" then
+        local dateText = dateFn("%Y-%m-%d", result.talentsAt)
+        title = title .. "  ·  Talents as of " .. dateText
+    end
+    return title
+end
+
+-- Set a manual build choice on a record. "auto" stores nil.
+function UI.StripBuildChoice(record, key)
+    if type(key) ~= "string" or key == "auto" or key == "" then
+        record.rotationBuild = nil
+    else
+        record.rotationBuild = key
+    end
+    return record.rotationBuild
+end
+
+-- The saved build choice or "auto".
+function UI.StripBuildSelected(record)
+    local rb = type(record) == "table" and record.rotationBuild or nil
+    if type(rb) == "string" and rb ~= "" then
+        return rb
+    end
+    return "auto"
+end
+
+-- Detail pane content for a list entry. api is injected:
+--   { GetSpellInfo = fn(spellID) -> { castTime, minRange, maxRange } | nil,
+--     GetSpellDescription = fn(spellID) -> string | nil,
+--     TooltipLines = fn(spellID) -> list of strings | nil }
+-- Returns nil for a nil entry.
+function UI.DetailFor(entry, record, api)
+    if not entry or not entry.detail then
+        return nil
+    end
+    local detail = entry.detail
+    local kind = detail.kind
+
+    if kind == "spell" then
+        local row = detail.row
+        if not row then
+            return nil
+        end
+        local icon = row.icon
+        local name = row.name or ""
+        local rank = UI.RankText(row.rank, row.maxRank)
+        local apiInj = type(api) == "table" and api or {}
+
+        -- Meta line: school and level.
+        local pieces = {}
+        if type(row.line) == "string" and row.line ~= "" then
+            pieces[#pieces + 1] = row.line
+        end
+        if row.passive == true then
+            pieces[#pieces + 1] = "Passive"
+        elseif type(row.level) == "number" and row.level > 0 then
+            pieces[#pieces + 1] = "Level " .. row.level
+        end
+        local meta = #pieces > 0 and table.concat(pieces, "  ·  ") or nil
+
+        -- Stats: cast time and range from the api.
+        local stats = {}
+        if type(apiInj.GetSpellInfo) == "function" then
+            local ok, info = pcall(apiInj.GetSpellInfo, row.spellID)
+            if ok and type(info) == "table" then
+                if type(info.castTime) == "number" then
+                    if info.castTime == 0 then
+                        stats[#stats + 1] = "Instant"
+                    else
+                        stats[#stats + 1] = (info.castTime / 1000) .. " sec cast"
+                    end
+                end
+                if type(info.minRange) == "number" and type(info.maxRange) == "number" then
+                    if info.minRange > 0 then
+                        stats[#stats + 1] = info.minRange .. " to " .. info.maxRange .. " yd range"
+                    else
+                        stats[#stats + 1] = info.maxRange .. " yd range"
+                    end
+                elseif type(info.maxRange) == "number" then
+                    stats[#stats + 1] = info.maxRange .. " yd range"
+                end
+            end
+        end
+
+        -- Description from GetSpellDescription, fallback to tooltip lines.
+        local description
+        if type(apiInj.GetSpellDescription) == "function" then
+            local ok, desc = pcall(apiInj.GetSpellDescription, row.spellID)
+            if ok and type(desc) == "string" and desc ~= "" then
+                description = desc
+            end
+        end
+        if not description and type(apiInj.TooltipLines) == "function" then
+            local ok, lines = pcall(apiInj.TooltipLines, row.spellID)
+            if ok and type(lines) == "table" then
+                -- Filter: remove lines that are just the name, bare rank text,
+                -- or the exact rank text.
+                local filtered = {}
+                local rankText = UI.RankText(row.rank, row.maxRank)
+                for _, line in ipairs(lines) do
+                    if type(line) == "string" and line ~= row.name
+                        and line ~= rankText
+                        and not string.match(line, "^Rank %d+") then
+                        filtered[#filtered + 1] = line
+                    end
+                end
+                if #filtered > 0 then
+                    description = table.concat(filtered, "\n")
+                end
+            end
+        end
+
+        -- Status and cost for spells with a next rank.
+        local status
+        local cost
+        local nextRank = row.nextRank
+        if nextRank then
+            if nextRank.ready then
+                status = "Next rank ready to train"
+            elseif type(nextRank.level) == "number" then
+                status = "Next rank at level " .. nextRank.level
+            end
+            cost = UI.MoneyText(nextRank.cost)
+        end
+
+        return {
+            icon = icon,
+            name = name,
+            rank = rank,
+            meta = meta,
+            stats = #stats > 0 and stats or nil,
+            description = description,
+            status = status,
+            cost = cost,
+            kind = "spell",
+        }
+    end
+
+    if kind == "service" then
+        local service = detail.service
+        local statusKey = detail.status
+        if not service then
+            return nil
+        end
+        local icon = service.icon
+        local name = service.name or ""
+        local rank = UI.RankText(service.rank)
+        local metaPieces = {}
+        if type(service.level) == "number" and service.level > 0 then
+            metaPieces[#metaPieces + 1] = "Level " .. service.level
+        end
+        local meta = #metaPieces > 0 and table.concat(metaPieces, "  ·  ") or nil
+        local status
+        if statusKey == "now" then
+            status = "Ready to train"
+        elseif statusKey == "next" then
+            if type(service.level) == "number" then
+                status = "Later, level " .. service.level
+            else
+                status = "Later"
+            end
+        elseif statusKey == "later" then
+            if type(service.level) == "number" then
+                status = "Later, level " .. service.level
+            else
+                status = "Later"
+            end
+        elseif statusKey == "known" then
+            status = "Known"
+        end
+        local cost = UI.MoneyText(service.cost)
+        return {
+            icon = icon,
+            name = name,
+            rank = rank,
+            meta = meta,
+            status = status,
+            cost = cost,
+            kind = "service",
+        }
+    end
+
+    if kind == "profession" then
+        local name = detail.name or ""
+        local profession = detail.profession
+        local known, total = 0, 0
+        local hasRecipes = false
+        local seen = false
+        if type(profession) == "table" then
+            known, total = Skills.RecipeCounts(profession)
+            hasRecipes = total > 0
+            seen = type(profession.recipesSeen) == "number" and profession.recipesSeen > 0
+        end
+        local lines = {}
+        if hasRecipes and type(profession) == "table" and type(profession.recipes) == "table" then
+            -- Known recipes first, then not learned ones.
+            local knownRecipes, unknownRecipes = {}, {}
+            for _, recipe in ipairs(profession.recipes) do
+                if type(recipe) == "table" and type(recipe.name) == "string" then
+                    if recipe.learned then
+                        knownRecipes[#knownRecipes + 1] = recipe.name
+                    else
+                        unknownRecipes[#unknownRecipes + 1] = recipe.name
+                    end
+                end
+            end
+            for _, rname in ipairs(knownRecipes) do
+                lines[#lines + 1] = { name = rname, learned = true }
+            end
+            for _, rname in ipairs(unknownRecipes) do
+                lines[#lines + 1] = { name = rname, learned = false }
+            end
+        end
+        local status
+        if hasRecipes then
+            status = "Recipes " .. known .. "/" .. total
+        elseif seen then
+            status = "No recipes"
+        else
+            status = "Not recorded yet"
+        end
+        return {
+            icon = type(profession) == "table" and profession.icon or nil,
+            name = name,
+            status = status,
+            lines = #lines > 0 and lines or nil,
+            kind = "profession",
+        }
+    end
+
+    return nil
 end
 
 -- The sort and group buttons' labels.
@@ -464,13 +1106,15 @@ local function trainerEntries(record, options)
             for serviceIndex = 1, title.closed and 0 or #group.services do
                 local service = group.services[serviceIndex]
                 entries[#entries + 1] = {
+                    key = "service:" .. service.name .. ":" .. tostring(service.rank or 0),
                     icon = service.icon,
                     name = service.name,
-                    rankInline = true,
-                    rank = UI.RankText(service.rank),
-                    level = UI.LevelText(service.level),
-                    right = group.key ~= "known" and (UI.MoneyText(service.cost) or "") or "",
-                    color = group.key == "now" and READY_COLOR or DETAIL_COLOR,
+                    rank = UI.RankShort(service.rank),
+                    level = UI.LevelShort(service.level),
+                    right = "",
+                    ready = group.key == "now",
+                    dim = service.superseded or nil,
+                    detail = { kind = "service", service = service, status = group.key },
                 }
             end
         end
@@ -485,13 +1129,16 @@ end
 local function spellEntry(row)
     local nextRank = row.nextRank
     return {
+        key = "spell:" .. row.name,
         icon = row.icon,
         name = row.name,
         spellID = row.spellID,
-        rank = UI.RankText(row.rank, row.maxRank),
-        level = UI.LevelText(row.level, row.passive),
-        right = UI.NextRankText(nextRank),
-        color = (nextRank and nextRank.ready) and READY_COLOR or WAITING_COLOR,
+        rank = UI.RankShort(row.rank, row.maxRank),
+        level = UI.LevelShort(row.level),
+        right = "",
+        ready = nextRank and nextRank.ready or nil,
+        dim = nil,
+        detail = { kind = "spell", row = row },
     }
 end
 
@@ -576,29 +1223,26 @@ local function professionEntries(record, options)
         local name = names[index]
         if Skills.MatchesSearch(name, query) then
             local profession = record.professions[name]
-            local known, total = Skills.RecipeCounts(profession)
-            local skill = ""
-            local right, color
-            if total > 0 then
-                right = "Recipes " .. known .. "/" .. total
-                color = DETAIL_COLOR
-            elseif type(profession.recipesSeen) == "number" and profession.recipesSeen > 0 then
-                right = "Empty"
-                color = DETAIL_COLOR
-            else
-                right = NOT_RECORDED
-                color = WAITING_COLOR
+            local _, total = Skills.RecipeCounts(profession)
+            local skillText = ""
+            local fraction = 0
+            if type(profession.skill) == "number" and type(profession.max) == "number" then
+                skillText = profession.skill .. "/" .. profession.max
+                fraction = UI.SkillBarFraction(profession.skill, profession.max)
+            end
+            -- A profession without recipes seen counts as unrecorded.
+            if total == 0 and type(profession.recipesSeen) ~= "number" then
                 anyUnrecorded = true
             end
-            if type(profession.skill) == "number" and type(profession.max) == "number" then
-                skill = profession.skill .. "/" .. profession.max
-            end
             entries[#entries + 1] = {
+                key = "profession:" .. name,
+                icon = type(profession) == "table" and profession.icon or nil,
                 name = name,
-                rank = skill,
-                level = "",
-                right = right,
-                color = color,
+                skillText = skillText,
+                fraction = fraction,
+                tall = true,
+                right = "",
+                detail = { kind = "profession", name = name, profession = profession },
             }
         end
     end
@@ -719,33 +1363,61 @@ function UI.ToTrainText(record)
     return #now.services .. " to train"
 end
 
--- A sidebar row's label: the display name in the class color when the
--- row is recorded, grey when it is not, plus the to-train count and
--- " (you)" on the current character. paint wraps each part; without one
--- the text stays plain. A nil record is safe: the class is read only on
--- a table.
-function UI.SidebarRowLabel(record, isCurrent, recorded, paint)
+-- A character row shows the first name and, under it, the surname; the
+-- same parts UI.DisplayName joins.
+function UI.SidebarRowText(record)
+    local name = type(record) == "table" and record.name or nil
+    if type(name) ~= "string" or name == "" then
+        name = "Unknown"
+    end
+    local surname = type(record) == "table" and record.surname or nil
+    if type(surname) ~= "string" or surname == "" then
+        surname = nil
+    end
+    return name, surname
+end
+
+-- A row's two lines: the painted name and a painted suffix. The name
+-- takes the class color when the row is recorded, grey when it is not;
+-- the suffix gathers the level and " (you)" only, in that order. paint
+-- wraps each part; without one the text stays plain. The suffix is a
+-- separate string so a long name can be clipped without ever cutting
+-- the level or the marker. A nil record is safe: the class is read
+-- only on a table.
+function UI.SidebarRowLine(record, isCurrent, recorded, paint)
     paint = paint or function(text) return text end
-    local name = UI.DisplayName(record)
-    local text
+    local name, surname = UI.SidebarRowText(record)
+    local text = name
+    if surname then
+        text = name .. " " .. surname
+    end
+    local nameText
     if recorded then
-        text = paint(name, "class", type(record) == "table" and record.class or nil)
+        nameText = paint(text, "class", type(record) == "table" and record.class or nil)
     else
-        text = paint(name, "grey")
+        nameText = paint(text, "grey")
     end
-    -- The count trails the name and leads the "(you)" suffix, so the
-    -- suffix always reads last.
-    local toTrain
-    if recorded then
-        toTrain = UI.ToTrainText(record)
-    end
-    if toTrain and toTrain ~= "" then
-        text = text .. paint(" " .. toTrain, "grey")
+    local suffixText = ""
+    if type(record) == "table" and type(record.level) == "number" then
+        suffixText = suffixText .. paint(" (" .. record.level .. ")", "grey")
     end
     if isCurrent then
-        text = text .. paint(" (you)", "grey")
+        suffixText = suffixText .. paint(" (you)", "grey")
     end
-    return text
+    return nameText, suffixText
+end
+
+-- The name is clipped to the room left after the suffix, so the suffix
+-- is never the part cut; an unmeasured name is treated as unbounded and
+-- an unmeasured suffix as taking no room.
+function UI.SidebarNameWidth(nameWidth, suffixWidth, available)
+    if type(nameWidth) ~= "number" then
+        nameWidth = math.huge
+    end
+    if type(suffixWidth) ~= "number" then
+        suffixWidth = 0
+    end
+    return math.min(nameWidth, math.max(available - suffixWidth, 0))
 end
 
 -- Hover text for a sidebar row with no save: what state it is in and
@@ -753,6 +1425,25 @@ end
 function UI.NotRecordedTooltip(record)
     return "Not recorded yet",
         "Log in on " .. UI.DisplayName(record) .. " to record skills."
+end
+
+-- The hover lines under a character row's name: the not-recorded
+-- placeholder lines for a row with no save, otherwise the last seen
+-- stamp and, when one waits, the to-train count.
+function UI.RowTooltipLines(record, recorded, isCurrent, dateFn)
+    local lines = {}
+    if not recorded then
+        local title, how = UI.NotRecordedTooltip(record)
+        lines[#lines + 1] = title
+        lines[#lines + 1] = how
+        return lines
+    end
+    lines[#lines + 1] = "Last seen: " .. UI.LastSeenText(record, isCurrent, dateFn)
+    local toTrain = UI.ToTrainText(record)
+    if type(toTrain) == "string" and toTrain ~= "" then
+        lines[#lines + 1] = toTrain
+    end
+    return lines
 end
 
 -- A row's top offset inside the column's scroll child.
@@ -763,16 +1454,55 @@ end
 -- The SetVerticalScroll value that brings row index into view: 0 shows
 -- the first row and the value grows downwards. A row already in view
 -- keeps the current value; otherwise the list moves the least it can.
-function UI.SidebarScrollFor(index, rowHeight, viewHeight, current)
-    local top = (index - 1) * rowHeight
-    local bottom = top + rowHeight
-    if top < current then
-        return top
+-- When top is passed as a non-nil number, it is used directly instead
+-- of computing (index - 1) * rowHeight (for mixed-height lists). The
+-- rowHeight parameter then carries the entry's own height.
+function UI.SidebarScrollFor(index, rowHeight, viewHeight, current, top)
+    local t
+    if type(top) == "number" then
+        t = top
+    else
+        t = (index - 1) * rowHeight
+    end
+    local bottom = t + rowHeight
+    if t < current then
+        return t
     end
     if bottom > current + viewHeight then
         return math.max(bottom - viewHeight, 0)
     end
     return current
+end
+
+-- The height of a single entry (title, tall row, or plain row).
+-- Returns nil for a nil entry.
+function UI.EntryHeight(entry)
+    if type(entry) ~= "table" then
+        return nil
+    end
+    if entry.title then
+        return TITLE_HEIGHT
+    end
+    if entry.tall then
+        return 36
+    end
+    return ROW_HEIGHT
+end
+
+-- The y offset (negative, down from 0) of an entry in the drawn list,
+-- summing the heights of all entries before it. index 1 returns 0.
+-- Returns 0 when entries is not a list or index is out of range.
+function UI.EntryTop(entries, index)
+    if type(entries) ~= "table" or type(index) ~= "number" or index < 1 then
+        return 0
+    end
+    local top = 0
+    for idx = 1, index - 1 do
+        local entry = entries[idx]
+        local h = UI.EntryHeight(entry) or ROW_HEIGHT
+        top = top + h
+    end
+    return top
 end
 
 -- Whether the list overflows its view: both sizes must be finite
@@ -809,7 +1539,9 @@ end
 -- Widget handles; everything is built by buildFrame on the first Toggle, so
 -- loading this file never touches the client and tests can stub freely.
 local frame
-local list
+local listWell
+local listChild
+local detailWell
 local headerText
 local summaryText
 local viewTabs = {}
@@ -820,16 +1552,58 @@ local sidebarScroll
 local sidebarChild
 -- The list's scroll frame; refreshes check it for the scrollbar.
 local listScroll
+-- Detail pane widgets.
+local detailScroll
+local detailChild
+local detailIcon
+local detailName
+local detailRank
+local detailMeta
+local detailDivider
+local detailStats
+local detailStatus
+local detailCost
+local detailDesc
+-- Trainer bar under the list well.
+local trainerBarFrame
+local trainerBarLeft
+local trainerBarRight
+-- Priority strip frame under the list well (Spells view only).
+local stripFrame
+local stripTitle
+local stripSingle
+local stripAoe
+local stripDropdown
+-- Measuring FontString for fits.
+local stripMeasure
 local sidebarRows = {}
 local rowGuids = {}
 local rowRecords = {}
 local rowRecorded = {}
--- The list's pools: rows (icon and four columns) and group titles.
+-- The list's pools: rows and group titles.
 local listRows = {}
 local titleLines = {}
 
+-- What kind of row an entry needs: "tall" (profession with a skill bar),
+-- "message" or "plain" (spell or service row). Pure, for tests.
+function UI.RowKind(entry)
+    if type(entry) ~= "table" then
+        return "plain"
+    end
+    if entry.tall == true then
+        return "tall"
+    end
+    if entry.message ~= nil then
+        return "message"
+    end
+    return "plain"
+end
+
 local selectedGuid
 local selectedEntry
+local selectedKey
+-- Last drawn entries, for tests and selection navigation.
+local lastEntries = {}
 -- Spells stays the default: it is what every character always has,
 -- while the trainer and profession lists depend on visits.
 local selectedView = "Spells"
@@ -887,8 +1661,7 @@ function UI.SelectedGuid()
 end
 
 -- Hovering a character row: the full display name in the class color
--- and, for a row with no save of its own, the lines saying so and how
--- to fill it; otherwise the last seen stamp under it.
+-- and, under it, the lines from UI.RowTooltipLines.
 local function rowOnEnter(row)
     local tooltip = _G.GameTooltip
     local record = rowRecords[row.index]
@@ -903,13 +1676,10 @@ local function rowOnEnter(row)
     end
     tooltip:SetOwner(row, "ANCHOR_RIGHT")
     tooltip:AddLine(name)
-    if not rowRecorded[row.index] then
-        local title, how = UI.NotRecordedTooltip(record)
-        tooltip:AddLine(title)
-        tooltip:AddLine(how)
-    else
-        local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
-        tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
+    local lines = UI.RowTooltipLines(record, rowRecorded[row.index], isCurrent, date)
+    for lineIndex = 1, #lines do
+        tooltip:AddLine(lines[lineIndex])
     end
     tooltip:Show()
 end
@@ -944,9 +1714,9 @@ local function paintText(text, tone, class)
     return text
 end
 
--- One row per character: class icon and one label line naming the
--- character, anchored left and right so a name too long for the column
--- ends in "..." instead of running out.
+-- One row per character: class icon, a name line that clips and a
+-- suffix line that never does; both sit left-aligned, the suffix right
+-- after the name.
 local function ensureSidebarRows(count)
     for index = #sidebarRows + 1, count do
         local row = CreateFrame("Button", nil, sidebarChild)
@@ -966,13 +1736,19 @@ local function ensureSidebarRows(count)
         icon:SetPoint("LEFT", row, "LEFT", SIDEBAR_PAD, 0)
         row.icon = icon
         local textLeft = SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD
-        local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        -- Embedded color codes show through GameFontHighlight.
+        local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
         name:SetMaxLines(1)
         name:SetPoint("LEFT", row, "LEFT", textLeft, 0)
-        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
         row.nameLine = name
+        local level = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        level:SetJustifyH("LEFT")
+        level:SetWordWrap(false)
+        level:SetMaxLines(1)
+        level:SetPoint("LEFT", name, "RIGHT", 0, 0)
+        row.levelLine = level
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
@@ -1005,8 +1781,9 @@ end
 -- list grew taller than its view.
 local function updateScrollbars()
     local checks = {
-        { child = list, scroll = listScroll },
+        { child = listChild, scroll = listScroll },
         { child = sidebarChild, scroll = sidebarScroll },
+        { child = detailChild, scroll = detailScroll },
     }
     for index = 1, #checks do
         local check = checks[index]
@@ -1035,8 +1812,15 @@ local function refreshCharacters()
         local row = sidebarRows[index]
         local record = entry.record
         local isCurrent = entry.guid ~= nil and entry.guid == currentGuid()
-        row.nameLine:SetText(UI.SidebarRowLabel(record, isCurrent, entry.recorded, paintText))
-        row.nameLine:SetTextColor(1, 1, 1)
+        -- Measure the name unclipped, then give it the room it needs;
+        -- the suffix starts right after the name.
+        local nameText, suffixText = UI.SidebarRowLine(record, isCurrent, entry.recorded, paintText)
+        row.levelLine:SetText(suffixText)
+        row.nameLine:SetWidth(4096)
+        row.nameLine:SetText(nameText)
+        local nameWidth = numericGetter(row.nameLine, "GetStringWidth")
+        local suffixWidth = numericGetter(row.levelLine, "GetStringWidth")
+        row.nameLine:SetWidth(UI.SidebarNameWidth(nameWidth, suffixWidth, SIDEBAR_TEXT_ROOM))
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
             row.icon:SetAtlas(atlasName)
@@ -1102,47 +1886,18 @@ end
 -- Hovering a spell row shows the game's spell tooltip.
 local function listRowOnEnter(row)
     local tooltip = _G.GameTooltip
-    if not tooltip or not row.spellID or not tooltip.SetSpellByID then
+    if not tooltip or not row.entry or not row.entry.spellID or not tooltip.SetSpellByID then
         return
     end
     tooltip:SetOwner(row, "ANCHOR_RIGHT")
-    tooltip:SetSpellByID(row.spellID)
+    tooltip:SetSpellByID(row.entry.spellID)
     tooltip:Show()
 end
 
-local function columnText(row, font, left, right)
-    local text = row:CreateFontString(nil, "OVERLAY", font)
-    text:SetJustifyH("LEFT")
-    text:SetWordWrap(false)
-    text:SetPoint("LEFT", row, "LEFT", left, 0)
-    if right then
-        text:SetPoint("RIGHT", row, "LEFT", right - 4, 0)
-    else
-        text:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+local function rowOnClick(row)
+    if row.entry and type(row.entry.key) == "string" then
+        UI.SelectKey(row.entry.key)
     end
-    return text
-end
-
-local function listRow(index)
-    local row = listRows[index]
-    if row then
-        return row
-    end
-    row = CreateFrame("Button", nil, list)
-    row:SetSize(LIST_WIDTH, ROW_HEIGHT)
-    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    local icon = row:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(ROW_ICON_SIZE, ROW_ICON_SIZE)
-    icon:SetPoint("LEFT", row, "LEFT", 0, 0)
-    row.icon = icon
-    row.nameText = columnText(row, "GameFontHighlight", COLUMN_NAME, COLUMN_RANK)
-    row.rankText = columnText(row, "GameFontHighlightSmall", COLUMN_RANK, COLUMN_LEVEL)
-    row.levelText = columnText(row, "GameFontHighlightSmall", COLUMN_LEVEL, COLUMN_RIGHT)
-    row.rightText = columnText(row, "GameFontHighlightSmall", COLUMN_RIGHT, nil)
-    row:SetScript("OnEnter", listRowOnEnter)
-    row:SetScript("OnLeave", hideTooltip)
-    listRows[index] = row
-    return row
 end
 
 -- A click on a group title opens or closes it.
@@ -1153,11 +1908,78 @@ local function titleOnClick(title)
     end
 end
 
+-- One row builder that creates every part (icon, selected highlight, name,
+-- rank, level, skillText, barBg, barFill). Parts are shown or hidden by
+-- drawEntries per row kind.
+local function ensureRow(index)
+    local row = listRows[index]
+    if row then
+        return row
+    end
+    row = CreateFrame("Button", nil, listChild)
+    row:SetHeight(ROW_HEIGHT)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    -- Persistent selection highlight.
+    local selected = row:CreateTexture(nil, "BACKGROUND")
+    selected:SetTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
+    selected:SetBlendMode("ADD")
+    selected:SetAllPoints(row)
+    selected:Hide()
+    row.selected = selected
+    local icon = row:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(ROW_ICON_SIZE, ROW_ICON_SIZE)
+    icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+    row.icon = icon
+    -- Name font string (left-aligned, anchored anew per row kind in drawEntries).
+    local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    name:SetJustifyH("LEFT")
+    name:SetWordWrap(false)
+    name:SetPoint("LEFT", row, "LEFT", COLUMN_NAME_LEFT, 0)
+    name:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    row.nameText = name
+    -- Rank font string: right-aligned, anchored to the level text's left.
+    local rank = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    rank:SetJustifyH("RIGHT")
+    rank:SetWordWrap(false)
+    rank:SetWidth(COLUMN_RANK_WIDTH)
+    row.rankText = rank
+    -- Level font string: right-aligned to the row's right edge.
+    local level = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    level:SetJustifyH("RIGHT")
+    level:SetWordWrap(false)
+    level:SetWidth(COLUMN_LEVEL_WIDTH)
+    row.levelText = level
+    row.rankText:SetTextColor(unpack(WAITING_COLOR))
+    row.levelText:SetTextColor(unpack(WAITING_COLOR))
+    -- Skill text: right-aligned, only shown for tall rows.
+    local skill = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    skill:SetJustifyH("RIGHT")
+    skill:SetWordWrap(false)
+    skill:SetWidth(70)
+    row.skillText = skill
+    -- Skill bar: dark background, 6 px tall.
+    local barBg = row:CreateTexture(nil, "ARTWORK")
+    barBg:SetColorTexture(0.1, 0.1, 0.1, 0.6)
+    barBg:SetHeight(6)
+    row.barBg = barBg
+    local barFill = row:CreateTexture(nil, "ARTWORK")
+    barFill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    barFill:SetHeight(6)
+    barFill:SetVertexColor(0.2, 0.65, 0.25)
+    barFill:SetWidth(0)
+    row.barFill = barFill
+    row:SetScript("OnEnter", listRowOnEnter)
+    row:SetScript("OnLeave", hideTooltip)
+    row:SetScript("OnClick", rowOnClick)
+    listRows[index] = row
+    return row
+end
+
 local function titleLine(index)
     local line = titleLines[index]
     if not line then
-        line = CreateFrame("Button", nil, list)
-        line:SetSize(LIST_WIDTH, TITLE_HEIGHT)
+        line = CreateFrame("Button", nil, listChild)
+        line:SetHeight(TITLE_HEIGHT)
         line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         local mark = line:CreateTexture(nil, "ARTWORK")
         mark:SetSize(TITLE_MARK_SIZE, TITLE_MARK_SIZE)
@@ -1166,6 +1988,7 @@ local function titleLine(index)
         local text = line:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         text:SetJustifyH("LEFT")
         text:SetPoint("LEFT", line, "LEFT", TITLE_MARK_SIZE + 6, 0)
+        text:SetPoint("RIGHT", line, "RIGHT", -4, 0)
         line.text = text
         line:SetScript("OnClick", titleOnClick)
         titleLines[index] = line
@@ -1173,70 +1996,166 @@ local function titleLine(index)
     return line
 end
 
+-- Accept the scroll frame width only when it is a number greater than 0,
+-- else return the geometry fallback. GetWidth may report 0 before layout.
+local function measuredListWidth()
+    local measured = numericGetter(listScroll, "GetWidth")
+    return UI.ChooseWidth(measured, UI.Geometry(numericGetter(frame, "GetWidth")).list - LIST_WELL_CHROME)
+end
+
 -- Draw a view's entries top down: titles and rows come from their own
--- pools, so a reused one keeps its font. A placeholder message is a row
--- with only its name column. Returns the list's height.
+-- pools. Rows anchor TOPLEFT and TOPRIGHT so they follow the list well's
+-- width. Returns the list's height.
 local function drawEntries(entries)
+    lastEntries = entries
     local rowIndex, titleIndex = 0, 0
     local y = 0
-    for index = 1, #entries do
-        local entry = entries[index]
+    local listWidth = measuredListWidth()
+    for idx = 1, #entries do
+        local entry = entries[idx]
         if entry.title then
             titleIndex = titleIndex + 1
             local line = titleLine(titleIndex)
-            line.text:SetText(entry.title)
+            line:SetWidth(listWidth)
+            line.text:SetText(UI.TitleMarkup(entry.title))
             line.mark:SetTexture(entry.closed and MARK_CLOSED or MARK_OPEN)
             line.key = entry.key
             line:ClearAllPoints()
-            line:SetPoint("TOPLEFT", list, "TOPLEFT", 0, y)
+            line:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, y)
+            line:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
             line:Show()
             y = y - TITLE_HEIGHT
         else
             rowIndex = rowIndex + 1
-            local row = listRow(rowIndex)
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, y)
-            if entry.icon then
-                row.icon:SetTexture(entry.icon)
-                row.icon:Show()
-            else
+            local row = ensureRow(rowIndex)
+            row.entry = entry
+            row:SetWidth(listWidth)
+            -- Reset per-kind state: hide profession parts and rank/level text,
+            -- reset icon to normal, reset name color.
+            row.skillText:Hide()
+            row.barBg:Hide()
+            row.barFill:Hide()
+            row.icon:SetDesaturated(false)
+            row.icon:SetAlpha(1)
+            row.nameText:SetTextColor(unpack(DETAIL_COLOR))
+            row.rankText:SetTextColor(unpack(WAITING_COLOR))
+            row.levelText:SetTextColor(unpack(WAITING_COLOR))
+            local kind = UI.RowKind(entry)
+            if kind == "message" then
+                row:SetHeight(ROW_HEIGHT)
+                row.nameText:SetText(entry.message)
+                row.nameText:SetTextColor(unpack(entry.grey and WAITING_COLOR or DETAIL_COLOR))
+                -- Span the row width for message rows.
+                row.nameText:ClearAllPoints()
+                row.nameText:SetPoint("LEFT", row, "LEFT", COLUMN_NAME_LEFT, 0)
+                row.nameText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
                 row.icon:Hide()
-            end
-            -- A message runs across the whole row; a name keeps its column.
-            row.nameText:SetPoint("RIGHT", row, entry.message and "RIGHT" or "LEFT",
-                entry.message and 0 or (COLUMN_RANK - 4), 0)
-            row.nameText:SetText(entry.message or entry.name or "")
-            row.nameText:SetTextColor(unpack(entry.grey and WAITING_COLOR or DETAIL_COLOR))
-            row.rankText:SetText(entry.rank or "")
-            row.rankText:ClearAllPoints()
-            if entry.rankInline then
-                row.rankText:SetPoint("LEFT", row, "LEFT",
-                    UI.InlineRankLeft(numericGetter(row.nameText, "GetStringWidth") or 0), 0)
-                row.rankText:SetPoint("RIGHT", row, "LEFT", COLUMN_LEVEL - 4, 0)
-                row.rankText:SetTextColor(unpack(WAITING_COLOR))
+                row.rankText:SetText("")
+                row.levelText:SetText("")
+                row.selected:Hide()
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 4, y)
+                row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", -4, y)
+                y = y - ROW_HEIGHT
+            elseif kind == "tall" then
+                -- Profession row: 36 px, icon bigger, skill bar, no rank/level.
+                row:SetHeight(36)
+                if entry.icon then
+                    row.icon:SetTexture(entry.icon)
+                    row.icon:SetSize(24, 24)
+                    row.icon:Show()
+                else
+                    row.icon:Hide()
+                end
+                row.nameText:SetText(entry.name or "")
+                row.nameText:SetTextColor(unpack(DETAIL_COLOR))
+                row.rankText:SetText("")
+                row.levelText:SetText("")
+                row.skillText:SetText(entry.skillText or "")
+                row.skillText:Show()
+                local barWidth = listWidth - 32 - 4 - 8
+                row.barBg:ClearAllPoints()
+                row.barBg:SetPoint("LEFT", row, "LEFT", 32, -8)
+                row.barBg:SetPoint("RIGHT", row, "RIGHT", -4, -8)
+                row.barBg:SetWidth(math.max(barWidth, 0))
+                row.barBg:Show()
+                row.barFill:ClearAllPoints()
+                row.barFill:SetPoint("LEFT", row.barBg, "LEFT", 0, 0)
+                local fillWidth = barWidth * (entry.fraction or 0)
+                if fillWidth > 0 then
+                    row.barFill:SetWidth(fillWidth)
+                    row.barFill:Show()
+                else
+                    row.barFill:Hide()
+                end
+                -- Anchor name right to the skill text.
+                row.nameText:ClearAllPoints()
+                row.nameText:SetPoint("LEFT", row, "LEFT", 32, 6)
+                row.nameText:SetPoint("RIGHT", row.skillText, "LEFT", -4, 0)
+                row.rankText:ClearAllPoints()
+                row.rankText:SetPoint("RIGHT", row.levelText, "LEFT", -2, 0)
+                row.levelText:ClearAllPoints()
+                row.levelText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, y)
+                row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
+                y = y - 36
             else
-                row.rankText:SetPoint("LEFT", row, "LEFT", COLUMN_RANK, 0)
-                row.rankText:SetPoint("RIGHT", row, "LEFT", COLUMN_LEVEL - 4, 0)
-                row.rankText:SetTextColor(unpack(DETAIL_COLOR))
+                -- Plain row: spell or service.
+                row:SetHeight(ROW_HEIGHT)
+                if entry.icon then
+                    row.icon:SetTexture(entry.icon)
+                    row.icon:SetSize(ROW_ICON_SIZE, ROW_ICON_SIZE)
+                    row.icon:Show()
+                else
+                    row.icon:Hide()
+                end
+                row.nameText:SetText(entry.name or "")
+                row.nameText:SetTextColor(unpack(DETAIL_COLOR))
+                row.rankText:SetText(entry.rank or "")
+                row.levelText:SetText(entry.level or "")
+                -- Anchor level right, rank left of level, name left of rank.
+                row.levelText:ClearAllPoints()
+                row.levelText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+                row.rankText:ClearAllPoints()
+                row.rankText:SetPoint("RIGHT", row.levelText, "LEFT", -2, 0)
+                row.nameText:ClearAllPoints()
+                row.nameText:SetPoint("LEFT", row, "LEFT", COLUMN_NAME_LEFT, 0)
+                row.nameText:SetPoint("RIGHT", row.rankText, "LEFT", -4, 0)
+                row.skillText:Hide()
+                row.barBg:Hide()
+                row.barFill:Hide()
+                -- Dimmed row: icon desaturated + alpha.
+                if entry.dim then
+                    row.icon:SetDesaturated(true)
+                    row.icon:SetAlpha(0.5)
+                end
+                -- Ready rows: green name and rank.
+                if entry.ready then
+                    row.nameText:SetTextColor(unpack(READY_COLOR))
+                    row.rankText:SetTextColor(unpack(READY_COLOR))
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, y)
+                row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
+                y = y - ROW_HEIGHT
             end
-            row.levelText:SetText(entry.level or "")
-            row.rightText:SetText(entry.right or "")
-            local color = entry.color or DETAIL_COLOR
-            row.rightText:SetTextColor(color[1], color[2], color[3])
-            row.spellID = entry.spellID
+            -- Selection highlight (for all non-title entries).
+            local isSelected = type(entry.key) == "string" and entry.key == selectedKey
+            row.selected:SetShown(isSelected)
             row:Show()
-            y = y - ROW_HEIGHT
         end
     end
-    -- Rows past the current list are blanked and hidden, not freed.
-    for index = rowIndex + 1, #listRows do
-        listRows[index].spellID = nil
-        listRows[index]:Hide()
+    -- Hide unused rows.
+    for idx = rowIndex + 1, #listRows do
+        listRows[idx].entry = nil
+        listRows[idx].spellID = nil
+        listRows[idx]:Hide()
     end
-    for index = titleIndex + 1, #titleLines do
-        titleLines[index].text:SetText("")
-        titleLines[index].key = nil
-        titleLines[index]:Hide()
+    for idx = titleIndex + 1, #titleLines do
+        titleLines[idx].text:SetText("")
+        titleLines[idx].key = nil
+        titleLines[idx]:Hide()
     end
     return -y
 end
@@ -1270,6 +2189,332 @@ local function refreshControls()
     end
 end
 
+-- Selection: pick a row by its key and ensure it is visible.
+function UI.SelectKey(key)
+    selectedKey = key
+    UI.Refresh()
+end
+
+function UI.SelectedKey()
+    return selectedKey
+end
+
+-- The last drawn entries; nil when none were drawn yet.
+function UI.CurrentEntries()
+    return lastEntries
+end
+
+-- Move the selection by delta (+1 or -1) using the last drawn entries.
+-- Scrolls the list so the selected row is visible. Does nothing in
+-- combat or when entries are empty.
+function UI.MoveSelection(delta)
+    if InCombatLockdown and InCombatLockdown() then
+        return
+    end
+    local nextKey = UI.NextSelectable(lastEntries, selectedKey, delta)
+    if nextKey then
+        selectedKey = nextKey
+        UI.Refresh()
+        -- Scroll the list well so the selected row is visible.
+        if listScroll then
+            local viewHeight = numericGetter(listScroll, "GetHeight")
+            local scrollVal = numericGetter(listScroll, "GetVerticalScroll") or 0
+            if viewHeight and viewHeight > 0 then
+                for idx = 1, #lastEntries do
+                    local entry = lastEntries[idx]
+                    if type(entry.key) == "string" and entry.key == selectedKey then
+                        local entryHeight = UI.EntryHeight(entry) or ROW_HEIGHT
+                        local top = UI.EntryTop(lastEntries, idx)
+                        listScroll:SetVerticalScroll(UI.SidebarScrollFor(
+                            nil, entryHeight, viewHeight, scrollVal, top))
+                        break
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Reposition the list well with the given bottom offset (from
+-- ListBottomOffset). Used by refreshList and the OnSizeChanged handler.
+-- Also repositions the trainer bar and strip to match the list well's width.
+local function placeListWell(botOffset)
+    local inFrame = frame and frame.Inset or nil
+    if not inFrame then
+        return
+    end
+    listWell:ClearAllPoints()
+    listWell:SetPoint("TOPLEFT", inFrame, "TOPLEFT", 8, -102)
+    listWell:SetPoint("BOTTOMLEFT", inFrame, "BOTTOMLEFT", 8, 8 + (botOffset or 0))
+    local listWidth = UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH).list
+    listWell:SetWidth(listWidth)
+
+    -- Trainer bar and strip span only the list well's width, not the detail well.
+    for _, bar in ipairs({ trainerBarFrame, stripFrame }) do
+        if bar then
+            bar:ClearAllPoints()
+            bar:SetPoint("BOTTOMLEFT", inFrame, "BOTTOMLEFT", 8, 8)
+            bar:SetWidth(listWidth)
+        end
+    end
+end
+
+-- Draw the detail pane for the selected entry. Hides all elements and
+-- sets them per type.
+local function refreshDetail()
+    local record = selectedEntry and selectedEntry.record or nil
+    local entries = lastEntries
+    local entry
+    if selectedKey and entries then
+        for idx = 1, #entries do
+            if entries[idx].key == selectedKey then
+                entry = entries[idx]
+                break
+            end
+        end
+    end
+
+    -- Hide all detail elements by default.
+    detailIcon:Hide()
+    detailName:SetText("")
+    detailRank:SetText("")
+    detailMeta:SetText("")
+    detailDivider:Hide()
+    detailStats:SetText("")
+    detailStatus:SetText("")
+    detailCost:SetText("")
+    detailDesc:SetText("")
+
+    if not entry then
+        -- Empty state: dim text, no icon, every other element hidden.
+        detailIcon:Hide()
+        detailName:SetText(UI.EmptyDetailText(selectedView))
+        detailName:SetTextColor(unpack(WAITING_COLOR))
+        detailName:ClearAllPoints()
+        detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -6)
+        detailName:SetPoint("RIGHT", detailChild, "RIGHT", -10, 0)
+        detailName:Show()
+        if detailScroll then
+            detailScroll:SetVerticalScroll(0)
+        end
+        detailChild:SetHeight(100)
+        return
+    end
+
+    -- Set icon position.
+    detailIcon:ClearAllPoints()
+    detailIcon:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -4)
+
+    -- Width for text elements: the detail scroll frame's width minus insets.
+    local dsw = numericGetter(detailScroll, "GetWidth") or 245
+    local contentWidth = dsw - 8
+    local descWidth = contentWidth - 8
+
+    -- Build api from the client, wrapped in pcalls.
+    local api = {}
+    if C_Spell then
+        if C_Spell.GetSpellInfo then
+            api.GetSpellInfo = function(id)
+                local info = C_Spell.GetSpellInfo(id)
+                if info then
+                    return { castTime = info.castTime, minRange = info.minRange, maxRange = info.maxRange }
+                end
+                return nil
+            end
+        end
+        if C_Spell.GetSpellDescription then
+            api.GetSpellDescription = C_Spell.GetSpellDescription
+        end
+    end
+    if C_TooltipInfo and C_TooltipInfo.GetSpellByID then
+        api.TooltipLines = function(id)
+            local tt = C_TooltipInfo.GetSpellByID(id)
+            if tt and tt.lines then
+                local lines = {}
+                for idx = 1, #tt.lines do
+                    if type(tt.lines[idx].leftText) == "string" then
+                        lines[#lines + 1] = tt.lines[idx].leftText
+                    end
+                end
+                return lines
+            end
+            return nil
+        end
+    end
+
+    local d = UI.DetailFor(entry, record, api)
+    if not d then
+        detailIcon:Hide()
+        detailName:SetText(UI.EmptyDetailText(selectedView))
+        detailName:SetTextColor(unpack(WAITING_COLOR))
+        detailName:ClearAllPoints()
+        detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 10, -6)
+        detailName:SetPoint("RIGHT", detailChild, "RIGHT", -10, 0)
+        detailName:Show()
+        detailChild:SetHeight(100)
+        return
+    end
+
+    -- Reset text colors to white for the new entry.
+    detailName:SetTextColor(1, 1, 1)
+    detailRank:SetTextColor(unpack(WAITING_COLOR))
+    detailMeta:SetTextColor(unpack(WAITING_COLOR))
+    detailStats:SetTextColor(1, 1, 1)
+    detailDesc:SetTextColor(1, 1, 1)
+
+    -- Icon (shown when a texture is available; hidden with a cleared
+    -- texture so the previous entry's icon does not linger).
+    if d.icon then
+        detailIcon:SetTexture(d.icon)
+        detailIcon:Show()
+    else
+        detailIcon:SetTexture(nil)
+        detailIcon:Hide()
+    end
+
+    -- Name: anchored TOPLEFT at icon's TOPRIGHT + 6, RIGHT at contentWidth - 4.
+    detailName:SetText(d.name or "")
+    detailName:ClearAllPoints()
+    detailName:SetPoint("TOPLEFT", detailIcon, "TOPRIGHT", 6, 0)
+    detailName:SetPoint("RIGHT", detailChild, "RIGHT", -4, 0)
+    detailName:Show()
+
+    -- Find the bottom of the tallest element in the icon area.
+    local iconBottom = -4 - 36 -- icon y = -4, height 36
+    local nameHeight = numericGetter(detailName, "GetStringHeight") or 14
+    local nameBottom = -4 - nameHeight -- name y = -4
+    local areaBottom = math.min(iconBottom, nameBottom)
+
+    -- Rank under the name (or under the icon if no rank).
+    if d.rank and d.rank ~= "" then
+        detailRank:SetText(d.rank)
+        detailRank:ClearAllPoints()
+        detailRank:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, areaBottom)
+        detailRank:Show()
+        local rankHeight = numericGetter(detailRank, "GetStringHeight") or 14
+        areaBottom = areaBottom - rankHeight
+    else
+        detailRank:Hide()
+    end
+
+    -- Area bottom now is below icon, name and rank.
+    local lastY = areaBottom - 6
+
+    -- Meta line: school and level.
+    if d.meta then
+        detailMeta:SetText(d.meta)
+        detailMeta:ClearAllPoints()
+        detailMeta:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
+        detailMeta:Show()
+        local metaHeight = numericGetter(detailMeta, "GetStringHeight") or 14
+        lastY = lastY - metaHeight - 6
+    else
+        detailMeta:Hide()
+    end
+
+    -- Divider.
+    detailDivider:ClearAllPoints()
+    detailDivider:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
+    detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, lastY)
+    detailDivider:Show()
+    lastY = lastY - 1 - 6
+
+    -- Stats: cast time and range.
+    if d.stats and #d.stats > 0 then
+        detailStats:SetText(table.concat(d.stats, "  ·  "))
+        detailStats:ClearAllPoints()
+        detailStats:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
+        detailStats:Show()
+        local statsHeight = numericGetter(detailStats, "GetStringHeight") or 14
+        lastY = lastY - statsHeight - 6
+    else
+        detailStats:Hide()
+    end
+
+    -- Status and cost: status on its own line, cost on its own line under it.
+    if d.status then
+        detailStatus:SetText(d.status)
+        if d.kind == "service" then
+            local statusKey = entry.detail and entry.detail.status or ""
+            if statusKey == "now" or statusKey == "known" then
+                detailStatus:SetTextColor(unpack(READY_COLOR))
+            else
+                detailStatus:SetTextColor(unpack(WAITING_COLOR))
+            end
+        elseif type(entry.ready) == "boolean" and entry.ready then
+            detailStatus:SetTextColor(unpack(READY_COLOR))
+        else
+            detailStatus:SetTextColor(unpack(WAITING_COLOR))
+        end
+        detailStatus:ClearAllPoints()
+        detailStatus:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
+        detailStatus:Show()
+        local statusHeight = numericGetter(detailStatus, "GetStringHeight") or 14
+        lastY = lastY - statusHeight
+        if d.cost then
+            detailCost:SetText(d.cost)
+            detailCost:SetTextColor(unpack(WAITING_COLOR))
+            detailCost:ClearAllPoints()
+            detailCost:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY - 6)
+            detailCost:Show()
+            local costHeight = numericGetter(detailCost, "GetStringHeight") or 14
+            lastY = lastY - 6 - costHeight
+        else
+            detailCost:Hide()
+            lastY = lastY - 6
+        end
+    elseif d.cost then
+        detailStatus:SetText(d.cost)
+        detailStatus:SetTextColor(unpack(WAITING_COLOR))
+        detailStatus:ClearAllPoints()
+        detailStatus:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
+        detailStatus:Show()
+        local costHeight = numericGetter(detailStatus, "GetStringHeight") or 14
+        lastY = lastY - costHeight - 6
+        detailCost:Hide()
+    else
+        detailStatus:Hide()
+        detailCost:Hide()
+    end
+
+    -- Description or recipe lines.
+    if d.kind == "profession" and d.lines then
+        local text = ""
+        for idx, line in ipairs(d.lines) do
+            if idx > 1 then
+                text = text .. "\n"
+            end
+            if line.learned then
+                text = text .. line.name
+            else
+                text = text .. "|cff808080" .. line.name .. "|r"
+            end
+        end
+        detailDesc:SetWidth(descWidth)
+        detailDesc:SetText(text)
+        detailDesc:ClearAllPoints()
+        detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY - 6)
+        detailDesc:Show()
+        local textHeight = numericGetter(detailDesc, "GetStringHeight") or 14
+        lastY = lastY - 6 - textHeight - 8
+    elseif d.description then
+        detailDesc:SetWidth(descWidth)
+        detailDesc:SetText(d.description)
+        detailDesc:ClearAllPoints()
+        detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY - 6)
+        detailDesc:Show()
+        local textHeight = numericGetter(detailDesc, "GetStringHeight") or 14
+        lastY = lastY - 6 - textHeight - 8
+    else
+        detailDesc:Hide()
+    end
+
+    detailChild:SetSize(dsw, math.max(-lastY + 10, 100))
+    if detailScroll then
+        detailScroll:SetVerticalScroll(0)
+    end
+end
+
 local function refreshList()
     local record = selectedEntry and selectedEntry.record or nil
     local entries, summary = UI.ViewEntries(record, selectedView, {
@@ -1278,10 +2523,225 @@ local function refreshList()
         group = settings().group,
         closed = closedGroups,
     })
+
+    -- Adjust the list well's bottom to make room for the trainer bar or strip.
+    local stripState = UI.StripState(record, settings())
+    local hasTrainer = record and type(record.trainer) == "table"
+        and type(record.trainer.seen) == "number" and record.trainer.seen > 0
+    local botOffset = UI.ListBottomOffset(selectedView, hasTrainer, stripState)
+    placeListWell(botOffset)
+
     summaryText:SetText(summary or "")
     local height = drawEntries(entries)
-    list:SetSize(LIST_WIDTH, math.max(height, ROW_HEIGHT))
+    local scrollWidth = measuredListWidth()
+    listChild:SetSize(scrollWidth, math.max(height, ROW_HEIGHT))
+    -- Clear selection if the selected key is no longer in the entries.
+    if selectedKey then
+        local found = false
+        for idx = 1, #entries do
+            if entries[idx].key == selectedKey then
+                found = true
+                break
+            end
+        end
+        if not found then
+            selectedKey = nil
+        end
+    end
     updateScrollbars()
+end
+
+-- The summary line above the wells: on the Trainer tab it shows the
+-- next levels text (the existing TrainerSummary stays for tests); on
+-- other tabs the existing summary stands.
+local function refreshSummary()
+    local record = selectedEntry and selectedEntry.record or nil
+    if selectedView == "Trainer" then
+        local groups = record and Skills.TrainerGroups(record) or nil
+        if groups then
+            local countText, copper = UI.TrainerBar(groups)
+            local nextText = UI.TrainerNextText(groups, record and record.level or nil)
+            if nextText and nextText ~= "" then
+                summaryText:SetText(countText .. "  ·  " .. nextText)
+            else
+                summaryText:SetText(countText)
+            end
+        end
+    end
+    -- Other views keep the existing summary from refreshList.
+end
+
+local function refreshTrainerBar()
+    local record = selectedEntry and selectedEntry.record or nil
+    if selectedView == "Trainer" and record then
+        local groups = Skills.TrainerGroups(record)
+        local countText, copper = UI.TrainerBar(groups)
+        trainerBarLeft:SetText(countText)
+        if copper then
+            local money = UI.MoneyText(copper)
+            if money then
+                trainerBarRight:SetText(money)
+                trainerBarRight:Show()
+            else
+                trainerBarRight:Hide()
+            end
+        else
+            trainerBarRight:Hide()
+        end
+        trainerBarFrame:Show()
+    else
+        trainerBarFrame:Hide()
+    end
+end
+
+-- The last rotation result for tooltip access.
+local stripResult
+
+local function refreshStrip()
+    local record = selectedEntry and selectedEntry.record or nil
+    local s = settings()
+
+    -- The strip only shows on the Spells view.
+    if selectedView ~= "Spells" then
+        if stripFrame then
+            stripFrame:Hide()
+        end
+        return
+    end
+
+    local stripState = UI.StripState(record, s)
+
+    if stripState ~= "ok" and stripState ~= "unsupported" then
+        if stripFrame then
+            stripFrame:Hide()
+        end
+        return
+    end
+
+    -- Ensure the strip frame exists.
+    if not stripFrame then
+        -- The strip is created and positioned in buildFrame; this guard
+        -- is for the first refresh before buildFrame runs.
+        return
+    end
+
+    if stripState == "unsupported" then
+        stripTitle:SetText("Talent data not available on this client")
+        stripTitle:SetTextColor(unpack(WAITING_COLOR))
+        stripSingle:Hide()
+        stripAoe:Hide()
+        if stripDropdown then
+            stripDropdown:Hide()
+        end
+        stripFrame:Show()
+        return
+    end
+
+    -- Build the rotation result using shared rotation options.
+    local opts = rotationOptions()
+    local rotations = opts.rotations
+    local result = Skills.RotationFor(record, {
+        rotations = rotations,
+        nameOf = opts.nameOf,
+        locale = opts.locale,
+    })
+
+    if not result or (#result.single == 0 and #result.aoe == 0) then
+        stripFrame:Hide()
+        return
+    end
+
+    -- Title.
+    local dateFn = function(fmt, stamp)
+        if type(date) == "function" then
+            return date(fmt, stamp)
+        end
+        return tostring(stamp)
+    end
+    stripTitle:SetText(UI.StripTitle(result, dateFn))
+    stripTitle:SetTextColor(unpack(DETAIL_COLOR))
+    stripTitle:Show()
+
+    -- Ensure the measuring FontString exists.
+    if not stripMeasure then
+        stripMeasure = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        stripMeasure:Hide()
+        stripMeasure:SetWordWrap(false)
+        stripMeasure:SetMaxLines(1)
+    end
+
+    -- Fits function: measures candidate text against the available width.
+    local availableWidth = numericGetter(stripFrame, "GetWidth") or 200
+    stripMeasure:SetWidth(0)
+    local function fits(candidateText)
+        stripMeasure:SetText(candidateText or "")
+        local w = numericGetter(stripMeasure, "GetStringWidth") or 0
+        return w <= availableWidth - 12
+    end
+
+    -- Single line.
+    if #result.single > 0 then
+        local text, _, truncated = UI.StripLine("Single:", result.single, fits)
+        if text == "" then
+            stripSingle:Hide()
+        else
+            stripSingle:SetText(text)
+            stripSingle:Show()
+        end
+    else
+        stripSingle:Hide()
+    end
+
+    -- Aoe line.
+    if #result.aoe > 0 then
+        local text, _, truncated = UI.StripLine("Groups:", result.aoe, fits)
+        if text == "" then
+            stripAoe:Hide()
+        else
+            stripAoe:SetText(text)
+            stripAoe:Show()
+        end
+    else
+        stripAoe:Hide()
+    end
+
+    -- Store the result for the tooltip OnEnter handler (set once in buildFrame).
+    stripResult = result
+
+    -- Dropdown for build selection.
+    if stripDropdown and record then
+        local classToken = record.class
+        local choices = Skills.RotationBuildChoices(rotations, classToken)
+        local selected = UI.StripBuildSelected(record)
+        if #choices > 1 then
+            stripDropdown:Show()
+            if stripDropdown.SetupMenu then
+                stripDropdown:SetSelectionTranslator(function(selection)
+                    for _, c in ipairs(choices) do
+                        if c.key == selection.data then
+                            return c.label
+                        end
+                    end
+                    return selection.data or "Auto"
+                end)
+                stripDropdown:SetupMenu(function(_, root)
+                    for _, c in ipairs(choices) do
+                        root:CreateRadio(c.label,
+                            function(value) return selected == value end,
+                            function(value)
+                                UI.StripBuildChoice(record, value)
+                                UI.Refresh()
+                            end,
+                            c.key)
+                    end
+                end)
+            end
+        else
+            stripDropdown:Hide()
+        end
+    end
+
+    stripFrame:Show()
 end
 
 function UI.Refresh()
@@ -1292,6 +2752,125 @@ function UI.Refresh()
     refreshHeader()
     refreshControls()
     refreshList()
+    refreshDetail()
+    refreshSummary()
+    refreshTrainerBar()
+    refreshStrip()
+end
+
+-- Tip shown on the resize grip.
+UI.GRIP_TIP = "Drag to resize. Right-click to reset the size."
+
+-- The screen's width and height, nil where the client gives none.
+local function screenSize()
+    if not _G.UIParent then
+        return nil, nil
+    end
+    return numericGetter(_G.UIParent, "GetWidth"), numericGetter(_G.UIParent, "GetHeight")
+end
+
+-- Remember where the player put the window. Only a placement relative to
+-- the screen is saved; anything else keeps the default next time.
+function UI.SavePlacement()
+    if not frame or type(ns.db) ~= "table" or type(ns.db.settings) ~= "table" then
+        return
+    end
+    local point, relativeTo, relPoint, x, y = frame:GetPoint(1)
+    if relativeTo ~= nil and relativeTo ~= _G.UIParent then
+        return
+    end
+    ns.db.settings.windowPoint = UI.PlacementRecord(point, relPoint, x, y)
+end
+
+-- Sets the window to its wanted size: the saved size when the player chose
+-- one, otherwise the default.
+function UI.ApplyWindowSize()
+    if not frame then
+        return
+    end
+    local screenWidth, screenHeight = screenSize()
+    local saved = type(ns.db) == "table" and ns.db.settings or nil
+    local width, height = UI.WindowSize(saved, screenWidth, screenHeight)
+    frame:SetSize(width, height)
+end
+
+-- A grip drag in progress, and the size it started from, so a click that
+-- moves nothing saves nothing.
+local userSizing = false
+local sizingStartWidth
+local sizingStartHeight
+
+-- Ends a grip drag: stop sizing, remember the size only when the drag
+-- changed it, and remember the position the drag left behind. Safe to call
+-- when no drag is running.
+local function endSizing()
+    if not userSizing then
+        return
+    end
+    userSizing = false
+    frame:StopMovingOrSizing()
+    local width = numericGetter(frame, "GetWidth")
+    local height = numericGetter(frame, "GetHeight")
+    if width and height and type(ns.db) == "table" and type(ns.db.settings) == "table" then
+        if width ~= sizingStartWidth or height ~= sizingStartHeight then
+            ns.db.settings.windowWidth = width
+            ns.db.settings.windowHeight = height
+        end
+    end
+    sizingStartWidth = nil
+    sizingStartHeight = nil
+    UI.SavePlacement()
+end
+
+-- Sets the frame's opening size and position: where the player last left
+-- it, else centered.
+local function applyInitialWindow()
+    -- Opens where the player last left it, else centered.
+    local screenWidth, screenHeight = screenSize()
+    local saved = type(ns.db) == "table" and ns.db.settings or nil
+    local width, height = UI.WindowSize(saved, screenWidth, screenHeight)
+    frame:SetSize(width, height)
+    local anchor = UI.WindowPlacement(saved, screenWidth, screenHeight)
+    frame:SetPoint(anchor.point, UIParent, anchor.relPoint, anchor.x, anchor.y)
+    -- Width runs from the minimum to the maximum, height is free up to the screen.
+    frame:SetResizeBounds(MIN_FRAME_WIDTH, FRAME_HEIGHT, MAX_FRAME_WIDTH, math.max(FRAME_HEIGHT, screenHeight or FRAME_HEIGHT))
+end
+
+-- Builds the resize grip, with the drag handlers that remember the size.
+local function createGrip()
+    local grip = CreateFrame("Button", nil, frame)
+    grip:SetSize(16, 16)
+    grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function(_, button)
+        if button == "RightButton" then
+            if type(ns.db) == "table" and type(ns.db.settings) == "table" then
+                ns.db.settings.windowWidth = nil
+                ns.db.settings.windowHeight = nil
+            end
+            UI.ApplyWindowSize()
+            return
+        end
+        sizingStartWidth = numericGetter(frame, "GetWidth")
+        sizingStartHeight = numericGetter(frame, "GetHeight")
+        userSizing = true
+        frame:StartSizing("BOTTOMRIGHT", true)
+    end)
+    grip:SetScript("OnMouseUp", endSizing)
+    grip:SetScript("OnEnter", function()
+        if _G.GameTooltip then
+            _G.GameTooltip:SetOwner(grip, "ANCHOR_TOP")
+            _G.GameTooltip:SetText(UI.GRIP_TIP)
+            _G.GameTooltip:Show()
+        end
+    end)
+    grip:SetScript("OnLeave", function()
+        if _G.GameTooltip then
+            _G.GameTooltip:Hide()
+        end
+    end)
 end
 
 local function buildFrame()
@@ -1300,25 +2879,26 @@ local function buildFrame()
     end
 
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
-    frame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
-    frame:SetPoint("CENTER")
+    applyInitialWindow()
     frame:SetTitle("Mehlo Skills")
-    -- The portrait shows the selected character's class icon, set on
-    -- every refresh; every template piece is guarded where it is used.
     optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
-    -- Like the game's own windows: a click brings it in front of others.
     frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        UI.SavePlacement()
+    end)
+    -- Resize grip.
+    frame:SetResizable(true)
+    createGrip()
     frame:Hide()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
-    -- Opening the window reads the current character first, so the
-    -- spell list is fresh before it draws, and puts the window in front.
+    -- OnShow: scan and refresh.
     frame:SetScript("OnShow", function()
         frame:Raise()
         if ns.Scan and ns.Scan.RefreshCurrent then
@@ -1328,9 +2908,55 @@ local function buildFrame()
         scrollToSelected()
     end)
 
+    -- OnSizeChanged: update list well width and refresh rows. Guard against
+    -- recursion: only act when the width or height actually changed.
+    local lastFrameWidth
+    local lastFrameHeight
+    frame:SetScript("OnSizeChanged", function()
+        if not listWell then
+            return
+        end
+        local fw = numericGetter(frame, "GetWidth")
+        local fh = numericGetter(frame, "GetHeight")
+        if (fw and fw ~= lastFrameWidth) or (fh and fh ~= lastFrameHeight) then
+            if fw then
+                lastFrameWidth = fw
+            end
+            if fh then
+                lastFrameHeight = fh
+            end
+            -- Determine offsets for the trainer bar or strip.
+            local record = selectedEntry and selectedEntry.record or nil
+            local hasTrainer = record and type(record.trainer) == "table"
+                and type(record.trainer.seen) == "number" and record.trainer.seen > 0
+            local stripState = UI.StripState(record, settings())
+            local botOffset = UI.ListBottomOffset(selectedView, hasTrainer, stripState)
+            placeListWell(botOffset)
+            UI.Refresh()
+        end
+    end)
+
+    -- Keyboard navigation: Up and Down move the selection.
+    frame:EnableKeyboard(true)
+    frame:SetScript("OnKeyDown", function(_, key)
+        if InCombatLockdown and InCombatLockdown() then
+            frame:SetPropagateKeyboardInput(true)
+            return
+        end
+        if key == "UP" then
+            UI.MoveSelection(-1)
+            frame:SetPropagateKeyboardInput(false)
+        elseif key == "DOWN" then
+            UI.MoveSelection(1)
+            frame:SetPropagateKeyboardInput(false)
+        else
+            frame:SetPropagateKeyboardInput(true)
+        end
+    end)
+
     -- The Inset holds the header line, the view tabs and search, the
-    -- summary line and the list. It moves right to make room for the
-    -- character column and keeps its size.
+    -- summary line and the two wells. It moves right to make room for the
+    -- character column.
     local inset = frame.Inset
     UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
 
@@ -1340,10 +2966,7 @@ local function buildFrame()
     sidebarScroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR, SIDEBAR_BOTTOM)
     sidebarChild = CreateFrame("Frame", nil, sidebarScroll)
     sidebarScroll:SetScrollChild(sidebarChild)
-    -- The bar hides while the rows fit the column and comes back on a
-    -- refresh that overflows it.
     sidebarScroll.scrollBarHideable = true
-    -- Rows span the child's width, so the child follows the scroll frame's.
     local function fitSidebarChild()
         local width = numericGetter(sidebarScroll, "GetWidth")
         if width then
@@ -1356,9 +2979,7 @@ local function buildFrame()
     headerText = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     headerText:SetPoint("TOP", inset, "TOP", 0, -8)
 
-    -- The view tabs sit on the template Blizzard's Options window uses;
-    -- its own OnLoad ran before the text was known, so the width is set
-    -- here the same way its OnLoad does.
+    -- View tabs.
     local previousTab
     viewTabs = {}
     for index, view in ipairs(VIEWS) do
@@ -1382,9 +3003,7 @@ local function buildFrame()
         previousTab = tab
     end
 
-    -- Search narrows every view by name as you type. The template keeps
-    -- its own text handler (hint text, clear button); this one is added
-    -- after it.
+    -- Search box.
     local search = CreateFrame("EditBox", FRAME_NAME .. "Search", inset, "SearchBoxTemplate")
     search:SetSize(160, 20)
     search:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -12, -27)
@@ -1392,8 +3011,7 @@ local function buildFrame()
         UI.SetSearch(self:GetText())
     end)
 
-    -- The controls row: sort and group on the right; refreshControls
-    -- shows what the current view uses.
+    -- Controls row: sort and group.
     controlsRow = CreateFrame("Frame", nil, inset)
     controlsRow:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -54)
     controlsRow:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -12, -54)
@@ -1408,10 +3026,6 @@ local function buildFrame()
     sortButton = CreateFrame("DropdownButton", FRAME_NAME .. "Sort", controlsRow, "WowStyle1DropdownTemplate")
     sortButton:SetSize(120, 22)
     sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", -116, 0)
-    -- The menu lists both sort choices as radio entries and marks the
-    -- saved one; the translator turns a choice back into the button's
-    -- label. The guard keeps builds without the menu API loadable, the
-    -- same way the other template pieces are guarded.
     if sortButton.SetupMenu then
         sortButton:SetSelectionTranslator(function(selection)
             return UI.SortLabel(selection.data)
@@ -1434,25 +3048,183 @@ local function buildFrame()
     summaryText:SetPoint("TOPLEFT", inset, "TOPLEFT", 10, -84)
     summaryText:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -10, -84)
 
-    local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", inset, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -102)
-    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -28, 8)
-    list = CreateFrame("Frame", FRAME_NAME .. "List", scroll)
-    list:SetSize(LIST_WIDTH, ROW_HEIGHT)
-    scroll:SetScrollChild(list)
-    -- The bar hides while the list fits the view and comes back on a
-    -- refresh that overflows it.
+    -- Two framed wells inside the Inset: list on left, detail on right.
+    local geom = UI.Geometry(DEFAULT_FRAME_WIDTH)
+
+    listWell = CreateFrame("Frame", FRAME_NAME .. "ListWell", inset, "InsetFrameTemplate")
+    listWell:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -102)
+    listWell:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
+    listWell:SetWidth(geom.list)
+
+    detailWell = CreateFrame("Frame", FRAME_NAME .. "DetailWell", inset, "InsetFrameTemplate")
+    detailWell:SetPoint("TOPLEFT", listWell, "TOPRIGHT", 8, 0)
+    detailWell:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 8)
+    detailWell:SetWidth(geom.detail)
+
+    -- List scroll frame inside the list well.
+    local scroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Scroll", listWell, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", listWell, "TOPLEFT", 4, -4)
+    scroll:SetPoint("BOTTOMRIGHT", listWell, "BOTTOMRIGHT", -22, 4)
+    listChild = CreateFrame("Frame", FRAME_NAME .. "List", scroll)
+    listChild:SetSize(geom.list, ROW_HEIGHT)
+    scroll:SetScrollChild(listChild)
     scroll.scrollBarHideable = true
     listScroll = scroll
 
+    -- OnSizeChanged for the scroll frame: update child width. GetWidth
+    -- may report 0 before layout; only accept a positive finite value.
+    scroll:SetScript("OnSizeChanged", function()
+        local w = measuredListWidth()
+        if w and listChild then
+            listChild:SetWidth(w)
+        end
+    end)
+
     listRows = {}
     titleLines = {}
+
+    -- Detail pane (inside the detail well, scrollable).
+    detailScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "DetailScroll", detailWell, "UIPanelScrollFrameTemplate")
+    detailScroll:SetPoint("TOPLEFT", detailWell, "TOPLEFT", 4, -4)
+    detailScroll:SetPoint("BOTTOMRIGHT", detailWell, "BOTTOMRIGHT", -22, 4)
+    detailChild = CreateFrame("Frame", FRAME_NAME .. "Detail", detailScroll)
+    detailChild:SetSize(geom.detail, 200)
+    detailScroll:SetScrollChild(detailChild)
+    detailScroll.scrollBarHideable = true
+    -- Keep the child width in sync when the scroll frame resizes.
+    detailScroll:SetScript("OnSizeChanged", function()
+        local w = numericGetter(detailScroll, "GetWidth")
+        if w and detailChild then
+            detailChild:SetWidth(w)
+        end
+    end)
+
+    -- Detail pane elements, created once and reused.
+    detailIcon = detailChild:CreateTexture(nil, "ARTWORK")
+    detailIcon:SetSize(36, 36)
+    detailIcon:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -4)
+
+    detailName = detailChild:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    detailName:SetJustifyH("LEFT")
+    detailName:SetWordWrap(true)
+    detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, -4)
+    detailName:SetPoint("RIGHT", detailChild, "RIGHT", -4, 0)
+
+    detailRank = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailRank:SetJustifyH("LEFT")
+    detailRank:SetWordWrap(false)
+    detailRank:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, -28)
+
+    detailMeta = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailMeta:SetJustifyH("LEFT")
+    detailMeta:SetWordWrap(false)
+    detailMeta:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -48)
+    detailMeta:SetTextColor(unpack(WAITING_COLOR))
+
+    detailDivider = detailChild:CreateTexture(nil, "ARTWORK")
+    detailDivider:SetColorTexture(1, 1, 1, 0.15)
+    detailDivider:SetHeight(1)
+    detailDivider:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -56)
+    detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, -56)
+
+    detailStats = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailStats:SetJustifyH("LEFT")
+    detailStats:SetWordWrap(false)
+    detailStats:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -62)
+
+    detailStatus = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailStatus:SetJustifyH("LEFT")
+    detailStatus:SetWordWrap(false)
+    detailStatus:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -78)
+
+    detailCost = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    detailCost:SetJustifyH("LEFT")
+    detailCost:SetWordWrap(false)
+    detailCost:SetPoint("LEFT", detailStatus, "RIGHT", 8, 0)
+    detailCost:SetPoint("TOP", detailStatus, "TOP", 0, 0)
+
+    detailDesc = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    detailDesc:SetJustifyH("LEFT")
+    detailDesc:SetWordWrap(true)
+    detailDesc:SetWidth(geom.detail - 16)
+    detailDesc:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -102)
+
+    -- Trainer bar under the list well (shown only on the Trainer tab).
+    trainerBarFrame = CreateFrame("Frame", FRAME_NAME .. "TrainerBar", inset)
+    trainerBarFrame:SetHeight(24)
+    trainerBarFrame:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
+    -- Bottom border so it sits on the inset's lower edge.
+    local barBg = trainerBarFrame:CreateTexture(nil, "BACKGROUND")
+    barBg:SetColorTexture(0.1, 0.1, 0.1, 0.5)
+    barBg:SetAllPoints(trainerBarFrame)
+    trainerBarLeft = trainerBarFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    trainerBarLeft:SetJustifyH("LEFT")
+    trainerBarLeft:SetPoint("LEFT", trainerBarFrame, "LEFT", 6, 0)
+    trainerBarRight = trainerBarFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    trainerBarRight:SetJustifyH("RIGHT")
+    trainerBarRight:SetPoint("RIGHT", trainerBarFrame, "RIGHT", -6, 0)
+    trainerBarFrame:Hide()
+
+    -- Priority strip under the list well (Spells view only).
+    stripFrame = CreateFrame("Frame", FRAME_NAME .. "Strip", inset, "InsetFrameTemplate")
+    stripFrame:SetHeight(STRIP_HEIGHT)
+    stripFrame:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
+    stripFrame:EnableMouse(true)
+    stripFrame:SetScript("OnEnter", function()
+        local tooltip = _G.GameTooltip
+        if not tooltip then
+            return
+        end
+        local lines = UI.StripTooltipLines(stripResult)
+        if #lines == 0 then
+            return
+        end
+        tooltip:SetOwner(stripFrame, "ANCHOR_TOPLEFT")
+        for _, line in ipairs(lines) do
+            tooltip:AddLine(line)
+        end
+        tooltip:Show()
+    end)
+    stripFrame:SetScript("OnLeave", function()
+        if _G.GameTooltip then
+            _G.GameTooltip:Hide()
+        end
+    end)
+    stripFrame:Hide()
+
+    stripTitle = stripFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    stripTitle:SetJustifyH("LEFT")
+    stripTitle:SetWordWrap(false)
+    stripTitle:SetMaxLines(1)
+    stripTitle:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 10, -11)
+    stripTitle:SetPoint("RIGHT", stripFrame, "RIGHT", -132, 0)
+
+    -- Build choice dropdown on the same line as the title.
+    stripDropdown = CreateFrame("DropdownButton", FRAME_NAME .. "StripDrop", stripFrame, "WowStyle1DropdownTemplate")
+    stripDropdown:SetSize(110, 20)
+    stripDropdown:SetPoint("RIGHT", stripFrame, "RIGHT", -10, 0)
+    stripDropdown:SetPoint("TOP", stripFrame, "TOP", 0, -8)
+
+    stripSingle = stripFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    stripSingle:SetJustifyH("LEFT")
+    stripSingle:SetWordWrap(false)
+    stripSingle:SetMaxLines(1)
+    stripSingle:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 10, -36)
+    stripSingle:SetPoint("RIGHT", stripFrame, "RIGHT", -10, 0)
+
+    stripAoe = stripFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    stripAoe:SetJustifyH("LEFT")
+    stripAoe:SetWordWrap(false)
+    stripAoe:SetMaxLines(1)
+    stripAoe:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 10, -56)
+    stripAoe:SetPoint("RIGHT", stripFrame, "RIGHT", -10, 0)
 
     MehloSkillsFrame = frame
 end
 
 function UI.Toggle()
     if not frame then
+        currentDB()
         buildFrame()
     end
     if not frame then
