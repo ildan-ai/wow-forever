@@ -332,16 +332,17 @@ function tests.DataShapeWalk(_, assert_eq)
 end
 
 function tests.RotationSimplifiedFallback(_, assert_eq)
-    -- Test band fallback: a core step unknown at the current level's band
-    -- falls one band down with simplified = true.
+    -- Test band fallback: Arcane 25-29 needs Arcane Wrath (core, unknown).
+    -- Arcane 20-24 needs Arcane Blast (core, known by name). Arcane Blast
+    -- is name-only; on enUS it matches. The 20-24 band is one down, so
+    -- the result is simplified, not basics.
     local record = {
         class = "MAGE",
         level = 25,
         spells = {
-            -- Arcane Wrath and Arcane Blast are not known, so the 25-29
-            -- band of the Arcane build has unknown core steps. The Fireball
-            -- from 10-19 is known, so it falls to that band.
-            { spellID = 133, name = "Fireball", icon = 1, level = 6 },
+            { spellID = 999, name = "Arcane Blast", icon = 1, level = 20 },
+            { spellID = 5143, name = "Arcane Missiles", icon = 2, level = 10 },
+            { spellID = 2136, name = "Fire Blast", icon = 3, level = 10 },
         },
         talents = { status = "ok", groups = { [101] = 30, [102] = 5, [103] = 0 },
             order = { 101, 102, 103 }, at = 1000 },
@@ -350,24 +351,24 @@ function tests.RotationSimplifiedFallback(_, assert_eq)
     assert_eq(result ~= nil, true, "result exists after fallback")
     assert_eq(result.simplified, true, "fallback marks simplified")
     assert_eq(result.basics, false, "not basics")
-    -- Should use the 10-19 band (the one below 25-29 for Arcane).
-    assert_eq(result.band.from, 10, "falls to the 10-19 band")
-    assert_eq(result.band.to, 19, "falls to the 10-19 band")
+    -- Should use the 20-24 band (one below 25-29 for Arcane).
+    assert_eq(result.band.from, 20, "falls to the 20-24 band")
+    assert_eq(result.band.to, 24, "falls to the 20-24 band")
     -- Title should contain "simplified".
     assert(string.find(result.title, "simplified") ~= nil, "title contains 'simplified'")
 end
 
 function tests.RotationFallbackToStart(_, assert_eq)
     -- Both the current band and one band down fail; fall back to start.
+    -- At level 20, Arcane 20-24 needs Arcane Blast (core, unknown).
+    -- Arcane 10-19 needs Fireball (core, unknown). Only Frostbolt (id 116)
+    -- is known. The start band has either-or {Frostbolt, Fireball} core
+    -- and Frostbolt matches.
     local record = {
         class = "MAGE",
         level = 20,
         spells = {
-            -- Arcane Blast (the core step of 20-24 band) is not known.
-            -- The 10-19 band has Fireball (core) which is also not known.
-            -- So both bands fail, fall to start which has the either-or
-            -- {Frostbolt, Fireball} core - and Fireball is known.
-            { spellID = 133, name = "Fireball", icon = 1, level = 6 },
+            { spellID = 116, name = "Frostbolt", icon = 1, level = 4 },
         },
         talents = { status = "ok", groups = { [101] = 30, [102] = 5, [103] = 0 },
             order = { 101, 102, 103 }, at = 1000 },
@@ -377,6 +378,8 @@ function tests.RotationFallbackToStart(_, assert_eq)
     assert_eq(result.basics, true, "basics after fallback to start")
     assert_eq(result.simplified, false, "not simplified")
     assert_eq(result.title, "Priority (basics)", "title is Priority (basics)")
+    assert_eq(#result.single, 1, "only the core step survives with just Frostbolt")
+    assert_eq(result.single[1].text, "Frostbolt", "single step text is Frostbolt")
 end
 
 function tests.RotationNeverTwoBandsDown(_, assert_eq)
@@ -484,8 +487,10 @@ function tests.RotationLocaleEnglishMatchesByName(_, assert_eq)
 end
 
 function tests.EitherOrOnlyFireballKnown(_, assert_eq)
-    -- The start build has an either-or step {Frostbolt, Fireball}.
-    -- Only Fireball is known.
+    -- The start build has an either-or step {Frostbolt, Fireball} (core),
+    -- plus Fire Blast (non-core) and Shoot (non-core). Only Fireball is
+    -- known. The core step survives as "Fireball"; Fire Blast and Shoot
+    -- are unknown so they drop.
     local record = {
         class = "MAGE",
         level = 10,
@@ -497,8 +502,8 @@ function tests.EitherOrOnlyFireballKnown(_, assert_eq)
     }
     local result = Skills.RotationFor(record, { rotations = rotations, locale = "enUS" })
     assert_eq(result ~= nil, true, "either-or result exists")
-    -- The first step should show "Fireball" with the Fireball icon.
-    assert_eq(#result.single, 3, "three single steps")
+    -- Only the core step survives (Fire Blast and Shoot are unknown).
+    assert_eq(#result.single, 1, "only the core step survives with just Fireball known")
     assert_eq(result.single[1].text, "Fireball", "only Fireball shown")
     assert_eq(result.single[1].spellID, 133, "Fireball id shown")
     assert_eq(result.single[1].icon, 135828, "Fireball icon shown")
@@ -520,6 +525,26 @@ function tests.EitherOrBothKnown(_, assert_eq)
     local result = Skills.RotationFor(record, { rotations = rotations, locale = "enUS" })
     assert_eq(result ~= nil, true, "either-or both known result exists")
     assert_eq(result.single[1].text, "Frostbolt / Fireball", "both shown with separator")
+end
+
+function tests.ManualBuildOverrideInTitle(_, assert_eq)
+    -- Arcane-heavy character with manual key "fire" yields a Fire build
+    -- title. The Fire 10-19 band needs Fireball (known) so it works.
+    local record = {
+        class = "MAGE",
+        level = 15,
+        spells = {
+            { spellID = 133, name = "Fireball", icon = 1, level = 6 },
+        },
+        talents = { status = "ok", groups = { [101] = 30, [102] = 5, [103] = 0 },
+            order = { 101, 102, 103 }, at = 1000 },
+        rotationBuild = "fire",
+    }
+    local result = Skills.RotationFor(record, { rotations = rotations, locale = "enUS" })
+    assert_eq(result ~= nil, true, "manual build override result exists")
+    assert_eq(result.how, "manual", "selection method is manual")
+    local expected = string.sub(result.title, 1, 14)
+    assert_eq(expected, "Priority (Fire", "title starts with 'Priority (Fire'")
 end
 
 function tests.NonCoreUnknownStepDropsWithNote(_, assert_eq)

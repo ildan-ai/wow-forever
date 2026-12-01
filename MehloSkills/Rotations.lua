@@ -15,32 +15,13 @@ local _, ns = ...
 --   note = key into strings for condition text
 --   core = true means the band is unusable without this step
 
--- Tree order: Arcane=1, Fire=2, Frost=3. This order is from the in-game
--- check and may need updating after the first test.
+-- Tree order guess: Arcane=1, Fire=2, Frost=3. Unverified until the
+-- in-game check records the real order and group ids. The manual build
+-- choice covers a wrong guess.
 local rotations = {
-    strings = {
-        -- Labels for the three Mage builds
-        Arcane = "Arcane",
-        Fire = "Fire",
-        Frost = "Frost",
-        -- Notes used in steps
-        ["to finish"] = "to finish",
-        ["when out of mana"] = "when out of mana",
-        ["on Missile Barrage"] = "on Missile Barrage",
-        ["x1 to x3"] = "x1 to x3",
-        ["to open"] = "to open",
-        ["on Arcane Wrath"] = "on Arcane Wrath",
-        ["after the opener"] = "after the opener",
-        ["at 3 Heating Up"] = "at 3 Heating Up",
-        ["on cooldown"] = "on cooldown",
-        ["on a frozen target"] = "on a frozen target",
-        ["on Fingers of Frost"] = "on Fingers of Frost",
-        ["at full Winter's Chill"] = "at full Winter's Chill",
-        ["when safe"] = "when safe",
-        ["keep up"] = "keep up",
-        ["on long fights"] = "on long fights",
-        ["on cooldown"] = "on cooldown",
-    },
+    -- Holds localized text keyed by the English text. Lookups fall back
+    -- to the key itself when no translation exists.
+    strings = {},
     classes = {
         MAGE = {
             start = {

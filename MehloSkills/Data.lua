@@ -193,7 +193,9 @@ local function sanitizeSettings(source)
         settings.group = "school"
     end
     -- showRotation defaults to true; any non-boolean value becomes true.
-    settings.showRotation = type(settings.showRotation) == "boolean" and settings.showRotation or true
+    if type(settings.showRotation) ~= "boolean" then
+        settings.showRotation = true
+    end
     return settings
 end
 
@@ -739,44 +741,22 @@ function Skills.RotationFor(record, options)
 
     -- Format display text for an either-or step.
     local function stepDisplayText(step, knownNames)
-        local ids = type(step.spell) == "table" and step.spell or nil
         local names = type(step.name) == "table" and step.name or nil
 
-        -- If only one name form, use that.
-        if not names and type(step.name) == "string" then
-            return step.name
-        end
-        if not ids and type(step.name) == "string" then
+        -- Single name form: use it directly.
+        if not names then
             return step.name
         end
 
-        -- Collect which alternatives are known.
+        -- Collect which alternatives are known, in listed order.
         local shown = {}
-        local canMatchByName = locale == "enUS" or locale == "enGB"
-        if ids and names then
-            for idx, id in ipairs(ids) do
-                local n = names[idx]
-                if n and knownNames[n] then
-                    shown[#shown + 1] = n
-                elseif ids and type(nameOf) == "function" then
-                    local resolved = nameOf(id)
-                    if resolved and knownNames[resolved] then
-                        shown[#shown + 1] = resolved
-                    end
-                end
-            end
-        elseif names then
-            for _, n in ipairs(names) do
-                if knownNames[n] then
-                    shown[#shown + 1] = n
-                end
+        for _, n in ipairs(names) do
+            if knownNames[n] then
+                shown[#shown + 1] = n
             end
         end
 
-        if #shown == 0 and type(step.name) == "string" then
-            return step.name
-        end
-        if #shown == 0 and names then
+        if #shown == 0 then
             return names[1]
         end
         return table.concat(shown, " / ")
@@ -869,9 +849,8 @@ function Skills.RotationFor(record, options)
             return out
         end
         for _, step in ipairs(steps) do
-            if step.core then
-                -- Core steps are already verified; add them.
-                local _, firstId, firstName, firstIcon = stepKnown(step)
+            local ok, firstId, _, firstIcon = stepKnown(step)
+            if ok then
                 local text = stepDisplayText(step, knownNames)
                 out[#out + 1] = {
                     text = text,
@@ -879,19 +858,8 @@ function Skills.RotationFor(record, options)
                     icon = firstIcon,
                     note = step.note,
                 }
-            else
-                local ok, firstId, firstName, firstIcon = stepKnown(step)
-                if ok then
-                    local text = stepDisplayText(step, knownNames)
-                    out[#out + 1] = {
-                        text = text,
-                        spellID = firstId,
-                        icon = firstIcon,
-                        note = step.note,
-                    }
-                end
-                -- Non-core unknown steps drop entirely.
             end
+            -- Unknown steps drop entirely.
         end
         return out
     end
