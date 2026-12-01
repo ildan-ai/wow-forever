@@ -47,6 +47,11 @@ Weights.NEUTRAL_KEYS = {
 -- on the top three stats.  Every row lists every key from ALL_DEFAULT_KEYS
 -- (defaultRow starts them all at 0 and then overwrites from the template).
 
+-- Only the stats named in each row's comment come from the publishers.  The
+-- other small weights (Stamina, armor, mana regeneration, weapon DPS and the
+-- like) are our own tie-breakers, all set below the third agreed stat, so
+-- that giving up armor or Stamina still costs score.
+
 -- Shadow Priest at 60: Hit, then spell damage, then crit; then Intellect,
 -- then Spirit.  Rests on Warcraft Tavern, Icy Veins and wow.gg (counted as
 -- one publisher), Conquest Capped, Method, Mobalytics.
