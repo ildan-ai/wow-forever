@@ -185,7 +185,6 @@ function tests.EnsureDBSanitizesTheWindowFields(_, assert_eq)
         assert_eq(db.settings.windowWidth, nil, "a " .. name .. " width resets")
         assert_eq(db.settings.windowHeight, nil, "a " .. name .. " height resets")
     end
-    local saved = db.settings.windowPoint
     local extra = validPoint()
     extra.junk = true
     db = Gear.EnsureDB({ settings = { windowPoint = extra } })
@@ -201,9 +200,6 @@ function tests.EnsureDBSanitizesTheWindowFields(_, assert_eq)
         assert_eq(db.settings.windowPoint, nil,
             "an invalid windowPoint (" .. name .. ") becomes nil")
     end
-    db = Gear.EnsureDB({ settings = { windowPoint = saved } })
-    assert_eq(db.settings.windowPoint.point, "TOPLEFT",
-        "two passes keep the valid point")
     db = Gear.EnsureDB(nil)
     assert_eq(db.settings.windowWidth, nil, "a fresh db has no width")
     assert_eq(db.settings.windowHeight, nil, "a fresh db has no height")
@@ -212,6 +208,30 @@ function tests.EnsureDBSanitizesTheWindowFields(_, assert_eq)
     assert_eq(db.settings.tooltipLine, true, "the line is on by default")
     db = Gear.EnsureDB({ settings = { enchantMark = "x" } })
     assert_eq(db.settings.enchantMark, true, "a string enchantMark repairs to true")
+end
+
+function tests.EnsureDBWindowFieldsRoundTripTwoLoads(_, assert_eq)
+    local db = Gear.EnsureDB({ settings = {
+        windowWidth = 700, windowHeight = 800,
+        windowPoint = validPoint() } })
+    local width = db.settings.windowWidth
+    local height = db.settings.windowHeight
+    local point = db.settings.windowPoint
+    local p, rel, x, y = point.point, point.relPoint, point.x, point.y
+    db = Gear.EnsureDB(db)
+    assert_eq(db.settings.windowWidth, width, "windowWidth survives the second load")
+    assert_eq(db.settings.windowWidth, 700, "windowWidth keeps its original value")
+    assert_eq(db.settings.windowHeight, height, "windowHeight survives the second load")
+    assert_eq(db.settings.windowHeight, 800, "windowHeight keeps its original value")
+    local point2 = db.settings.windowPoint
+    assert_eq(point2.point, p, "point survives the second load")
+    assert_eq(point2.point, "TOPLEFT", "point keeps its original value")
+    assert_eq(point2.relPoint, rel, "relPoint survives the second load")
+    assert_eq(point2.relPoint, "TOPLEFT", "relPoint keeps its original value")
+    assert_eq(point2.x, x, "x survives the second load")
+    assert_eq(point2.x, 12, "x keeps its original value")
+    assert_eq(point2.y, y, "y survives the second load")
+    assert_eq(point2.y, -30, "y keeps its original value")
 end
 
 return tests
