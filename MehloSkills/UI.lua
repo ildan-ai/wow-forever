@@ -551,11 +551,14 @@ function UI.DetailFor(entry, record, api)
         if not description and type(apiInj.TooltipLines) == "function" then
             local ok, lines = pcall(apiInj.TooltipLines, row.spellID)
             if ok and type(lines) == "table" then
-                -- Filter: remove lines that are just the name or rank text.
+                -- Filter: remove lines that are just the name, bare rank text,
+                -- or the exact rank text.
                 local filtered = {}
+                local rankText = UI.RankText(row.rank, row.maxRank)
                 for _, line in ipairs(lines) do
                     if type(line) == "string" and line ~= row.name
-                        and line ~= UI.RankText(row.rank, row.maxRank) then
+                        and line ~= rankText
+                        and not string.match(line, "^Rank %d+") then
                         filtered[#filtered + 1] = line
                     end
                 end
@@ -640,9 +643,11 @@ function UI.DetailFor(entry, record, api)
         local profession = detail.profession
         local known, total = 0, 0
         local hasRecipes = false
+        local seen = false
         if type(profession) == "table" then
             known, total = Skills.RecipeCounts(profession)
-            hasRecipes = total > 0 or (type(profession.recipesSeen) == "number" and profession.recipesSeen > 0)
+            hasRecipes = total > 0
+            seen = type(profession.recipesSeen) == "number" and profession.recipesSeen > 0
         end
         local lines = {}
         if hasRecipes and type(profession) == "table" and type(profession.recipes) == "table" then
@@ -667,7 +672,7 @@ function UI.DetailFor(entry, record, api)
         local status
         if hasRecipes then
             status = "Recipes " .. known .. "/" .. total
-        elseif type(profession) == "table" and type(profession.recipesSeen) == "number" and profession.recipesSeen > 0 then
+        elseif seen then
             status = "No recipes"
         else
             status = "Not recorded yet"

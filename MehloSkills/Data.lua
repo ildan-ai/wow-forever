@@ -421,7 +421,7 @@ function Skills.TrainerGroups(record, query, sort)
                 icon = service.icon,
                 level = service.level,
                 cost = service.cost,
-                superseded = group.key == "known" and isSuperseded(service, rank, known),
+                superseded = (group.key == "known" and isSuperseded(service, rank, known)) or nil,
             }
             if type(service.cost) == "number" then
                 group.cost = group.cost + service.cost
