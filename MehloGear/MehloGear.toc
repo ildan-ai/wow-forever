@@ -1,14 +1,14 @@
 ## Interface: 16001
 ## Title: Mehlo Gear
-## Notes: Every character's equipped gear with item levels, and a word on whether a drop is an upgrade.
+## Notes: Every character's equipped gear with item levels, and a word on whether a drop is an upgrade for your class and spec.
 ## Author: Mehl
 ## SavedVariables: MehloGearDB
-## Version: 0.1.0
-## OptionalDeps: Pawn
+## Version: 0.2.0
 ## AddonCompartmentFunc: MehloGear_OnCompartmentClick
 ## IconTexture: Interface\Icons\INV_Chest_Chain
 
 Data.lua
+Weights.lua
 Judge.lua
 Scan.lua
 Tooltip.lua
