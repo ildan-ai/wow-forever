@@ -1180,10 +1180,24 @@ local sidebarRows = {}
 local rowGuids = {}
 local rowRecords = {}
 local rowRecorded = {}
--- The list's pools: rows and group titles. Profession rows are 36 px and
--- carry an extra 6 px skill bar texture.
+-- The list's pools: rows and group titles.
 local listRows = {}
 local titleLines = {}
+
+-- What kind of row an entry needs: "tall" (profession with a skill bar),
+-- "message" or "plain" (spell or service row). Pure, for tests.
+function UI.RowKind(entry)
+    if type(entry) ~= "table" then
+        return "plain"
+    end
+    if entry.tall == true then
+        return "tall"
+    end
+    if entry.message ~= nil then
+        return "message"
+    end
+    return "plain"
+end
 
 local selectedGuid
 local selectedEntry
@@ -1484,27 +1498,10 @@ local function titleOnClick(title)
     end
 end
 
--- Create a font string anchored left and right within a row.
-local function columnFont(row, font, left)
-    local text = row:CreateFontString(nil, "OVERLAY", font)
-    text:SetJustifyH("LEFT")
-    text:SetWordWrap(false)
-    text:SetPoint("LEFT", row, "LEFT", left, 0)
-    text:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-    return text
-end
-
--- Right-aligned column anchored to the row's right edge.
-local function rightColumnFont(row, font, width)
-    local text = row:CreateFontString(nil, "OVERLAY", font)
-    text:SetJustifyH("RIGHT")
-    text:SetWordWrap(false)
-    text:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-    text:SetWidth(width)
-    return text
-end
-
-local function listRow(index)
+-- One row builder that creates every part (icon, selected highlight, name,
+-- rank, level, skillText, barBg, barFill). Parts are shown or hidden by
+-- drawEntries per row kind.
+local function ensureRow(index)
     local row = listRows[index]
     if row then
         return row
@@ -1523,61 +1520,46 @@ local function listRow(index)
     icon:SetSize(ROW_ICON_SIZE, ROW_ICON_SIZE)
     icon:SetPoint("LEFT", row, "LEFT", 4, 0)
     row.icon = icon
-    row.nameText = columnFont(row, "GameFontHighlight", COLUMN_NAME_LEFT)
-    row.rankText = rightColumnFont(row, "GameFontHighlightSmall", COLUMN_RANK_WIDTH)
-    row.levelText = rightColumnFont(row, "GameFontHighlightSmall", COLUMN_LEVEL_WIDTH)
-    row.rankText:SetTextColor(unpack(WAITING_COLOR))
-    row.levelText:SetTextColor(unpack(WAITING_COLOR))
-    row:SetScript("OnEnter", listRowOnEnter)
-    row:SetScript("OnLeave", hideTooltip)
-    row:SetScript("OnClick", rowOnClick)
-    listRows[index] = row
-    return row
-end
-
--- Profession row: 36 px tall, a 24 px icon, name, skillText and a 6 px bar.
-local function professionRow(index)
-    local row = listRows[index]
-    if row then
-        return row
-    end
-    row = CreateFrame("Button", nil, listChild)
-    row:SetHeight(36)
-    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    local selected = row:CreateTexture(nil, "BACKGROUND")
-    selected:SetTexture("Interface\\QuestFrame\\UI-QuestLogTitleHighlight")
-    selected:SetBlendMode("ADD")
-    selected:SetAllPoints(row)
-    selected:Hide()
-    row.selected = selected
-    local icon = row:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(24, 24)
-    icon:SetPoint("LEFT", row, "LEFT", 4, 4)
-    row.icon = icon
+    -- Name font string (left-aligned, anchored anew per row kind in drawEntries).
     local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     name:SetJustifyH("LEFT")
     name:SetWordWrap(false)
-    name:SetPoint("LEFT", row, "LEFT", 32, 6)
-    name:SetPoint("RIGHT", row, "RIGHT", -60, 6)
+    name:SetPoint("LEFT", row, "LEFT", COLUMN_NAME_LEFT, 0)
+    name:SetPoint("RIGHT", row, "RIGHT", -4, 0)
     row.nameText = name
+    -- Rank font string: right-aligned, anchored to the level text's left.
+    local rank = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    rank:SetJustifyH("RIGHT")
+    rank:SetWordWrap(false)
+    rank:SetWidth(COLUMN_RANK_WIDTH)
+    row.rankText = rank
+    -- Level font string: right-aligned to the row's right edge.
+    local level = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    level:SetJustifyH("RIGHT")
+    level:SetWordWrap(false)
+    level:SetWidth(COLUMN_LEVEL_WIDTH)
+    row.levelText = level
+    row.rankText:SetTextColor(unpack(WAITING_COLOR))
+    row.levelText:SetTextColor(unpack(WAITING_COLOR))
+    -- Skill text: right-aligned, only shown for tall rows.
     local skill = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     skill:SetJustifyH("RIGHT")
     skill:SetWordWrap(false)
-    skill:SetPoint("RIGHT", row, "RIGHT", -4, 6)
+    skill:SetWidth(70)
     row.skillText = skill
-    -- Skill bar: dark background, 6 px tall, inset from left and right.
+    -- Skill bar: dark background, 6 px tall.
     local barBg = row:CreateTexture(nil, "ARTWORK")
-    barBg:SetTexture(0.2, 0.2, 0.2, 0.5)
-    barBg:SetPoint("LEFT", row, "LEFT", 32, -8)
-    barBg:SetPoint("RIGHT", row, "RIGHT", -4, -8)
+    barBg:SetColorTexture(0.1, 0.1, 0.1, 0.6)
     barBg:SetHeight(6)
     row.barBg = barBg
     local barFill = row:CreateTexture(nil, "ARTWORK")
     barFill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    barFill:SetPoint("LEFT", barBg, "LEFT", 0, 0)
     barFill:SetHeight(6)
+    barFill:SetVertexColor(0.2, 0.65, 0.25)
     barFill:SetWidth(0)
     row.barFill = barFill
+    row:SetScript("OnEnter", listRowOnEnter)
+    row:SetScript("OnLeave", hideTooltip)
     row:SetScript("OnClick", rowOnClick)
     listRows[index] = row
     return row
@@ -1626,53 +1608,87 @@ local function drawEntries(entries)
             line:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
             line:Show()
             y = y - TITLE_HEIGHT
-        elseif entry.message then
-            rowIndex = rowIndex + 1
-            local row = listRow(rowIndex)
-            row.entry = entry
-            row:SetWidth(listWidth)
-            local cell = row.nameText
-            cell:SetText(entry.message)
-            cell:SetTextColor(unpack(entry.grey and WAITING_COLOR or DETAIL_COLOR))
-            row.icon:Hide()
-            row.rankText:SetText("")
-            row.levelText:SetText("")
-            row.selected:Hide()
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 4, y)
-            row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", -4, y)
-            row:Show()
-            y = y - ROW_HEIGHT
         else
             rowIndex = rowIndex + 1
-            local tall = entry.tall
-            local row
-            if tall then
-                row = professionRow(rowIndex)
-            else
-                row = listRow(rowIndex)
-            end
+            local row = ensureRow(rowIndex)
             row.entry = entry
             row:SetWidth(listWidth)
-            if tall then
-                -- Profession row layout.
+            -- Reset per-kind state: hide profession parts and rank/level text,
+            -- reset icon to normal, reset name color.
+            row.skillText:Hide()
+            row.barBg:Hide()
+            row.barFill:Hide()
+            row.icon:SetDesaturated(false)
+            row.icon:SetAlpha(1)
+            row.nameText:SetTextColor(unpack(DETAIL_COLOR))
+            row.rankText:SetTextColor(unpack(WAITING_COLOR))
+            row.levelText:SetTextColor(unpack(WAITING_COLOR))
+            local kind = UI.RowKind(entry)
+            if kind == "message" then
+                row:SetHeight(ROW_HEIGHT)
+                row.nameText:SetText(entry.message)
+                row.nameText:SetTextColor(unpack(entry.grey and WAITING_COLOR or DETAIL_COLOR))
+                -- Span the row width for message rows.
+                row.nameText:ClearAllPoints()
+                row.nameText:SetPoint("LEFT", row, "LEFT", COLUMN_NAME_LEFT, 0)
+                row.nameText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+                row.icon:Hide()
+                row.rankText:SetText("")
+                row.levelText:SetText("")
+                row.selected:Hide()
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 4, y)
+                row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", -4, y)
+                y = y - ROW_HEIGHT
+            elseif kind == "tall" then
+                -- Profession row: 36 px, icon bigger, skill bar, no rank/level.
+                row:SetHeight(36)
                 if entry.icon then
                     row.icon:SetTexture(entry.icon)
+                    row.icon:SetSize(24, 24)
                     row.icon:Show()
                 else
                     row.icon:Hide()
                 end
                 row.nameText:SetText(entry.name or "")
                 row.nameText:SetTextColor(unpack(DETAIL_COLOR))
-                row.skillText:SetText(entry.skillText or "")
-                local barWidth = listWidth - 32 - 4
-                row.barBg:SetWidth(math.max(barWidth, 0))
-                row.barFill:SetWidth(barWidth * (entry.fraction or 0))
                 row.rankText:SetText("")
                 row.levelText:SetText("")
+                row.skillText:SetText(entry.skillText or "")
+                row.skillText:Show()
+                local barWidth = listWidth - 32 - 4 - 8
+                row.barBg:ClearAllPoints()
+                row.barBg:SetPoint("LEFT", row, "LEFT", 32, -8)
+                row.barBg:SetPoint("RIGHT", row, "RIGHT", -4, -8)
+                row.barBg:SetWidth(math.max(barWidth, 0))
+                row.barBg:Show()
+                row.barFill:ClearAllPoints()
+                row.barFill:SetPoint("LEFT", row.barBg, "LEFT", 0, 0)
+                local fillWidth = barWidth * (entry.fraction or 0)
+                if fillWidth > 0 then
+                    row.barFill:SetWidth(fillWidth)
+                    row.barFill:Show()
+                else
+                    row.barFill:Hide()
+                end
+                -- Anchor name right to the skill text.
+                row.nameText:ClearAllPoints()
+                row.nameText:SetPoint("LEFT", row, "LEFT", 32, 6)
+                row.nameText:SetPoint("RIGHT", row.skillText, "LEFT", -4, 0)
+                row.rankText:ClearAllPoints()
+                row.rankText:SetPoint("RIGHT", row.levelText, "LEFT", -2, 0)
+                row.levelText:ClearAllPoints()
+                row.levelText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, y)
+                row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
+                y = y - 36
             else
+                -- Plain row: spell or service.
+                row:SetHeight(ROW_HEIGHT)
                 if entry.icon then
                     row.icon:SetTexture(entry.icon)
+                    row.icon:SetSize(ROW_ICON_SIZE, ROW_ICON_SIZE)
                     row.icon:Show()
                 else
                     row.icon:Hide()
@@ -1681,31 +1697,36 @@ local function drawEntries(entries)
                 row.nameText:SetTextColor(unpack(DETAIL_COLOR))
                 row.rankText:SetText(entry.rank or "")
                 row.levelText:SetText(entry.level or "")
+                -- Anchor level right, rank left of level, name left of rank.
+                row.levelText:ClearAllPoints()
+                row.levelText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+                row.rankText:ClearAllPoints()
+                row.rankText:SetPoint("RIGHT", row.levelText, "LEFT", -2, 0)
+                row.nameText:ClearAllPoints()
+                row.nameText:SetPoint("LEFT", row, "LEFT", COLUMN_NAME_LEFT, 0)
+                row.nameText:SetPoint("RIGHT", row.rankText, "LEFT", -4, 0)
+                row.skillText:Hide()
+                row.barBg:Hide()
+                row.barFill:Hide()
                 -- Dimmed row: icon desaturated + alpha.
                 if entry.dim then
                     row.icon:SetDesaturated(true)
                     row.icon:SetAlpha(0.5)
-                else
-                    row.icon:SetDesaturated(false)
-                    row.icon:SetAlpha(1)
                 end
                 -- Ready rows: green name and rank.
                 if entry.ready then
                     row.nameText:SetTextColor(unpack(READY_COLOR))
                     row.rankText:SetTextColor(unpack(READY_COLOR))
-                else
-                    row.nameText:SetTextColor(unpack(DETAIL_COLOR))
-                    row.rankText:SetTextColor(unpack(WAITING_COLOR))
                 end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, y)
+                row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
+                y = y - ROW_HEIGHT
             end
-            -- Selection highlight.
+            -- Selection highlight (for all non-title entries).
             local isSelected = type(entry.key) == "string" and entry.key == selectedKey
             row.selected:SetShown(isSelected)
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, y)
-            row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
             row:Show()
-            y = y - (tall and 36 or ROW_HEIGHT)
         end
     end
     -- Hide unused rows.
@@ -1857,7 +1878,7 @@ local function buildFrame()
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     -- Resize grip.
     frame:SetResizable(true)
-    frame:SetResizeBounds(MIN_FRAME_WIDTH, FRAME_HEIGHT, 0, FRAME_HEIGHT)
+    frame:SetResizeBounds(MIN_FRAME_WIDTH, FRAME_HEIGHT, 1400, FRAME_HEIGHT)
     local grip = CreateFrame("Button", nil, frame)
     grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
     grip:SetSize(16, 16)
@@ -1882,11 +1903,19 @@ local function buildFrame()
         scrollToSelected()
     end)
 
-    -- OnSizeChanged: update list well width.
+    -- OnSizeChanged: update list well width and refresh rows. Guard against
+    -- recursion: only act when the width actually changed.
+    local lastFrameWidth
     frame:SetScript("OnSizeChanged", function()
-        if listWell then
-            local w = UI.Geometry(numericGetter(frame, "GetWidth")).list
-            listWell:SetWidth(w)
+        if not listWell then
+            return
+        end
+        local w = UI.Geometry(numericGetter(frame, "GetWidth")).list
+        listWell:SetWidth(w)
+        local fw = numericGetter(frame, "GetWidth")
+        if fw and fw ~= lastFrameWidth then
+            lastFrameWidth = fw
+            UI.Refresh()
         end
     end)
 

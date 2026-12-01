@@ -1161,10 +1161,14 @@ end
 -- Small helper: ensure the frame is built and Refresh draws from the
 -- given db. The frame exists already (ToggleDefersTheFrameBuild ran
 -- first), so Toggle hides it, but the fake IsShown stays truthy and
--- Refresh proceeds.
+-- Refresh proceeds. Resets to the Spells view with no selection and no
+-- search so every test starts from a clean state.
 local function buildAndDraw(db)
     ns2.db = db
     SkillsUI.Toggle()
+    SkillsUI.SelectView("Spells")
+    SkillsUI.SelectKey(nil)
+    SkillsUI.SetSearch("")
     SkillsUI.Refresh()
 end
 
@@ -1240,6 +1244,52 @@ function tests.ToggleThenProfessionSelectionWorks(ns, assert_eq)
     SkillsUI.SelectView("Professions")
     SkillsUI.SelectKey("profession:First Aid")
     assert_eq(SkillsUI.SelectedKey(), "profession:First Aid", "profession selection works")
+end
+
+-- Guard against pool reuse: draw Professions, then Spells, then Professions
+-- again through Refresh, and assert the entries are profession entries.
+function tests.ProfessionViewRoundTripThroughRefresh(ns, assert_eq)
+    buildAndDraw(savedDB())
+    SkillsUI.SelectView("Professions")
+    SkillsUI.Refresh()
+    local entries = SkillsUI.CurrentEntries()
+    local count = 0
+    for _, e in ipairs(entries) do
+        if e.tall == true then
+            count = count + 1
+        end
+    end
+    assert_eq(count > 0, true, "first Professions draw has tall entries")
+    -- Switch to Spells.
+    SkillsUI.SelectView("Spells")
+    SkillsUI.Refresh()
+    entries = SkillsUI.CurrentEntries()
+    local plainCount = 0
+    for _, e in ipairs(entries) do
+        if SkillsUI.RowKind(e) == "plain" then
+            plainCount = plainCount + 1
+        end
+    end
+    assert_eq(plainCount > 0, true, "Spells view has plain entries")
+    -- Switch back to Professions.
+    SkillsUI.SelectView("Professions")
+    SkillsUI.Refresh()
+    entries = SkillsUI.CurrentEntries()
+    count = 0
+    for _, e in ipairs(entries) do
+        if e.tall == true then
+            count = count + 1
+        end
+    end
+    assert_eq(count > 0, true, "Professions draw again has tall entries (pool reuse)")
+end
+
+function tests.RowKindHelper(ns, assert_eq)
+    assert_eq(SkillsUI.RowKind({ tall = true }), "tall", "tall entry")
+    assert_eq(SkillsUI.RowKind({ message = "hi" }), "message", "message entry")
+    assert_eq(SkillsUI.RowKind({ name = "Fireball" }), "plain", "plain entry")
+    assert_eq(SkillsUI.RowKind({}), "plain", "empty entry is plain")
+    assert_eq(SkillsUI.RowKind(nil), "plain", "nil entry is plain")
 end
 
 return tests
