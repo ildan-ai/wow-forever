@@ -236,6 +236,7 @@ end
 
 -- Verify that every stat key is known, the item has no set, and the
 -- effect and stat lines match expectations.
+-- No tooltip data: stats cannot be checked against the tooltip, so no verdict.
 local function effectsAndStatsOk(api, class, link, stats, lines)
     local strings = api.strings
     if type(strings) ~= "table" then
@@ -255,13 +256,7 @@ local function effectsAndStatsOk(api, class, link, stats, lines)
     end
 
     if lines == nil then
-        if hasSpell then
-            return false
-        end
-        if not spellKnown then
-            return false
-        end
-        return true
+        return false
     end
 
     -- Lines are available.

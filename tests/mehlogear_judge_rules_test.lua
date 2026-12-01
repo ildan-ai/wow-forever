@@ -1002,4 +1002,20 @@ function tests.JudgeSpeedLabelIsMatchedLiterally(ns, assert_eq)
     assert_eq(result, nil, "21: label Speed with Spd. [x] line gives nil")
 end
 
+-- 22: JudgeNoTooltipDataGivesNoVerdict
+function tests.JudgeNoTooltipDataGivesNoVerdict(ns, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+    local function judge(...) return F.judge(Gear, ...) end
+
+    -- ROGUE chest cand with AGI 5, worn { AGI 3, ARMOR 40 }, no
+    -- tooltip lines (noLines = true).  Without lines the judge cannot
+    -- verify stats against the tooltip, so no verdict is given.
+    local result = judge("ROGUE", 40, WORN_SLOT,
+        itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
+                 { [S.AGI] = 5 }, nil),
+        cand(), { noLines = true })
+    assert_eq(result, nil, "22: no tooltip lines gives nil verdict")
+end
+
 return tests
