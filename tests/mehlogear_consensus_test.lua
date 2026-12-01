@@ -431,6 +431,41 @@ function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
     end)
 end
 
+-- 9: ConsensusItemWithAnUnkeyedStatIsSilent
+-- Expertise, Haste and Spell Pierce have no stat key in Weights, so the
+-- judge must give no verdict for an item carrying one, and must still speak
+-- for the same item without it (positive control).
+function tests.ConsensusItemWithAnUnkeyedStatIsSilent(_, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+
+    -- PALADIN spec 3 level 60 (Retribution) has an endgame row.
+    -- A plate chest (subclass 4) with STR and STA is usable by a Paladin at 60,
+    -- and the row should produce an "upgrade" verdict.
+    withVerifiedDirect(Gear, "PALADIN", function()
+        local record = F.record("PALADIN", 60, {}, { spec = 3, specPoints = 60 })
+
+        -- Control: STR + STA only, both have format strings in the fixture so
+        -- the tooltip lines match.  Empty slot => upgrade.
+        local controlStats = { [S.STR] = 20, [S.STA] = 10 }
+        local controlApi = F.api({ ["[Cand]"] = { stats = controlStats } })
+        local v = Gear.Judge(controlApi, record, chest(4))
+        assert_eq(type(v), "table",
+            "PALADIN spec 3 level 60 control item returns a verdict")
+        assert_eq(v.verdict, "upgrade",
+            "PALADIN spec 3 level 60 control item is an upgrade")
+
+        -- Same item with an extra stat key that has no weight key: Expertise,
+        -- which is not in ALL_DEFAULT_KEYS or NEUTRAL_KEYS so IsKnown returns
+        -- false and itemInModel fails => no verdict.
+        local unkeyedStats = { [S.STR] = 20, [S.STA] = 10,
+            ["ITEM_MOD_EXPERTISE_RATING_SHORT"] = 8 }
+        local unkeyedApi = F.api({ ["[Cand]"] = { stats = unkeyedStats } })
+        assert_eq(Gear.Judge(unkeyedApi, record, chest(4)), nil,
+            "PALADIN spec 3 level 60 item with Expertise gives no verdict")
+    end)
+end
+
 -- 9: ConsensusEveryRowRestsOnThreePublishers
 -- Every pinned row must record at least three distinct publishers, and the
 -- combined "Icy Veins/wow.gg" entry must never be split into two names.
