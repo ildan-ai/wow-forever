@@ -503,6 +503,7 @@ local rotations = {
                             { spell = 2098, name = "Eviscerate", note = "at 3 to 5 combo points" },
                             { spell = 5171, name = "Slice and Dice", note = "keep up" },
                         },
+                        aoe = {},
                     },
                 },
             },
@@ -522,6 +523,7 @@ local rotations = {
                                 { spell = 2098, name = "Eviscerate", note = "at 3 to 5 combo points", core = true },
                                 { spell = 5171, name = "Slice and Dice", note = "keep up" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WGG, CC, MG, WT, WH
@@ -535,6 +537,7 @@ local rotations = {
                                 { spell = nil, name = "Mutilate", note = "to build", core = true }, -- id not collected yet
                                 { spell = 5171, name = "Slice and Dice", note = "keep up" },
                             },
+                            aoe = {},
                         },
                     },
                 },
@@ -554,6 +557,7 @@ local rotations = {
                                 { spell = 2098, name = "Eviscerate", note = "at 3 to 5 combo points" },
                                 { spell = 5171, name = "Slice and Dice", note = "keep up" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, WGG, CC, WH, MG
@@ -606,6 +610,7 @@ local rotations = {
                                 { spell = 2098, name = "Eviscerate", note = "at 3 to 5 combo points" },
                                 { spell = 5171, name = "Slice and Dice", note = "keep up" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, WGG, MG, CC, WH
@@ -619,6 +624,7 @@ local rotations = {
                                 { spell = 16511, name = "Hemorrhage", note = "to build", core = true },
                                 { spell = 5171, name = "Slice and Dice", note = "keep up" },
                             },
+                            aoe = {},
                         },
                     },
                 },
@@ -643,6 +649,7 @@ local rotations = {
                             { spell = 3044, name = "Arcane Shot" },
                             { spell = 2973, name = "Raptor Strike", note = "in melee" },
                         },
+                        aoe = {},
                     },
                 },
             },
@@ -665,6 +672,7 @@ local rotations = {
                                 { spell = 3044, name = "Arcane Shot" },
                                 { spell = 2973, name = "Raptor Strike", note = "in melee" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: MG, WH, WT, WGG
@@ -679,6 +687,7 @@ local rotations = {
                                 { spell = 3044, name = "Arcane Shot" },
                                 { spell = 2973, name = "Raptor Strike", note = "in melee" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, WGG, CC, WH
@@ -716,6 +725,7 @@ local rotations = {
                                 { spell = 1978, name = "Serpent Sting" },
                                 { spell = { 19434, 3044 }, name = { "Aimed Shot", "Arcane Shot" }, note = "no fixed order" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WGG, CC, WH, WT
@@ -751,6 +761,7 @@ local rotations = {
                                 { spell = 75, name = "Auto Shot", core = true },
                                 { spell = 1978, name = "Serpent Sting", note = "before you go into melee" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WGG, MG, CC, WT, WH
@@ -788,6 +799,7 @@ local rotations = {
                             { spell = 5176, name = "Wrath", note = "to pull", core = true },
                             { spell = 8921, name = "Moonfire", note = "keep up" },
                         },
+                        aoe = {},
                     },
                 },
             },
@@ -807,6 +819,7 @@ local rotations = {
                                 { spell = 5176, name = "Wrath", note = "to pull", core = true },
                                 { spell = 8921, name = "Moonfire", note = "keep up" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, WGG, MG
@@ -817,6 +830,7 @@ local rotations = {
                                 { spell = 8921, name = "Moonfire", note = "keep up" },
                                 { spell = { 5176, 2912 }, name = { "Wrath", "Starfire" }, note = "no fixed order", core = true },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, WGG, MG, CC, WH, KL
@@ -872,6 +886,7 @@ local rotations = {
                                 { spell = 22568, name = "Ferocious Bite", note = "at 4 to 5 combo points to finish" },
                                 { spell = { 1082, 5221 }, name = { "Claw", "Shred" }, note = "Shred from behind, Claw from the front", core = true },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: CC, WH, KL, WT, WGG
@@ -886,6 +901,7 @@ local rotations = {
                                 { spell = 22568, name = "Ferocious Bite", note = "at 5 combo points, only while Rip has time left" },
                                 { spell = { 5221, 1082 }, name = { "Shred", "Claw" }, note = "Shred from behind, Claw from the front", core = true },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, WGG, CC
@@ -924,6 +940,7 @@ local rotations = {
                             { spell = 585, name = "Smite", core = true },
                             { spell = 589, name = "Shadow Word: Pain" },
                         },
+                        aoe = {},
                     },
                 },
             },
@@ -944,6 +961,7 @@ local rotations = {
                                 { spell = 589, name = "Shadow Word: Pain" },
                                 { spell = 5019, name = "Shoot", note = "to finish" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: CC, IVG, HB
@@ -998,6 +1016,7 @@ local rotations = {
                                 { spell = 589, name = "Shadow Word: Pain", core = true },
                                 { spell = 5019, name = "Shoot", note = "to finish" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, IVG, CC, ME
@@ -1009,6 +1028,7 @@ local rotations = {
                                 { spell = 8092, name = "Mind Blast" },
                                 { spell = 589, name = "Shadow Word: Pain", core = true },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, CC, IVG, ME
@@ -1051,6 +1071,7 @@ local rotations = {
                             { spell = { 348, 172, 980, 686 }, name = { "Immolate", "Corruption", "Bane of Agony", "Shadow Bolt" }, note = "no fixed order", core = true },
                             { spell = 5019, name = "Shoot", note = "to finish" },
                         },
+                        aoe = {},
                     },
                 },
             },
@@ -1071,6 +1092,7 @@ local rotations = {
                                 { spell = 172, name = "Corruption", core = true },
                                 { spell = 5019, name = "Shoot", note = "to finish" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, CC, IVG, ME
@@ -1081,6 +1103,7 @@ local rotations = {
                                 { spell = 980, name = "Bane of Agony" },
                                 { spell = 172, name = "Corruption", core = true },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, CC, IVG, ME
@@ -1093,6 +1116,7 @@ local rotations = {
                                 { spell = 1316697, name = "Wrack", core = true },
                                 { spell = nil, name = "Your assigned curse", always = true },
                             },
+                            aoe = {},
                         },
                     },
                 },
@@ -1112,6 +1136,7 @@ local rotations = {
                                 { spell = 172, name = "Corruption", core = true },
                                 { spell = 5019, name = "Shoot", note = "to finish" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, CC, IVG, ME
@@ -1122,6 +1147,7 @@ local rotations = {
                                 { spell = { 980, 172, 348 }, name = { "Bane of Agony", "Corruption", "Immolate" }, note = "keep up, no fixed order", core = true },
                                 { spell = nil, name = "Your assigned curse", always = true },
                             },
+                            aoe = {},
                         },
                     },
                 },
@@ -1140,6 +1166,7 @@ local rotations = {
                                 { spell = 348, name = "Immolate", core = true },
                                 { spell = 686, name = "Shadow Bolt", core = true },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, CC, ME, IVG
@@ -1177,6 +1204,7 @@ local rotations = {
                             { spell = 679, name = "Holy Strike", core = true },
                             { spell = 20154, name = "Seal of Righteousness", note = "keep up" },
                         },
+                        aoe = {},
                     },
                 },
             },
@@ -1197,6 +1225,7 @@ local rotations = {
                                 { spell = 635, name = "Holy Light", note = "on an Infusion of Light proc" },
                                 { spell = nil, name = "Holy Shock", note = "when moving or in an emergency" }, -- id not collected yet
                             },
+                            aoe = {},
                         },
                     },
                 },
@@ -1215,6 +1244,7 @@ local rotations = {
                                 { spell = 20271, name = "Judgement", core = true },
                                 { spell = nil, name = "Seal of Fury", note = "keep up" }, -- id not collected yet
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: ME, IVG, HB, CC, WT
@@ -1251,6 +1281,7 @@ local rotations = {
                                 { spell = 679, name = "Holy Strike", core = true },
                                 { spell = 20154, name = "Seal of Righteousness", note = "keep up" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: WT, CC, ME, HB, IVG
@@ -1290,6 +1321,7 @@ local rotations = {
                             { spell = 8017, name = "Rockbiter Weapon", note = "keep up, before the pull" },
                             { spell = 324, name = "Lightning Shield", note = "keep up" },
                         },
+                        aoe = {},
                     },
                 },
             },
@@ -1310,6 +1342,7 @@ local rotations = {
                                 { spell = 8050, name = "Flame Shock", core = true },
                                 { spell = 403, name = "Lightning Bolt" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: CC, ME, IVG, WT
@@ -1346,6 +1379,7 @@ local rotations = {
                                 { spell = 8050, name = "Flame Shock", core = true },
                                 { spell = 8042, name = "Earth Shock" },
                             },
+                            aoe = {},
                         },
                         -- unverified in game
                         -- Sources: CC, WT, ME
