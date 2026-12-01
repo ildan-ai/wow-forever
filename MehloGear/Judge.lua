@@ -430,14 +430,14 @@ local function effectsAndStatsOk(api, class, link, stats, lines)
         end
     end
 
+    if hasUnknownEquip then
+        ignored[#ignored + 1] = "an Equip effect"
+    end
     if hasUseLine then
         ignored[#ignored + 1] = "a Use effect"
     end
     if hasProcLine then
         ignored[#ignored + 1] = "a proc effect"
-    end
-    if hasUnknownEquip then
-        ignored[#ignored + 1] = "an Equip effect"
     end
 
     if hasSpell and not explained and not hasUseLine and not hasProcLine and not hasUnknownEquip then
@@ -717,7 +717,12 @@ local function ignoredReason(ignored)
     end
     local result = "Ignores "
     for i = 1, #parts - 1 do
-        result = result .. parts[i] .. ", "
+        result = result .. parts[i]
+        if i < #parts - 1 then
+            result = result .. ", "
+        else
+            result = result .. " "
+        end
     end
     result = result .. "and " .. parts[#parts]
     return result

@@ -26,14 +26,14 @@ function Tooltip.VerdictLine(verdict)
         if hasConf then
             text = "Mehlo: upgrade (" .. conf .. " confidence)"
         else
-            text = "Upgrade"
+            text = "Mehlo: upgrade"
         end
         color = GREEN
     elseif verdict.verdict == "not" then
         if hasConf then
             text = "Mehlo: not an upgrade (" .. conf .. " confidence)"
         else
-            text = "Not an upgrade"
+            text = "Mehlo: not an upgrade"
         end
         color = GREY
     else

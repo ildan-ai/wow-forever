@@ -129,8 +129,9 @@ function tests.MediumByCloseMargin(_, assert_eq)
         assert_eq(v.verdict, "upgrade", "close margin case verdict is upgrade")
         assert_eq(v.confidence, "medium", "close margin case confidence is medium")
         -- reason ends with the percentage
-        local found, _ = string.find(v.reason, "; +8%% over your chest$")
-        assert_eq(found ~= nil, true,
+        local expected = "; +8% over your chest"
+        local found = v.reason:sub(-#expected) == expected
+        assert_eq(found, true,
             "close margin reason ends with +8% over your chest, got " .. tostring(v.reason))
     end)
 end

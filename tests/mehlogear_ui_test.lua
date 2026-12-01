@@ -516,10 +516,10 @@ function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
             -- nil minLevel: line appears.
             items[7001].info.minLevel = nil
             handler(tooltip, { id = 7001 })
-            local found2 = string.find(added[2].text or "", "Mehlo: upgrade", 1, true)
+            local found2 = string.find(added[3].text or "", "Mehlo: upgrade", 1, true)
             assert_eq(found2 ~= nil, true,
                 "an item with no required level starts with Mehlo: upgrade, got "
-                .. tostring(added[2].text))
+                .. tostring(added[3].text))
         end)
     end)
     ns.db = nil
@@ -1048,7 +1048,7 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
             -- No settings table keeps the line on.
             ns.db.settings = nil
             handler(tooltip, { id = 7001 })
-            assert_eq(#added, 2, "no settings table keeps the line on")
+            assert_eq(#added, 4, "no settings table keeps the line on")
         end)
     end)
     ns.db = nil
@@ -1318,6 +1318,7 @@ function tests.TooltipHandlerSeesTooltipLines(_, assert_eq)
 
         withVerified("ROGUE", function()
             handler(tooltip, { id = 7001 })
+            -- Two lines: verdict text and grey reason.
             assert_eq(#added >= 1, true, "at least one line added with tooltip lines available")
             local foundUp = string.find(added[1] or "", "Mehlo: upgrade", 1, true)
             assert_eq(foundUp ~= nil, true,
@@ -1346,11 +1347,13 @@ function tests.TooltipHandlerSeesTooltipLines(_, assert_eq)
         }
         withVerified("ROGUE", function()
             handler(tooltip, { id = 7001 })
-            assert_eq(#added, 1, "one line added for red line item")
+            assert_eq(#added, 2, "two lines added for red line item")
             local foundRed = string.find(added[1] or "", "Mehlo: not an upgrade", 1, true)
             assert_eq(foundRed ~= nil, true,
                 "red line starts with Mehlo: not an upgrade, got "
                 .. tostring(added[1]))
+            assert_eq(added[2], "You cannot use this item",
+                "second line is the reason, got " .. tostring(added[2]))
         end)
     end)
     ns.db = nil
