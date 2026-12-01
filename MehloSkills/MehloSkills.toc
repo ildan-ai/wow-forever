@@ -9,4 +9,6 @@
 
 Data.lua
 Scan.lua
+Rotations.lua
 UI.lua
+Settings.lua
