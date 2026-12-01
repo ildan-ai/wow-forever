@@ -1,0 +1,217 @@
+-- Tests for the pure MehloGear window helpers: the sidebar row and name
+-- width helpers, the window size and placement clamps, and the settings
+-- sanitizer's saved window fields. No frame is needed.
+local _ = ...
+local ns = {}
+_G.UISpecialFrames = {}
+_G.SlashCmdList = {}
+for _, name in ipairs({ "Data.lua", "Judge.lua", "UI.lua" }) do
+    local chunk = loadfile("MehloGear/" .. name)
+    assert(chunk, "cannot load MehloGear/" .. name)
+    chunk("MehloGear", ns)
+end
+local UI, Gear = ns.UI, ns.Gear
+local tests = {}
+
+local function wrapClass(t) return "<c>" .. t .. "</c>" end
+local function wrapGray(t) return "<g>" .. t .. "</g>" end
+
+-- 1. The sidebar row: name in class or gray wrap, level and you suffixes.
+function tests.SidebarRowLineSplitsNameAndSuffix(_, assert_eq)
+    local nameText, suffixText = UI.SidebarRowLine(
+        { name = "Sila", surname = "Dawnvale", level = 40 }, true, false,
+        wrapClass, wrapGray)
+    assert_eq(nameText, "<c>Sila Dawnvale</c>", "name plus surname wrapped")
+    assert_eq(suffixText, "<g> (40)</g><g> (you)</g>", "level then you suffix")
+    nameText, suffixText = UI.SidebarRowLine({ name = "Sila", level = 60 },
+        false, false, wrapClass, wrapGray)
+    assert_eq(nameText, "<c>Sila</c>", "name alone wrapped")
+    assert_eq(suffixText, "<g> (60)</g>", "level suffix without you")
+    _, suffixText = UI.SidebarRowLine({ name = "Sila" }, true, false,
+        wrapClass, wrapGray)
+    assert_eq(suffixText, "<g> (you)</g>", "current without a level")
+    _, suffixText = UI.SidebarRowLine({ name = "Sila", level = 60 }, true,
+        false, wrapClass, wrapGray)
+    assert_eq(suffixText, "<g> (60)</g><g> (you)</g>", "current with a level")
+    _, suffixText = UI.SidebarRowLine({ name = "Sila", level = "x" }, false,
+        false, wrapClass, wrapGray)
+    assert_eq(suffixText, "", "a string level gives no level part")
+    nameText = select(1, UI.SidebarRowLine({ name = "Zed" }, false, true,
+        wrapClass, wrapGray))
+    assert_eq(nameText, "<g>Zed</g>", "unrecorded name is gray")
+    nameText = select(1, UI.SidebarRowLine({ name = "" }, false, false,
+        wrapClass, wrapGray))
+    assert_eq(nameText, "<c>Unknown</c>", "an empty name reads Unknown")
+end
+
+-- 2. The name width: the name clips, never the suffix.
+function tests.SidebarNameWidthClipsTheNameNeverTheSuffix(_, assert_eq)
+    assert_eq(UI.SidebarNameWidth(50, 30, 140), 50, "room enough keeps the name")
+    assert_eq(UI.SidebarNameWidth(200, 30, 140), 110, "the name gives up width")
+    assert_eq(UI.SidebarNameWidth(200, 500, 140), 0, "a huge suffix leaves nothing")
+    assert_eq(UI.SidebarNameWidth(nil, 30, 140), 110,
+        "an unmeasured name is unbounded")
+    assert_eq(UI.SidebarNameWidth(50, nil, 140), 50,
+        "an unmeasured suffix takes no room")
+end
+
+-- 3. The window's current size.
+function tests.MinSizeIsTheWindowSize(_, assert_eq)
+    assert_eq(UI.MinWidth(), 490, "the minimum width")
+    assert_eq(UI.MinHeight(), 520, "the minimum height")
+end
+
+-- 4. A placement record validates points and offsets.
+function tests.PlacementRecordValidatesPointsAndOffsets(_, assert_eq)
+    local record = UI.PlacementRecord("TOPLEFT", "TOPLEFT", 12, -30)
+    assert_eq(record ~= nil, true, "a valid placement gives a record")
+    assert_eq(record.point, "TOPLEFT", "the point is kept")
+    assert_eq(record.relPoint, "TOPLEFT", "the relative point is kept")
+    assert_eq(record.x, 12, "the x offset is kept")
+    assert_eq(record.y, -30, "the y offset is kept")
+    assert_eq(UI.PlacementRecord("NOT_A_POINT", "TOPLEFT", 12, -30), nil,
+        "a bad point name gives nil")
+    assert_eq(UI.PlacementRecord("TOPLEFT", "TOPLEFT", 0 / 0, -30), nil,
+        "a NaN x gives nil")
+    assert_eq(UI.PlacementRecord("TOPLEFT", "TOPLEFT", 12, math.huge), nil,
+        "an infinite y gives nil")
+    assert_eq(UI.PlacementRecord(nil, nil, nil, nil), nil, "nil gives nil")
+end
+
+-- 5. Only the nine anchor names count.
+function tests.IsAnchorPointAcceptsOnlyTheNineNames(_, assert_eq)
+    local valid = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT",
+        "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+    for _, name in ipairs(valid) do
+        assert_eq(Gear.IsAnchorPoint(name), true, name .. " is an anchor point")
+    end
+    assert_eq(Gear.IsAnchorPoint("MIDDLE"), false, "MIDDLE is not one")
+    assert_eq(Gear.IsAnchorPoint(nil), false, "nil is not one")
+    assert_eq(Gear.IsAnchorPoint(5), false, "a number is not one")
+end
+
+-- 6. The window size: default, kept, raised, capped.
+function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
+    local width, height = UI.WindowSize(nil, 1920, 1080)
+    assert_eq(width, 490, "no settings gives the default width")
+    assert_eq(height, 520, "no settings gives the default height")
+    width, height = UI.WindowSize("junk", 1920, 1080)
+    assert_eq(width, 490, "non-table settings give the default width")
+    width, height = UI.WindowSize({}, 1920, 1080)
+    assert_eq(height, 520, "empty settings give the default height")
+    width, height = UI.WindowSize({ windowWidth = 700, windowHeight = 800 },
+        1920, 1080)
+    assert_eq(width, 700, "a kept width")
+    assert_eq(height, 800, "a kept height")
+    width, height = UI.WindowSize({ windowWidth = 100, windowHeight = 100 },
+        1920, 1080)
+    assert_eq(width, 490, "a tiny width clamps up")
+    assert_eq(height, 520, "a tiny height clamps up")
+    width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 },
+        1920, 1080)
+    assert_eq(width, 1920, "a huge width caps at the screen width")
+    assert_eq(height, 1080, "a huge height caps at the screen height")
+    width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 },
+        400, 300)
+    assert_eq(width, 490, "on a tiny screen the minimum width wins")
+    assert_eq(height, 520, "on a tiny screen the minimum height wins")
+    width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 })
+    assert_eq(width, 5000, "no screen applies no width cap")
+    assert_eq(height, 5000, "no screen applies no height cap")
+    local bad = { ["NaN"] = 0 / 0, ["infinite"] = math.huge, ["zero"] = 0,
+        ["negative"] = -3, ["string"] = "700" }
+    for name, value in pairs(bad) do
+        width, height = UI.WindowSize({ windowWidth = value, windowHeight = value },
+            1920, 1080)
+        assert_eq(width, 490, "a " .. name .. " width is not saved")
+        assert_eq(height, 520, "a " .. name .. " height is not saved")
+    end
+end
+
+-- 7. The window placement: default, kept, clamped to the screen.
+function tests.WindowPlacementUsesSavesOrTheDefault(_, assert_eq)
+    local function checkDefault(anchor, message)
+        assert_eq(anchor.point, "CENTER", message)
+        assert_eq(anchor.relPoint, "CENTER", message)
+        assert_eq(anchor.x, 0, message)
+        assert_eq(anchor.y, 0, message)
+    end
+    checkDefault(UI.WindowPlacement(nil, 1920, 1080), "nil settings: default")
+    checkDefault(UI.WindowPlacement({}, 1920, 1080), "empty settings: default")
+    local anchor = UI.WindowPlacement(
+        { windowPoint = { point = "TOPLEFT", relPoint = "TOPLEFT",
+            x = 12, y = -30 } }, 1920, 1080)
+    assert_eq(anchor.point, "TOPLEFT", "the saved point is used")
+    assert_eq(anchor.relPoint, "TOPLEFT", "the saved relative point is used")
+    assert_eq(anchor.x, 12, "the saved x is used")
+    assert_eq(anchor.y, -30, "the saved y is used")
+    checkDefault(UI.WindowPlacement(
+        { windowPoint = { point = "TOPLEFT", relPoint = "TOPLEFT",
+            x = 5000, y = -30 } }, 1920, 1080), "an off-screen x: default")
+    checkDefault(UI.WindowPlacement(
+        { windowPoint = { point = "TOPLEFT", relPoint = "TOPLEFT",
+            x = 12, y = -9000 } }, 1920, 1080), "an off-screen y: default")
+    checkDefault(UI.WindowPlacement(
+        { windowPoint = { point = "NOT_A_POINT", relPoint = "TOPLEFT",
+            x = 12, y = -30 } }, 1920, 1080), "a bad anchor: default")
+    anchor = UI.WindowPlacement(
+        { windowPoint = { point = "TOPLEFT", relPoint = "TOPLEFT",
+            x = 12, y = -30 } })
+    assert_eq(anchor.x, 12, "no screen applies no clamp")
+end
+
+-- 8. The sanitizer: the window fields survive or reset, and the booleans
+-- still repair.
+local function validPoint()
+    return { point = "TOPLEFT", relPoint = "TOPLEFT", x = 12, y = -30 }
+end
+
+function tests.EnsureDBSanitizesTheWindowFields(_, assert_eq)
+    local db = Gear.EnsureDB({ settings = {
+        windowWidth = 700, windowHeight = 800, windowPoint = validPoint() } })
+    assert_eq(db.settings.windowWidth, 700, "a valid width survives")
+    assert_eq(db.settings.windowHeight, 800, "a valid height survives")
+    local point = db.settings.windowPoint
+    assert_eq(point ~= nil, true, "a valid point survives")
+    assert_eq(point.point, "TOPLEFT", "point kept")
+    assert_eq(point.relPoint, "TOPLEFT", "relPoint kept")
+    assert_eq(point.x, 12, "x kept")
+    assert_eq(point.y, -30, "y kept")
+    local bad = { ["zero"] = 0, ["negative"] = -5, ["NaN"] = 0 / 0,
+        ["infinite"] = math.huge, ["string"] = "700", ["boolean"] = true }
+    for name, value in pairs(bad) do
+        db = Gear.EnsureDB({ settings = { windowWidth = value,
+            windowHeight = value } })
+        assert_eq(db.settings.windowWidth, nil, "a " .. name .. " width resets")
+        assert_eq(db.settings.windowHeight, nil, "a " .. name .. " height resets")
+    end
+    local saved = db.settings.windowPoint
+    local extra = validPoint()
+    extra.junk = true
+    db = Gear.EnsureDB({ settings = { windowPoint = extra } })
+    point = db.settings.windowPoint
+    assert_eq(point ~= extra, true, "the point is a rebuilt table")
+    assert_eq(point.junk, nil, "unknown extra keys are dropped")
+    assert_eq(point.x, 12, "the rebuilt point keeps x")
+    local badPoints = { ["a string"] = "x", ["a NaN x"] = { point = "TOPLEFT",
+        relPoint = "TOPLEFT", x = 0 / 0, y = 1 },
+        ["a bad anchor"] = { point = "MIDDLE", relPoint = "TOPLEFT", x = 1, y = 1 } }
+    for name, badPoint in pairs(badPoints) do
+        db = Gear.EnsureDB({ settings = { windowPoint = badPoint } })
+        assert_eq(db.settings.windowPoint, nil,
+            "an invalid windowPoint (" .. name .. ") becomes nil")
+    end
+    db = Gear.EnsureDB({ settings = { windowPoint = saved } })
+    assert_eq(db.settings.windowPoint.point, "TOPLEFT",
+        "two passes keep the valid point")
+    db = Gear.EnsureDB(nil)
+    assert_eq(db.settings.windowWidth, nil, "a fresh db has no width")
+    assert_eq(db.settings.windowHeight, nil, "a fresh db has no height")
+    assert_eq(db.settings.windowPoint, nil, "a fresh db has no point")
+    assert_eq(db.settings.enchantMark, true, "the mark is on by default")
+    assert_eq(db.settings.tooltipLine, true, "the line is on by default")
+    db = Gear.EnsureDB({ settings = { enchantMark = "x" } })
+    assert_eq(db.settings.enchantMark, true, "a string enchantMark repairs to true")
+end
+
+return tests
