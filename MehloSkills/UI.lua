@@ -617,10 +617,18 @@ local function rotationOptions()
         end
     end
     local locale = GetLocale and GetLocale() or "enUS"
+    -- Current shapeshift form, read at call time: nil unless the client
+    -- exposes GetShapeshiftFormID and it reports a known form.
+    local form = nil
+    local getter = type(_G) == "table" and _G.GetShapeshiftFormID or nil
+    if type(getter) == "function" then
+        form = Skills.CurrentForm(getter)
+    end
     return {
         rotations = rotations,
         nameOf = nameOf,
         locale = locale,
+        form = form,
     }
 end
 
@@ -648,6 +656,7 @@ function UI.StripState(record, settings, options)
         rotations = rotations,
         locale = opts.locale or "enUS",
         nameOf = opts.nameOf,
+        form = opts.form,
     })
     if not result then
         return "hidden"
@@ -2644,6 +2653,7 @@ local function refreshStrip()
         rotations = rotations,
         nameOf = opts.nameOf,
         locale = opts.locale,
+        form = opts.form,
     })
 
     if not result or (#result.single == 0 and #result.aoe == 0) then
