@@ -425,10 +425,11 @@ end
 function tests.SidebarRowLineShowsToTrain(ns, assert_eq)
     local name, suffix = SkillsUI.SidebarRowLine(SAVED_RECORD, true, true, mark)
     assert_eq(name, "<class:PRIEST>Rook Ash</>", "the class toned name")
-    assert_eq(suffix, "<grey> 1 to train</><grey> (you)</>",
+    assert_eq(suffix, "<grey> (20)</><grey> 1 to train</><grey> (you)</>",
         "the count trails the name and leads the (you)")
     _, suffix = SkillsUI.SidebarRowLine(SAVED_RECORD, false, true, mark)
-    assert_eq(suffix, "<grey> 1 to train</>", "another character keeps the count")
+    assert_eq(suffix, "<grey> (20)</><grey> 1 to train</>",
+        "another character keeps the count")
     name, suffix = SkillsUI.SidebarRowLine(
         { name = "Rook", class = "MAGE", trainer = { seen = 0 } }, false, true, mark)
     assert_eq(name, "<class:MAGE>Rook</>", "the class toned bare name")
@@ -701,7 +702,9 @@ function tests.UIDrawsSpellRows(ns, assert_eq)
     assert_eq(contains(capturedTexts, "Smite"), true, "second spell drawn")
     assert_eq(contains(capturedTexts, "Power Word: Fortitude"), false,
         "trainer rows stay in their own view")
-    assert_eq(contains(capturedTexts, "Rook Ash 1 to train"), true, "character column drawn")
+    assert_eq(contains(capturedTexts, "Rook Ash"), true, "character name drawn")
+    assert_eq(contains(capturedTexts, " (20) 1 to train"), true,
+        "character suffix drawn")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
