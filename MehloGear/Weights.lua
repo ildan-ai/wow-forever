@@ -44,12 +44,12 @@ Weights.NEUTRAL_KEYS = {
 }
 
 -- Band rows for the specs where three or more independent publishers agree
--- on the top three stats.  Every row lists every key from ALL_DEFAULT_KEYS
+-- on the top two stats.  Every row lists every key from ALL_DEFAULT_KEYS
 -- (defaultRow starts them all at 0 and then overwrites from the template).
 
 -- Only the stats named in each row's comment come from the publishers.  The
 -- other small weights (Stamina, armor, mana regeneration, melee weapon DPS
--- and the like) are our own tie-breakers, all set below the third agreed
+-- and the like) are our own tie-breakers, all set below the second agreed
 -- stat, so that giving up armor or Stamina still costs score.  Ranged
 -- weapon DPS in the Beast Mastery row is an agreed stat, not a tie-breaker.
 
@@ -101,6 +101,97 @@ local BEAST_MASTERY_LEVELING = {
     ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 1.0,
 }
 
+-- Mage, all three trees, below 60: Spell power first, then Intellect.  Rests
+-- on Warcraft Tavern, Method, Kami-labs.
+-- Hit matters little against same level mobs while leveling.
+local MAGE_LEVELING = {
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.0,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.8,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.6,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.4,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.005,
+    ["RANGED_DPS"] = 1.0,
+}
+
+-- Arcane: Intellect is worth more (Arcane Blast, Arcane Mind) but still below
+-- spell power.  Rests on Warcraft Tavern, RankedBoost.
+-- Built by copying MAGE_LEVELING and overriding Intellect.
+local function copyAndOverride(base, overrides)
+    local t = {}
+    for k, v in pairs(base) do
+        t[k] = v
+    end
+    for k, v in pairs(overrides) do
+        t[k] = v
+    end
+    return t
+end
+local MAGE_LEVELING_ARCANE = copyAndOverride(MAGE_LEVELING, {
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.5,
+})
+
+-- Protection Paladin at 60: Defense first, then Stamina.  Rests on Method,
+-- wowhandbook, Mobalytics.
+local PROTECTION_PALADIN_ENDGAME = {
+    ["ITEM_MOD_DEFENSE_SKILL_RATING_SHORT"] = 2.0,
+    ["ITEM_MOD_STAMINA_SHORT"] = 1.8,
+    ["ITEM_MOD_DODGE_RATING_SHORT"] = 1.0,
+    ["ITEM_MOD_PARRY_RATING_SHORT"] = 1.0,
+    ["ITEM_MOD_BLOCK_RATING_SHORT"] = 0.8,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 0.6,
+    ["ITEM_MOD_AGILITY_SHORT"] = 0.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.5,
+    ["ITEM_MOD_BLOCK_VALUE_SHORT"] = 0.4,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.3,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 0.3,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.2,
+    ["RESISTANCE0_NAME"] = 0.1,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 4,
+    ["RANGED_DPS"] = 1,
+}
+
+-- Retribution Paladin at 60: Hit first, then Expertise.  Rests on Icy Veins
+-- and wow.gg (counted as one publisher), Method, Wowhead.
+-- Expertise has no stat key yet, so it is not weighted; items carrying it get
+-- no verdict.
+-- Champion of the Light turns Intellect into spell power, so Intellect has
+-- weight (Warcraft Tavern, Method); the order of Strength, spell power and
+-- Crit below the second stat is ours.
+local RETRIBUTION_PALADIN_ENDGAME = {
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.4,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 1.5,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.2,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 1.0,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 1.0,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 1.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 0.8,
+    ["ITEM_MOD_AGILITY_SHORT"] = 0.5,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.03,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
+    ["RANGED_DPS"] = 1,
+}
+
+-- Elemental Shaman at 60: Hit and spell power are the top two; only two
+-- publishers give their order, so they tie.  Rests on Icy Veins and wow.gg
+-- (counted as one publisher), Conquest Capped, Method, Mobalytics, RankedBoost.
+local ELEMENTAL_SHAMAN_ENDGAME = {
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.0,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.3,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.2,
+    ["RESISTANCE0_NAME"] = 0.005,
+    ["RANGED_DPS"] = 1.0,
+}
+
 -- Every key that can appear in a row, used so defaultRow lists every key.
 local ALL_DEFAULT_KEYS = {
     ["ITEM_MOD_STRENGTH_SHORT"] = true,
@@ -143,9 +234,14 @@ end
 local SHADOW_ENDGAME_ROW = defaultRow(SHADOW_ENDGAME)
 local RESTORATION_SHAMAN_ENDGAME_ROW = defaultRow(RESTORATION_SHAMAN_ENDGAME)
 local BEAST_MASTERY_LEVELING_ROW = defaultRow(BEAST_MASTERY_LEVELING)
+local MAGE_LEVELING_ROW = defaultRow(MAGE_LEVELING)
+local MAGE_LEVELING_ARCANE_ROW = defaultRow(MAGE_LEVELING_ARCANE)
+local PROTECTION_PALADIN_ENDGAME_ROW = defaultRow(PROTECTION_PALADIN_ENDGAME)
+local RETRIBUTION_PALADIN_ENDGAME_ROW = defaultRow(RETRIBUTION_PALADIN_ENDGAME)
+local ELEMENTAL_SHAMAN_ENDGAME_ROW = defaultRow(ELEMENTAL_SHAMAN_ENDGAME)
 
 -- A tree and level band with no row here has no verdict: a row ships only
--- where three or more independent publishers agree on the top three stats.
+-- where three or more independent publishers agree on the top two stats.
 -- Every class stays unverified until its tree order and weights are checked
 -- in game; the armor and weapon tables are checked against the client
 -- rules in the same step.
@@ -158,7 +254,10 @@ Weights.CLASSES = {
     PALADIN = {
         verified = false,
         dualWield = false,
-        trees = {},
+        trees = {
+            [2] = { endgame = PROTECTION_PALADIN_ENDGAME_ROW },
+            [3] = { endgame = RETRIBUTION_PALADIN_ENDGAME_ROW },
+        },
     },
     HUNTER = {
         verified = false,
@@ -184,13 +283,18 @@ Weights.CLASSES = {
         verified = false,
         dualWield = false,
         trees = {
+            [1] = { endgame = ELEMENTAL_SHAMAN_ENDGAME_ROW },
             [3] = { endgame = RESTORATION_SHAMAN_ENDGAME_ROW },
         },
     },
     MAGE = {
         verified = false,
         dualWield = false,
-        trees = {},
+        trees = {
+            [1] = { leveling = MAGE_LEVELING_ARCANE_ROW },
+            [2] = { leveling = MAGE_LEVELING_ROW },
+            [3] = { leveling = MAGE_LEVELING_ROW },
+        },
     },
     WARLOCK = {
         verified = false,
