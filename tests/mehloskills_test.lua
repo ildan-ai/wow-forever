@@ -816,4 +816,142 @@ function tests.WiringStoresSpellsOnSpellEvent(_, assert_eq)
     end)
 end
 
+function tests.EnsureDBKeepsTalentsOkRoundTrip(_, assert_eq)
+    local db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        talents = { status = "ok", configID = 5, groups = { [101] = 30, [102] = 5 },
+            order = { 101, 102 }, at = 1000 },
+    } } }
+    Skills.EnsureDB(db)
+    local t = db.characters["guid-mage"].talents
+    assert_eq(t.status, "ok", "ok status survives")
+    assert_eq(t.configID, 5, "configID survives")
+    assert_eq(t.groups[101], 30, "group points survive")
+    assert_eq(t.groups[102], 5, "second group points survive")
+    assert_eq(t.order[1], 101, "first group in order survives")
+    assert_eq(t.order[2], 102, "second group in order survives")
+    assert_eq(t.at, 1000, "timestamp survives")
+
+    -- Round trip (second EnsureDB).
+    Skills.EnsureDB(db)
+    t = db.characters["guid-mage"].talents
+    assert_eq(t.status, "ok", "ok status survives second load")
+    assert_eq(t.groups[101], 30, "group points survive second load")
+end
+
+function tests.EnsureDBKeepsTalentsUnavailableRoundTrip(_, assert_eq)
+    local db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        talents = { status = "unavailable", configID = 5, groups = { [101] = 20 },
+            order = { 101 }, at = 900 },
+    } } }
+    Skills.EnsureDB(db)
+    local t = db.characters["guid-mage"].talents
+    assert_eq(t.status, "unavailable", "unavailable status survives")
+    assert_eq(t.groups[101], 20, "unavailable keeps groups")
+    assert_eq(t.at, 900, "unavailable keeps timestamp")
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].talents.status, "unavailable",
+        "unavailable survives second load")
+end
+
+function tests.EnsureDBKeepsTalentsUnsupportedRoundTrip(_, assert_eq)
+    local db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        talents = { status = "unsupported", configID = 5, groups = { [101] = 30 },
+            order = { 101 }, at = 900 },
+    } } }
+    Skills.EnsureDB(db)
+    local t = db.characters["guid-mage"].talents
+    assert_eq(t.status, "unsupported", "unsupported status survives")
+    assert_eq(t.configID, nil, "unsupported drops configID")
+    assert_eq(t.groups, nil, "unsupported drops groups")
+    assert_eq(t.order, nil, "unsupported drops order")
+    assert_eq(t.at, nil, "unsupported drops at")
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].talents.status, "unsupported",
+        "unsupported status survives second load")
+end
+
+function tests.EnsureDBDropsJunkTalentStatus(_, assert_eq)
+    local db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        talents = { status = "junk", groups = { [101] = 10 }, order = { 101 }, at = 1 },
+    } } }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].talents, nil, "junk status drops talents entirely")
+end
+
+function tests.EnsureDBDropsJunkGroupEntries(_, assert_eq)
+    local db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        talents = { status = "ok", groups = { [101] = 10, ["junk"] = 5, [102] = -1 },
+            order = { 101, 102 }, at = 1 },
+    } } }
+    Skills.EnsureDB(db)
+    local t = db.characters["guid-mage"].talents
+    assert_eq(t.groups[101], 10, "valid group kept")
+    assert_eq(t.groups["junk"], nil, "string key dropped")
+    assert_eq(t.groups[102], nil, "negative value dropped")
+end
+
+function tests.EnsureDBKeepsRotationBuild(_, assert_eq)
+    local db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        rotationBuild = "arcane",
+    } } }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].rotationBuild, "arcane", "rotationBuild survives")
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].rotationBuild, "arcane",
+        "rotationBuild survives second load")
+end
+
+function tests.EnsureDBDropsJunkRotationBuild(_, assert_eq)
+    local db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        rotationBuild = "",
+    } } }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].rotationBuild, nil, "empty rotationBuild dropped")
+
+    db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        rotationBuild = 7,
+    } } }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].rotationBuild, nil, "non-string rotationBuild dropped")
+
+    db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        rotationBuild = string.rep("a", 33),
+    } } }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].rotationBuild, nil, "too long rotationBuild dropped")
+end
+
+function tests.EnsureDBDefaultShowRotation(_, assert_eq)
+    local db = Skills.EnsureDB({ characters = {} })
+    assert_eq(db.settings.showRotation, true, "showRotation defaults to true")
+    db.settings.showRotation = false
+    Skills.EnsureDB(db)
+    assert_eq(db.settings.showRotation, false, "false survives")
+    db = Skills.EnsureDB({ characters = {}, settings = { showRotation = 7 } })
+    assert_eq(db.settings.showRotation, true, "non-boolean becomes true")
+end
+
+function tests.EnsureDBKeepsProfessionIcon(_, assert_eq)
+    local db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        professions = { ["Tailoring"] = { icon = 134400, skill = 150, max = 225 } },
+    } } }
+    Skills.EnsureDB(db)
+    local prof = db.characters["guid-mage"].professions["Tailoring"]
+    assert_eq(prof.icon, 134400, "profession icon survives")
+    assert_eq(prof.skill, 150, "skill still intact")
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].professions["Tailoring"].icon, 134400,
+        "profession icon survives second load")
+end
+
 return tests
