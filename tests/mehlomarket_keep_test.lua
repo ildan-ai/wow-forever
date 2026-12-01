@@ -627,6 +627,7 @@ function tests.GuidRealmParse(ns, assert_eq)
         professions = {
             Tailoring = {
                 skill = 20,
+                skillAtScan = 20,
                 recipes = {
                     { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 },
                 },
@@ -935,6 +936,8 @@ function tests.FreshDiffRequiresMatchingSkillAtScan(ns, assert_eq)
     -- Char B has skillAtScan = 40 (fresh diff 1).
     -- B's fresh diff 1 ranks; A's stale diff 0 does not.  B wins by
     -- (b) best difficulty (A has nil, B has 1).
+    -- A logged-in character (Zed) with empty professions is added so
+    -- that canMailTo allows send to the others.
     local db = {
         version = 1,
         characters = {
@@ -968,10 +971,15 @@ function tests.FreshDiffRequiresMatchingSkillAtScan(ns, assert_eq)
                     },
                 },
             },
+            ["Player-6925-PLAYER"] = {
+                name = "Zed",
+                faction = "Alliance",
+                level = 1,
+                professions = {},
+            },
         },
     }
     local snapshot = Keep.Snapshot(db)
-    -- No playerGUID: all are send candidates
     local ctx = {
         paths = {
             entries = {
@@ -983,7 +991,7 @@ function tests.FreshDiffRequiresMatchingSkillAtScan(ns, assert_eq)
             if id == 2996 then return "Bolt of Linen Cloth" end
             return nil
         end,
-        playerGUID = nil,
+        playerGUID = "Player-6925-PLAYER",
         bind = "unbound",
     }
     local verdict = Keep.Verdict(snapshot, 2589, ctx)
@@ -1004,9 +1012,17 @@ function tests.ConsistentOrderingWhenSomeLackCounts(ns, assert_eq)
     -- on diff, B beats C on diff, C would need to beat A on holdings but
     -- can't because C lacks counts.  Instead, with holdings skipped
     -- globally, the ordering is deterministic by diff then name.
+    -- A logged-in character (Zed) with empty professions is added so
+    -- that canMailTo allows send to the others.
     local db = {
         version = 1,
         characters = {
+            ["Player-6925-PLAYER"] = {
+                name = "Zed",
+                faction = "Alliance",
+                level = 1,
+                professions = {},
+            },
             ["Player-6925-AAAA"] = {
                 name = "A",
                 faction = "Alliance",
@@ -1057,7 +1073,7 @@ function tests.ConsistentOrderingWhenSomeLackCounts(ns, assert_eq)
         characters = {
             ["Player-6925-AAAA"] = { bags = { [2589] = 100 } },
             ["Player-6925-BBBB"] = { bags = { [2589] = 50 } },
-            -- C has no bags record
+            -- C and PLAYER have no bags record
         },
     }
     local snapshot = Keep.Snapshot(db, bags, { [2589] = true })
@@ -1082,13 +1098,15 @@ function tests.ConsistentOrderingWhenSomeLackCounts(ns, assert_eq)
             if id == 2996 then return "Bolt of Linen Cloth" end
             return nil
         end,
-        playerGUID = nil,
+        playerGUID = "Player-6925-PLAYER",
         bind = "unbound",
     }
     local verdict = Keep.Verdict(snapshot, 2589, ctx)
     -- With holdings skipped globally (C lacks counts), ordering is by
     -- diff then name.  A has diff 0 (best), B diff 1, C diff 2.
     -- Winner is A, the one with the best diff regardless of holdings.
+    -- The logged-in character (Zed) has no relevant profession, so it
+    -- never appears in the candidate pool and does not affect ranking.
     assert_eq(verdict.kind, "send", "consistent ordering when some lack counts")
     assert_eq(verdict.to, "A", "A wins on best diff with holdings skipped")
     assert_eq(verdict.guid, "Player-6925-AAAA", "A guid")
@@ -1104,9 +1122,17 @@ function tests.ReplacementEntryUpdatesSkill(ns, assert_eq)
     -- so rule (c) lowest skill decides.  TailorOne's skill should be
     -- 100 (from Leatherworking, the replacing entry), not 10.
     -- Alt has skill 50 < 100, so Alt wins.
+    -- A logged-in character (Zed) with empty professions is added so
+    -- that canMailTo allows send to the others.
     local db = {
         version = 1,
         characters = {
+            ["Player-6925-PLAYER"] = {
+                name = "Zed",
+                faction = "Alliance",
+                level = 1,
+                professions = {},
+            },
             ["Player-6925-0123ABCD"] = {
                 name = "TailorOne",
                 faction = "Alliance",
@@ -1161,7 +1187,7 @@ function tests.ReplacementEntryUpdatesSkill(ns, assert_eq)
             if id == 2996 then return "Bolt of Linen Cloth" end
             return nil
         end,
-        playerGUID = nil,
+        playerGUID = "Player-6925-PLAYER",
         bind = "unbound",
     }
     -- Verify: TailorOne has Tailoring (skill=10, diff=2) and
@@ -1170,6 +1196,8 @@ function tests.ReplacementEntryUpdatesSkill(ns, assert_eq)
     -- TailorOne's skill should be 100.
     -- Alt has Tailoring skill=50, diff=0.  bestDiff ties (both 0),
     -- skill decides: Alt skill=50 < TailorOne skill=100, so Alt wins.
+    -- The logged-in character (Zed) has no relevant profession, so it
+    -- never appears in the candidate pool and does not affect ranking.
     local verdict = Keep.Verdict(snapshot, 2589, ctx)
     assert_eq(verdict.kind, "send", "alt with lower skill wins after replacement updates skill")
     assert_eq(verdict.to, "Alt", "alt is the target")
