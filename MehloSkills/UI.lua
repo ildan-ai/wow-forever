@@ -353,6 +353,80 @@ function UI.ListWidth(frameWidth)
     return UI.Geometry(frameWidth).list
 end
 
+-- True for a finite number: not NaN and not +/- math.huge.
+local function isFinite(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+-- A validated anchor record, or nil when the points are not anchor point
+-- strings or the offsets are not finite numbers.
+function UI.PlacementRecord(point, relPoint, x, y)
+    if not Skills.IsAnchorPoint(point) or not Skills.IsAnchorPoint(relPoint) then
+        return nil
+    end
+    if not isFinite(x) or not isFinite(y) then
+        return nil
+    end
+    return { point = point, relPoint = relPoint, x = x, y = y }
+end
+
+-- Size to build the frame at: the default unless a saved size survives
+-- validation. A saved size always wins over the default; the minimum wins on
+-- a very small screen; height is free up to the screen. The default width is
+-- NOT screen-capped, so a wide screen never stretches an unsaved frame.
+function UI.WindowSize(settings, screenWidth, screenHeight)
+    local width = DEFAULT_FRAME_WIDTH
+    local height = FRAME_HEIGHT
+    if type(settings) == "table" then
+        if isFinite(settings.windowWidth) and settings.windowWidth > 0 then
+            width = math.min(math.max(settings.windowWidth, MIN_FRAME_WIDTH), MAX_FRAME_WIDTH)
+            if isFinite(screenWidth) and screenWidth > 0 then
+                width = math.max(MIN_FRAME_WIDTH, math.min(width, math.floor(screenWidth)))
+            end
+        end
+        if isFinite(settings.windowHeight) and settings.windowHeight > 0 then
+            height = math.max(settings.windowHeight, FRAME_HEIGHT)
+            if isFinite(screenHeight) and screenHeight > 0 then
+                height = math.max(FRAME_HEIGHT, math.min(height, math.floor(screenHeight)))
+            end
+        end
+    end
+    return width, height
+end
+
+-- The default anchor, used whenever no valid placement can be restored.
+function UI.WindowAnchor()
+    return { point = "CENTER", relPoint = "CENTER", x = 0, y = 0 }
+end
+
+-- The saved anchor as a PlacementRecord when it fits on the current screen;
+-- an off-screen or corrupted position falls back to the default anchor.
+function UI.WindowPlacement(settings, screenWidth, screenHeight)
+    if type(settings) == "table" and type(settings.windowPoint) == "table" then
+        local p = settings.windowPoint
+        local record = UI.PlacementRecord(p.point, p.relPoint, p.x, p.y)
+        if record
+            and (not (isFinite(screenWidth) and screenWidth > 0) or math.abs(record.x) <= screenWidth)
+            and (not (isFinite(screenHeight) and screenHeight > 0) or math.abs(record.y) <= screenHeight)
+        then
+            return record
+        end
+    end
+    return UI.WindowAnchor()
+end
+
+-- Bounds the frame build clamps resizing to, kept in one place so callers
+-- never hardcode the minimum size.
+function UI.MinWindowSize()
+    return MIN_FRAME_WIDTH, FRAME_HEIGHT
+end
+
+-- Upper width bound for the frame build, matching the saved-size clamp.
+function UI.MaxWindowWidth()
+    return MAX_FRAME_WIDTH
+end
+
 -- Return measured width only when it is a positive finite number, else
 -- the fallback. GetWidth may return 0 before layout, and 0 is truthy.
 function UI.ChooseWidth(measured, fallback)
