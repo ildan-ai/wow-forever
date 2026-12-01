@@ -2,10 +2,8 @@ local _, ns = ...
 
 local Gear = ns.Gear
 
--- The judge scores by class and spec weights; anything outside the model
--- (set items, unidentified stats, non-class armor or weapons) or without a
--- weights row for its tree and level band gets no verdict.  The weights
--- table is read at call time.
+-- By class and spec weights; unknown stats and effects lower confidence instead
+-- of silencing.  The weights table is read at call time.
 
 -- Weapon inventory types used for multiple checks.
 local WEAPON_LOCS = {
@@ -34,6 +32,55 @@ local ONE_HAND_MAIN_LOCS = {
 local NON_WEAPON_BAND_FREE_LOCS = {
     ["INVTYPE_SHIELD"] = true,
     ["INVTYPE_HOLDABLE"] = true,
+}
+
+-- Slot words (lower case, as the game names them).
+local SLOT_WORDS = {
+    [1] = "head", [2] = "neck", [3] = "shoulders", [4] = "shirt",
+    [5] = "chest", [6] = "waist", [7] = "legs", [8] = "feet",
+    [9] = "wrist", [10] = "hands", [11] = "finger", [12] = "finger",
+    [13] = "trinket", [14] = "trinket", [15] = "back",
+    [16] = "main hand", [17] = "off hand", [18] = "ranged",
+}
+
+-- Rule class plurals.
+local RULE_CLASS = {
+    WARRIOR = "Warriors",
+    PALADIN = "Paladins",
+    HUNTER = "Hunters",
+    ROGUE = "Rogues",
+    PRIEST = "Priests",
+    SHAMAN = "Shamans",
+    MAGE = "Mages",
+    WARLOCK = "Warlocks",
+    DRUID = "Druids",
+}
+
+-- Armor type display names by subclassID.
+local ARMOR_TYPE = {
+    [1] = "cloth",
+    [2] = "leather",
+    [3] = "mail",
+    [4] = "plate",
+}
+
+-- Weapon family display names by subclassID.
+local WEAPON_FAMILY = {
+    [0] = "axes",
+    [1] = "axes",
+    [2] = "bows",
+    [3] = "guns",
+    [4] = "maces",
+    [5] = "maces",
+    [6] = "polearms",
+    [7] = "swords",
+    [8] = "swords",
+    [10] = "staves",
+    [13] = "fist weapons",
+    [15] = "daggers",
+    [16] = "thrown weapons",
+    [18] = "crossbows",
+    [19] = "wands",
 }
 
 -- Caches for stat patterns (keyed by strings table) and format patterns.
@@ -122,6 +169,29 @@ local function matchValue(pattern, text)
         return -n
     end
     return n
+end
+
+-- Resolve a stat display name: api.strings[key] when non-empty, else
+-- Weights.StatName(key), else a name derived from the key.
+local function statDisplayName(api, key)
+    local strings = api.strings
+    if type(strings) == "table" and type(strings[key]) == "string" and strings[key] ~= "" then
+        return strings[key]
+    end
+    local name = Gear.Weights.StatName(key)
+    if name ~= nil then
+        return name
+    end
+    -- Derive from the key: strip ITEM_MOD_ and _SHORT, strip _RATING,
+    -- underscores to spaces, first letter upper case, rest lower case.
+    local derived = key
+    derived = derived:gsub("^ITEM_MOD_", "")
+    derived = derived:gsub("_SHORT$", "")
+    derived = derived:gsub("_RATING", "")
+    derived = derived:gsub("_", " ")
+    derived = derived:lower()
+    derived = derived:gsub("^%l", string.upper)
+    return derived
 end
 
 -- Read tooltip lines: nil when api.GetTooltipLines is not a function, link
@@ -235,29 +305,36 @@ local function setIDOf(api, link)
     return true, setID
 end
 
--- Verify that every stat key is known, the item has no set, and the
--- effect and stat lines match expectations.
--- No tooltip data: stats cannot be checked against the tooltip, so no verdict.
+-- Verify effect and stat lines match expectations.  Returns ok, ignored where
+-- ok is false (silence) for hard failures (nil lines, missing strings, stat
+-- value mismatch, known key without a matching line).  Non-fatal issues (Use
+-- lines, proc lines, unknown Equip lines, unexplained spell) record an ignored
+-- entry and let the caller decide.  Unknown keys (not W.IsKnown) are not
+-- required to match a line and not scored.
 local function effectsAndStatsOk(api, class, link, stats, lines)
     local strings = api.strings
     if type(strings) ~= "table" then
-        return false
+        return false, {}
     end
+
+    local ignored = {}
 
     local spellKnown = false
     local hasSpell = false
+    local spellName
     if type(api.GetItemSpell) == "function" then
-        local ok, spellName = pcall(api.GetItemSpell, link)
+        local ok, sn = pcall(api.GetItemSpell, link)
         if ok then
             spellKnown = true
-            hasSpell = spellName ~= nil
+            hasSpell = sn ~= nil
+            spellName = sn
         else
             spellKnown = false
         end
     end
 
     if lines == nil then
-        return false
+        return false, {}
     end
 
     -- Lines are available.
@@ -265,7 +342,7 @@ local function effectsAndStatsOk(api, class, link, stats, lines)
     local ONUSE = strings.ITEM_SPELL_TRIGGER_ONUSE
     local ONPROC = strings.ITEM_SPELL_TRIGGER_ONPROC
     if type(ONEQUIP) ~= "string" or type(ONUSE) ~= "string" or type(ONPROC) ~= "string" then
-        return false
+        return false, {}
     end
 
     -- Build stat format patterns from strings (cached per strings table).
@@ -286,114 +363,185 @@ local function effectsAndStatsOk(api, class, link, stats, lines)
 
     local matched = {}
     local explained = false
+    local hasUseLine = false
+    local hasProcLine = false
+    local hasUnknownEquip = false
 
     local W = Gear.Weights
     for li = 1, #lines do
         local line = lines[li]
         local text = stripColors(line.left or "")
         if text ~= "" then
-            -- OnProc or OnUse lines: return false.
+            -- OnUse lines: record ignored, do not silence, skip stat matching.
             if text:sub(1, #ONUSE) == ONUSE then
-                return false
-            end
-            if text:sub(1, #ONPROC) == ONPROC then
-                return false
-            end
-
-            -- Try stat patterns first.
-            local statMatched = false
-            for key, pat in pairs(statPatterns) do
-                local n = matchValue(pat, text)
-                if n ~= nil then
-                    if stats[key] ~= n then
-                        return false
+                hasUseLine = true
+            -- OnProc lines: record ignored, do not silence, skip stat matching.
+            elseif text:sub(1, #ONPROC) == ONPROC then
+                hasProcLine = true
+            else
+                -- Try stat patterns first.
+                local statMatched = false
+                for key, pat in pairs(statPatterns) do
+                    local n = matchValue(pat, text)
+                    if n ~= nil then
+                        if stats[key] ~= n then
+                            return false, {}
+                        end
+                        matched[key] = true
+                        if text:sub(1, #ONEQUIP) == ONEQUIP then
+                            explained = true
+                        end
+                        statMatched = true
+                        break
                     end
-                    matched[key] = true
-                    if text:sub(1, #ONEQUIP) == ONEQUIP then
-                        explained = true
+                end
+                if statMatched then
+                    -- Continue to the next line.
+                elseif text:sub(1, #ONEQUIP) == ONEQUIP then
+                    -- Strip the trigger prefix and leading space.
+                    local rest = text:sub(#ONEQUIP + 1)
+                    rest = rest:match("^%s*(.*)$")
+                    local equipMatch = false
+                    for ei = 1, #W.EQUIP_FORMATS do
+                        local ef = W.EQUIP_FORMATS[ei]
+                        local pat = formatPatternCache[ef.format]
+                        if pat == nil then
+                            pat = formatPattern(ef.format)
+                            formatPatternCache[ef.format] = pat
+                        end
+                        if pat then
+                            local n = matchValue(pat, rest)
+                            if n ~= nil then
+                                if stats[ef.key] ~= n then
+                                    return false, {}
+                                end
+                                matched[ef.key] = true
+                                explained = true
+                                equipMatch = true
+                                break
+                            end
+                        end
                     end
-                    statMatched = true
-                    break
+                    if not equipMatch then
+                        hasUnknownEquip = true
+                    end
                 end
             end
-            if statMatched then
-                -- Continue to the next line.
-            elseif text:sub(1, #ONEQUIP) == ONEQUIP then
-                -- Strip the trigger prefix and leading space.
-                local rest = text:sub(#ONEQUIP + 1)
-                rest = rest:match("^%s*(.*)$")
-                local equipMatch = false
-                for ei = 1, #W.EQUIP_FORMATS do
-                    local ef = W.EQUIP_FORMATS[ei]
-                    local pat = formatPatternCache[ef.format]
-                    if pat == nil then
-                        pat = formatPattern(ef.format)
-                        formatPatternCache[ef.format] = pat
-                    end
-                    if pat then
-                        local n = matchValue(pat, rest)
-                        if n ~= nil then
-                            if stats[ef.key] ~= n then
-                                return false
-                            end
-                            matched[ef.key] = true
-                            explained = true
-                            equipMatch = true
+        end
+    end
+
+    if hasUseLine then
+        ignored[#ignored + 1] = "a Use effect"
+    end
+    if hasProcLine then
+        ignored[#ignored + 1] = "a proc effect"
+    end
+    if hasUnknownEquip then
+        ignored[#ignored + 1] = "an Equip effect"
+    end
+
+    if hasSpell and not explained and not hasUseLine and not hasProcLine and not hasUnknownEquip then
+        -- The spell is unexplained and none of (b)-(d) were already added.
+        ignored[#ignored + 1] = "the " .. spellName .. " effect"
+    end
+
+    for key in pairs(stats) do
+        if not W.NO_LINE_KEYS[key] and not W.IsKnown(class, key) then
+            -- Skip: unknown keys are not required to match a line and not scored.
+        elseif not W.NO_LINE_KEYS[key] then
+            if not matched[key] then
+                return false, {}
+            end
+        end
+    end
+
+    return true, ignored
+end
+
+-- Check whether an item fits the model.  Returns ok (false = silence) and
+-- ignored (array of display strings from unknown keys, effect entries, and
+-- the set bonus).  Unknown keys are collected (not silenced) and need no
+-- tooltip line match.  GetItemInfo missing/nameless stays silence.
+local function itemInModel(api, class, link, stats)
+    local W = Gear.Weights
+
+    -- Collect unknown stat keys (not silenced, just ignored).
+    local unknownKeys = {}
+    for key in pairs(stats) do
+        if not W.IsKnown(class, key) then
+            unknownKeys[#unknownKeys + 1] = key
+        end
+    end
+    table.sort(unknownKeys)
+
+    local found, setID = setIDOf(api, link)
+    if not found then
+        return false, {}
+    end
+
+    local lines = readLines(api, link)
+    local ok, effectIgnored = effectsAndStatsOk(api, class, link, stats, lines)
+    if not ok then
+        return false, {}
+    end
+
+    -- Build ignored list: unknown keys, effect entries, set bonus.
+    local ignored = {}
+    for i = 1, #unknownKeys do
+        ignored[#ignored + 1] = statDisplayName(api, unknownKeys[i])
+    end
+    for i = 1, #effectIgnored do
+        ignored[#ignored + 1] = effectIgnored[i]
+    end
+    if found and setID ~= nil and setID ~= 0 then
+        ignored[#ignored + 1] = "the set bonus"
+    end
+
+    return true, ignored
+end
+
+-- Determine usability: returns true, false or nil.  When false, also returns
+-- a reason string for the "not" verdict.
+local function usable(api, record, item, isCurrent, lines)
+    local tableAnswer
+    local tableReason
+    if item.classID == 4 then
+        tableAnswer = Gear.Weights.ArmorUsable(record.class, record.level, 4, item.subclassID, item.equipLoc)
+        if tableAnswer == false then
+            local plural = RULE_CLASS[record.class] or "Unknown"
+            if item.subclassID >= 1 and item.subclassID <= 4 then
+                local armorType = ARMOR_TYPE[item.subclassID] or "armor"
+                -- Check if a later step lets the class wear it.
+                local W = Gear.Weights
+                local entry = W and W.ARMOR_BY_CLASS and W.ARMOR_BY_CLASS[record.class]
+                local laterLevel
+                if entry and entry.steps then
+                    for si = 1, #entry.steps do
+                        local step = entry.steps[si]
+                        if step.level > record.level and step.subclasses[item.subclassID] then
+                            laterLevel = step.level
                             break
                         end
                     end
                 end
-                if not equipMatch then
-                    return false
+                if laterLevel then
+                    tableReason = plural .. " cannot wear " .. armorType .. " until level " .. laterLevel
+                else
+                    tableReason = plural .. " cannot wear " .. armorType
                 end
+            elseif item.subclassID == 6 then
+                tableReason = plural .. " cannot use shields"
+            else
+                tableReason = plural .. " cannot wear that armor"
             end
         end
-    end
-
-    if hasSpell and not explained then
-        return false
-    end
-
-    for key in pairs(stats) do
-        if not W.NO_LINE_KEYS[key] then
-            if not matched[key] then
-                return false
-            end
-        end
-    end
-
-    return true
-end
-
--- Check whether an item fits the model: all stats are known, no set, and
--- effects and stats match.
-local function itemInModel(api, class, link, stats)
-    local W = Gear.Weights
-    for key in pairs(stats) do
-        if not W.IsKnown(class, key) then
-            return false
-        end
-    end
-
-    local found, setID = setIDOf(api, link)
-    if not found then
-        return false
-    end
-    if found and setID ~= nil and setID ~= 0 then
-        return false
-    end
-
-    local lines = readLines(api, link)
-    return effectsAndStatsOk(api, class, link, stats, lines)
-end
-
--- Determine usability: returns true, false or nil.
-local function usable(api, record, item, isCurrent, lines)
-    local tableAnswer
-    if item.classID == 4 then
-        tableAnswer = Gear.Weights.ArmorUsable(record.class, record.level, 4, item.subclassID, item.equipLoc)
     elseif item.classID == 2 then
         tableAnswer = Gear.Weights.WeaponUsable(record.class, 2, item.subclassID)
+        if tableAnswer == false then
+            local plural = RULE_CLASS[record.class] or "Unknown"
+            local family = WEAPON_FAMILY[item.subclassID] or "that weapon"
+            tableReason = plural .. " cannot use " .. family
+        end
     else
         tableAnswer = nil
     end
@@ -402,7 +550,7 @@ local function usable(api, record, item, isCurrent, lines)
         if lines ~= nil then
             for i = 1, #lines do
                 if lines[i].red == true then
-                    return false
+                    return false, "You cannot use this item"
                 end
             end
             if tableAnswer == false then
@@ -410,6 +558,9 @@ local function usable(api, record, item, isCurrent, lines)
             end
             return true
         else
+            if tableAnswer == false then
+                return false, tableReason
+            end
             return tableAnswer
         end
     end
@@ -467,7 +618,8 @@ local function usable(api, record, item, isCurrent, lines)
                     return nil
                 end
                 if not text:find(className, 1, true) then
-                    return false
+                    local plural = RULE_CLASS[record.class] or "Unknown"
+                    return false, plural .. " cannot use this item"
                 end
                 -- Continue to next line.
             elseif racesCheck and text:sub(1, #racesCheck) == racesCheck then
@@ -482,6 +634,9 @@ local function usable(api, record, item, isCurrent, lines)
         end
     end
 
+    if tableAnswer == false then
+        return false, tableReason
+    end
     return tableAnswer
 end
 
@@ -548,8 +703,115 @@ local function isTool(item)
     return item.subclassID == 14 or item.subclassID == 20
 end
 
+-- Build the ignored reason clause from an ignored list.
+local function ignoredReason(ignored)
+    if #ignored == 0 then
+        return nil
+    end
+    local parts = {}
+    for i = 1, #ignored do
+        parts[#parts + 1] = ignored[i]
+    end
+    if #parts == 1 then
+        return "Ignores " .. parts[1]
+    end
+    local result = "Ignores "
+    for i = 1, #parts - 1 do
+        result = result .. parts[i] .. ", "
+    end
+    result = result .. "and " .. parts[#parts]
+    return result
+end
+
+-- Resolve an agreement entry to a display name.
+local function resolveAgreementEntry(api, entry)
+    if type(entry) == "table" then
+        local names = {}
+        for i = 1, #entry do
+            names[#names + 1] = statDisplayName(api, entry[i])
+        end
+        return table.concat(names, " and ")
+    end
+    -- A string that is not a known key (like "Expertise") is shown as written.
+    if Gear.Weights.StatName(entry) ~= nil or entry:find("^ITEM_MOD_") == 1 then
+        return statDisplayName(api, entry)
+    end
+    return entry
+end
+
+-- Build the agreement reason clause.
+local function agreementReason(api, ag)
+    if ag == nil then
+        return "Not enough source agreement"
+    end
+    local top = ag.top
+    if #top == 0 then
+        return "Not enough source agreement"
+    end
+    if #top == 1 then
+        local entry = top[1]
+        return "Sources agree only on " .. resolveAgreementEntry(api, entry)
+    end
+    -- depth >= 2
+    local parts = {}
+    for i = 1, #top do
+        parts[#parts + 1] = resolveAgreementEntry(api, top[i])
+    end
+    return "Sources agree on " .. table.concat(parts, " > ")
+end
+
+-- Compute confidence: "high", "medium", or "low".
+-- row = weights row (may be nil), margin = relative margin (upgrade gain or
+-- "not" shortfall), wide = boolean, ignored = array of ignored strings.
+local function computeConfidence(ag, wide, ignored)
+    if #ignored > 0 then
+        return "low"
+    end
+    if ag == nil or ag.depth < 2 then
+        return "low"
+    end
+    if ag.depth >= 3 and wide then
+        return "high"
+    end
+    return "medium"
+end
+
+-- Build the reason string for a verdict.  Parts joined with "; ".
+-- ag = agreement data (or nil), ignored = array of ignored strings,
+-- marginClause = string for the margin part (or nil for rule "not"s).
+local function buildReason(api, ag, ignored, marginClause)
+    local parts = {}
+    local ign = ignoredReason(ignored)
+    if ign then
+        parts[#parts + 1] = ign
+    else
+        local agr = agreementReason(api, ag)
+        if agr then
+            parts[#parts + 1] = agr
+        end
+    end
+    if marginClause then
+        parts[#parts + 1] = marginClause
+    end
+    return table.concat(parts, "; ")
+end
+
+-- De-duplicate an ignored list by keeping the first occurrence of each string.
+local function dedupIgnored(list)
+    local seen = {}
+    local result = {}
+    for i = 1, #list do
+        local s = list[i]
+        if not seen[s] then
+            seen[s] = true
+            result[#result + 1] = s
+        end
+    end
+    return result
+end
+
 -- Is item better for the character in record?
--- Returns nil (no verdict) or { verdict, source, percent, slot }.
+-- Returns nil (no verdict) or { verdict, source, percent, slot, confidence, reason }.
 function Gear.Judge(api, record, item)
     if type(item) ~= "table" then
         return nil
@@ -591,7 +853,8 @@ function Gear.Judge(api, record, item)
     local mainEntry = type(record.slots) == "table" and record.slots[16] or nil
     if type(mainEntry) == "table" and mainEntry.equipLoc == "INVTYPE_2HWEAPON" then
         if OFFHAND_LOCS[item.equipLoc] then
-            return { verdict = "not", source = "stats", percent = nil, slot = 16 }
+            return { verdict = "not", source = "stats", percent = nil, slot = 16,
+                confidence = "high", reason = "Your two-handed weapon uses both hands" }
         end
         if ONE_HAND_MAIN_LOCS[item.equipLoc] then
             return nil
@@ -608,9 +871,11 @@ function Gear.Judge(api, record, item)
     local isCurrent = type(record.guid) == "string" and playerGuid == record.guid
 
     local lines = readLines(api, item.link)
-    local u = usable(api, record, item, isCurrent, lines)
+    local u, uReason = usable(api, record, item, isCurrent, lines)
     if u == false then
-        return { verdict = "not", source = "stats", percent = nil, slot = slots[1] }
+        local reason = uReason or "Not usable"
+        return { verdict = "not", source = "stats", percent = nil, slot = slots[1],
+            confidence = "high", reason = reason }
     end
     if u == nil then
         return nil
@@ -629,8 +894,15 @@ function Gear.Judge(api, record, item)
         return { verdict = "unknown", source = "stats", percent = nil, slot = slots[1] }
     end
 
-    if not itemInModel(api, class, item.link, stats) then
+    -- Gather ignored list from the candidate.
+    local allIgnored = {}
+    local ok, candIgnored
+    ok, candIgnored = itemInModel(api, class, item.link, stats)
+    if not ok then
         return nil
+    end
+    for i = 1, #candIgnored do
+        allIgnored[#allIgnored + 1] = candIgnored[i]
     end
 
     local ranged = RANGED_LOCS[item.equipLoc] ~= nil
@@ -680,8 +952,13 @@ function Gear.Judge(api, record, item)
             if wstats == nil then
                 return unknownVerdict
             end
-            if not itemInModel(api, class, link, wstats) then
+            local okW, wornIgnored
+            okW, wornIgnored = itemInModel(api, class, link, wstats)
+            if not okW then
                 return nil
+            end
+            for i = 1, #wornIgnored do
+                allIgnored[#allIgnored + 1] = wornIgnored[i]
             end
             local wRanged = RANGED_LOCS[entry.equipLoc] == true or slot == 18
             opt.worn = score(W, row, wstats, wRanged)
@@ -738,8 +1015,13 @@ function Gear.Judge(api, record, item)
                 if ohStats == nil then
                     return unknownVerdict
                 end
-                if not itemInModel(api, class, ohLink, ohStats) then
+                local okOH, ohIgnored
+                okOH, ohIgnored = itemInModel(api, class, ohLink, ohStats)
+                if not okOH then
                     return nil
+                end
+                for i = 1, #ohIgnored do
+                    allIgnored[#allIgnored + 1] = ohIgnored[i]
                 end
                 local ohRanged = RANGED_LOCS[ohEntry.equipLoc] == true or false
                 options[1].worn = options[1].worn + score(W, row, ohStats, ohRanged)
@@ -748,6 +1030,9 @@ function Gear.Judge(api, record, item)
             end
         end
     end
+
+    -- De-duplicate ignored list.
+    allIgnored = dedupIgnored(allIgnored)
 
     local cand = score(W, row, stats, ranged)
 
@@ -797,7 +1082,34 @@ function Gear.Judge(api, record, item)
         else
             pct = nil
         end
-        return { verdict = "upgrade", source = "stats", percent = pct, slot = best.slot }
+
+        -- Compute wide margin.
+        local wide
+        if best.worn <= 0 then
+            wide = true
+        else
+            local relativeGain = best.gain / best.worn
+            wide = relativeGain >= W.WIDE_MARGIN_FACTOR * margin - 1e-9
+        end
+
+        local ag = W.Agreement(row)
+        local confidence = computeConfidence(ag, wide, allIgnored)
+
+        -- Build margin clause.
+        local marginClause
+        if best.worn > 0 then
+            local roundedPct = math.floor(pct * 100 + 0.5)
+            local slotWord = SLOT_WORDS[best.slot] or "slot"
+            marginClause = "+" .. roundedPct .. "% over your " .. slotWord
+        else
+            local slotWord = SLOT_WORDS[best.slot] or "slot"
+            marginClause = "your " .. slotWord .. " slot is empty"
+        end
+
+        local reason = buildReason(api, ag, allIgnored, marginClause)
+
+        return { verdict = "upgrade", source = "stats", percent = pct, slot = best.slot,
+            confidence = confidence, reason = reason }
     end
 
     if #options == #notOptions then
@@ -808,7 +1120,33 @@ function Gear.Judge(api, record, item)
                 best = notOptions[i]
             end
         end
-        return { verdict = "not", source = "stats", percent = nil, slot = best.slot }
+
+        -- Find the worn score for the selected slot.
+        local bestWorn = 0
+        for oi = 1, #options do
+            if options[oi].slot == best.slot then
+                bestWorn = options[oi].worn
+                break
+            end
+        end
+        local shortfallRel
+        if bestWorn > 0 then
+            shortfallRel = (bestWorn - cand) / bestWorn
+        else
+            shortfallRel = 0
+        end
+        local wide = shortfallRel >= W.WIDE_MARGIN_FACTOR * margin - 1e-9
+
+        local ag = W.Agreement(row)
+        local confidence = computeConfidence(ag, wide, allIgnored)
+
+        local roundedPct = math.floor(shortfallRel * 100 + 0.5)
+        local slotWord = SLOT_WORDS[best.slot] or "slot"
+        local marginClause = roundedPct .. "% below your " .. slotWord
+        local reason = buildReason(api, ag, allIgnored, marginClause)
+
+        return { verdict = "not", source = "stats", percent = nil, slot = best.slot,
+            confidence = confidence, reason = reason }
     end
 
     return nil

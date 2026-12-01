@@ -12,23 +12,38 @@ ns.Tooltip = Tooltip
 local GREEN = { r = 0, g = 0.8, b = 0 }
 local GREY = { r = 0.6, g = 0.6, b = 0.6 }
 
--- The line for one verdict: "Upgrade" in green, "Not an upgrade" in
--- grey, and nil when the judge could not answer.
+-- The line for one verdict: "Mehlo: upgrade (medium confidence)" in green,
+-- "Mehlo: not an upgrade (high confidence)" in grey, with detail = reason
+-- when confidence is a valid word.
 function Tooltip.VerdictLine(verdict)
     if type(verdict) ~= "table" then
         return nil
     end
     local text, color
+    local conf = verdict.confidence
+    local hasConf = conf == "high" or conf == "medium" or conf == "low"
     if verdict.verdict == "upgrade" then
-        text = "Upgrade"
+        if hasConf then
+            text = "Mehlo: upgrade (" .. conf .. " confidence)"
+        else
+            text = "Upgrade"
+        end
         color = GREEN
     elseif verdict.verdict == "not" then
-        text = "Not an upgrade"
+        if hasConf then
+            text = "Mehlo: not an upgrade (" .. conf .. " confidence)"
+        else
+            text = "Not an upgrade"
+        end
         color = GREY
     else
         return nil
     end
-    return { text = text, r = color.r, g = color.g, b = color.b }
+    local detail
+    if hasConf then
+        detail = verdict.reason
+    end
+    return { text = text, r = color.r, g = color.g, b = color.b, detail = detail }
 end
 
 -- Level and equip location of the hovered item, read the way the
@@ -183,6 +198,9 @@ local function onItemTooltip(tooltip, data)
         return
     end
     tooltip:AddLine(line.text, line.r, line.g, line.b)
+    if line.detail then
+        tooltip:AddLine(line.detail, 0.6, 0.6, 0.6)
+    end
 end
 
 -- AddTooltipPostCall is Blizzard's public registration API, not a hook.
