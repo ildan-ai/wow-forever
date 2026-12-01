@@ -1,0 +1,325 @@
+local _ = ...
+
+-- Consensus ledger: the per class and talent tree weight rows agreed with
+-- the sources, pinned here before the band aware Weights.Row exists.  The
+-- rows are keyed "CLASS:tree:band"; each entry lists the ordered tiers
+-- (each tier is a list of stat keys that share the same rank), the keys
+-- that must weigh exactly 0, and optional strict pairs (first > second).
+
+local F = loadfile("tests/mehlogear_fixture.lua")()
+
+-- Shorthand for stat keys.
+local S = {
+    HIT = "ITEM_MOD_HIT_RATING_SHORT",
+    CRIT = "ITEM_MOD_CRIT_RATING_SHORT",
+    INT = "ITEM_MOD_INTELLECT_SHORT",
+    SPI = "ITEM_MOD_SPIRIT_SHORT",
+    AGI = "ITEM_MOD_AGILITY_SHORT",
+    SP = "ITEM_MOD_SPELL_POWER_SHORT",
+    SPD = "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT",
+    SPH = "ITEM_MOD_SPELL_HEALING_DONE_SHORT",
+    RDPS = "RANGED_DPS",
+    STA = "ITEM_MOD_STAMINA_SHORT",
+}
+
+local ALL_NINE = {
+    "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST",
+    "SHAMAN", "MAGE", "WARLOCK", "DRUID",
+}
+
+-- The band switch: below this level selects the leveling row, at or above
+-- it the endgame row.
+local BAND_LEVEL = { leveling = 59, endgame = 60 }
+
+local PINNED = {
+    ["PRIEST:3:endgame"] = {
+        tiers = { { S.HIT }, { S.SP, S.SPD }, { S.CRIT } },
+        zeros = { [S.SPH] = true },
+        pairs = { { S.INT, S.SPI } },
+    },
+    ["SHAMAN:3:endgame"] = {
+        tiers = { { S.SPH, S.SP }, { S.CRIT }, { S.INT } },
+        zeros = { [S.HIT] = true, [S.SPD] = true },
+    },
+    ["HUNTER:1:leveling"] = {
+        tiers = { { S.RDPS, S.AGI }, { S.HIT } },
+    },
+}
+
+local tests = {}
+
+-- Sets verified directly on Weights.CLASSES and restores it afterwards,
+-- rethrowing any error (see the helper in tests/mehlogear_ui_test.lua).
+-- F.withVerified is deliberately not used: the shared fixture will swap
+-- Weights.Row for legacy rows later, so this suite must control the
+-- verified flag itself.
+local function withVerifiedDirect(Gear, class, fn)
+    local entry = Gear.Weights.CLASSES[class]
+    local saved = entry and entry.verified
+    if entry then
+        entry.verified = true
+    end
+    local ok, err = pcall(fn)
+    if entry then
+        entry.verified = saved
+    end
+    if not ok then
+        error(err, 2)
+    end
+end
+
+-- Splits a "CLASS:tree:band" ledger key into its parts.
+local function parseKey(key)
+    return key:match("^(%a+):(%d+):(%a+)$")
+end
+
+-- Minimum and maximum weight among a tier's keys.
+local function tierBounds(keys, row)
+    local lo, hi
+    for i = 1, #keys do
+        local w = row[keys[i]]
+        if lo == nil or w < lo then
+            lo = w
+        end
+        if hi == nil or w > hi then
+            hi = w
+        end
+    end
+    return lo, hi
+end
+
+-- Checks one pinned row against its ledger entry: every weight is a
+-- non-negative number, tiers descend strictly, tier keys are positive,
+-- unnamed keys stay below the last tier, zero keys are exactly 0, and the
+-- extra strict pairs hold.
+local function checkRow(row, pinned, name, assert_eq)
+    for key, w in pairs(row) do
+        assert_eq(type(w) == "number" and w >= 0, true,
+            name .. ": " .. key .. " is a non-negative number")
+    end
+
+    local tiers = pinned.tiers
+    for ti = 1, #tiers - 1 do
+        local loThis = select(2, tierBounds(tiers[ti], row))
+        local hiNext = tierBounds(tiers[ti + 1], row)
+        assert_eq(loThis > hiNext, true,
+            name .. ": tier " .. ti .. " above tier " .. (ti + 1))
+    end
+
+    local named = {}
+    for ti = 1, #tiers do
+        local lo, hi = tierBounds(tiers[ti], row)
+        assert_eq(lo > 0 and hi > 0, true,
+            name .. ": every tier " .. ti .. " key has a positive weight")
+        for ki = 1, #tiers[ti] do
+            named[tiers[ti][ki]] = true
+        end
+    end
+
+    local lastLo = tierBounds(tiers[#tiers], row)
+    for key, w in pairs(row) do
+        if not named[key] then
+            assert_eq(w < lastLo, true,
+                name .. ": " .. key .. " is below the last tier")
+        end
+    end
+
+    for key in pairs(pinned.zeros or {}) do
+        assert_eq(row[key], 0, name .. ": " .. key .. " weighs 0")
+    end
+
+    for pi = 1, #(pinned.pairs or {}) do
+        local pair = pinned.pairs[pi]
+        assert_eq(row[pair[1]] > row[pair[2]], true,
+            name .. ": " .. pair[1] .. " above " .. pair[2])
+    end
+end
+
+-- A chest candidate table for Gear.Judge.
+local function chest(subclassID)
+    return {
+        itemID = 9002,
+        link = "[Cand]",
+        itemLevel = 20,
+        equipLoc = "INVTYPE_CHEST",
+        classID = 4,
+        subclassID = subclassID,
+    }
+end
+
+-- 1: ConsensusRowSetIsExactlyThePinnedRows
+function tests.ConsensusRowSetIsExactlyThePinnedRows(_, assert_eq)
+    local gearNs = F.load()
+    local Weights = gearNs.Gear.Weights
+    for ci = 1, #ALL_NINE do
+        local class = ALL_NINE[ci]
+        for tree = 1, 3 do
+            for band, level in pairs(BAND_LEVEL) do
+                local pinned = PINNED[class .. ":" .. tree .. ":" .. band]
+                local row = Weights.Row(class, tree, level)
+                assert_eq(row ~= nil, pinned ~= nil,
+                    class .. " tree " .. tree .. " " .. band
+                        .. " row presence matches the ledger")
+                if pinned ~= nil then
+                    assert_eq(type(row), "table",
+                        class .. " tree " .. tree .. " " .. band
+                            .. " returns a row table")
+                end
+            end
+        end
+    end
+end
+
+-- 2: ConsensusRowsFollowTheLedgerOrder
+function tests.ConsensusRowsFollowTheLedgerOrder(_, assert_eq)
+    local gearNs = F.load()
+    local Weights = gearNs.Gear.Weights
+    for key, pinned in pairs(PINNED) do
+        local class, tree, band = parseKey(key)
+        local row = Weights.Row(class, tonumber(tree), BAND_LEVEL[band])
+        assert_eq(type(row), "table", key .. " has a row")
+        checkRow(row, pinned, key, assert_eq)
+    end
+end
+
+-- 3: ConsensusBandSwitchesAtSixty
+function tests.ConsensusBandSwitchesAtSixty(_, assert_eq)
+    local gearNs = F.load()
+    local Weights = gearNs.Gear.Weights
+    assert_eq(Weights.ENDGAME_LEVEL, 60, "the endgame band starts at 60")
+    assert_eq(type(Weights.Row("HUNTER", 1, 59)), "table",
+        "HUNTER 1 has a leveling row at 59")
+    assert_eq(Weights.Row("HUNTER", 1, 60), nil,
+        "HUNTER 1 has no endgame row at 60")
+    assert_eq(Weights.Row("PRIEST", 3, 59), nil,
+        "PRIEST 3 has no leveling row at 59")
+    assert_eq(type(Weights.Row("PRIEST", 3, 60)), "table",
+        "PRIEST 3 has an endgame row at 60")
+    assert_eq(type(Weights.Row("PRIEST", 3, 70)), "table",
+        "PRIEST 3 keeps the endgame row above 60")
+    assert_eq(Weights.Row("SHAMAN", 3, 59), nil,
+        "SHAMAN 3 has no leveling row at 59")
+end
+
+-- 4: ConsensusBadInputsGiveNoRow
+function tests.ConsensusBadInputsGiveNoRow(_, assert_eq)
+    local gearNs = F.load()
+    local Weights = gearNs.Gear.Weights
+    local bad = {
+        { "PRIEST", nil, 60 },
+        { "PRIEST", 0, 60 },
+        { "PRIEST", 4, 60 },
+        { "PRIEST", 2.5, 60 },
+        { "PRIEST", "3", 60 },
+        { "PRIEST", 3, nil },
+        { "PRIEST", 3, "60" },
+        { "NOPE", 3, 60 },
+    }
+    for i = 1, #bad do
+        local b = bad[i]
+        assert_eq(Weights.Row(b[1], b[2], b[3]), nil,
+            "Row(" .. tostring(b[1]) .. ", " .. tostring(b[2]) .. ", "
+                .. tostring(b[3]) .. ") returns nil")
+    end
+end
+
+-- 5: ConsensusEveryClassStaysUnverified
+function tests.ConsensusEveryClassStaysUnverified(_, assert_eq)
+    local gearNs = F.load()
+    local Weights = gearNs.Gear.Weights
+    for ci = 1, #ALL_NINE do
+        local token = ALL_NINE[ci]
+        assert_eq(Weights.IsVerified(token), false,
+            token .. " ships unverified")
+    end
+end
+
+-- 6: ConsensusJudgeSilentWhereNoRow
+function tests.ConsensusJudgeSilentWhereNoRow(_, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+
+    local clothStats = { [S.SP] = 40, [S.HIT] = 20, [S.CRIT] = 20, [S.INT] = 15 }
+    local agiStats = { [S.AGI] = 25, [S.HIT] = 20 }
+
+    -- MAGE spec 1: no pinned row at either band, so no verdict.
+    withVerifiedDirect(Gear, "MAGE", function()
+        for _, level in ipairs({ 59, 60 }) do
+            local record = F.record("MAGE", level, {}, { spec = 1, specPoints = level })
+            local api = F.api({ ["[Cand]"] = { stats = clothStats } })
+            assert_eq(Gear.Judge(api, record, chest(1)), nil,
+                "MAGE spec 1 level " .. level .. " has no row, no verdict")
+        end
+    end)
+
+    -- PRIEST spec 3 at 59: the Shadow row only exists in the endgame band.
+    withVerifiedDirect(Gear, "PRIEST", function()
+        local record = F.record("PRIEST", 59, {}, { spec = 3, specPoints = 59 })
+        local api = F.api({ ["[Cand]"] = { stats = clothStats } })
+        assert_eq(Gear.Judge(api, record, chest(1)), nil,
+            "PRIEST spec 3 level 59 has no row, no verdict")
+    end)
+
+    -- HUNTER spec 1 at 60: the Beast Mastery row only exists while leveling.
+    withVerifiedDirect(Gear, "HUNTER", function()
+        local record = F.record("HUNTER", 60, {}, { spec = 1, specPoints = 60 })
+        local api = F.api({ ["[Cand]"] = { stats = agiStats } })
+        assert_eq(Gear.Judge(api, record, chest(2)), nil,
+            "HUNTER spec 1 level 60 has no row, no verdict")
+    end)
+end
+
+-- 7: ConsensusJudgeSpeaksWhereRowExists
+function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+
+    -- PRIEST spec 3 level 60, cloth chest with SP and Hit, empty slot.
+    withVerifiedDirect(Gear, "PRIEST", function()
+        local record = F.record("PRIEST", 60, {}, { spec = 3, specPoints = 60 })
+        local api = F.api({ ["[Cand]"] = { stats = { [S.SP] = 40, [S.HIT] = 20 } } })
+        local v = Gear.Judge(api, record, chest(1))
+        assert_eq(type(v), "table",
+            "PRIEST spec 3 level 60 gets a verdict")
+        assert_eq(v.verdict, "upgrade",
+            "PRIEST spec 3 level 60 sees an upgrade")
+    end)
+
+    -- SHAMAN spec 3 level 60, leather chest with SPH and Int, empty slot.
+    withVerifiedDirect(Gear, "SHAMAN", function()
+        local record = F.record("SHAMAN", 60, {}, { spec = 3, specPoints = 60 })
+        local api = F.api({ ["[Cand]"] = { stats = { [S.SPH] = 40, [S.INT] = 15 } } })
+        local v = Gear.Judge(api, record, chest(2))
+        assert_eq(type(v), "table",
+            "SHAMAN spec 3 level 60 gets a verdict")
+        assert_eq(v.verdict, "upgrade",
+            "SHAMAN spec 3 level 60 sees an upgrade")
+    end)
+
+    -- HUNTER spec 1 level 59, leather chest with AGI and Hit, empty slot.
+    withVerifiedDirect(Gear, "HUNTER", function()
+        local record = F.record("HUNTER", 59, {}, { spec = 1, specPoints = 59 })
+        local api = F.api({ ["[Cand]"] = { stats = { [S.AGI] = 25, [S.HIT] = 20 } } })
+        local v = Gear.Judge(api, record, chest(2))
+        assert_eq(type(v), "table",
+            "HUNTER spec 1 level 59 gets a verdict")
+        assert_eq(v.verdict, "upgrade",
+            "HUNTER spec 1 level 59 sees an upgrade")
+    end)
+
+    -- The Shadow row must not call a pure healing item an upgrade over a
+    -- worn item with Spell Power and Hit.
+    withVerifiedDirect(Gear, "PRIEST", function()
+        local wornSlots = { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") }
+        local record = F.record("PRIEST", 60, wornSlots, { spec = 3, specPoints = 60 })
+        local api = F.api({
+            ["[Cand]"] = { stats = { [S.SPH] = 40 } },
+            ["[Worn]"] = { stats = { [S.SP] = 30, [S.HIT] = 15 } },
+        })
+        local v = Gear.Judge(api, record, chest(1))
+        assert_eq(v == nil or v.verdict ~= "upgrade", true,
+            "a SPH-only chest is not an upgrade for Shadow")
+    end)
+end
+
+return tests
