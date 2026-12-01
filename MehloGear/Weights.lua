@@ -14,6 +14,8 @@ Weights.DPS_KEY = "ITEM_MOD_DAMAGE_PER_SECOND_SHORT"
 Weights.RANGED_DPS_KEY = "RANGED_DPS"
 
 Weights.MARGIN = { armor = 0.05, weapon = 0.10 }
+-- A margin twice the verdict threshold counts as wide.
+Weights.WIDE_MARGIN_FACTOR = 2
 Weights.STALE_LEVEL_OFFSET = 9
 
 -- Level band switch: below this level the leveling row is used, at or
@@ -44,8 +46,10 @@ Weights.NEUTRAL_KEYS = {
 }
 
 -- Band rows for the specs where three or more independent publishers agree
--- on the top two stats.  Every row lists every key from ALL_DEFAULT_KEYS
--- (defaultRow starts them all at 0 and then overwrites from the template).
+-- on a row.  A row ships where they agree on its top stat, and its agreement
+-- depth says how many stats they agree on.  Every row lists every key from
+-- ALL_DEFAULT_KEYS (defaultRow starts them all at 0 and then overwrites from
+-- the template).
 
 -- Only the stats named in each row's comment come from the publishers.  The
 -- other small weights (Stamina, armor, mana regeneration, melee weapon DPS
@@ -192,6 +196,85 @@ local ELEMENTAL_SHAMAN_ENDGAME = {
     ["RANGED_DPS"] = 1.0,
 }
 
+-- Protection Warrior at 60: Stamina first; then Defense, Dodge, Parry, Block.
+-- Rests on Icy Veins/wow.gg, Method, Mobalytics.  Only the main stat is
+-- agreed.
+local WARRIOR_PROTECTION_ENDGAME = {
+    ["ITEM_MOD_STAMINA_SHORT"] = 2.0,
+    ["ITEM_MOD_DEFENSE_SKILL_RATING_SHORT"] = 1.5,
+    ["ITEM_MOD_DODGE_RATING_SHORT"] = 1.0,
+    ["ITEM_MOD_PARRY_RATING_SHORT"] = 1.0,
+    ["ITEM_MOD_BLOCK_RATING_SHORT"] = 0.8,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 0.6,
+    ["ITEM_MOD_AGILITY_SHORT"] = 0.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.5,
+    ["ITEM_MOD_BLOCK_VALUE_SHORT"] = 0.4,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.3,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.2,
+    ["RESISTANCE0_NAME"] = 0.1,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 4,
+    ["RANGED_DPS"] = 1,
+}
+
+-- Discipline Priest at 60: Healing Power and Spell Power tie; then Intellect,
+-- mana per 5 sec.  Rests on Warcraft Tavern, Icy Veins/wow.gg, Conquest
+-- Capped.  Only the main stat is agreed.
+local PRIEST_DISCIPLINE_ENDGAME = {
+    ["ITEM_MOD_SPELL_HEALING_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.2,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 1.0,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.6,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.5,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.005,
+}
+
+-- Holy Priest at 60: Healing Power and Spell Power tie; then Spirit, mana
+-- per 5 sec.  Rests on Icy Veins/wow.gg, Conquest Capped, Method.  Only the
+-- main stat is agreed.
+local PRIEST_HOLY_ENDGAME = {
+    ["ITEM_MOD_SPELL_HEALING_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 1.0,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 1.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 0.9,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.5,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.005,
+}
+
+-- Warlock, all three trees, below 60: Spell Power and Spell Damage tie; then
+-- Intellect, Crit.  Rests on Warcraft Tavern, Method, wow.gg.  Only the main
+-- stat is agreed.
+local WARLOCK_LEVELING = {
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.0,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.8,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.6,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.4,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.005,
+    ["RANGED_DPS"] = 1.0,
+}
+
+-- Elemental Shaman below 60: Spell Power and Spell Damage tie; then
+-- Intellect, Crit.  Rests on Icy Veins, Mobalytics, Warcraft Tavern.  Only
+-- the main stat is agreed.
+local ELEMENTAL_SHAMAN_LEVELING = {
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.0,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.8,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.6,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.4,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.2,
+    ["RESISTANCE0_NAME"] = 0.005,
+}
+
 -- Every key that can appear in a row, used so defaultRow lists every key.
 local ALL_DEFAULT_KEYS = {
     ["ITEM_MOD_STRENGTH_SHORT"] = true,
@@ -239,6 +322,11 @@ local MAGE_LEVELING_ARCANE_ROW = defaultRow(MAGE_LEVELING_ARCANE)
 local PROTECTION_PALADIN_ENDGAME_ROW = defaultRow(PROTECTION_PALADIN_ENDGAME)
 local RETRIBUTION_PALADIN_ENDGAME_ROW = defaultRow(RETRIBUTION_PALADIN_ENDGAME)
 local ELEMENTAL_SHAMAN_ENDGAME_ROW = defaultRow(ELEMENTAL_SHAMAN_ENDGAME)
+local WARRIOR_PROTECTION_ENDGAME_ROW = defaultRow(WARRIOR_PROTECTION_ENDGAME)
+local PRIEST_DISCIPLINE_ENDGAME_ROW = defaultRow(PRIEST_DISCIPLINE_ENDGAME)
+local PRIEST_HOLY_ENDGAME_ROW = defaultRow(PRIEST_HOLY_ENDGAME)
+local WARLOCK_LEVELING_ROW = defaultRow(WARLOCK_LEVELING)
+local ELEMENTAL_SHAMAN_LEVELING_ROW = defaultRow(ELEMENTAL_SHAMAN_LEVELING)
 
 -- A tree and level band with no row here has no verdict: a row ships only
 -- where three or more independent publishers agree on the top two stats.
@@ -249,7 +337,9 @@ Weights.CLASSES = {
     WARRIOR = {
         verified = false,
         dualWield = true,
-        trees = {},
+        trees = {
+            [3] = { endgame = WARRIOR_PROTECTION_ENDGAME_ROW },
+        },
     },
     PALADIN = {
         verified = false,
@@ -275,6 +365,8 @@ Weights.CLASSES = {
         verified = false,
         dualWield = false,
         trees = {
+            [1] = { endgame = PRIEST_DISCIPLINE_ENDGAME_ROW },
+            [2] = { endgame = PRIEST_HOLY_ENDGAME_ROW },
             [3] = { endgame = SHADOW_ENDGAME_ROW },
         },
     },
@@ -283,7 +375,7 @@ Weights.CLASSES = {
         verified = false,
         dualWield = false,
         trees = {
-            [1] = { endgame = ELEMENTAL_SHAMAN_ENDGAME_ROW },
+            [1] = { endgame = ELEMENTAL_SHAMAN_ENDGAME_ROW, leveling = ELEMENTAL_SHAMAN_LEVELING_ROW },
             [3] = { endgame = RESTORATION_SHAMAN_ENDGAME_ROW },
         },
     },
@@ -299,7 +391,11 @@ Weights.CLASSES = {
     WARLOCK = {
         verified = false,
         dualWield = false,
-        trees = {},
+        trees = {
+            [1] = { leveling = WARLOCK_LEVELING_ROW },
+            [2] = { leveling = WARLOCK_LEVELING_ROW },
+            [3] = { leveling = WARLOCK_LEVELING_ROW },
+        },
     },
     DRUID = {
         verified = false,
@@ -553,4 +649,80 @@ function Weights.WeaponUsable(class, classID, subclassID)
         return nil
     end
     return entry[subclassID] == true
+end
+
+-- Agreement data per row, kept in a weak-keyed table so rows stay plain
+-- stat -> weight tables that pairs() can iterate unchanged.
+local AGREEMENTS = setmetatable({}, { __mode = "k" })
+
+-- Registers agreement data for a row table.  Called right after building
+-- each row.  depth is the number of individual stats in top (1, 2 or 3);
+-- top is an ordered list of stat keys (strings) or tables of tying keys.
+local function agreed(row, depth, top)
+    AGREEMENTS[row] = { depth = depth, top = top }
+end
+
+-- Register agreement for every existing row.
+agreed(SHADOW_ENDGAME_ROW, 3,
+    { "ITEM_MOD_HIT_RATING_SHORT", { "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" }, "ITEM_MOD_CRIT_RATING_SHORT" })
+agreed(RESTORATION_SHAMAN_ENDGAME_ROW, 3,
+    { { "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" }, "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_INTELLECT_SHORT" })
+agreed(BEAST_MASTERY_LEVELING_ROW, 2,
+    { { "RANGED_DPS", "ITEM_MOD_AGILITY_SHORT" }, "ITEM_MOD_HIT_RATING_SHORT" })
+agreed(MAGE_LEVELING_ROW, 2,
+    { { "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" }, "ITEM_MOD_INTELLECT_SHORT" })
+agreed(MAGE_LEVELING_ARCANE_ROW, 2,
+    { { "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" }, "ITEM_MOD_INTELLECT_SHORT" })
+agreed(PROTECTION_PALADIN_ENDGAME_ROW, 2,
+    { "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", "ITEM_MOD_STAMINA_SHORT" })
+agreed(RETRIBUTION_PALADIN_ENDGAME_ROW, 2,
+    { "ITEM_MOD_HIT_RATING_SHORT", "Expertise" })
+agreed(ELEMENTAL_SHAMAN_ENDGAME_ROW, 2,
+    { { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" } })
+-- New depth 1 rows.
+agreed(WARRIOR_PROTECTION_ENDGAME_ROW, 1,
+    { "ITEM_MOD_STAMINA_SHORT" })
+agreed(PRIEST_DISCIPLINE_ENDGAME_ROW, 1,
+    { { "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" } })
+agreed(PRIEST_HOLY_ENDGAME_ROW, 1,
+    { { "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" } })
+agreed(WARLOCK_LEVELING_ROW, 1,
+    { { "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" } })
+agreed(ELEMENTAL_SHAMAN_LEVELING_ROW, 1,
+    { { "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" } })
+
+-- Returns agreement data for a row, or nil if the row has no data.
+function Weights.Agreement(row)
+    return AGREEMENTS[row]
+end
+
+-- Lookup table for stat display names.
+local STAT_NAMES = {
+    ["ITEM_MOD_STRENGTH_SHORT"] = "Strength",
+    ["ITEM_MOD_AGILITY_SHORT"] = "Agility",
+    ["ITEM_MOD_STAMINA_SHORT"] = "Stamina",
+    ["ITEM_MOD_INTELLECT_SHORT"] = "Intellect",
+    ["ITEM_MOD_SPIRIT_SHORT"] = "Spirit",
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = "Attack Power",
+    ["ITEM_MOD_RANGED_ATTACK_POWER_SHORT"] = "Ranged Attack Power",
+    ["ITEM_MOD_FERAL_ATTACK_POWER_SHORT"] = "Attack Power",
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = "Spell Power",
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = "Spell Damage",
+    ["ITEM_MOD_SPELL_HEALING_DONE_SHORT"] = "Healing Power",
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = "Crit",
+    ["ITEM_MOD_HIT_RATING_SHORT"] = "Hit",
+    ["ITEM_MOD_DEFENSE_SKILL_RATING_SHORT"] = "Defense",
+    ["ITEM_MOD_DODGE_RATING_SHORT"] = "Dodge",
+    ["ITEM_MOD_PARRY_RATING_SHORT"] = "Parry",
+    ["ITEM_MOD_BLOCK_RATING_SHORT"] = "Block",
+    ["ITEM_MOD_BLOCK_VALUE_SHORT"] = "Block Value",
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = "Mana per 5 sec",
+    ["RESISTANCE0_NAME"] = "Armor",
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = "Damage per second",
+    ["RANGED_DPS"] = "Ranged damage per second",
+}
+
+-- Returns the fallback display name for a stat key, or nil for unknown keys.
+function Weights.StatName(key)
+    return STAT_NAMES[key]
 end
