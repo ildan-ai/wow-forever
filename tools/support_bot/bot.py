@@ -438,6 +438,9 @@ def find_version(api, repo, issue):
             continue
         if source_issue.get("author_association") not in TRUSTED:
             continue
+        pr = source_issue["pull_request"]
+        if not isinstance(pr, dict) or not pr.get("merged_at"):
+            continue
         linked = True
         match = VERSION_RE.search(source_issue.get("title") or "")
         if match:

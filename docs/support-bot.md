@@ -10,9 +10,9 @@ The bot then replies once in the Discord thread. The reply holds the issue link 
 
 When the issue closes, the bot posts one notice in the thread. There are three closing messages:
 
-- `Update: <url> is closed.` when no trusted fix is linked.
-- `Update: <url> is closed and the fix is out.` when a trusted fix is linked but without a known version.
-- `Update: <url> is closed and the fix is in vX.` when a trusted fix is linked and the version is known.
+- `Update: <url> is closed.` when no trusted fix (a merged pull request) is linked.
+- `Update: <url> is closed and the fix is out.` when a trusted fix (a merged pull request) is linked but without a known version.
+- `Update: <url> is closed and the fix is in vX.` when a trusted fix (a merged pull request) is linked and the version is known.
 
 If the issue was closed as "not planned", the bot says "Update: <url> was closed without a code change." instead.
 

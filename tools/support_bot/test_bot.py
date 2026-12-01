@@ -1,4 +1,4 @@
-"""Tests for the support bot, tests 1 to 10."""
+"""Tests for the support bot, tests 1 to 28."""
 
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -385,7 +385,7 @@ class SupportBotTests(unittest.TestCase):
                 "event": "cross-referenced",
                 "source": {
                     "issue": {
-                        "pull_request": True,
+                        "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
                         "author_association": "COLLABORATOR",
                         "title": "Fix bags",
                     }
@@ -410,7 +410,7 @@ class SupportBotTests(unittest.TestCase):
                 "event": "cross-referenced",
                 "source": {
                     "issue": {
-                        "pull_request": True,
+                        "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
                         "author_association": "MEMBER",
                         "title": "Release v2.0.1",
                     }
@@ -435,7 +435,7 @@ class SupportBotTests(unittest.TestCase):
                 "event": "cross-referenced",
                 "source": {
                     "issue": {
-                        "pull_request": True,
+                        "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
                         "author_association": "NONE",
                         "title": "Release v2.0.1",
                     }
@@ -460,7 +460,7 @@ class SupportBotTests(unittest.TestCase):
                 "event": "cross-referenced",
                 "source": {
                     "issue": {
-                        "pull_request": True,
+                        "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
                         "author_association": "OWNER",
                         "title": "Fix bags",
                     }
@@ -485,7 +485,7 @@ class SupportBotTests(unittest.TestCase):
                 "event": "cross-referenced",
                 "source": {
                     "issue": {
-                        "pull_request": True,
+                        "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
                         "author_association": "COLLABORATOR",
                         "title": "Fix bags",
                     }
@@ -495,7 +495,67 @@ class SupportBotTests(unittest.TestCase):
                 "event": "cross-referenced",
                 "source": {
                     "issue": {
-                        "pull_request": True,
+                        "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
+                        "author_association": "MEMBER",
+                        "title": "Release v2.0.1",
+                    }
+                },
+            },
+        ]
+        self.run_bot()
+        updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
+        self.assertEqual(len(updates), 1)
+        self.assertIn(url + " is closed and the fix is in v2.0.1.", updates[0])
+
+    # 27
+    def test_unmerged_pr_does_not_count_as_linked_fix(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.run_bot()
+        issue = self.issue()
+        number = issue["number"]
+        url = issue["html_url"]
+        self.world.close_issue(number)
+        self.world.timeline[number] = [
+            {
+                "event": "cross-referenced",
+                "source": {
+                    "issue": {
+                        "pull_request": {"merged_at": None},
+                        "author_association": "OWNER",
+                        "title": "Release v2.0.1",
+                    }
+                },
+            }
+        ]
+        self.run_bot()
+        updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0], f"Update: {url} is closed.")
+
+    # 28
+    def test_unmerged_then_merged_prs_picks_version_from_merged(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.run_bot()
+        issue = self.issue()
+        number = issue["number"]
+        url = issue["html_url"]
+        self.world.close_issue(number)
+        self.world.timeline[number] = [
+            {
+                "event": "cross-referenced",
+                "source": {
+                    "issue": {
+                        "pull_request": {"merged_at": None},
+                        "author_association": "OWNER",
+                        "title": "Release v3.0.0",
+                    }
+                },
+            },
+            {
+                "event": "cross-referenced",
+                "source": {
+                    "issue": {
+                        "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
                         "author_association": "MEMBER",
                         "title": "Release v2.0.1",
                     }
