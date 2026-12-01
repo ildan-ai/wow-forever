@@ -199,6 +199,43 @@ end
 local SORTS = { level = true, name = true }
 local GROUPINGS = { school = true, none = true }
 
+-- Valid window anchor points: the nine standard WoW frames anchors.
+local ANCHOR_POINTS = {
+    TOPLEFT = true,
+    TOP = true,
+    TOPRIGHT = true,
+    LEFT = true,
+    CENTER = true,
+    RIGHT = true,
+    BOTTOMLEFT = true,
+    BOTTOM = true,
+    BOTTOMRIGHT = true,
+}
+
+-- Accepts a valid anchor point name. Guarded with a type check because a
+-- NaN or nil index must not raise an error when indexing the lookup.
+function Skills.IsAnchorPoint(value)
+    return type(value) == "string" and ANCHOR_POINTS[value] == true
+end
+
+-- A finite number greater than zero: sizes must be usable, not zero,
+-- negative, NaN or infinite.
+local function finitePositive(value)
+    if type(value) == "number" and value > 0 and value < math.huge and value == value then
+        return value
+    end
+    return nil
+end
+
+-- Any finite number: positions may be negative but must be real numbers,
+-- not NaN or +/- infinity.
+local function finiteNumber(value)
+    if type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge then
+        return value
+    end
+    return nil
+end
+
 local function sanitizeSettings(source)
     local settings = type(source) == "table" and source or {}
     if not SORTS[settings.sort] then
@@ -210,6 +247,29 @@ local function sanitizeSettings(source)
     -- showRotation defaults to true; any non-boolean value becomes true.
     if type(settings.showRotation) ~= "boolean" then
         settings.showRotation = true
+    end
+    -- The window size and position survive sanitization so the frame
+    -- reopens where the player left it. A corrupted save must never reach
+    -- the window code, which clamps to the screen at apply time, so only
+    -- clean values pass through here.
+    settings.windowWidth = finitePositive(settings.windowWidth)
+    settings.windowHeight = finitePositive(settings.windowHeight)
+    local point = settings.windowPoint
+    if type(point) == "table"
+        and Skills.IsAnchorPoint(point.point)
+        and Skills.IsAnchorPoint(point.relPoint)
+        and finiteNumber(point.x)
+        and finiteNumber(point.y) then
+        -- Rebuilt as a fresh table so unknown keys from a tampered save
+        -- are dropped.
+        settings.windowPoint = {
+            point = point.point,
+            relPoint = point.relPoint,
+            x = point.x,
+            y = point.y,
+        }
+    else
+        settings.windowPoint = nil
     end
     return settings
 end
