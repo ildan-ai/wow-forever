@@ -423,7 +423,7 @@ class SupportBotTests(unittest.TestCase):
         self.assertIn(url + " is closed and the fix is in v2.0.1.", updates[0])
 
     # 24
-    def test_closed_with_untrusted_cross_referenced_pr_with_version(self):
+    def test_merged_pr_from_contributor_counts_as_linked_fix(self):
         self.world.add_thread("301", "Bags vanish", "t1", "broken")
         self.run_bot()
         issue = self.issue()
@@ -436,7 +436,7 @@ class SupportBotTests(unittest.TestCase):
                 "source": {
                     "issue": {
                         "pull_request": {"merged_at": "2026-01-01T00:00:00Z"},
-                        "author_association": "NONE",
+                        "author_association": "CONTRIBUTOR",
                         "title": "Release v2.0.1",
                     }
                 },
@@ -445,7 +445,7 @@ class SupportBotTests(unittest.TestCase):
         self.run_bot()
         updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
         self.assertEqual(len(updates), 1)
-        self.assertEqual(updates[0], f"Update: {url} is closed.")
+        self.assertIn(url + " is closed and the fix is in v2.0.1.", updates[0])
 
     # 25
     def test_not_planned_with_trusted_cross_referenced_pr(self):
@@ -566,6 +566,45 @@ class SupportBotTests(unittest.TestCase):
         updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
         self.assertEqual(len(updates), 1)
         self.assertIn(url + " is closed and the fix is in v2.0.1.", updates[0])
+
+    # 29
+    def test_unmerged_pr_from_contributor_does_not_count_as_linked_fix(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.run_bot()
+        issue = self.issue()
+        number = issue["number"]
+        url = issue["html_url"]
+        self.world.close_issue(number)
+        self.world.timeline[number] = [
+            {
+                "event": "cross-referenced",
+                "source": {
+                    "issue": {
+                        "pull_request": {"merged_at": None},
+                        "author_association": "CONTRIBUTOR",
+                        "title": "Release v2.0.1",
+                    }
+                },
+            }
+        ]
+        self.run_bot()
+        updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0], f"Update: {url} is closed.")
+
+    # 30
+    def test_contributor_comment_with_version_does_not_add_fix_version(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.run_bot()
+        issue = self.issue()
+        number = issue["number"]
+        url = issue["html_url"]
+        self.world.close_issue(number)
+        self.world.add_comment(number, "Fixed in v2.0.1", "CONTRIBUTOR")
+        self.run_bot()
+        updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0], f"Update: {url} is closed.")
 
 
 if __name__ == "__main__":
