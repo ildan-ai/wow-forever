@@ -427,8 +427,9 @@ local function onItemTooltip(tooltip, data)
         bind = answer
     end
     -- Resolve the item name from the client cache.  Returns nil when
-    -- C_Item.GetItemInfo is not available or the item is not yet cached,
-    -- which means no advice this hover.
+    -- C_Item.GetItemInfo is not available or the item is not yet cached;
+    -- a name that is not cached yet gives no send or keep verdict this
+    -- hover, and today's advice shows.
     local function itemName(id)
         local cItem = _G.C_Item
         if type(cItem) ~= "table" or type(cItem.GetItemInfo) ~= "function" then

@@ -33,6 +33,23 @@ local function currentDB()
     return ns.db
 end
 
+-- Read Keep.Snapshot(MehloSkillsDB) and GetBuildInfo, run PanelNotes,
+-- return the note lines or nil on error.
+local function computeNotes()
+    local ok, notes = pcall(function()
+        local snapshot = ns.Keep.Snapshot(_G.MehloSkillsDB)
+        local clientVersion
+        if type(_G.GetBuildInfo) == "function" then
+            clientVersion = _G.GetBuildInfo()
+        end
+        return Settings.PanelNotes(snapshot, clientVersion)
+    end)
+    if ok then
+        return notes
+    end
+    return nil
+end
+
 -- Build the Settings API category. Guarded so loading without the API
 -- (tests) is a no-op. The checkboxes write straight into db.settings,
 -- which the tooltip reads on every hover.
@@ -53,18 +70,20 @@ function Settings.RegisterCategory()
         end
     end
     -- Add extra notes lines as grey header initializers when the layout
-    -- supports them.  Notes are computed by PanelNotes and forwarded from
-    -- OnCompartmentEnter; when not yet computed the list is empty.
+    -- supports them.  Notes are computed by PanelNotes; when not yet
+    -- computed the list is nil.
     if type(layout) == "table" and type(layout.AddInitializer) == "function"
         and type(_G.CreateSettingsListSectionHeaderInitializer) == "function" then
-        local notes = Settings.panelNotes or {}
-        for _, note in ipairs(notes) do
-            local ok, _ = pcall(function()
-                layout:AddInitializer(
-                    _G.CreateSettingsListSectionHeaderInitializer(note))
-            end)
-            if not ok then
-                -- skip silently
+        local notes = computeNotes()
+        if type(notes) == "table" then
+            for _, note in ipairs(notes) do
+                local ok, _ = pcall(function()
+                    layout:AddInitializer(
+                        _G.CreateSettingsListSectionHeaderInitializer(note))
+                end)
+                if not ok then
+                    -- skip silently
+                end
             end
         end
     end
@@ -129,21 +148,7 @@ function _G.MehloMarket_OnCompartmentEnter(addonName, button)
     if type(_G.time) == "function" then
         now = _G.time()
     end
-    -- Compute panel notes inside pcall so a failure never breaks the
-    -- compartment hover.
-    local notes
-    local ok = pcall(function()
-        local snapshot = ns.Keep.Snapshot(_G.MehloSkillsDB)
-        local clientVersion
-        if type(_G.GetBuildInfo) == "function" then
-            clientVersion = _G.GetBuildInfo()
-        end
-        notes = Settings.PanelNotes(snapshot, clientVersion)
-        Settings.panelNotes = notes
-    end)
-    if not ok then
-        notes = nil
-    end
+    local notes = computeNotes()
     local lines = Settings.CompartmentLines(currentDB(), now, notes)
     tooltip:SetOwner(button, "ANCHOR_LEFT")
     tooltip:SetText(lines[1].text)

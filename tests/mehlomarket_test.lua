@@ -2500,6 +2500,8 @@ end
 function tests.SettingsPanelWithNotesInitializers(_, assert_eq)
     local saved = _G.Settings
     local savedDB = marketNs.db
+    local savedSkillsDB = _G.MehloSkillsDB
+    local savedKeepSnapshot = marketNs.Keep.Snapshot
     local initializers = {}
     local category = { name = "Mehlo Market" }
     local layout = {
@@ -2519,24 +2521,69 @@ function tests.SettingsPanelWithNotesInitializers(_, assert_eq)
         return { header = text }
     end
     marketNs.db = Market.EnsureDB(nil)
-    -- Set some notes on Settings.
-    Settings.panelNotes = { "Knows 2 characters' professions", "Leveling data is for build 1.60.1" }
+    -- The test computes notes from a fake snapshot so that RegisterCategory
+    -- reads them through computeNotes rather than a stale panelNotes field.
+    _G.MehloSkillsDB = nil
+    marketNs.Keep.Snapshot = function()
+        return { known = 2 }
+    end
     local ok, err = pcall(Settings.RegisterCategory)
     _G.Settings = saved
     _G.CreateSettingsListSectionHeaderInitializer = nil
+    _G.MehloSkillsDB = savedSkillsDB
+    marketNs.Keep.Snapshot = savedKeepSnapshot
     marketNs.db = savedDB
-    Settings.panelNotes = nil
     assert(ok, err)
-    assert_eq(#initializers, 2, "two initializers added for two notes")
+    assert_eq(#initializers, 1, "one initializer added (status line, no build data)")
     assert_eq(initializers[1].header, "Knows 2 characters' professions",
         "first note initializer")
-    assert_eq(initializers[2].header, "Leveling data is for build 1.60.1",
-        "second note initializer")
+end
+
+-- RegisterCategory with nil MehloSkillsDB computes notes on its own
+-- without any prior OnCompartmentEnter call, and adds a header
+-- initializer with the Needs Mehlo Skills text.
+function tests.SettingsPanelNotesOnRegistrationWithoutSkills(_, assert_eq)
+    local saved = _G.Settings
+    local savedDB = marketNs.db
+    local savedSkillsDB = _G.MehloSkillsDB
+    local initializers = {}
+    local category = { name = "Mehlo Market" }
+    local layout = {
+        AddInitializer = function(_, init)
+            initializers[#initializers + 1] = init
+        end,
+    }
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function(name)
+            return category, layout
+        end,
+        RegisterAddOnSetting = function() return {} end,
+        CreateCheckbox = function() end,
+        RegisterAddOnCategory = function() end,
+    }
+    _G.CreateSettingsListSectionHeaderInitializer = function(text)
+        return { header = text }
+    end
+    _G.MehloSkillsDB = nil
+    marketNs.db = Market.EnsureDB(nil)
+    -- No prior OnCompartmentEnter call: computeNotes runs fresh.
+    local ok, err = pcall(Settings.RegisterCategory)
+    _G.Settings = saved
+    _G.CreateSettingsListSectionHeaderInitializer = nil
+    _G.MehloSkillsDB = savedSkillsDB
+    marketNs.db = savedDB
+    assert(ok, err)
+    assert_eq(#initializers, 1, "one initializer for the Needs Mehlo Skills note")
+    assert_eq(initializers[1].header,
+        "Needs Mehlo Skills to know what your other characters can craft",
+        "nil MehloSkillsDB produces the Needs Mehlo Skills line")
 end
 
 function tests.SettingsPanelNoLayoutStillWorks(_, assert_eq)
     local saved = _G.Settings
     local savedDB = marketNs.db
+    local savedSkillsDB = _G.MehloSkillsDB
+    local savedKeepSnapshot = marketNs.Keep.Snapshot
     local registered = {}
     local boxes = 0
     local added = false
@@ -2552,11 +2599,15 @@ function tests.SettingsPanelNoLayoutStillWorks(_, assert_eq)
         RegisterAddOnCategory = function() added = true end,
     }
     marketNs.db = Market.EnsureDB(nil)
-    Settings.panelNotes = { "test note" }
+    _G.MehloSkillsDB = nil
+    marketNs.Keep.Snapshot = function()
+        return nil
+    end
     local ok, err = pcall(Settings.RegisterCategory)
     _G.Settings = saved
+    _G.MehloSkillsDB = savedSkillsDB
+    marketNs.Keep.Snapshot = savedKeepSnapshot
     marketNs.db = savedDB
-    Settings.panelNotes = nil
     assert(ok, err)
     -- The existing checkbox test counts checkboxes; do not break it.
     assert_eq(boxes, 6, "six checkboxes even without layout")

@@ -4,6 +4,8 @@ Mehlo Market names a character who can use a reagent to level a profession. The 
 
 Primary source: wow-professions.com, by owner ruling. A step ships only when at least one other independent source confirms the recipe and every reagent count. Checked for WoW Forever client 1.60.1.
 
+Each step was checked on one pass against the primary route and then against the other listed sources, using each guide's own page and the Wowhead Forever spell database. The source codes on a step name the sources that confirmed its recipe and every reagent count. Skill ranges follow the primary route; other guides differ by up to 15 points, so the in-game difficulty check is a second guard on range edges.
+
 ## Source codes
 
 - WP: https://www.wow-professions.com/forever/<profession>-leveling-guide
