@@ -16,7 +16,7 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 |---|---|
 | Mehlo Bags | Every character's bags, bank, mail and gold in one window, and tooltip counts across characters. Open with a key binding, `/mbags`, or the minimap addon menu. |
 | Mehlo Quests | Hovering a quest item in your bags shows its quest, your progress and the quest level, and a key binding sets a waypoint for that quest on Blizzard's map. |
-| Mehlo Gear | Remembers every character's equipped gear with item levels, and says whether a drop is an upgrade, through Pawn when it is installed. |
+| Mehlo Gear | Remembers every character's equipped gear with item levels, and says whether a drop is an upgrade by your class and talent spec with built-in weights, and says how sure it is (high, medium or low confidence) with a one line reason. |
 | Mehlo Skills | Every character's spells, the trainer's list from their last visit, and their professions with recipes, recorded while you play. |
 | Mehlo Market | Hovering an item shows its vendor and auction prices and, with an enchanter around, its expected disenchant value, plus which one to pick. Read-only: it never buys, bids, posts or cancels. |
 
@@ -32,7 +32,7 @@ Open with `/mbags`, the key binding "Toggle Mehlo Bags" (Options, Keybindings, A
 
 ### Mehlo Gear
 
-Open with `/mgear` or the addon menu by the minimap. Settings (Options, AddOns, Mehlo Gear): "Mark missing enchants" and "Show upgrade tooltip line". Uses Pawn for upgrade answers when Pawn is installed, and its own judgment otherwise.
+Open with `/mgear` or the addon menu by the minimap. Settings (Options, AddOns, Mehlo Gear): "Mark missing enchants" and "Show upgrade tooltip line". The upgrade line on item tooltips judges by your class and talent spec with weights built into the addon, and shows high, medium or low confidence with a grey reason line. It stays silent when it cannot judge (no talent read, a class not yet checked in game).
 
 ![Mehlo Gear window with each slot's item level](docs/screenshots/mehlo-gear-window.png)
 

@@ -57,8 +57,9 @@ local function requestIfUncached(item, itemID)
     end
 end
 
--- One equipped slot: nil when empty, else the item id, link and item
--- level of what is worn there.
+-- One equipped slot: nil when empty, else the item id, link, item
+-- level and equip location of what is worn there. An item whose data
+-- is not cached yet is requested so the entry completes when it loads.
 function Scan.ReadSlot(api, slot)
     local link = api.GetInventoryItemLink("player", slot)
     local itemID = api.GetInventoryItemID("player", slot)
