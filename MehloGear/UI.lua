@@ -443,6 +443,120 @@ function UI.SidebarRowText(record)
     return name, surname
 end
 
+-- The window's smallest size, matching the frame's build-time dimensions.
+function UI.MinWidth()
+    return FRAME_WIDTH
+end
+
+function UI.MinHeight()
+    return FRAME_HEIGHT
+end
+
+-- True for a finite number: not NaN and not +/- math.huge.
+local function isFinite(value)
+    return type(value) == "number" and value == value
+        and value ~= math.huge and value ~= -math.huge
+end
+
+-- A sidebar row as two strings: nameText is the display name (name, plus
+-- " " plus surname when there is one) in its class color, or grey when the
+-- character has no data; suffixText is the level in " (level)" form and,
+-- on the current character, a " (you)" marker, so the name can be clipped
+-- without ever cutting the suffix.
+function UI.SidebarRowLine(record, isCurrent, unrecorded, wrapClass, wrapGray)
+    local name, surname = UI.SidebarRowText(record)
+    local nameText = surname and name .. " " .. surname or name
+    nameText = unrecorded and wrapGray(nameText) or wrapClass(nameText)
+    local suffixText = ""
+    if type(record) == "table" and type(record.level) == "number" then
+        suffixText = suffixText .. wrapGray(" (" .. record.level .. ")")
+    end
+    if isCurrent then
+        suffixText = suffixText .. wrapGray(" (you)")
+    end
+    return nameText, suffixText
+end
+
+-- The name is clipped to the room left after the level suffix, so the level
+-- is never the part cut; an unmeasured name is treated as unbounded and an
+-- unmeasured suffix as taking no room.
+function UI.SidebarNameWidth(nameWidth, suffixWidth, available)
+    if type(nameWidth) ~= "number" then
+        nameWidth = math.huge
+    end
+    if type(suffixWidth) ~= "number" then
+        suffixWidth = 0
+    end
+    return math.min(nameWidth, math.max(available - suffixWidth, 0))
+end
+
+-- A validated anchor record, or nil when the points are not anchor point
+-- strings or the offsets are not finite numbers.
+function UI.PlacementRecord(point, relPoint, x, y)
+    if not Gear.IsAnchorPoint(point) or not Gear.IsAnchorPoint(relPoint) then
+        return nil
+    end
+    if not isFinite(x) or not isFinite(y) then
+        return nil
+    end
+    return { point = point, relPoint = relPoint, x = x, y = y }
+end
+
+-- The window size: a saved size is used only when it is a finite positive
+-- number, raised to the minimum and capped at the screen when one is
+-- known, with the minimum winning on a very small screen. No saved size
+-- gives the minimum.
+function UI.WindowSize(settings, screenWidth, screenHeight)
+    local width, height
+    if type(settings) == "table" then
+        local savedWidth = settings.windowWidth
+        if isFinite(savedWidth) and savedWidth > 0 then
+            width = math.max(savedWidth, UI.MinWidth())
+            if isFinite(screenWidth) and screenWidth > 0 then
+                width = math.max(UI.MinWidth(), math.min(width, math.floor(screenWidth)))
+            end
+        end
+        local savedHeight = settings.windowHeight
+        if isFinite(savedHeight) and savedHeight > 0 then
+            height = math.max(savedHeight, UI.MinHeight())
+            if isFinite(screenHeight) and screenHeight > 0 then
+                height = math.max(UI.MinHeight(), math.min(height, math.floor(screenHeight)))
+            end
+        end
+    end
+    if width == nil then
+        width = UI.MinWidth()
+    end
+    if height == nil then
+        height = UI.MinHeight()
+    end
+    return width, height
+end
+
+-- The window anchor: the saved position when it is a valid, on-screen
+-- placement, otherwise the default. An off-screen or corrupted position
+-- falls back to the default, returned as a fresh table each call.
+function UI.WindowPlacement(settings, screenWidth, screenHeight)
+    if type(settings) == "table"
+        and type(settings.windowPoint) == "table" then
+        local p = settings.windowPoint
+        local record = UI.PlacementRecord(p.point, p.relPoint, p.x, p.y)
+        if record
+            and (not (isFinite(screenWidth) and screenWidth > 0)
+                or math.abs(record.x) <= screenWidth)
+            and (not (isFinite(screenHeight) and screenHeight > 0)
+                or math.abs(record.y) <= screenHeight) then
+            return record
+        end
+    end
+    return {
+        point = "CENTER",
+        relPoint = "CENTER",
+        x = 0,
+        y = 0,
+    }
+end
+
 -- A row's top offset inside the column's scroll child.
 function UI.SidebarRowOffset(index, rowHeight)
     return -(index - 1) * rowHeight
