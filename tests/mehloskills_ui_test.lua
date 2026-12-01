@@ -1158,12 +1158,24 @@ function tests.DetailForSpellWithInstantCast(ns, assert_eq)
     assert_eq(d.stats[2], "30 yd range", "range")
 end
 
--- Selection API tests. These use the pure ViewEntries to simulate the
--- frame's draw path (Toggle + Refresh with the SAVED_RECORD fixture on
--- each of the three views).
-function tests.SelectKeySelectsAndClearsOnViewChange(ns, assert_eq)
-    ns2.db = savedDB()
+-- Small helper: ensure the frame is built and Refresh draws from the
+-- given db. The frame exists already (ToggleDefersTheFrameBuild ran
+-- first), so Toggle hides it, but the fake IsShown stays truthy and
+-- Refresh proceeds.
+local function buildAndDraw(db)
+    ns2.db = db
     SkillsUI.Toggle()
+    SkillsUI.Refresh()
+end
+
+-- All tests below run after ToggleDefersTheFrameBuild (their names sort
+-- after it), so the frame is already built and ns.db is set.
+
+-- Selection API tests. These use the pure ViewEntries to simulate the
+-- frame's draw path (build + Refresh with the SAVED_RECORD fixture on
+-- each of the three views).
+function tests.ToggleThenSelectKeySelectsAndClearsOnViewChange(ns, assert_eq)
+    buildAndDraw(savedDB())
     SkillsUI.SelectKey("spell:Smite")
     assert_eq(SkillsUI.SelectedKey(), "spell:Smite", "SelectKey sets the key")
     -- Switch to Trainer: Smite is a spell, so it should be gone from the
@@ -1175,18 +1187,18 @@ function tests.SelectKeySelectsAndClearsOnViewChange(ns, assert_eq)
     assert_eq(SkillsUI.SelectedKey(), nil, "still nil after switching back")
 end
 
-function tests.SelectKeyClickAgainKeeps(ns, assert_eq)
-    ns2.db = savedDB()
+function tests.ToggleThenSelectKeyClickAgainKeeps(ns, assert_eq)
+    buildAndDraw(savedDB())
     SkillsUI.SelectKey("spell:Smite")
     SkillsUI.SelectKey("spell:Smite")
     assert_eq(SkillsUI.SelectedKey(), "spell:Smite", "clicking again keeps the key")
 end
 
-function tests.MoveSelectionMovesByArrow(ns, assert_eq)
-    ns2.db = savedDB()
+function tests.ToggleThenMoveSelectionMovesByArrow(ns, assert_eq)
+    buildAndDraw(savedDB())
     SkillsUI.SelectView("Spells")
     SkillsUI.SelectKey(nil) -- start at nothing
-    -- First press goes to the first selectable row.
+    -- First press goes to the first selectable row (by name: Lesser Heal).
     SkillsUI.MoveSelection(1)
     local first = SkillsUI.SelectedKey()
     assert_eq(first, "spell:Lesser Heal", "MoveSelection(+1) from nil goes to the first")
@@ -1196,8 +1208,8 @@ function tests.MoveSelectionMovesByArrow(ns, assert_eq)
     assert_eq(SkillsUI.SelectedKey(), "spell:Lesser Heal", "MoveSelection(-1) goes back")
 end
 
-function tests.MoveSelectionClampsAtEnds(ns, assert_eq)
-    ns2.db = savedDB()
+function tests.ToggleThenMoveSelectionClampsAtEnds(ns, assert_eq)
+    buildAndDraw(savedDB())
     SkillsUI.SelectView("Spells")
     SkillsUI.SelectKey("spell:Smite")
     SkillsUI.MoveSelection(1)
@@ -1207,8 +1219,8 @@ function tests.MoveSelectionClampsAtEnds(ns, assert_eq)
     assert_eq(SkillsUI.SelectedKey(), "spell:Lesser Heal", "at the first, -1 clamps")
 end
 
-function tests.CurrentEntriesReturnsLastDrawn(ns, assert_eq)
-    ns2.db = savedDB()
+function tests.ToggleThenCurrentEntriesReturnsLastDrawn(ns, assert_eq)
+    buildAndDraw(savedDB())
     SkillsUI.SelectView("Spells")
     local entries = SkillsUI.CurrentEntries()
     assert_eq(type(entries), "table", "CurrentEntries returns a table")
@@ -1223,8 +1235,8 @@ function tests.CurrentEntriesReturnsLastDrawn(ns, assert_eq)
     assert_eq(hasSpell, true, "entries contain the spells")
 end
 
-function tests.ProfessionSelectionWorks(ns, assert_eq)
-    ns2.db = savedDB()
+function tests.ToggleThenProfessionSelectionWorks(ns, assert_eq)
+    buildAndDraw(savedDB())
     SkillsUI.SelectView("Professions")
     SkillsUI.SelectKey("profession:First Aid")
     assert_eq(SkillsUI.SelectedKey(), "profession:First Aid", "profession selection works")
