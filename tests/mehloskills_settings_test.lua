@@ -16,7 +16,8 @@ local _G_CreateFrame = _G.CreateFrame
 
 local tests = {}
 
--- Save and restore globals between tests.
+-- Save and restore globals between tests. Restores every replaced global
+-- even on failure by using a protected restore block.
 local function saveGlobals()
     local saved = {}
     if _G.Settings then
@@ -29,14 +30,27 @@ local function saveGlobals()
 end
 
 local function restoreGlobals(saved)
-    _G.Settings = saved.Settings
-    _G.CreateFrame = saved.CreateFrame
-    -- Remove any added globals.
-    if not saved.Settings then
-        _G.Settings = nil
-    end
-    if not saved.CreateFrame then
-        _G.CreateFrame = nil
+    local ok = pcall(function()
+        _G.Settings = saved.Settings
+        _G.CreateFrame = saved.CreateFrame
+        -- Remove any added globals.
+        if not saved.Settings then
+            _G.Settings = nil
+        end
+        if not saved.CreateFrame then
+            _G.CreateFrame = nil
+        end
+    end)
+    if not ok then
+        -- Force restore even on error.
+        _G.Settings = saved.Settings
+        _G.CreateFrame = saved.CreateFrame
+        if not saved.Settings then
+            _G.Settings = nil
+        end
+        if not saved.CreateFrame then
+            _G.CreateFrame = nil
+        end
     end
 end
 
@@ -45,6 +59,7 @@ function tests.RegisterCategoryCreatesCheckbox(_, assert_eq)
     local registeredCategory
     local registeredSettings = {}
     local callbacks = {}
+    local usedTable
 
     -- Fake Settings API.
     _G.Settings = {
@@ -53,6 +68,7 @@ function tests.RegisterCategoryCreatesCheckbox(_, assert_eq)
             return { name = name }
         end,
         RegisterAddOnSetting = function(category, variable, key, table, varType, name, default)
+            usedTable = table
             registeredSettings[#registeredSettings + 1] = {
                 variable = variable,
                 key = key,
@@ -83,7 +99,7 @@ function tests.RegisterCategoryCreatesCheckbox(_, assert_eq)
     end
 
     -- Load Settings.lua.
-    ns.db = { settings = {} }
+    ns.db = { settings = { showRotation = true } }
     local settingChunk = loadfile("MehloSkills/Settings.lua")
     assert(settingChunk, "cannot load MehloSkills/Settings.lua")
     settingChunk("MehloSkills", ns)
@@ -101,6 +117,8 @@ function tests.RegisterCategoryCreatesCheckbox(_, assert_eq)
     assert_eq(s.default, true, "default is true")
     assert_eq(s.name, "Show the priority strip", "name is 'Show the priority strip'")
     assert_eq(#callbacks, 1, "one callback registered")
+    -- The checkbox writes to the saved settings table (ns.db.settings).
+    assert_eq(usedTable, ns.db.settings, "checkbox uses the saved settings table")
 
     -- Clean up: remove the Settings module from the test namespace.
     ns.Settings = nil
@@ -177,6 +195,84 @@ function tests.CallbackRefreshesUI(_, assert_eq)
     -- Clean up.
     ns.Settings = nil
     ns.SkillsUI = nil
+    restoreGlobals(saved)
+end
+
+function tests.CheckboxBackedBySavedSettings(_, assert_eq)
+    local saved = saveGlobals()
+    local backingTable
+
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function()
+            return {}
+        end,
+        RegisterAddOnSetting = function(_, _, _, tbl)
+            backingTable = tbl
+            return {
+                SetValueChangedCallback = function() end,
+            }
+        end,
+        CreateCheckbox = function() end,
+        RegisterAddOnCategory = function() end,
+    }
+
+    _G.CreateFrame = function()
+        return {
+            RegisterEvent = function() end,
+            SetScript = function() end,
+        }
+    end
+
+    -- Setup a db with settings, then register.
+    ns.db = { settings = { showRotation = true } }
+    local settingChunk = loadfile("MehloSkills/Settings.lua")
+    assert(settingChunk, "cannot load MehloSkills/Settings.lua")
+    settingChunk("MehloSkills", ns)
+
+    ns.Settings.ApplyOnLoad()
+
+    assert_eq(type(backingTable), "table", "backing table exists")
+    assert_eq(backingTable.showRotation, true, "backing table is ns.db.settings with showRotation")
+
+    -- Clean up.
+    ns.Settings = nil
+    restoreGlobals(saved)
+end
+
+function tests.SettingsApiErrorsDontBreakHandler(_, assert_eq)
+    local saved = saveGlobals()
+    local caughtFromPcall
+
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function()
+            error("intentional Settings error")
+        end,
+        RegisterAddOnSetting = function() end,
+        CreateCheckbox = function() end,
+        RegisterAddOnCategory = function() end,
+    }
+
+    _G.CreateFrame = function()
+        return {
+            RegisterEvent = function() end,
+            SetScript = function() end,
+        }
+    end
+
+    ns.db = { settings = {} }
+    local settingChunk = loadfile("MehloSkills/Settings.lua")
+    assert(settingChunk, "cannot load MehloSkills/Settings.lua")
+    settingChunk("MehloSkills", ns)
+    assert(type(ns.Settings) == "table", "Settings.lua did not define ns.Settings")
+
+    -- The ApplyOnLoad wraps in pcall, so an error in RegisterVerticalLayoutCategory
+    -- should not propagate.
+    local ok, err = pcall(ns.Settings.ApplyOnLoad)
+    assert_eq(ok, true, "ApplyOnLoad does not error even when Settings API errors")
+    -- The handler should still exist and not have been broken.
+    assert_eq(type(ns.Settings.RegisterCategory), "function", "RegisterCategory still callable")
+
+    ns.Settings = nil
     restoreGlobals(saved)
 end
 

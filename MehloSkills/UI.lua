@@ -504,8 +504,32 @@ function UI.SkillBarFraction(skill, max)
     return 0
 end
 
+-- Shared rotation options for the strip: rotations table, nameOf function
+-- (pcall-wrapped C_Spell.GetSpellName or nil), and locale string.
+local function rotationOptions()
+    local rotations = type(ns.Rotations) == "table" and ns.Rotations or nil
+    local nameOf = nil
+    if C_Spell and C_Spell.GetSpellName then
+        nameOf = function(id)
+            local ok, name = pcall(C_Spell.GetSpellName, id)
+            if ok and type(name) == "string" and name ~= "" then
+                return name
+            end
+            return nil
+        end
+    end
+    local locale = GetLocale and GetLocale() or "enUS"
+    return {
+        rotations = rotations,
+        nameOf = nameOf,
+        locale = locale,
+    }
+end
+
 -- The priority strip state: "hidden", "unsupported" or "ok".
-function UI.StripState(record, settings)
+-- options is passed through to RotationFor; when nil, uses the default
+-- rotationOptions (enUS locale, no nameOf).
+function UI.StripState(record, settings, options)
     if type(settings) ~= "table" or settings.showRotation == false then
         return "hidden"
     end
@@ -517,13 +541,15 @@ function UI.StripState(record, settings)
         return "hidden"
     end
     local classToken = record.class
-    local rotations = type(ns.Rotations) == "table" and ns.Rotations or nil
+    local opts = options or rotationOptions()
+    local rotations = opts.rotations or type(ns.Rotations) == "table" and ns.Rotations or nil
     if not rotations or not rotations.classes or not rotations.classes[classToken] then
         return "hidden"
     end
     local result = Skills.RotationFor(record, {
         rotations = rotations,
-        locale = "enUS",
+        locale = opts.locale or "enUS",
+        nameOf = opts.nameOf,
     })
     if not result then
         return "hidden"
@@ -551,6 +577,7 @@ end
 -- label is the prefix ("Single:" or "Groups:"); steps is the list of {text, note, icon};
 -- fits(candidateText) returns true when the candidate fits the available width.
 -- Returns text, shownCount, truncated. Always shows the first step; caps at 5.
+-- Joining is always with two spaces: label + " " + step1 + "  " + step2 + "  " + "..." (two spaces before terminator).
 function UI.StripLine(label, steps, fits)
     if type(steps) ~= "table" or #steps == 0 then
         return "", 0, false
@@ -560,18 +587,18 @@ function UI.StripLine(label, steps, fits)
     for idx, step in ipairs(steps) do
         if idx > 5 then
             parts[#parts + 1] = "..."
-            return table.concat(parts, " "), shown, true
+            return table.concat(parts, "  "), shown, true
         end
         local candidate
         if shown == 0 then
             -- The first step always fits.
             candidate = label .. " 1 " .. UI.StripStepText(step)
         else
-            candidate = table.concat(parts, " ") .. "  " .. (idx) .. " " .. UI.StripStepText(step)
+            candidate = table.concat(parts, "  ") .. "  " .. (idx) .. " " .. UI.StripStepText(step)
         end
         if idx > 1 and fits and not fits(candidate) then
             parts[#parts + 1] = "..."
-            return table.concat(parts, " "), shown, true
+            return table.concat(parts, "  "), shown, true
         end
         -- Add the step.
         if shown == 0 then
@@ -2013,6 +2040,7 @@ end
 
 -- Reposition the list well with the given bottom offset (from
 -- ListBottomOffset). Used by refreshList and the OnSizeChanged handler.
+-- Also repositions the trainer bar and strip to match the list well's width.
 local function placeListWell(botOffset)
     local inFrame = frame and frame.Inset or nil
     if not inFrame then
@@ -2021,7 +2049,17 @@ local function placeListWell(botOffset)
     listWell:ClearAllPoints()
     listWell:SetPoint("TOPLEFT", inFrame, "TOPLEFT", 8, -102)
     listWell:SetPoint("BOTTOMLEFT", inFrame, "BOTTOMLEFT", 8, 8 + (botOffset or 0))
-    listWell:SetWidth(UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH).list)
+    local listWidth = UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH).list
+    listWell:SetWidth(listWidth)
+
+    -- Trainer bar and strip span only the list well's width, not the detail well.
+    for _, bar in ipairs({ trainerBarFrame, stripFrame }) do
+        if bar then
+            bar:ClearAllPoints()
+            bar:SetPoint("BOTTOMLEFT", inFrame, "BOTTOMLEFT", 8, 8)
+            bar:SetWidth(listWidth)
+        end
+    end
 end
 
 -- Draw the detail pane for the selected entry. Hides all elements and
@@ -2353,9 +2391,21 @@ local function refreshTrainerBar()
     end
 end
 
+-- The last rotation result for tooltip access.
+local stripResult
+
 local function refreshStrip()
     local record = selectedEntry and selectedEntry.record or nil
     local s = settings()
+
+    -- The strip only shows on the Spells view.
+    if selectedView ~= "Spells" then
+        if stripFrame then
+            stripFrame:Hide()
+        end
+        return
+    end
+
     local stripState = UI.StripState(record, s)
 
     if stripState ~= "ok" and stripState ~= "unsupported" then
@@ -2384,23 +2434,13 @@ local function refreshStrip()
         return
     end
 
-    -- Build the rotation result.
-    local rotations = type(ns.Rotations) == "table" and ns.Rotations or nil
-    local nameOf = nil
-    if C_Spell and C_Spell.GetSpellName then
-        nameOf = function(id)
-            local ok, name = pcall(C_Spell.GetSpellName, id)
-            if ok and type(name) == "string" and name ~= "" then
-                return name
-            end
-            return nil
-        end
-    end
-    local locale = GetLocale and GetLocale() or "enUS"
+    -- Build the rotation result using shared rotation options.
+    local opts = rotationOptions()
+    local rotations = opts.rotations
     local result = Skills.RotationFor(record, {
         rotations = rotations,
-        nameOf = nameOf,
-        locale = locale,
+        nameOf = opts.nameOf,
+        locale = opts.locale,
     })
 
     if not result or (#result.single == 0 and #result.aoe == 0) then
@@ -2421,7 +2461,8 @@ local function refreshStrip()
 
     -- Ensure the measuring FontString exists.
     if not stripMeasure then
-        stripMeasure = frame:CreateFontString(nil, "HIDDEN", "GameFontHighlightSmall")
+        stripMeasure = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        stripMeasure:Hide()
         stripMeasure:SetWordWrap(false)
         stripMeasure:SetMaxLines(1)
     end
@@ -2461,27 +2502,8 @@ local function refreshStrip()
         stripAoe:Hide()
     end
 
-    -- Tooltip.
-    stripFrame:SetScript("OnEnter", function()
-        local tooltip = _G.GameTooltip
-        if not tooltip then
-            return
-        end
-        local lines = UI.StripTooltipLines(result)
-        if #lines == 0 then
-            return
-        end
-        tooltip:SetOwner(stripFrame, "ANCHOR_TOPLEFT")
-        for _, line in ipairs(lines) do
-            tooltip:AddLine(line)
-        end
-        tooltip:Show()
-    end)
-    stripFrame:SetScript("OnLeave", function()
-        if _G.GameTooltip then
-            _G.GameTooltip:Hide()
-        end
-    end)
+    -- Store the result for the tooltip OnEnter handler (set once in buildFrame).
+    stripResult = result
 
     -- Dropdown for build selection.
     if stripDropdown and record then
@@ -2814,7 +2836,6 @@ local function buildFrame()
     trainerBarFrame = CreateFrame("Frame", FRAME_NAME .. "TrainerBar", inset)
     trainerBarFrame:SetHeight(24)
     trainerBarFrame:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
-    trainerBarFrame:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 8)
     -- Bottom border so it sits on the inset's lower edge.
     local barBg = trainerBarFrame:CreateTexture(nil, "BACKGROUND")
     barBg:SetColorTexture(0.1, 0.1, 0.1, 0.5)
@@ -2831,7 +2852,27 @@ local function buildFrame()
     stripFrame = CreateFrame("Frame", FRAME_NAME .. "Strip", inset, "InsetFrameTemplate")
     stripFrame:SetHeight(STRIP_HEIGHT)
     stripFrame:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
-    stripFrame:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -8, 8)
+    stripFrame:EnableMouse(true)
+    stripFrame:SetScript("OnEnter", function()
+        local tooltip = _G.GameTooltip
+        if not tooltip then
+            return
+        end
+        local lines = UI.StripTooltipLines(stripResult)
+        if #lines == 0 then
+            return
+        end
+        tooltip:SetOwner(stripFrame, "ANCHOR_TOPLEFT")
+        for _, line in ipairs(lines) do
+            tooltip:AddLine(line)
+        end
+        tooltip:Show()
+    end)
+    stripFrame:SetScript("OnLeave", function()
+        if _G.GameTooltip then
+            _G.GameTooltip:Hide()
+        end
+    end)
     stripFrame:Hide()
 
     stripTitle = stripFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")

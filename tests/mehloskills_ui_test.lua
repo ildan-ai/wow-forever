@@ -1464,32 +1464,56 @@ function tests.ToggleThenDrawDetailForEachView(ns, assert_eq)
 end
 
 -- Strip state tests (pure helpers).
+-- Pass rotations directly via the third options argument so they are not
+-- fetched from ns.Rotations (which is not loaded in this test file's load
+-- order). Use a minimal rotations fixture for MAGE.
+local STRIP_ROTATIONS = {
+    strings = {},
+    classes = {
+        MAGE = {
+            start = {
+                key = "start",
+                bands = {
+                    {
+                        from = 1, to = 60,
+                        single = { { spell = 116, name = "Frostbolt", core = true } },
+                    },
+                },
+            },
+            builds = {},
+        },
+    },
+}
+
 function tests.StripStateHiddenWhenShowRotationFalse(_, assert_eq)
     local state = SkillsUI.StripState(
         { class = "MAGE", talents = { status = "ok" }, spells = { { spellID = 116, name = "Frostbolt" } }, level = 10 },
-        { showRotation = false })
+        { showRotation = false },
+        { rotations = STRIP_ROTATIONS, locale = "enUS" })
     assert_eq(state, "hidden", "showRotation false hides the strip")
 end
 
 function tests.StripStateHiddenWhenNoRecord(_, assert_eq)
-    assert_eq(SkillsUI.StripState(nil, { showRotation = true }), "hidden", "nil record hides the strip")
+    assert_eq(SkillsUI.StripState(nil, { showRotation = true }, { rotations = STRIP_ROTATIONS, locale = "enUS" }), "hidden", "nil record hides the strip")
 end
 
 function tests.StripStateHiddenWhenNoTalents(_, assert_eq)
-    assert_eq(SkillsUI.StripState({ class = "MAGE" }, { showRotation = true }), "hidden", "no talent data hides the strip")
+    assert_eq(SkillsUI.StripState({ class = "MAGE" }, { showRotation = true }, { rotations = STRIP_ROTATIONS, locale = "enUS" }), "hidden", "no talent data hides the strip")
 end
 
 function tests.StripStateHiddenWhenNoClassData(_, assert_eq)
     assert_eq(SkillsUI.StripState(
         { class = "WARRIOR", talents = { status = "ok" }, spells = {}, level = 10 },
-        { showRotation = true }),
+        { showRotation = true },
+        { rotations = STRIP_ROTATIONS, locale = "enUS" }),
         "hidden", "class without rotation data hides the strip")
 end
 
 function tests.StripStateUnsupported(_, assert_eq)
     local state = SkillsUI.StripState(
         { class = "MAGE", talents = { status = "unsupported" }, spells = { { spellID = 116, name = "Frostbolt" } }, level = 10 },
-        { showRotation = true })
+        { showRotation = true },
+        { rotations = STRIP_ROTATIONS, locale = "enUS" })
     assert_eq(state, "unsupported", "unsupported client returns unsupported")
 end
 
@@ -1497,7 +1521,8 @@ function tests.StripStateOk(_, assert_eq)
     local state = SkillsUI.StripState(
         { class = "MAGE", talents = { status = "ok", groups = { [101] = 30, [102] = 5, [103] = 0 }, order = { 101, 102, 103 }, at = 1000 },
             spells = { { spellID = 116, name = "Frostbolt", icon = 1, level = 4 } }, level = 10 },
-        { showRotation = true })
+        { showRotation = true },
+        { rotations = STRIP_ROTATIONS, locale = "enUS" })
     assert_eq(state, "ok", "ok talents with mage data returns ok")
 end
 
@@ -1556,7 +1581,8 @@ function tests.StripLineCapsAtFive(_, assert_eq)
     end
     local text, count, truncated = SkillsUI.StripLine("Single:", steps, nil)
     -- Six steps: the line caps at 5 and adds "..."
-    assert_eq(string.find(text, "%.%.%.", 1, true) ~= nil, true, "truncated with ...")
+    -- The joining uses two spaces consistently: label + " " + "1 Step1" + "  " + "2 Step2" + "  " + "3 Step3" + "  " + "4 Step4" + "  " + "5 Step5" + "  " + "..."
+    assert_eq(text, "Single: 1 Step1  2 Step2  3 Step3  4 Step4  5 Step5  ...", "truncated with ...")
     assert_eq(count, 5, "five steps shown")
     assert_eq(truncated, true, "truncated flag set")
 end
@@ -1572,8 +1598,8 @@ function tests.StripLineFitsFirstAlways(_, assert_eq)
         { text = "Step1" },
         { text = "Step2" },
     }, alwaysFalse)
-    -- The first step always shows.
-    assert_eq(string.find(text, "Step1", 1, true) ~= nil, true, "first step always shown")
+    -- The first step always shows. Second step does not fit, so truncated after first.
+    assert_eq(text, "Single: 1 Step1  ...", "first step shown, then truncation with two-space ...")
     assert_eq(count, 1, "only one step shown")
     assert_eq(truncated, true, "truncated")
 end
