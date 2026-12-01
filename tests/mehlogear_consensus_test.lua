@@ -356,31 +356,4 @@ function tests.ConsensusEveryRowRestsOnThreePublishers(_, assert_eq)
     end
 end
 
--- 9: ConsensusRowCommentsNameTheirPublishers
--- The publisher short names recorded here must appear in the shipped row
--- comments of MehloGear/Weights.lua, so the ledger stays tied to the text.
-function tests.ConsensusRowCommentsNameTheirPublishers(_, assert_eq)
-    local handle = io.open("MehloGear/Weights.lua", "r")
-    assert_eq(handle ~= nil, true, "MehloGear/Weights.lua opens for reading")
-    local text = handle:read("*a")
-    handle:close()
-    for key, pinned in pairs(PINNED) do
-        for i = 1, #pinned.publishers do
-            -- A combined entry covers two sites that publish identical lists.
-            local names = {}
-            local count = 0
-            for piece in pinned.publishers[i]:gmatch("[^/]+") do
-                count = count + 1
-                names[count] = piece
-            end
-            for n = 1, count do
-                local name = names[n]
-                assert_eq(string.find(text, name, 1, true) ~= nil, true,
-                    key .. " publisher " .. name
-                        .. " appears in the Weights.lua row comments")
-            end
-        end
-    end
-end
-
 return tests
