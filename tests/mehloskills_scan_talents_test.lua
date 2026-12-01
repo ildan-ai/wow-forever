@@ -254,8 +254,8 @@ function tests.UpdateTalentsUnavailableNoHistory(_, assert_eq)
     local t = db.characters["guid-mage"].talents
     assert_eq(t.status, "unavailable", "unavailable with no history")
     assert_eq(t.configID, nil, "no configID in history")
-    assert_eq(t.groups, {}, "empty groups")
-    assert_eq(t.order, {}, "empty order")
+    assert_eq(next(t.groups), nil, "empty groups")
+    assert_eq(next(t.order), nil, "empty order")
     assert_eq(t.at, nil, "no at in history")
 end
 
