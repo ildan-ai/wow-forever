@@ -42,7 +42,7 @@ function Settings.RegisterCategory()
         return nil
     end
     local db = currentDB()
-    local category = api.RegisterVerticalLayoutCategory("Mehlo Market")
+    local category, layout = api.RegisterVerticalLayoutCategory("Mehlo Market")
     -- Keep the category so the compartment click can open this panel.
     Settings.category = category
     for _, box in ipairs(Settings.CHECKBOXES) do
@@ -52,18 +52,55 @@ function Settings.RegisterCategory()
             api.CreateCheckbox(category, setting, box.tooltip)
         end
     end
+    -- Add extra notes lines as grey header initializers when the layout
+    -- supports them.  Notes are computed by PanelNotes and forwarded from
+    -- OnCompartmentEnter; when not yet computed the list is empty.
+    if type(layout) == "table" and type(layout.AddInitializer) == "function"
+        and type(_G.CreateSettingsListSectionHeaderInitializer) == "function" then
+        local notes = Settings.panelNotes or {}
+        for _, note in ipairs(notes) do
+            local ok, _ = pcall(function()
+                layout:AddInitializer(
+                    _G.CreateSettingsListSectionHeaderInitializer(note))
+            end)
+            if not ok then
+                -- skip silently
+            end
+        end
+    end
     api.RegisterAddOnCategory(category)
     return category
 end
 
+-- Panel notes: the status line then optionally a build mismatch line.
+-- Uses the module-level ns for Keep.Status and Paths.build.
+function Settings.PanelNotes(snapshot, clientVersion)
+    local lines = {}
+    if type(ns.Keep) == "table" and type(ns.Keep.Status) == "function" then
+        lines[#lines + 1] = ns.Keep.Status(snapshot)
+    end
+    local build = ns.Paths and ns.Paths.build
+    if type(build) == "string" and type(clientVersion) == "string"
+        and build ~= clientVersion then
+        lines[#lines + 1] = "Leveling data is for build " .. build
+    end
+    return lines
+end
+
 -- The minimap compartment menu's tooltip lines: the addon's name as
--- the title, then the current status. Pure, so tests can read it
--- directly.
-function Settings.CompartmentLines(db, now)
-    return {
+-- the title, then the current status, then optional extra notes (grey).
+-- Pure, so tests can read it directly.
+function Settings.CompartmentLines(db, now, notes)
+    local lines = {
         { text = "Mehlo Market", r = 1, g = 0.82, b = 0 },
         { text = Market.StatusText(db, now), r = 0.6, g = 0.6, b = 0.6 },
     }
+    if type(notes) == "table" then
+        for _, note in ipairs(notes) do
+            lines[#lines + 1] = { text = note, r = 0.6, g = 0.6, b = 0.6 }
+        end
+    end
+    return lines
 end
 
 -- Minimap addon compartment menu, named by the .toc metadata. The
@@ -92,7 +129,22 @@ function _G.MehloMarket_OnCompartmentEnter(addonName, button)
     if type(_G.time) == "function" then
         now = _G.time()
     end
-    local lines = Settings.CompartmentLines(currentDB(), now)
+    -- Compute panel notes inside pcall so a failure never breaks the
+    -- compartment hover.
+    local notes
+    local ok = pcall(function()
+        local snapshot = ns.Keep.Snapshot(_G.MehloSkillsDB)
+        local clientVersion
+        if type(_G.GetBuildInfo) == "function" then
+            clientVersion = _G.GetBuildInfo()
+        end
+        notes = Settings.PanelNotes(snapshot, clientVersion)
+        Settings.panelNotes = notes
+    end)
+    if not ok then
+        notes = nil
+    end
+    local lines = Settings.CompartmentLines(currentDB(), now, notes)
     tooltip:SetOwner(button, "ANCHOR_LEFT")
     tooltip:SetText(lines[1].text)
     for lineIndex = 2, #lines do
@@ -117,3 +169,35 @@ end
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:SetScript("OnEvent", handleEvent)
+
+-- Slash command: /mehlomarket paths audits the leveling data.
+if type(_G.SlashCmdList) == "table" then
+    _G.SLASH_MEHLOMARKET1 = "/mehlomarket"
+    _G.SlashCmdList["MEHLOMARKET"] = function(msg)
+        if type(msg) == "string" and string.lower(msg) == "paths" then
+            local ok, problems = pcall(ns.Keep.Audit, ns.Paths,
+                function(id)
+                    local val = _G.C_Item.GetItemInfoInstant(id)
+                    return val
+                end,
+                function(id)
+                    local val = _G.C_Item.GetItemInfo(id)
+                    return val
+                end)
+            if not ok then
+                print("Mehlo Market paths: audit errored")
+                return
+            end
+            if type(problems) ~= "table" or #problems == 0 then
+                print("Mehlo Market paths: all ids resolve")
+            else
+                print("Mehlo Market paths: " .. #problems .. " problems")
+                for _, problem in ipairs(problems) do
+                    print(problem)
+                end
+            end
+        else
+            print("Mehlo Market: /mehlomarket paths checks the leveling data")
+        end
+    end
+end

@@ -592,6 +592,51 @@ function Keep.Verdict(snapshot, itemID, ctx)
     }
 end
 
+-- Audit paths entries: check that every output item and reagent item id
+-- resolves through instantFn, and that the recipe name matches nameFn.
+-- Returns a list of problem strings, empty when everything is fine.
+-- A non-table paths returns an empty list.  Every call runs inside pcall
+-- so a failing Blizzard API never propagates.
+function Keep.Audit(paths, instantFn, nameFn)
+    if type(paths) ~= "table" then
+        return {}
+    end
+    local entries = paths.entries
+    if type(entries) ~= "table" then
+        return {}
+    end
+    local problems = {}
+    for _, entry in ipairs(entries) do
+        if type(entry) == "table" then
+            local recipe = entry.recipe or "?"
+            local ok1, outVal = pcall(instantFn, entry.out)
+            if not ok1 or type(outVal) ~= "number" then
+                problems[#problems + 1] = recipe .. ": output " .. tostring(entry.out)
+                    .. " unknown"
+            end
+            local r = entry.r
+            if type(r) == "table" then
+                for _, pair in ipairs(r) do
+                    if type(pair) == "table" then
+                        local ok2, reagentVal = pcall(instantFn, pair.id)
+                        if not ok2 or type(reagentVal) ~= "number" then
+                            problems[#problems + 1] = recipe
+                                .. ": reagent " .. tostring(pair.id) .. " unknown"
+                        end
+                    end
+                end
+            end
+            local ok3, nameVal = pcall(nameFn, entry.out)
+            if ok3 and type(nameVal) == "string" and nameVal ~= recipe then
+                problems[#problems + 1] = recipe
+                    .. ": output " .. tostring(entry.out)
+                    .. " is named " .. nameVal
+            end
+        end
+    end
+    return problems
+end
+
 function Keep.Status(snapshot)
     if type(snapshot) ~= "table" then
         return "Needs Mehlo Skills to know what your other characters can craft"

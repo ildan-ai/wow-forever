@@ -2335,4 +2335,227 @@ function tests.KeepVerdictDoesNotThrowWhenSkillsDBIsGarbage(_, assert_eq)
     end)
 end
 
+-- Keep.Audit tests: the new pure function for /mehlomarket paths.
+local Keep = marketNs.Keep
+
+function tests.KeepAuditFinePaths(_, assert_eq)
+    local paths = {
+        build = "test",
+        entries = {
+            { prof = "Alchemy", recipe = "Elixir of Minor Force", out = 247755,
+              from = 1, to = 11, r = { { id = 765, n = 1 }, { id = 3371, n = 1 } },
+              src = "WH EX WHDB" },
+        },
+    }
+    local problems = Keep.Audit(paths,
+        function(id) return id end,
+        function(id)
+            if id == 247755 then return "Elixir of Minor Force" end
+            return nil
+        end)
+    assert_eq(#problems, 0, "fine paths give no problems")
+end
+
+function tests.KeepAuditUnknownReagent(_, assert_eq)
+    local paths = {
+        build = "test",
+        entries = {
+            { prof = "Alchemy", recipe = "Bad Potion", out = 999,
+              from = 1, to = 11, r = { { id = 777, n = 1 } },
+              src = "WH WHDB" },
+        },
+    }
+    local problems = Keep.Audit(paths,
+        function(id)
+            if id == 999 then return 999 end
+            if id == 777 then return nil end
+            return nil
+        end,
+        function(id)
+            if id == 999 then return "Bad Potion" end
+            return nil
+        end)
+    assert_eq(#problems, 1, "unknown reagent reported")
+    assert_eq(string.find(problems[1], "777", 1, true) ~= nil, true,
+        "the unknown reagent id is in the message")
+end
+
+function tests.KeepAuditNameMismatch(_, assert_eq)
+    local paths = {
+        build = "test",
+        entries = {
+            { prof = "Alchemy", recipe = "Wrong Name", out = 100,
+              from = 1, to = 11, r = { { id = 10, n = 1 } },
+              src = "WH WHDB" },
+        },
+    }
+    local problems = Keep.Audit(paths,
+        function(id)
+            if id == 100 then return 100 end
+            if id == 10 then return 10 end
+            return nil
+        end,
+        function(id)
+            if id == 100 then return "Right Name" end
+            return nil
+        end)
+    assert_eq(#problems, 1, "name mismatch reported")
+    assert_eq(string.find(problems[1], "Right Name", 1, true) ~= nil, true,
+        "the actual name appears in the message")
+end
+
+function tests.KeepAuditGarbageInput(_, assert_eq)
+    local ok1, result1 = pcall(Keep.Audit, nil, function() end, function() end)
+    assert_eq(ok1, true, "nil paths does not error")
+    assert_eq(#result1, 0, "nil paths returns empty list")
+
+    local ok2, result2 = pcall(Keep.Audit, "junk", function() end, function() end)
+    assert_eq(ok2, true, "string paths does not error")
+    assert_eq(#result2, 0, "string paths returns empty list")
+
+    local ok3, result3 = pcall(Keep.Audit, { entries = "junk" }, function() end, function() end)
+    assert_eq(ok3, true, "table with non-table entries does not error")
+    assert_eq(#result3, 0, "table with non-table entries returns empty list")
+
+    local ok4, result4 = pcall(Keep.Audit, { entries = {} }, function() end, function() end)
+    assert_eq(ok4, true, "empty entries does not error")
+    assert_eq(#result4, 0, "empty entries returns empty list")
+end
+
+-- Settings.PanelNotes tests.
+function tests.PanelNotesNeedsSkills(_, assert_eq)
+    local lines = Settings.PanelNotes(nil, nil)
+    assert_eq(#lines, 1, "nil snapshot gives one line")
+    assert_eq(lines[1], "Needs Mehlo Skills to know what your other characters can craft",
+        "the Needs Mehlo Skills line")
+end
+
+function tests.PanelNotesKnowsTwoCharacters(_, assert_eq)
+    local snapshot = { known = 2 }
+    local lines = Settings.PanelNotes(snapshot, nil)
+    assert_eq(#lines, 1, "a snapshot with known=2 gives one line")
+    assert_eq(lines[1], "Knows 2 characters' professions",
+        "the two character line")
+end
+
+function tests.PanelNotesAddsBuildLine(_, assert_eq)
+    local savedBuild = marketNs.Paths.build
+    marketNs.Paths.build = "1.60.1"
+    local snapshot = { known = 1 }
+    local lines = Settings.PanelNotes(snapshot, "1.60.0")
+    assert_eq(#lines, 2, "differing versions add a build line")
+    assert_eq(lines[2], "Leveling data is for build 1.60.1",
+        "build mismatch line")
+    -- Same version: no build line.
+    lines = Settings.PanelNotes(snapshot, "1.60.1")
+    assert_eq(#lines, 1, "equal versions do not add a build line")
+    marketNs.Paths.build = savedBuild
+end
+
+function tests.PanelNotesEqualVersionNoBuildLine(_, assert_eq)
+    local savedBuild = marketNs.Paths.build
+    marketNs.Paths.build = "2.0.0"
+    local snapshot = { known = 5 }
+    local lines = Settings.PanelNotes(snapshot, "2.0.0")
+    assert_eq(#lines, 1, "equal versions: only the status line")
+    assert_eq(lines[1], "Knows 5 characters' professions",
+        "status line unchanged")
+    marketNs.Paths.build = savedBuild
+end
+
+-- Settings.CompartmentLines with notes.
+function tests.CompartmentLinesWithNotes(_, assert_eq)
+    local db = Market.EnsureDB(nil)
+    local notes = { "Note one", "Note two" }
+    local lines = Settings.CompartmentLines(db, 1000, notes)
+    assert_eq(#lines, 4, "appends two extra lines beyond the two defaults")
+    assert_eq(lines[1].text, "Mehlo Market", "first is the addon name")
+    assert_eq(lines[2].text, "Open the auction house once to load prices",
+        "second is the status")
+    assert_eq(lines[3].text, "Note one", "third is the first note")
+    assert_eq(lines[3].r, 0.6, "note reads grey")
+    assert_eq(lines[4].text, "Note two", "fourth is the second note")
+    assert_eq(lines[4].r, 0.6, "second note reads grey")
+end
+
+function tests.CompartmentLinesWithoutNotes(_, assert_eq)
+    local db = Market.EnsureDB(nil)
+    -- Without the third argument, the result is exactly what it was before.
+    local lines = Settings.CompartmentLines(db, 1000)
+    assert_eq(#lines, 2, "no notes: same two lines as before")
+    assert_eq(lines[1].text, "Mehlo Market", "first is the addon name")
+    assert_eq(lines[2].text, "Open the auction house once to load prices",
+        "second is the status")
+    -- With nil explicitly passed.
+    local linesNil = Settings.CompartmentLines(db, 1000, nil)
+    assert_eq(#linesNil, 2, "nil notes: same two lines")
+end
+
+-- Settings.RegisterCategory with layout second return.
+function tests.SettingsPanelWithNotesInitializers(_, assert_eq)
+    local saved = _G.Settings
+    local savedDB = marketNs.db
+    local initializers = {}
+    local category = { name = "Mehlo Market" }
+    local layout = {
+        AddInitializer = function(_, init)
+            initializers[#initializers + 1] = init
+        end,
+    }
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function(name)
+            return category, layout
+        end,
+        RegisterAddOnSetting = function() return {} end,
+        CreateCheckbox = function() end,
+        RegisterAddOnCategory = function() end,
+    }
+    _G.CreateSettingsListSectionHeaderInitializer = function(text)
+        return { header = text }
+    end
+    marketNs.db = Market.EnsureDB(nil)
+    -- Set some notes on Settings.
+    Settings.panelNotes = { "Knows 2 characters' professions", "Leveling data is for build 1.60.1" }
+    local ok, err = pcall(Settings.RegisterCategory)
+    _G.Settings = saved
+    _G.CreateSettingsListSectionHeaderInitializer = nil
+    marketNs.db = savedDB
+    Settings.panelNotes = nil
+    assert(ok, err)
+    assert_eq(#initializers, 2, "two initializers added for two notes")
+    assert_eq(initializers[1].header, "Knows 2 characters' professions",
+        "first note initializer")
+    assert_eq(initializers[2].header, "Leveling data is for build 1.60.1",
+        "second note initializer")
+end
+
+function tests.SettingsPanelNoLayoutStillWorks(_, assert_eq)
+    local saved = _G.Settings
+    local savedDB = marketNs.db
+    local registered = {}
+    local boxes = 0
+    local added = false
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function(name)
+            return { name = name }
+        end,
+        RegisterAddOnSetting = function(...)
+            registered[#registered + 1] = { ... }
+            return {}
+        end,
+        CreateCheckbox = function() boxes = boxes + 1 end,
+        RegisterAddOnCategory = function() added = true end,
+    }
+    marketNs.db = Market.EnsureDB(nil)
+    Settings.panelNotes = { "test note" }
+    local ok, err = pcall(Settings.RegisterCategory)
+    _G.Settings = saved
+    marketNs.db = savedDB
+    Settings.panelNotes = nil
+    assert(ok, err)
+    -- The existing checkbox test counts checkboxes; do not break it.
+    assert_eq(boxes, 6, "six checkboxes even without layout")
+    assert_eq(added, true, "the category is added")
+end
+
 return tests
