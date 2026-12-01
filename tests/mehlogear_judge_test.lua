@@ -199,13 +199,13 @@ function tests.JudgeUnusableArmorIsNot(_, assert_eq)
     assert_eq(v.verdict, "not", "HUNTER 39 mail is not")
 
     -- HUNTER level 40 mail -> "upgrade".
-    v = judge("HUNTER", 40, defaultWornSlots, items, cand, { noLines = true })
+    v = judge("HUNTER", 40, defaultWornSlots, items, cand)
     assert_eq(v.verdict, "upgrade", "HUNTER 40 mail is upgrade")
     assert_eq(v.source, "stats", "HUNTER 40 mail source is stats")
 
     -- WARRIOR level 40 plate -> "upgrade".
     cand.subclassID = 4
-    v = judge("WARRIOR", 40, defaultWornSlots, items, cand, { noLines = true })
+    v = judge("WARRIOR", 40, defaultWornSlots, items, cand)
     assert_eq(v.verdict, "upgrade", "WARRIOR 40 plate is upgrade")
     assert_eq(v.source, "stats", "WARRIOR 40 plate source is stats")
 
