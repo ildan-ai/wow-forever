@@ -687,9 +687,14 @@ function Gear.Judge(api, record, item)
                 speedEntry = type(record.slots) == "table" and record.slots[opt.speedFrom] or nil
             end
             if speedEntry ~= nil then
-                -- Only check speed if the worn item is a weapon.
                 local wepLoc = speedEntry.equipLoc
-                if WEAPON_LOCS[wepLoc] or (wepLoc == nil and opt.speedFrom ~= 17) then
+                -- Missing equipLoc means the worn entry data is incomplete;
+                -- return silent instead of guessing the speed band.
+                if wepLoc == nil then
+                    return nil
+                end
+                -- Only check speed if the worn item is a weapon.
+                if WEAPON_LOCS[wepLoc] then
                     local wornLines = readLines(api, speedEntry.link)
                     if wornLines == nil then
                         return nil

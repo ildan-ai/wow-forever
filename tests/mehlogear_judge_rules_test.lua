@@ -731,7 +731,41 @@ function tests.JudgeDualWieldClassesCompareBothHands(ns, assert_eq)
     assert_eq(result.source, "stats", "17: source is stats")
 end
 
--- 18: JudgeOldGatesStillHold
+-- 18: JudgeWornSlotWithoutEquipLocIsSilentForWeapons
+function tests.JudgeWornSlotWithoutEquipLocIsSilentForWeapons(ns, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+    local function judge(...) return F.judge(Gear, ...) end
+
+    -- ROGUE verified, level 40.  Worn slot 17 entry with NO equipLoc.
+    -- Candidate is INVTYPE_WEAPONOFFHAND (2, 15 dagger), stats AGI 8 DPS 12,
+    -- speed 2.0.  Worn item has stats AGI 4 DPS 10, speed 2.0.
+    -- Without equipLoc the speed check is skipped but missing data must be
+    -- silent: result nil.
+    local wornSlots = { [17] = F.slot(9001, "[Worn]", nil) }
+    wornSlots[17].equipLoc = nil
+    local result = judge("ROGUE", 40, wornSlots,
+        itemsFor({ [S.AGI] = 4, [S.DPS] = 10 },
+                 { speed = 2.0 },
+                 { [S.AGI] = 8, [S.DPS] = 12 },
+                 { speed = 2.0 }),
+        cand({ equipLoc = "INVTYPE_WEAPONOFFHAND", classID = 2, subclassID = 15 }))
+    assert_eq(result, nil, "18a: worn slot 17 nil equipLoc nil")
+
+    -- Same setup with equipLoc = "INVTYPE_WEAPONOFFHAND": "upgrade" (control).
+    local wornSlots2 = { [17] = F.slot(9001, "[Worn]", "INVTYPE_WEAPONOFFHAND") }
+    result = judge("ROGUE", 40, wornSlots2,
+        itemsFor({ [S.AGI] = 4, [S.DPS] = 10 },
+                 { speed = 2.0 },
+                 { [S.AGI] = 8, [S.DPS] = 12 },
+                 { speed = 2.0 }),
+        cand({ equipLoc = "INVTYPE_WEAPONOFFHAND", classID = 2, subclassID = 15 }))
+    assert_eq(type(result), "table", "18b: worn slot 17 weapon equipLoc verdict is a table")
+    assert_eq(result.verdict, "upgrade", "18b: worn slot 17 weapon equipLoc upgrade")
+    assert_eq(result.source, "stats", "18b: source is stats")
+end
+
+-- 19: JudgeOldGatesStillHold
 function tests.JudgeOldGatesStillHold(ns, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
