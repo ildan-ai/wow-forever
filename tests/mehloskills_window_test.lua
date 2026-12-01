@@ -45,25 +45,25 @@ function tests.SidebarRowTextDefaultsAndSurname(ns, assert_eq)
     assert_eq(surname, "Ash", "the surname")
 end
 
--- Sidebar row text: two painted strings, name and trailing suffix.
-function tests.SidebarRowTextPaintsRecordedRows(ns, assert_eq)
+-- Sidebar row line: two painted strings, name and trailing suffix.
+function tests.SidebarRowLinePaintsRecordedRows(ns, assert_eq)
     local record = { name = "Mehlowyn", surname = "Plainstrider", class = "MAGE", level = 60 }
-    local nameText, suffixText = SkillsUI.SidebarRowText(record, false, true, mark)
+    local nameText, suffixText = SkillsUI.SidebarRowLine(record, false, true, mark)
     assert_eq(nameText, "<class:MAGE>Mehlowyn Plainstrider</>", "recorded row painted with the class tone")
     assert_eq(suffixText, "<grey> (60)</>", "the level trails in grey")
-    local currentName, currentSuffix = SkillsUI.SidebarRowText(record, true, true, mark)
+    local currentName, currentSuffix = SkillsUI.SidebarRowLine(record, true, true, mark)
     assert_eq(currentSuffix, "<grey> (60)</><grey> (you)</>", "the current marker comes last")
     assert_eq(currentName, "<class:MAGE>Mehlowyn Plainstrider</>", "the name is the same when current")
-    local greyName, greySuffix = SkillsUI.SidebarRowText({ name = "Solo" }, false, false, mark)
+    local greyName, greySuffix = SkillsUI.SidebarRowLine({ name = "Solo" }, false, false, mark)
     assert_eq(greyName, "<grey>Solo</>", "an unrecorded row is grey")
     assert_eq(greySuffix, "", "no level, no suffix")
-    local plainName, plainSuffix = SkillsUI.SidebarRowText({ name = "Solo", level = 5 }, true, true)
+    local plainName, plainSuffix = SkillsUI.SidebarRowLine({ name = "Solo", level = 5 }, true, true)
     assert_eq(plainName, "Solo", "no paint leaves the name plain")
     assert_eq(plainSuffix, " (5) (you)", "no paint leaves the suffix plain")
 end
 
-function tests.SidebarRowTextShowsTheToTrainCount(ns, assert_eq)
-    local nameText, suffixText = SkillsUI.SidebarRowText(SAVED_RECORD, true, true, mark)
+function tests.SidebarRowLineShowsTheToTrainCount(ns, assert_eq)
+    local nameText, suffixText = SkillsUI.SidebarRowLine(SAVED_RECORD, true, true, mark)
     assert_eq(nameText, "<class:PRIEST>Rook Ash</>", "the saved record name")
     assert_eq(suffixText, "<grey> (20)</><grey> 1 to train</><grey> (you)</>",
         "level, then the count, then the (you)")
