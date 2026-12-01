@@ -759,11 +759,45 @@ function tests.EnsureDBKeepsPassiveTwice(_, assert_eq)
     assert_eq(record.spells[4].passive, nil, "a table passive stays dropped")
 end
 
+-- Schematics for the three tailoring recipes. 3001 (Linen Belt, learned)
+-- uses two basic reagents and one modifying type; 3002 (Bolt of Linen Cloth,
+-- unlearned) is not scanned for schematic data; 3003 (Simple Kilt, learned)
+-- has a single basic reagent.
+local SCHEMATIC_SLOTS = {
+    [3001] = {
+        outputItemID = 10001,
+        reagentSlotSchematics = {
+            { reagentType = 1, reagents = { { itemID = 101, quantityRequired = 2 } } },
+            { reagentType = 2, reagents = { { itemID = 999, quantityRequired = 1 } } },
+            { reagentType = 1, reagents = { { itemID = 102, quantityRequired = 1 } } },
+        },
+    },
+    [3003] = {
+        outputItemID = 10003,
+        reagentSlotSchematics = {
+            { reagentType = 1, reagents = { { itemID = 103, quantityRequired = 3 } } },
+        },
+    },
+}
+
+-- A sibling helper to recipeApi that adds GetRecipeSchematic and
+-- UnitFactionGroup so existing tests are not touched.
+local function recipeApiWithSchematic(overrides)
+    local api = recipeApi()
+    api.GetRecipeSchematic = function(recipeID)
+        return SCHEMATIC_SLOTS[recipeID]
+    end
+    api.UnitFactionGroup = function() return "Alliance" end
+    api.CraftingReagentBasic = 1
+    return applyOverrides(api, overrides)
+end
+
 -- Stub just the client globals the wiring reads, run fn, then put the
 -- globals back so other tests see a clean world.
 local function withClient(fn)
     local names = { "C_SpellBook", "C_TradeSkillUI", "C_Timer", "Enum",
-        "MehloSkillsDB", "UnitGUID", "UnitName", "UnitClass", "UnitLevel", "time" }
+        "MehloSkillsDB", "UnitGUID", "UnitName", "UnitClass", "UnitLevel",
+        "UnitFactionGroup", "GetProfessions", "GetProfessionInfo", "time" }
     local saved = {}
     for _, name in ipairs(names) do
         saved[name] = _G[name]
@@ -786,6 +820,13 @@ local function withClient(fn)
     _G.UnitName = function() return "Mehl", "Oa" end
     _G.UnitClass = function() return "Mage", "MAGE" end
     _G.UnitLevel = function() return 12 end
+    _G.GetProfessions = function() return 1 end
+    _G.GetProfessionInfo = function(index)
+        if index == 1 then
+            return "Tailoring", nil, 150, 225, 2, 0, 197
+        end
+        return nil
+    end
     _G.time = function() return 500 end
     local ok, err = pcall(fn)
     for _, name in ipairs(names) do
@@ -992,6 +1033,264 @@ function tests.KnownGroupServiceSupersededWhenHigherRankKnown(_, assert_eq)
     assert_eq(later.services[1].name, "Frostbolt", "later service")
     assert_eq(later.services[1].rank, 4, "rank 4")
     assert_eq(later.services[1].superseded, nil, "later services never have superseded")
+end
+
+function tests.RecipeRecordsOutAndRForLearnedOnly(_, assert_eq)
+    local api = recipeApiWithSchematic()
+    local recipes, complete = Scan.ReadRecipes(api)
+    assert_eq(complete, true, "read is complete")
+    -- Recipe 3001: learned, has out, two basic reagents and diff.
+    local r3001 = recipes[1]
+    assert_eq(r3001.recipeID, 3001, "first recipe is 3001")
+    assert_eq(r3001.learned, true, "3001 is learned")
+    assert_eq(r3001.out, 10001, "schematic outputItemID stored")
+    assert_eq(r3001.diff, nil, "no relativeDifficulty in basic info, so nil")
+    assert_eq(type(r3001.r), "table", "basic reagents stored")
+    assert_eq(#r3001.r, 2, "two basic reagent slots")
+    assert_eq(r3001.r[1].id, 101, "first reagent id")
+    assert_eq(r3001.r[1].qty, 2, "first reagent quantity")
+    assert_eq(r3001.r[2].id, 102, "second reagent id")
+    assert_eq(r3001.r[2].qty, 1, "second reagent quantity")
+    -- Recipe 3002: unlearned, no out, no r, no diff.
+    local r3002 = recipes[2]
+    assert_eq(r3002.recipeID, 3002, "second recipe is 3002")
+    assert_eq(r3002.learned, false, "3002 is unlearned")
+    assert_eq(r3002.out, nil, "no out for unlearned")
+    assert_eq(r3002.r, nil, "no r for unlearned")
+    assert_eq(r3002.diff, nil, "no diff for unlearned")
+    -- Recipe 3003: learned, single basic reagent.
+    local r3003 = recipes[3]
+    assert_eq(r3003.recipeID, 3003, "third recipe is 3003")
+    assert_eq(r3003.learned, true, "3003 is learned")
+    assert_eq(r3003.out, 10003, "schematic outputItemID stored")
+    assert_eq(type(r3003.r), "table", "basic reagents stored for 3003")
+    assert_eq(#r3003.r, 1, "one basic reagent slot")
+    assert_eq(r3003.r[1].id, 103, "reagent id")
+    assert_eq(r3003.r[1].qty, 3, "reagent quantity")
+end
+
+function tests.UnlearnedRecipeGetsNoOutOrR(_, assert_eq)
+    -- Only unlearned recipes; the schematic API is present but should
+    -- never be called.
+    local info = {
+        [4001] = { recipeID = 4001, name = "Hidden Recipe", learned = false },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 4001 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(#recipes, 1, "one recipe returned")
+    assert_eq(recipes[1].out, nil, "no out for unlearned")
+    assert_eq(recipes[1].r, nil, "no r for unlearned")
+    assert_eq(recipes[1].diff, nil, "no diff for unlearned")
+end
+
+function tests.SchematicThatThrowsLeavesNoOutOrRAndReadComplete(_, assert_eq)
+    local info = {
+        [5001] = { recipeID = 5001, name = "Boom Belt", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 5001 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function() error("schematic error") end,
+    })
+    local recipes, complete = Scan.ReadRecipes(api)
+    assert_eq(complete, true, "a throwing schematic does not break the read")
+    assert_eq(#recipes, 1, "recipe still stored")
+    assert_eq(recipes[1].out, nil, "no out when schematic throws")
+    assert_eq(recipes[1].r, nil, "no r when schematic throws")
+    assert_eq(recipes[1].diff, nil, "no diff from info with none")
+end
+
+function tests.BasicSlotWithTwoReagentsDropsRForThatRecipeOnly(_, assert_eq)
+    local schematics = {
+        [6001] = {
+            outputItemID = 60001,
+            reagentSlotSchematics = {
+                { reagentType = 1, reagents = {
+                    { itemID = 201, quantityRequired = 1 },
+                    { itemID = 202, quantityRequired = 1 },
+                } },
+            },
+        },
+        [6002] = {
+            outputItemID = 60002,
+            reagentSlotSchematics = {
+                { reagentType = 1, reagents = { { itemID = 203, quantityRequired = 2 } } },
+            },
+        },
+    }
+    local info = {
+        [6001] = { recipeID = 6001, name = "Dodgy Belt", learned = true },
+        [6002] = { recipeID = 6002, name = "Clean Kilt", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 6001, 6002 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(#recipes, 2, "both recipes stored")
+    assert_eq(recipes[1].r, nil, "6001 drops r because slot has two reagents")
+    assert_eq(recipes[1].out, 60001, "6001 still has output")
+    assert_eq(type(recipes[2].r), "table", "6002 keeps its single-reagent r")
+    assert_eq(#recipes[2].r, 1, "6002 has one reagent")
+    assert_eq(recipes[2].r[1].id, 203, "6002 reagent id")
+end
+
+function tests.ModifyingTypeSlotsAreSkipped(_, assert_eq)
+    local schematics = {
+        [7001] = {
+            outputItemID = 70001,
+            reagentSlotSchematics = {
+                { reagentType = 1, reagents = { { itemID = 301, quantityRequired = 5 } } },
+                { reagentType = 2, reagents = { { itemID = 302, quantityRequired = 1 } } },
+            },
+        },
+    }
+    local info = {
+        [7001] = { recipeID = 7001, name = "Pure Belt", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 7001 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+        CraftingReagentBasic = 1,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(#recipes, 1, "one recipe stored")
+    assert_eq(type(recipes[1].r), "table", "basic reagents stored")
+    assert_eq(#recipes[1].r, 1, "only the basic type (1) slot is included")
+    assert_eq(recipes[1].r[1].id, 301, "reagent from basic slot")
+    assert_eq(recipes[1].r[1].qty, 5, "reagent quantity")
+end
+
+function tests.SkillAtScanStoredWithRecipes(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateProfessionRecipes(db, recipeApiWithSchematic())
+    local tailoring = db.characters["guid-mage"].professions["Tailoring"]
+    assert_eq(tailoring.skill, 150, "skill stored")
+    assert_eq(tailoring.skillAtScan, 150, "skillAtScan equals skill at scan time")
+end
+
+function tests.FactionStoredByUpdateSpells(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, identityApi({ UnitFactionGroup = function() return "Alliance" end }))
+    local record = db.characters["guid-mage"]
+    assert_eq(record.faction, "Alliance", "faction stored by UpdateSpells")
+end
+
+function tests.FactionKeptWhenApiReturnsNil(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, identityApi({ UnitFactionGroup = function() return "Alliance" end }))
+    local record = db.characters["guid-mage"]
+    assert_eq(record.faction, "Alliance", "faction stored first time")
+    -- Second UpdateSpells without UnitFactionGroup leaves old value.
+    local apiNoFaction = identityApi()
+    apiNoFaction.UnitFactionGroup = nil
+    Scan.UpdateSpells(db, apiNoFaction)
+    assert_eq(record.faction, "Alliance", "faction kept when API returns nil")
+end
+
+function tests.SKILL_LINES_CHANGEDIsRegisteredAndUpdatesSkill(_, assert_eq)
+    withClient(function()
+        -- UnitFactionGroup is needed by the event handler in the
+        -- wiring path; make it available globally.
+        _G.UnitFactionGroup = function() return "Alliance" end
+        local registered = {}
+        for _, event in ipairs(frameCalls.events) do
+            registered[event] = true
+        end
+        assert_eq(registered.SKILL_LINES_CHANGED, true,
+            "SKILL_LINES_CHANGED is registered")
+        -- Ensure the db is set up.
+        ns2.db = nil
+        _G.MehloSkillsDB = {}
+        -- Fire PLAYER_LOGIN so professions are stored first.
+        frameCalls.scripts.OnEvent(nil, "PLAYER_LOGIN")
+        local tailoring = ns2.db.characters["guid-mage"].professions["Tailoring"]
+        assert_eq(tailoring.skill, 150, "skill stored on login")
+        -- Change the skill and fire SKILL_LINES_CHANGED.
+        local origGetProfessionInfo = _G.GetProfessionInfo
+        _G.GetProfessionInfo = function()
+            return "Tailoring", nil, 175, 225, 2, 0, 197
+        end
+        frameCalls.scripts.OnEvent(nil, "SKILL_LINES_CHANGED")
+        local after = ns2.db.characters["guid-mage"].professions["Tailoring"]
+        assert_eq(after.skill, 175, "skill updated by SKILL_LINES_CHANGED")
+        _G.GetProfessionInfo = origGetProfessionInfo
+    end)
+end
+
+function tests.RecipeFieldsSurviveRoundTrip(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    -- Give one recipe a relativeDifficulty.
+    local info = {
+        [3001] = { recipeID = 3001, name = "Linen Belt", learned = true, relativeDifficulty = 2 },
+        [3002] = { recipeID = 3002, name = "Bolt of Linen Cloth", learned = false },
+        [3003] = { recipeID = 3003, name = "Simple Kilt", learned = true },
+    }
+    -- Store faction via UpdateSpells first.
+    Scan.UpdateSpells(db, identityApi({ UnitFactionGroup = function() return "Alliance" end }))
+    local api = recipeApiWithSchematic({ GetRecipeInfo = function(recipeID) return info[recipeID] end })
+    Scan.UpdateProfessionRecipes(db, api)
+    db = Skills.EnsureDB(Skills.EnsureDB(db))
+    local tailoring = db.characters["guid-mage"].professions["Tailoring"]
+    local r1 = tailoring.recipes[1]
+    assert_eq(r1.recipeID, 3001, "3001 survives round trip")
+    assert_eq(r1.out, 10001, "out survives round trip")
+    assert_eq(r1.diff, 2, "diff survives round trip")
+    assert_eq(type(r1.r), "table", "r survives round trip")
+    assert_eq(r1.r[1].id, 101, "first reagent id survives")
+    assert_eq(r1.r[1].qty, 2, "first reagent qty survives")
+    assert_eq(r1.r[2].id, 102, "second reagent id survives")
+    assert_eq(r1.r[2].qty, 1, "second reagent qty survives")
+    local r2 = tailoring.recipes[2]
+    assert_eq(r2.learned, false, "3002 unlearned survives")
+    assert_eq(r2.out, nil, "unlearned has no out")
+    assert_eq(r2.diff, nil, "unlearned has no diff")
+    local r3 = tailoring.recipes[3]
+    assert_eq(r3.r[1].id, 103, "third reagent id survives")
+    assert_eq(r3.r[1].qty, 3, "third reagent qty survives")
+    assert_eq(tailoring.skillAtScan, 150, "skillAtScan survives round trip")
+    assert_eq(db.characters["guid-mage"].faction, "Alliance", "faction survives round trip")
+end
+
+function tests.GarbageInRecipeFieldsDroppedByEnsureDB(_, assert_eq)
+    local db = { characters = { ["guid-mage"] = {
+        name = "Mehl",
+        faction = 7,
+        professions = { ["Tailoring"] = {
+            skill = 150,
+            skillAtScan = "yes",
+            recipes = {
+                { recipeID = 3001, name = "Linen Belt", learned = true,
+                  out = "x", diff = 7, r = { { id = "str", qty = -1 } } },
+                { recipeID = 3002, name = "Bolt of Linen Cloth", learned = true,
+                  out = 0, diff = -1, r = { { id = 1, qty = 1.5 } } },
+                { recipeID = 3003, name = "Simple Kilt", learned = true,
+                  out = 10003, diff = 2, r = {} },
+            },
+        } },
+    } } }
+    Skills.EnsureDB(db)
+    Skills.EnsureDB(db)
+    local tailoring = db.characters["guid-mage"].professions["Tailoring"]
+    local r1 = tailoring.recipes[1]
+    assert_eq(r1.out, nil, "string out dropped")
+    assert_eq(r1.diff, nil, "diff 7 dropped (out of 0..3 range)")
+    assert_eq(r1.r, nil, "r with string id dropped entirely")
+    local r2 = tailoring.recipes[2]
+    assert_eq(r2.out, nil, "out 0 dropped (not > 0)")
+    assert_eq(r2.diff, nil, "diff -1 dropped")
+    assert_eq(r2.r, nil, "r with non-integer qty dropped entirely")
+    local r3 = tailoring.recipes[3]
+    assert_eq(r3.out, 10003, "valid out kept")
+    assert_eq(r3.diff, 2, "valid diff kept")
+    assert_eq(r3.r, nil, "empty r becomes nil")
+    assert_eq(tailoring.skillAtScan, nil, "string skillAtScan dropped")
+    assert_eq(db.characters["guid-mage"].faction, nil, "non-string faction dropped")
 end
 
 return tests

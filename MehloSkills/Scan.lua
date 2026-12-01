@@ -179,6 +179,49 @@ end
 -- every id returned info with a numeric recipeID and a boolean learned
 -- flag, so a window that is still filling is never mistaken for the
 -- whole list.
+-- Learned recipes also carry:
+--   diff = info.relativeDifficulty when it is a number, else nil.
+--   out  = schematic.outputItemID when a number, from
+--          api.GetRecipeSchematic(recipeID, false) inside pcall.
+--   r    = list of basic reagent slots from the schematic, each
+--          { id = itemID, qty = quantityRequired }, built only when
+--          every basic slot is well formed; a throw or any malformed
+--          slot leaves no r.
+-- A schematic that throws does not make the read incomplete.
+local function recipeBasicReagents(schematic, basicType)
+    local r = {}
+    local slots = schematic.reagentSlotSchematics
+    if type(slots) ~= "table" then
+        return nil
+    end
+    for index = 1, #slots do
+        local slot = slots[index]
+        if type(slot) == "table" then
+            local reagentType = slot.reagentType
+            if reagentType == basicType then
+                -- Only slots with exactly one reagent entry are kept.
+                local reagents = slot.reagents
+                if type(reagents) ~= "table" or #reagents ~= 1 then
+                    return nil
+                end
+                local reagent = reagents[1]
+                if type(reagent) ~= "table"
+                    or type(reagent.itemID) ~= "number" or reagent.itemID < 1
+                    or type(reagent.quantityRequired) ~= "number"
+                    or reagent.quantityRequired < 1
+                    or reagent.quantityRequired ~= math.floor(reagent.quantityRequired) then
+                    return nil
+                end
+                r[#r + 1] = { id = reagent.itemID, qty = reagent.quantityRequired }
+            end
+        end
+    end
+    if #r == 0 then
+        return nil
+    end
+    return r
+end
+
 function Scan.ReadRecipes(api)
     local recipes = {}
     if not (api.GetAllRecipeIDs and api.GetRecipeInfo) then
@@ -188,6 +231,7 @@ function Scan.ReadRecipes(api)
     if type(ids) ~= "table" then
         return recipes, false
     end
+    local basicType = type(api.CraftingReagentBasic) == "number" and api.CraftingReagentBasic or 1
     local complete = true
     for index = 1, #ids do
         local recipeID = ids[index]
@@ -199,11 +243,29 @@ function Scan.ReadRecipes(api)
             or type(info.learned) ~= "boolean" then
             complete = false
         else
-            recipes[#recipes + 1] = {
+            local entry = {
                 recipeID = info.recipeID,
                 name = info.name,
                 learned = info.learned,
             }
+            if info.learned == true then
+                if type(info.relativeDifficulty) == "number" then
+                    entry.diff = info.relativeDifficulty
+                end
+                if type(api.GetRecipeSchematic) == "function" then
+                    local ok, schematic = pcall(api.GetRecipeSchematic, recipeID, false)
+                    if ok and type(schematic) == "table" then
+                        if type(schematic.outputItemID) == "number" then
+                            entry.out = schematic.outputItemID
+                        end
+                        local r = recipeBasicReagents(schematic, basicType)
+                        if r then
+                            entry.r = r
+                        end
+                    end
+                end
+            end
+            recipes[#recipes + 1] = entry
         end
     end
     return recipes, complete
@@ -410,6 +472,12 @@ function Scan.UpdateSpells(db, api)
     if api.UnitLevel then
         level = api.UnitLevel("player")
     end
+    if type(api.UnitFactionGroup) == "function" then
+        local faction = api.UnitFactionGroup("player")
+        if type(faction) == "string" then
+            record.faction = faction
+        end
+    end
     record.name = name
     record.surname = surname
     record.class = classToken
@@ -497,6 +565,9 @@ function Scan.UpdateProfessionRecipes(db, api)
     if max then
         profession.max = max
     end
+    if type(profession.skill) == "number" then
+        profession.skillAtScan = profession.skill
+    end
     -- Capture the profession icon from ReadProfessionSkills.
     for _, entry in ipairs(Scan.ReadProfessionSkills(api)) do
         if entry.name == base.professionName and entry.icon then
@@ -543,6 +614,10 @@ local function buildApi()
         GetConfigInfo = traits.GetConfigInfo,
         GetGroupDisplayInfoByTreeID = traits.GetGroupDisplayInfoByTreeID,
         GetGroupCurrencyInfo = traits.GetGroupCurrencyInfo,
+        UnitFactionGroup = _G.UnitFactionGroup,
+        GetRecipeSchematic = tradeSkill.GetRecipeSchematic,
+        CraftingReagentBasic = _G.Enum and _G.Enum.CraftingReagentType
+            and _G.Enum.CraftingReagentType.Basic,
     }
 end
 
@@ -582,6 +657,7 @@ local REGISTERED_EVENTS = {
     "TRAIT_CONFIG_UPDATED",
     "PLAYER_TALENT_UPDATE",
     "ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
+    "SKILL_LINES_CHANGED",
 }
 
 -- Which records each event refreshes. Spell reads happen whenever the
@@ -613,6 +689,8 @@ local function handleEvent(_, event, addonName)
         Scan.UpdateTrainer(db, api)
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
         Scan.UpdateProfessionRecipes(db, api)
+    elseif event == "SKILL_LINES_CHANGED" then
+        Scan.UpdateProfessionSkills(db, api)
     elseif event == "PLAYER_LOGIN" then
         Scan.UpdateSpells(db, api)
         Scan.UpdateProfessionSkills(db, api)

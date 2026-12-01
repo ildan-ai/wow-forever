@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Records each learned recipe's output item, reagents and difficulty and each character's faction (so Mehlo Market can say which character can use a reagent).
+- Refreshes profession skill when it changes.
+
 ## 0.1.0
 
 First release.
