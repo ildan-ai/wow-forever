@@ -50,8 +50,9 @@ local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true }
 local TAB_SIZE = 24
 local OTHER_GROUP = "No tab"
 
--- The priority strip is 66 px tall (F2: one title line plus two step lines).
-local STRIP_HEIGHT = 66
+-- The priority strip is 80 px tall (F2: one title line plus two step
+-- lines), with room for the build dropdown inside the border.
+local STRIP_HEIGHT = 80
 
 -- Header line under the window title: the level follows this separator.
 local HEADER_SEPARATOR = " · "
@@ -401,7 +402,7 @@ function UI.ListBottomOffset(view, hasTrainerSeen, stripState)
         return 28
     end
     if view == "Spells" and (stripState == "ok" or stripState == "unsupported") then
-        -- Strip (66 px) plus gap. The unsupported state still needs the
+        -- Strip (80 px) plus gap. The unsupported state still needs the
         -- strip frame to show a dim line.
         return STRIP_HEIGHT + 4
     end
@@ -2946,28 +2947,28 @@ local function buildFrame()
     stripTitle:SetJustifyH("LEFT")
     stripTitle:SetWordWrap(false)
     stripTitle:SetMaxLines(1)
-    stripTitle:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 6, -4)
-    stripTitle:SetPoint("RIGHT", stripFrame, "RIGHT", -120, 0)
+    stripTitle:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 10, -11)
+    stripTitle:SetPoint("RIGHT", stripFrame, "RIGHT", -132, 0)
 
     -- Build choice dropdown on the same line as the title.
     stripDropdown = CreateFrame("DropdownButton", FRAME_NAME .. "StripDrop", stripFrame, "WowStyle1DropdownTemplate")
     stripDropdown:SetSize(110, 20)
-    stripDropdown:SetPoint("RIGHT", stripFrame, "RIGHT", -6, 0)
-    stripDropdown:SetPoint("TOP", stripFrame, "TOP", 0, -3)
+    stripDropdown:SetPoint("RIGHT", stripFrame, "RIGHT", -10, 0)
+    stripDropdown:SetPoint("TOP", stripFrame, "TOP", 0, -8)
 
     stripSingle = stripFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     stripSingle:SetJustifyH("LEFT")
     stripSingle:SetWordWrap(false)
     stripSingle:SetMaxLines(1)
-    stripSingle:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 6, -24)
-    stripSingle:SetPoint("RIGHT", stripFrame, "RIGHT", -6, 0)
+    stripSingle:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 10, -36)
+    stripSingle:SetPoint("RIGHT", stripFrame, "RIGHT", -10, 0)
 
     stripAoe = stripFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     stripAoe:SetJustifyH("LEFT")
     stripAoe:SetWordWrap(false)
     stripAoe:SetMaxLines(1)
-    stripAoe:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 6, -42)
-    stripAoe:SetPoint("RIGHT", stripFrame, "RIGHT", -6, 0)
+    stripAoe:SetPoint("TOPLEFT", stripFrame, "TOPLEFT", 10, -56)
+    stripAoe:SetPoint("RIGHT", stripFrame, "RIGHT", -10, 0)
 
     MehloSkillsFrame = frame
 end

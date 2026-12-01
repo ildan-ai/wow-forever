@@ -1355,9 +1355,9 @@ function tests.ListBottomOffsetTrainer(ns, assert_eq)
     assert_eq(SkillsUI.ListBottomOffset("Trainer", false), 0, "trainer without data")
     assert_eq(SkillsUI.ListBottomOffset("Spells", true), 0, "spells tab ignores data")
     assert_eq(SkillsUI.ListBottomOffset("Professions", true), 0, "professions tab ignores data")
-    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "ok"), 70, "spells with strip = 66 + 4")
+    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "ok"), 84, "spells with strip = 80 + 4")
     assert_eq(SkillsUI.ListBottomOffset("Spells", false, nil), 0, "no strip, no offset")
-    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "unsupported"), 70, "unsupported strip gives same offset")
+    assert_eq(SkillsUI.ListBottomOffset("Spells", false, "unsupported"), 84, "unsupported strip gives same offset")
 end
 
 -- Selection on a spell draws detail without error (needs frame).
