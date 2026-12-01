@@ -1160,6 +1160,256 @@ local rotations = {
                 },
             },
         },
+        -- Tree order guess: Holy=1, Protection=2, Retribution=3. Unverified until the in-game check records the real order and group ids. The manual build choice covers a wrong guess.
+        PALADIN = {
+            start = {
+                key = "start",
+                label = nil,
+                match = nil,
+                bands = {
+                    -- unverified in game
+                    -- Sources: WT, CC, ME, IVG
+                    {
+                        from = 1,
+                        to = 60,
+                        single = {
+                            { spell = 20271, name = "Judgement", core = true },
+                            { spell = 679, name = "Holy Strike", core = true },
+                            { spell = 20154, name = "Seal of Righteousness", note = "keep up" },
+                        },
+                    },
+                },
+            },
+            builds = {
+                -- Holy build
+                {
+                    key = "holy",
+                    label = "Holy",
+                    match = { { group = 1, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: CC, ME, IVG, HB
+                        {
+                            from = 40,
+                            to = 60,
+                            single = {
+                                { spell = 19750, name = "Flash of Light", core = true },
+                                { spell = 635, name = "Holy Light", note = "on an Infusion of Light proc" },
+                                { spell = nil, name = "Holy Shock", note = "when moving or in an emergency" }, -- id not collected yet
+                            },
+                        },
+                    },
+                },
+                -- Protection build
+                {
+                    key = "protection",
+                    label = "Protection",
+                    match = { { group = 2, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: WT, IVG, CC
+                        {
+                            from = 10,
+                            to = 29,
+                            single = {
+                                { spell = 20271, name = "Judgement", core = true },
+                                { spell = nil, name = "Seal of Fury", note = "keep up" }, -- id not collected yet
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: ME, IVG, HB, CC, WT
+                        {
+                            from = 30,
+                            to = 60,
+                            single = {
+                                { spell = 20925, name = "Holy Shield", note = "on cooldown" },
+                                { spell = 20271, name = "Judgement", note = "on cooldown", core = true },
+                                { spell = 679, name = "Holy Strike", note = "on cooldown" },
+                                { spell = 26573, name = "Consecration", note = "if mana allows" },
+                                { spell = nil, name = "Seal of Fury", note = "keep up" }, -- id not collected yet
+                                { spell = 25780, name = "Righteous Fury", note = "before the pull" },
+                            },
+                            aoe = {
+                                { spell = 26573, name = "Consecration" },
+                            },
+                        },
+                    },
+                },
+                -- Retribution build
+                {
+                    key = "retribution",
+                    label = "Retribution",
+                    match = { { group = 3, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: WT, CC, ME, IVG
+                        {
+                            from = 10,
+                            to = 19,
+                            single = {
+                                { spell = 20271, name = "Judgement", core = true },
+                                { spell = 679, name = "Holy Strike", core = true },
+                                { spell = 20154, name = "Seal of Righteousness", note = "keep up" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: WT, CC, ME, HB, IVG
+                        {
+                            from = 20,
+                            to = 60,
+                            single = {
+                                { spell = 20271, name = "Judgement", core = true },
+                                { spell = 679, name = "Holy Strike", core = true },
+                                { spell = 879, name = "Exorcism", note = "on Undead or Demons only" },
+                                { spell = 26573, name = "Consecration", note = "if mana allows" },
+                                { spell = 20375, name = "Seal of Command", note = "keep up" },
+                            },
+                            aoe = {
+                                { spell = 26573, name = "Consecration" },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        -- Tree order guess: Elemental=1, Enhancement=2, Restoration=3. Unverified until the in-game check records the real order and group ids. The manual build choice covers a wrong guess.
+        SHAMAN = {
+            start = {
+                key = "start",
+                label = nil,
+                match = nil,
+                bands = {
+                    -- unverified in game
+                    -- Sources: WT, HB, IVG, CC, ME
+                    {
+                        from = 1,
+                        to = 60,
+                        single = {
+                            { spell = 403, name = "Lightning Bolt", note = "to pull", core = true },
+                            { spell = 8042, name = "Earth Shock" },
+                            { spell = 8017, name = "Rockbiter Weapon", note = "keep up, before the pull" },
+                            { spell = 324, name = "Lightning Shield", note = "keep up" },
+                        },
+                    },
+                },
+            },
+            builds = {
+                -- Elemental build
+                {
+                    key = "elemental",
+                    label = "Elemental",
+                    match = { { group = 1, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: WT, IVG, CC, ME
+                        {
+                            from = 10,
+                            to = 39,
+                            single = {
+                                { spell = 3599, name = "Searing Totem" },
+                                { spell = 8050, name = "Flame Shock", core = true },
+                                { spell = 403, name = "Lightning Bolt" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: CC, ME, IVG, WT
+                        {
+                            from = 40,
+                            to = 60,
+                            single = {
+                                { spell = 3599, name = "Searing Totem", note = "recast" },
+                                { spell = 8050, name = "Flame Shock", core = true },
+                                { spell = 16166, name = "Lightning Mastery", note = "on cooldown" },
+                                { spell = 403, name = "Lightning Bolt", core = true },
+                            },
+                            aoe = {
+                                { spell = 8190, name = "Magma Totem" },
+                                { spell = 16166, name = "Lightning Mastery" },
+                                { spell = 421, name = "Chain Lightning" },
+                            },
+                        },
+                    },
+                },
+                -- Enhancement build
+                {
+                    key = "enhancement",
+                    label = "Enhancement",
+                    match = { { group = 2, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: CC, IVG, WT
+                        {
+                            from = 10,
+                            to = 24,
+                            single = {
+                                { spell = 3599, name = "Searing Totem" },
+                                { spell = 8050, name = "Flame Shock", core = true },
+                                { spell = 8042, name = "Earth Shock" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: CC, WT, ME
+                        {
+                            from = 25,
+                            to = 39,
+                            single = {
+                                { spell = 3599, name = "Searing Totem" },
+                                { spell = 8050, name = "Flame Shock", core = true },
+                                { spell = 17364, name = "Stormstrike", core = true },
+                                { spell = 8042, name = "Earth Shock" },
+                            },
+                            aoe = {
+                                { spell = 8190, name = "Magma Totem" },
+                                { spell = nil, name = "Fire Nova", note = "on cooldown" }, -- id not collected yet
+                                { spell = 17364, name = "Stormstrike" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: WT, CC, ME, IVG
+                        {
+                            from = 40,
+                            to = 60,
+                            single = {
+                                { spell = 425336, name = "Rage of the Farseer", note = "at the start of a fight" },
+                                { spell = 8050, name = "Flame Shock", note = "keep up", core = true },
+                                { spell = 17364, name = "Stormstrike", core = true },
+                                { spell = 403, name = "Lightning Bolt", note = "at 5 Maelstrom Weapon stacks" },
+                                { spell = 8042, name = "Earth Shock", note = "filler" },
+                                { spell = 8232, name = "Windfury Weapon", note = "keep up" },
+                            },
+                            aoe = {
+                                { spell = 8190, name = "Magma Totem" },
+                                { spell = nil, name = "Fire Nova", note = "on cooldown" }, -- id not collected yet
+                                { spell = 17364, name = "Stormstrike" },
+                            },
+                        },
+                    },
+                },
+                -- Restoration build
+                {
+                    key = "restoration",
+                    label = "Restoration",
+                    match = { { group = 3, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: CC, IVG, ME
+                        {
+                            from = 40,
+                            to = 60,
+                            single = {
+                                { spell = 408521, name = "Riptide", note = "on cooldown", core = true },
+                                { spell = 331, name = "Healing Wave", core = true },
+                                { spell = 408510, name = "Water Shield", note = "keep up" },
+                            },
+                            aoe = {
+                                { spell = 408521, name = "Riptide" },
+                                { spell = 1064, name = "Chain Heal", note = "on the Riptide target" },
+                            },
+                        },
+                    },
+                },
+            },
+        },
     },
 }
 
