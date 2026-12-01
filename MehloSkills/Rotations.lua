@@ -908,6 +908,259 @@ local rotations = {
             },
         },
     },
+    -- Tree order guess: Discipline=1, Holy=2, Shadow=3. Unverified until the in-game check records the real order and group ids. The manual build choice covers a wrong guess.
+    PRIEST = {
+        start = {
+            key = "start",
+            label = nil,
+            match = nil,
+            bands = {
+                -- unverified in game
+                -- Sources: WT, CC, ME
+                {
+                    from = 1,
+                    to = 60,
+                    single = {
+                        { spell = 17, name = "Power Word: Shield", note = "before the pull" },
+                        { spell = 585, name = "Smite", core = true },
+                        { spell = 589, name = "Shadow Word: Pain" },
+                    },
+                },
+            },
+        },
+        builds = {
+            -- Discipline build
+            {
+                key = "discipline",
+                label = "Discipline",
+                match = { { group = 1, min = 5, most = true } },
+                bands = {
+                    -- unverified in game
+                    -- Sources: WT, CC, ME, IVG
+                    {
+                        from = 10,
+                        to = 29,
+                        single = {
+                            { spell = 17, name = "Power Word: Shield", note = "before the pull" },
+                            { spell = 589, name = "Shadow Word: Pain" },
+                            { spell = 5019, name = "Shoot", note = "to finish" },
+                        },
+                    },
+                    -- unverified in game
+                    -- Sources: CC, IVG, HB
+                    {
+                        from = 30,
+                        to = 60,
+                        single = {
+                            { spell = 17, name = "Power Word: Shield", core = true },
+                            { spell = nil, name = "Penance", core = true }, -- id not collected yet
+                        },
+                        aoe = {
+                            { spell = 596, name = "Prayer of Healing" },
+                        },
+                    },
+                },
+            },
+            -- Holy build
+            {
+                key = "holy",
+                label = "Holy",
+                match = { { group = 2, min = 5, most = true } },
+                bands = {
+                    -- unverified in game
+                    -- Sources: CC, IVG, ME, HB
+                    {
+                        from = 40,
+                        to = 60,
+                        single = {
+                            { spell = nil, name = "Prayer of Mending", note = "on the tank, on cooldown", core = true }, -- id not collected yet
+                        },
+                        aoe = {
+                            { spell = nil, name = "Prayer of Mending" }, -- id not collected yet
+                            { spell = 596, name = "Prayer of Healing", note = "3 or more hurt" },
+                        },
+                    },
+                },
+            },
+            -- Shadow build
+            {
+                key = "shadow",
+                label = "Shadow",
+                match = { { group = 3, min = 5, most = true } },
+                bands = {
+                    -- unverified in game
+                    -- Sources: WT, CC, ME
+                    {
+                        from = 10,
+                        to = 19,
+                        single = {
+                            { spell = 17, name = "Power Word: Shield", note = "before the pull" },
+                            { spell = 8092, name = "Mind Blast", note = "to open" },
+                            { spell = 589, name = "Shadow Word: Pain", core = true },
+                            { spell = 5019, name = "Shoot", note = "to finish" },
+                        },
+                    },
+                    -- unverified in game
+                    -- Sources: WT, IVG, CC, ME
+                    {
+                        from = 20,
+                        to = 39,
+                        single = {
+                            { spell = 17, name = "Power Word: Shield", note = "before the pull" },
+                            { spell = 8092, name = "Mind Blast" },
+                            { spell = 589, name = "Shadow Word: Pain", core = true },
+                        },
+                    },
+                    -- unverified in game
+                    -- Sources: WT, CC, IVG, ME
+                    {
+                        from = 40,
+                        to = 60,
+                        single = {
+                            { spell = 589, name = "Shadow Word: Pain", note = "when missing", core = true },
+                            { spell = 2944, name = "Devouring Plague", note = "when missing" },
+                            { spell = 8092, name = "Mind Blast", note = "on cooldown", core = true },
+                            { spell = nil, name = "Shadow Word: Death", note = "on cooldown when the backlash is safe" }, -- id not collected yet
+                            { spell = 15407, name = "Mind Flay", note = "filler, full channel", core = true },
+                            { spell = 15286, name = "Vampiric Embrace", note = "keep up" },
+                        },
+                        aoe = {
+                            { spell = 589, name = "Shadow Word: Pain", note = "on each mob that will live about 10 seconds" },
+                            { spell = 2944, name = "Devouring Plague", note = "on the kill target" },
+                            { spell = 8092, name = "Mind Blast", note = "on the kill target" },
+                            { spell = nil, name = "Shadow Word: Death", note = "on the kill target" }, -- id not collected yet
+                            { spell = 15407, name = "Mind Flay", note = "on the kill target" },
+                        },
+                    },
+                },
+            },
+        },
+    },
+    -- Tree order guess: Affliction=1, Demonology=2, Destruction=3. Unverified until the in-game check records the real order and group ids. The manual build choice covers a wrong guess.
+    WARLOCK = {
+        start = {
+            key = "start",
+            label = nil,
+            match = nil,
+            bands = {
+                -- unverified in game
+                -- Sources: WT, CC, ME, IVG
+                {
+                    from = 1,
+                    to = 60,
+                    single = {
+                        { spell = { 348, 172, 980, 686 }, name = { "Immolate", "Corruption", "Bane of Agony", "Shadow Bolt" }, note = "no fixed order", core = true },
+                        { spell = 5019, name = "Shoot", note = "to finish" },
+                    },
+                },
+            },
+        },
+        builds = {
+            -- Affliction build
+            {
+                key = "affliction",
+                label = "Affliction",
+                match = { { group = 1, min = 5, most = true } },
+                bands = {
+                    -- unverified in game
+                    -- Sources: WT, CC, IVG, ME
+                    {
+                        from = 10,
+                        to = 29,
+                        single = {
+                            { spell = 980, name = "Bane of Agony" },
+                            { spell = 172, name = "Corruption", core = true },
+                            { spell = 5019, name = "Shoot", note = "to finish" },
+                        },
+                    },
+                    -- unverified in game
+                    -- Sources: WT, ME
+                    {
+                        from = 30,
+                        to = 39,
+                        single = {
+                            { spell = 980, name = "Bane of Agony" },
+                            { spell = 172, name = "Corruption", core = true },
+                        },
+                    },
+                    -- unverified in game
+                    -- Sources: WT, CC, IVG, ME
+                    {
+                        from = 40,
+                        to = 60,
+                        single = {
+                            { spell = { 980, 172 }, name = { "Bane of Agony", "Corruption" }, note = "keep up, no fixed order", core = true },
+                            { spell = 18265, name = "Siphon Life" },
+                            { spell = 1316697, name = "Wrack", core = true },
+                            { spell = nil, name = "Your assigned curse", always = true },
+                        },
+                    },
+                },
+            },
+            -- Demonology build
+            {
+                key = "demonology",
+                label = "Demonology",
+                match = { { group = 2, min = 5, most = true } },
+                bands = {
+                    -- unverified in game
+                    -- Sources: IVG, CC, ME
+                    {
+                        from = 10,
+                        to = 24,
+                        single = {
+                            { spell = 980, name = "Bane of Agony" },
+                            { spell = 172, name = "Corruption", core = true },
+                            { spell = 5019, name = "Shoot", note = "to finish" },
+                        },
+                    },
+                    -- unverified in game
+                    -- Sources: WT, CC, IVG, ME
+                    {
+                        from = 40,
+                        to = 60,
+                        single = {
+                            { spell = { 980, 172, 348 }, name = { "Bane of Agony", "Corruption", "Immolate" }, note = "keep up, no fixed order", core = true },
+                            { spell = nil, name = "Your assigned curse", always = true },
+                        },
+                    },
+                },
+            },
+            -- Destruction build
+            {
+                key = "destruction",
+                label = "Destruction",
+                match = { { group = 3, min = 5, most = true } },
+                bands = {
+                    -- unverified in game
+                    -- Sources: WT, ME, IVG
+                    {
+                        from = 10,
+                        to = 24,
+                        single = {
+                            { spell = 348, name = "Immolate", core = true },
+                            { spell = 686, name = "Shadow Bolt", core = true },
+                        },
+                    },
+                    -- unverified in game
+                    -- Sources: WT, CC, ME, IVG
+                    {
+                        from = 40,
+                        to = 60,
+                        single = {
+                            { spell = 348, name = "Immolate", note = "keep up", core = true },
+                            { spell = nil, name = { "Corruption", "Conflagrate", "Shadowburn" }, note = "no fixed order" }, -- id not collected yet
+                            { spell = nil, name = "Incinerate", note = "filler", core = true }, -- id not collected yet
+                            { spell = nil, name = "Your assigned curse", always = true },
+                        },
+                        aoe = {
+                            { spell = 1225228, name = "Bane of Havoc", note = "on a second target" },
+                        },
+                    },
+                },
+            },
+        },
+    },
 }
 
 ns.Rotations = rotations
