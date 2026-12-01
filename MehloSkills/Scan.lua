@@ -143,11 +143,12 @@ end
 function Scan.ReadProfessionSkills(api)
     local skills = {}
     for _, index in ipairs(professionIndexes(api)) do
-        local name, _, skillLevel, maxSkillLevel, _, _, skillLine
+        local name, icon, skillLevel, maxSkillLevel, _, _, skillLine
             = api.GetProfessionInfo(index)
         if name then
             skills[#skills + 1] = {
                 name = name,
+                icon = type(icon) == "number" and icon or nil,
                 skill = skillLevel,
                 max = maxSkillLevel,
                 skillLine = skillLine,
@@ -206,6 +207,107 @@ function Scan.ReadRecipes(api)
         end
     end
     return recipes, complete
+end
+
+-- Read the character's current talent points from the trait system.
+-- Returns { status, configID, groups, order } and never throws.
+-- Missing API functions return unsupported; a read error or missing
+-- data returns unavailable.
+function Scan.ReadTalents(api)
+    if not (api.GetActiveSpecGroup and api.GetCombatConfigIDForSpecGroup
+        and api.GetConfigInfo and api.GetGroupDisplayInfoByTreeID
+        and api.GetGroupCurrencyInfo) then
+        return { status = "unsupported" }
+    end
+    local ok, result = pcall(function()
+        local groupIndex = api.GetActiveSpecGroup()
+        if type(groupIndex) ~= "number" then
+            return nil
+        end
+        local configID = api.GetCombatConfigIDForSpecGroup(groupIndex)
+        if type(configID) ~= "number" then
+            return nil
+        end
+        local configInfo = api.GetConfigInfo(configID)
+        if type(configInfo) ~= "table" or type(configInfo.treeIDs) ~= "table" then
+            return nil
+        end
+        local treeID = configInfo.treeIDs[1]
+        if type(treeID) ~= "number" then
+            return nil
+        end
+        local displays = api.GetGroupDisplayInfoByTreeID(treeID)
+        if type(displays) ~= "table" or #displays == 0 then
+            return nil
+        end
+        local groupIDs = {}
+        for index = 1, #displays do
+            local entry = displays[index]
+            if type(entry) ~= "table" or type(entry.groupID) ~= "number" then
+                return nil
+            end
+            groupIDs[index] = entry.groupID
+        end
+        local currencies = api.GetGroupCurrencyInfo(configID, groupIDs)
+        if type(currencies) ~= "table" or #currencies < #groupIDs then
+            return nil
+        end
+        local groups = {}
+        local order = {}
+        for index, gid in ipairs(groupIDs) do
+            order[index] = gid
+            local currencyEntry = currencies[index]
+            local spent = 0
+            if type(currencyEntry) == "table" and type(currencyEntry.currencyInfos) == "table"
+                and type(currencyEntry.currencyInfos[1]) == "table" then
+                spent = type(currencyEntry.currencyInfos[1].spent) == "number"
+                    and currencyEntry.currencyInfos[1].spent or 0
+            end
+            groups[gid] = spent
+        end
+        return { status = "ok", configID = configID, groups = groups, order = order }
+    end)
+    if not ok or not result then
+        return { status = "unavailable" }
+    end
+    return result
+end
+
+-- Save the character's talent data. ok replaces the saved talents with
+-- the current read, the config id, groups, order and the read time.
+-- unavailable keeps the last good data (configID, groups, order, at)
+-- if any exists; unsupported drops everything but the status.
+function Scan.UpdateTalents(db, api)
+    local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
+    if not record then
+        return nil
+    end
+    local result = Scan.ReadTalents(api)
+    if result.status == "ok" then
+        record.talents = {
+            status = "ok",
+            configID = result.configID,
+            groups = result.groups,
+            order = result.order,
+            at = type(api.time) == "function" and api.time() or 0,
+        }
+    elseif result.status == "unavailable" then
+        local saved = record.talents
+        if type(saved) == "table" and (saved.status == "ok" or saved.status == "unavailable") then
+            record.talents = {
+                status = "unavailable",
+                configID = saved.configID,
+                groups = saved.groups,
+                order = saved.order,
+                at = saved.at,
+            }
+        else
+            record.talents = { status = "unavailable", groups = {}, order = {} }
+        end
+    elseif result.status == "unsupported" then
+        record.talents = { status = "unsupported" }
+    end
+    return record
 end
 
 local function ensureRecord(db, guid)
@@ -311,6 +413,7 @@ function Scan.UpdateProfessionSkills(db, api)
             profession = {}
             record.professions[entry.name] = profession
         end
+        profession.icon = entry.icon
         profession.skill = entry.skill
         profession.max = entry.max
     end
@@ -347,6 +450,13 @@ function Scan.UpdateProfessionRecipes(db, api)
     if max then
         profession.max = max
     end
+    -- Capture the profession icon from ReadProfessionSkills.
+    for _, entry in ipairs(Scan.ReadProfessionSkills(api)) do
+        if entry.name == base.professionName and entry.icon then
+            profession.icon = entry.icon
+            break
+        end
+    end
     profession.recipesSeen = api.time and api.time() or 0
     profession.recipes = recipes
     return record
@@ -359,6 +469,8 @@ local function buildApi()
     local tradeSkill = _G.C_TradeSkillUI or {}
     local spell = _G.C_Spell or {}
     local trainer = _G.C_Trainer or {}
+    local specInfo = _G.C_SpecializationInfo or {}
+    local traits = _G.C_Traits or {}
     return {
         UnitGUID = _G.UnitGUID,
         UnitName = _G.UnitName,
@@ -379,6 +491,11 @@ local function buildApi()
         GetBaseProfessionInfo = tradeSkill.GetBaseProfessionInfo,
         GetAllRecipeIDs = tradeSkill.GetAllRecipeIDs,
         GetRecipeInfo = tradeSkill.GetRecipeInfo,
+        GetActiveSpecGroup = specInfo.GetActiveSpecGroup,
+        GetCombatConfigIDForSpecGroup = specInfo.GetCombatConfigIDForSpecGroup,
+        GetConfigInfo = traits.GetConfigInfo,
+        GetGroupDisplayInfoByTreeID = traits.GetGroupDisplayInfoByTreeID,
+        GetGroupCurrencyInfo = traits.GetGroupCurrencyInfo,
     }
 end
 
@@ -390,13 +507,14 @@ local function currentDB()
     return ns.db
 end
 
--- Reads what the current character knows now: identity and spells,
--- plus the skill levels of their professions.
+-- Reads what the current character knows now: identity, spells,
+-- talent points and the skill levels of their professions.
 function Scan.RefreshCurrent()
     local db = currentDB()
     local api = buildApi()
     Scan.UpdateSpells(db, api)
     Scan.UpdateProfessionSkills(db, api)
+    Scan.UpdateTalents(db, api)
 end
 
 local SPELL_EVENTS = {
@@ -414,6 +532,9 @@ local REGISTERED_EVENTS = {
     "TRAINER_UPDATE",
     "TRADE_SKILL_SHOW",
     "TRADE_SKILL_LIST_UPDATE",
+    "TRAIT_CONFIG_UPDATED",
+    "PLAYER_TALENT_UPDATE",
+    "ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
 }
 
 -- Which records each event refreshes. Spell reads happen whenever the
@@ -448,6 +569,10 @@ local function handleEvent(_, event, addonName)
     elseif event == "PLAYER_LOGIN" then
         Scan.UpdateSpells(db, api)
         Scan.UpdateProfessionSkills(db, api)
+        Scan.UpdateTalents(db, api)
+    elseif event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE"
+        or event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then
+        Scan.UpdateTalents(db, api)
     end
 end
 
@@ -457,7 +582,9 @@ end
 if _G.CreateFrame then
     local frame = _G.CreateFrame("Frame")
     for index = 1, #REGISTERED_EVENTS do
-        frame:RegisterEvent(REGISTERED_EVENTS[index])
+        -- An unknown event name raises an error in the client; wrap so
+        -- older clients without talent events still load.
+        pcall(frame.RegisterEvent, frame, REGISTERED_EVENTS[index])
     end
     frame:SetScript("OnEvent", handleEvent)
 end
