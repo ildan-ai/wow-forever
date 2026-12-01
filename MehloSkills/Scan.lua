@@ -209,6 +209,35 @@ function Scan.ReadRecipes(api)
     return recipes, complete
 end
 
+local function ensureRecord(db, guid)
+    if type(db) ~= "table" or type(guid) ~= "string" then
+        return nil
+    end
+    if type(db.characters) ~= "table" then
+        db.characters = {}
+    end
+    local record = db.characters[guid]
+    if type(record) ~= "table" then
+        record = {
+            lastSeen = 0,
+            spells = {},
+            trainer = {},
+            professions = {},
+        }
+        db.characters[guid] = record
+    end
+    if type(record.spells) ~= "table" then
+        record.spells = {}
+    end
+    if type(record.trainer) ~= "table" then
+        record.trainer = {}
+    end
+    if type(record.professions) ~= "table" then
+        record.professions = {}
+    end
+    return record
+end
+
 -- Read the character's current talent points from the trait system.
 -- Returns { status, configID, groups, order } and never throws.
 -- Missing API functions return unsupported; a read error or missing
@@ -306,35 +335,6 @@ function Scan.UpdateTalents(db, api)
         end
     elseif result.status == "unsupported" then
         record.talents = { status = "unsupported" }
-    end
-    return record
-end
-
-local function ensureRecord(db, guid)
-    if type(db) ~= "table" or type(guid) ~= "string" then
-        return nil
-    end
-    if type(db.characters) ~= "table" then
-        db.characters = {}
-    end
-    local record = db.characters[guid]
-    if type(record) ~= "table" then
-        record = {
-            lastSeen = 0,
-            spells = {},
-            trainer = {},
-            professions = {},
-        }
-        db.characters[guid] = record
-    end
-    if type(record.spells) ~= "table" then
-        record.spells = {}
-    end
-    if type(record.trainer) ~= "table" then
-        record.trainer = {}
-    end
-    if type(record.professions) ~= "table" then
-        record.professions = {}
     end
     return record
 end
@@ -576,15 +576,28 @@ local function handleEvent(_, event, addonName)
     end
 end
 
+-- The talent events may not exist on older clients. The other events
+-- register directly so a real error shows. An unknown event name raises
+-- an error; wrap only the talent events in pcall so older clients
+-- without them still load.
+local TALENT_EVENTS = {
+    TRAIT_CONFIG_UPDATED = true,
+    PLAYER_TALENT_UPDATE = true,
+    ACTIVE_PLAYER_SPECIALIZATION_CHANGED = true,
+}
+
 -- The frame is the addon's own, so SetScript here never touches a
 -- Blizzard frame. Guarded so the file also loads under the test
 -- runner, which stubs CreateFrame to capture the wiring.
 if _G.CreateFrame then
     local frame = _G.CreateFrame("Frame")
     for index = 1, #REGISTERED_EVENTS do
-        -- An unknown event name raises an error in the client; wrap so
-        -- older clients without talent events still load.
-        pcall(frame.RegisterEvent, frame, REGISTERED_EVENTS[index])
+        local event = REGISTERED_EVENTS[index]
+        if TALENT_EVENTS[event] then
+            pcall(frame.RegisterEvent, frame, event)
+        else
+            frame:RegisterEvent(event)
+        end
     end
     frame:SetScript("OnEvent", handleEvent)
 end

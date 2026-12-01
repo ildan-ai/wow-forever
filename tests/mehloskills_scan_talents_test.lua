@@ -420,72 +420,81 @@ end
 
 function tests.WiringTalentEventCallsUpdateTalents(_, assert_eq)
     -- Fire the OnEvent handler with a talent event and verify the
-    -- saved record has talents data.
+    -- saved record has talents data. Globals are saved, the body
+    -- runs under pcall, and globals are restored even on failure.
     local handler = frameCalls.scripts.OnEvent
     assert_eq(type(handler), "function", "OnEvent handler exists")
 
-    local savedMehloSkillsDB = _G.MehloSkillsDB
-    local savedTime = _G.time
-    local savedUnitGUID = _G.UnitGUID
-    local savedUnitName = _G.UnitName
-    local savedUnitClass = _G.UnitClass
-    local savedUnitLevel = _G.UnitLevel
-    local savedC_SpellBook = _G.C_SpellBook
-    local savedC_TradeSkillUI = _G.C_TradeSkillUI
-    local savedC_Timer = _G.C_Timer
-    local savedEnum = _G.Enum
-
-    _G.MehloSkillsDB = nil
-    _G.time = function() return 2000 end
-    _G.UnitGUID = function() return "guid-mage" end
-    _G.UnitName = function() return "Mehl", "Oa" end
-    _G.UnitClass = function() return "Mage", "MAGE" end
-    _G.UnitLevel = function() return 30 end
-    _G.C_SpellBook = {}
-    _G.C_TradeSkillUI = {}
-    _G.C_Timer = { After = function(_, cb) cb() end }
-    _G.Enum = { SpellBookSpellBank = { Player = 0 } }
-
-    -- Set up trait api on globals so buildApi picks them up.
-    _G.C_SpecializationInfo = {
-        GetActiveSpecGroup = function() return 1 end,
-        GetCombatConfigIDForSpecGroup = function() return 42 end,
-    }
-    _G.C_Traits = {
-        GetConfigInfo = function() return { treeIDs = { 7 } } end,
-        GetGroupDisplayInfoByTreeID = function()
-            return { { groupID = 101 }, { groupID = 102 }, { groupID = 103 } }
-        end,
-        GetGroupCurrencyInfo = function(_, groupIDs)
-            local result = {}
-            for i = 1, #groupIDs do
-                result[i] = { currencyInfos = { { spent = 10 } } }
-            end
-            return result
-        end,
+    local saved = {
+        MehloSkillsDB = _G.MehloSkillsDB,
+        time = _G.time,
+        UnitGUID = _G.UnitGUID,
+        UnitName = _G.UnitName,
+        UnitClass = _G.UnitClass,
+        UnitLevel = _G.UnitLevel,
+        C_SpellBook = _G.C_SpellBook,
+        C_TradeSkillUI = _G.C_TradeSkillUI,
+        C_Timer = _G.C_Timer,
+        Enum = _G.Enum,
+        C_SpecializationInfo = _G.C_SpecializationInfo,
+        C_Traits = _G.C_Traits,
     }
 
-    ns.db = nil
-    handler(nil, "TRAIT_CONFIG_UPDATED")
-    local record = ns.db and ns.db.characters["guid-mage"]
+    local ok, err = pcall(function()
+        _G.MehloSkillsDB = nil
+        _G.time = function() return 2000 end
+        _G.UnitGUID = function() return "guid-mage" end
+        _G.UnitName = function() return "Mehl", "Oa" end
+        _G.UnitClass = function() return "Mage", "MAGE" end
+        _G.UnitLevel = function() return 30 end
+        _G.C_SpellBook = {}
+        _G.C_TradeSkillUI = {}
+        _G.C_Timer = { After = function(_, cb) cb() end }
+        _G.Enum = { SpellBookSpellBank = { Player = 0 } }
 
-    _G.time = savedTime
-    _G.UnitGUID = savedUnitGUID
-    _G.UnitName = savedUnitName
-    _G.UnitClass = savedUnitClass
-    _G.UnitLevel = savedUnitLevel
-    _G.C_SpellBook = savedC_SpellBook
-    _G.C_TradeSkillUI = savedC_TradeSkillUI
-    _G.C_Timer = savedC_Timer
-    _G.Enum = savedEnum
-    _G.C_SpecializationInfo = nil
-    _G.C_Traits = nil
-    _G.MehloSkillsDB = nil
+        -- Set up trait api on globals so buildApi picks them up.
+        _G.C_SpecializationInfo = {
+            GetActiveSpecGroup = function() return 1 end,
+            GetCombatConfigIDForSpecGroup = function() return 42 end,
+        }
+        _G.C_Traits = {
+            GetConfigInfo = function() return { treeIDs = { 7 } } end,
+            GetGroupDisplayInfoByTreeID = function()
+                return { { groupID = 101 }, { groupID = 102 }, { groupID = 103 } }
+            end,
+            GetGroupCurrencyInfo = function(_, groupIDs)
+                local result = {}
+                for i = 1, #groupIDs do
+                    result[i] = { currencyInfos = { { spent = 10 } } }
+                end
+                return result
+            end,
+        }
 
-    assert_eq(record ~= nil, true, "record exists after talent event")
-    assert_eq(type(record.talents), "table", "talents saved after talent event")
-    assert_eq(record.talents.status, "ok", "talents status ok after talent event")
-    assert_eq(record.talents.configID, 42, "configID from talent event")
+        ns.db = nil
+        handler(nil, "TRAIT_CONFIG_UPDATED")
+        local record = ns.db and ns.db.characters["guid-mage"]
+
+        assert_eq(record ~= nil, true, "record exists after talent event")
+        assert_eq(type(record.talents), "table", "talents saved after talent event")
+        assert_eq(record.talents.status, "ok", "talents status ok after talent event")
+        assert_eq(record.talents.configID, 42, "configID from talent event")
+    end)
+
+    _G.time = saved.time
+    _G.UnitGUID = saved.UnitGUID
+    _G.UnitName = saved.UnitName
+    _G.UnitClass = saved.UnitClass
+    _G.UnitLevel = saved.UnitLevel
+    _G.C_SpellBook = saved.C_SpellBook
+    _G.C_TradeSkillUI = saved.C_TradeSkillUI
+    _G.C_Timer = saved.C_Timer
+    _G.Enum = saved.Enum
+    _G.C_SpecializationInfo = saved.C_SpecializationInfo
+    _G.C_Traits = saved.C_Traits
+    _G.MehloSkillsDB = saved.MehloSkillsDB
+
+    assert(ok, err)
 end
 
 function tests.WiringFrameRegisterEventPcallSafe(_, assert_eq)
