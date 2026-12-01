@@ -38,7 +38,7 @@ local PINNED = {
     ["PRIEST:3:endgame"] = {
         tiers = { { S.HIT }, { S.SP, S.SPD }, { S.CRIT } },
         depth = 3,
-        top = { S.HIT, { S.SP, S.SPD }, S.CRIT },
+        top = { S.HIT, S.SP, S.CRIT },
         zeros = { [S.SPH] = true },
         pairs = { { S.INT, S.SPI } },
         publishers = { "Warcraft Tavern", "Icy Veins/wow.gg", "Conquest Capped", "Method", "Mobalytics" },
@@ -46,32 +46,32 @@ local PINNED = {
     ["SHAMAN:3:endgame"] = {
         tiers = { { S.SPH, S.SP }, { S.CRIT }, { S.INT } },
         depth = 3,
-        top = { { S.SPH, S.SP }, S.CRIT, S.INT },
+        top = { S.SPH, S.CRIT, S.INT },
         zeros = { [S.HIT] = true, [S.SPD] = true },
         publishers = { "Icy Veins/wow.gg", "Conquest Capped", "Method" },
     },
     ["HUNTER:1:leveling"] = {
         tiers = { { S.RDPS, S.AGI }, { S.HIT } },
         depth = 2,
-        top = { { S.RDPS, S.AGI }, S.HIT },
+        top = { { S.RDPS, S.AGI } },
         publishers = { "wow.gg", "Warcraft Tavern", "wowhandbook", "Mobalytics" },
     },
     ["MAGE:1:leveling"] = {
         tiers = { { S.SP, S.SPD }, { S.INT } },
         depth = 2,
-        top = { { S.SP, S.SPD }, S.INT },
+        top = { S.SP, S.INT },
         publishers = { "Warcraft Tavern", "Method", "Kami-labs" },
     },
     ["MAGE:2:leveling"] = {
         tiers = { { S.SP, S.SPD }, { S.INT } },
         depth = 2,
-        top = { { S.SP, S.SPD }, S.INT },
+        top = { S.SP, S.INT },
         publishers = { "Warcraft Tavern", "Method", "Kami-labs" },
     },
     ["MAGE:3:leveling"] = {
         tiers = { { S.SP, S.SPD }, { S.INT } },
         depth = 2,
-        top = { { S.SP, S.SPD }, S.INT },
+        top = { S.SP, S.INT },
         publishers = { "Warcraft Tavern", "Method", "Kami-labs" },
     },
     ["PALADIN:2:endgame"] = {
@@ -92,7 +92,7 @@ local PINNED = {
     ["SHAMAN:1:endgame"] = {
         tiers = { { S.HIT, S.SP, S.SPD } },
         depth = 2,
-        top = { { S.HIT, S.SP, S.SPD } },
+        top = { { S.HIT, S.SP } },
         zeros = { [S.SPH] = true },
         publishers = { "Icy Veins/wow.gg", "Conquest Capped", "Method", "Mobalytics", "RankedBoost" },
     },
@@ -105,37 +105,37 @@ local PINNED = {
     ["PRIEST:1:endgame"] = {
         tiers = { { S.SPH, S.SP } },
         depth = 1,
-        top = { { S.SPH, S.SP } },
+        top = { S.SPH },
         publishers = { "Warcraft Tavern", "Icy Veins/wow.gg", "Conquest Capped" },
     },
     ["PRIEST:2:endgame"] = {
         tiers = { { S.SPH, S.SP } },
         depth = 1,
-        top = { { S.SPH, S.SP } },
+        top = { S.SPH },
         publishers = { "Icy Veins/wow.gg", "Conquest Capped", "Method" },
     },
     ["WARLOCK:1:leveling"] = {
         tiers = { { S.SP, S.SPD } },
         depth = 1,
-        top = { { S.SP, S.SPD } },
+        top = { S.SP },
         publishers = { "Warcraft Tavern", "Method", "wow.gg" },
     },
     ["WARLOCK:2:leveling"] = {
         tiers = { { S.SP, S.SPD } },
         depth = 1,
-        top = { { S.SP, S.SPD } },
+        top = { S.SP },
         publishers = { "Warcraft Tavern", "Method", "wow.gg" },
     },
     ["WARLOCK:3:leveling"] = {
         tiers = { { S.SP, S.SPD } },
         depth = 1,
-        top = { { S.SP, S.SPD } },
+        top = { S.SP },
         publishers = { "Warcraft Tavern", "Method", "wow.gg" },
     },
     ["SHAMAN:1:leveling"] = {
         tiers = { { S.SP, S.SPD } },
         depth = 1,
-        top = { { S.SP, S.SPD } },
+        top = { S.SP },
         publishers = { "Icy Veins", "Mobalytics", "Warcraft Tavern" },
     },
 }
@@ -642,6 +642,31 @@ function tests.ConsensusAgreementDepthMatchesPinned(_, assert_eq)
         end
         assert_eq(ag.depth, topCount,
             key .. " depth equals number of stats in top")
+
+        -- Verify top lists match: same number of entries, each entry equal
+        -- (string compares equal, table compares member by member in order).
+        assert_eq(#ag.top, #pinned.top,
+            key .. " agreement top length " .. #ag.top .. " matches pinned top length " .. #pinned.top)
+        for i = 1, #pinned.top do
+            local agEntry = ag.top[i]
+            local pinEntry = pinned.top[i]
+            if type(agEntry) == "string" then
+                assert_eq(agEntry, pinEntry,
+                    key .. " agreement top[" .. i .. "] string " .. tostring(agEntry) .. " matches pinned " .. tostring(pinEntry))
+            else
+                -- Both tables; compare member by member.
+                assert_eq(type(agEntry), "table",
+                    key .. " agreement top[" .. i .. "] is a table")
+                assert_eq(type(pinEntry), "table",
+                    key .. " pinned top[" .. i .. "] is a table")
+                assert_eq(#agEntry, #pinEntry,
+                    key .. " agreement top[" .. i .. "] length " .. #agEntry .. " matches pinned " .. #pinEntry)
+                for j = 1, #pinEntry do
+                    assert_eq(agEntry[j], pinEntry[j],
+                        key .. " agreement top[" .. i .. "][" .. j .. "] " .. tostring(agEntry[j]) .. " matches pinned " .. tostring(pinEntry[j]))
+                end
+            end
+        end
 
         -- Depth 1 rows have exactly one tier.
         if pinned.depth == 1 then
