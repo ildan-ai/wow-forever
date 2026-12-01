@@ -2918,6 +2918,16 @@ local function buildFrame()
         scrollToSelected()
     end)
 
+    -- OnEvent: refresh when the shapeshift form changes while the window is open.
+    if type(frame.RegisterEvent) == "function" and type(frame.SetScript) == "function" then
+        pcall(frame.RegisterEvent, frame, "UPDATE_SHAPESHIFT_FORM")
+        frame:SetScript("OnEvent", function()
+            if type(frame.IsShown) == "function" and frame:IsShown() then
+                UI.Refresh()
+            end
+        end)
+    end
+
     -- OnSizeChanged: update list well width and refresh rows. Guard against
     -- recursion: only act when the width or height actually changed.
     local lastFrameWidth
