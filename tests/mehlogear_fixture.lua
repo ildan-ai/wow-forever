@@ -29,6 +29,213 @@ F.strings = {
     ITEM_MOD_SPIRIT = "%c%d Spirit",
 }
 
+-- Frozen weight templates: these are frozen mechanics rows for tests only;
+-- the shipped rows live in Weights.lua.  Copied verbatim from
+-- MehloGear/Weights.lua so tests keep exercising the judge mechanics when
+-- Weights.lua stops carrying shared templates.
+
+local function copy(row)
+    local r = {}
+    for key, value in pairs(row) do
+        r[key] = value
+    end
+    return r
+end
+
+local STR_MELEE = {
+    ["ITEM_MOD_STRENGTH_SHORT"] = 2.0,
+    ["ITEM_MOD_AGILITY_SHORT"] = 1.0,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 1.0,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
+    ["ITEM_MOD_DODGE_RATING_SHORT"] = 0.2,
+    ["ITEM_MOD_PARRY_RATING_SHORT"] = 0.2,
+    ["RESISTANCE0_NAME"] = 0.03,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
+    ["RANGED_DPS"] = 3,
+}
+
+local AGI_MELEE = {
+    ["ITEM_MOD_AGILITY_SHORT"] = 1.4,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 1.0,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.2,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 1.0,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
+    ["ITEM_MOD_DODGE_RATING_SHORT"] = 0.2,
+    ["RESISTANCE0_NAME"] = 0.02,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 12,
+    ["RANGED_DPS"] = 3,
+}
+
+local FERAL = {
+    ["ITEM_MOD_STRENGTH_SHORT"] = 1.2,
+    ["ITEM_MOD_AGILITY_SHORT"] = 1.2,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.6,
+    ["ITEM_MOD_FERAL_ATTACK_POWER_SHORT"] = 1.0,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.3,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.0,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 1.5,
+    ["ITEM_MOD_DODGE_RATING_SHORT"] = 0.4,
+    ["RESISTANCE0_NAME"] = 0.04,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 0,
+    ["RANGED_DPS"] = 0,
+}
+
+local TANK = {
+    ["ITEM_MOD_STAMINA_SHORT"] = 2.0,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 0.8,
+    ["ITEM_MOD_AGILITY_SHORT"] = 1.0,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.1,
+    ["ITEM_MOD_DEFENSE_SKILL_RATING_SHORT"] = 2.0,
+    ["ITEM_MOD_DODGE_RATING_SHORT"] = 1.8,
+    ["ITEM_MOD_PARRY_RATING_SHORT"] = 1.5,
+    ["ITEM_MOD_BLOCK_RATING_SHORT"] = 1.2,
+    ["ITEM_MOD_BLOCK_VALUE_SHORT"] = 0.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 1.0,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.5,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 4,
+    ["RANGED_DPS"] = 1,
+}
+
+local HUNTER_RANGED = {
+    ["ITEM_MOD_AGILITY_SHORT"] = 2.2,
+    ["ITEM_MOD_RANGED_ATTACK_POWER_SHORT"] = 1.0,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.4,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 0.4,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.4,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 0.5,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
+    ["RESISTANCE0_NAME"] = 0.02,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 1.5,
+    ["RANGED_DPS"] = 20,
+}
+
+local CASTER = {
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.0,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.5,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.3,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.8,
+    ["RESISTANCE0_NAME"] = 0.005,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 0,
+    ["RANGED_DPS"] = 1.0,
+}
+
+local HEALER = {
+    ["ITEM_MOD_SPELL_HEALING_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 1.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.2,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.8,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 2.0,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.0,
+    ["RESISTANCE0_NAME"] = 0.005,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 0,
+    ["RANGED_DPS"] = 0.5,
+}
+
+local ALL_DEFAULT_KEYS = {
+    ["ITEM_MOD_STRENGTH_SHORT"] = true,
+    ["ITEM_MOD_AGILITY_SHORT"] = true,
+    ["ITEM_MOD_STAMINA_SHORT"] = true,
+    ["ITEM_MOD_INTELLECT_SHORT"] = true,
+    ["ITEM_MOD_SPIRIT_SHORT"] = true,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = true,
+    ["ITEM_MOD_RANGED_ATTACK_POWER_SHORT"] = true,
+    ["ITEM_MOD_FERAL_ATTACK_POWER_SHORT"] = true,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = true,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = true,
+    ["ITEM_MOD_SPELL_HEALING_DONE_SHORT"] = true,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = true,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = true,
+    ["ITEM_MOD_DEFENSE_SKILL_RATING_SHORT"] = true,
+    ["ITEM_MOD_DODGE_RATING_SHORT"] = true,
+    ["ITEM_MOD_PARRY_RATING_SHORT"] = true,
+    ["ITEM_MOD_BLOCK_RATING_SHORT"] = true,
+    ["ITEM_MOD_BLOCK_VALUE_SHORT"] = true,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = true,
+    ["RESISTANCE0_NAME"] = true,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = true,
+    ["RANGED_DPS"] = true,
+}
+
+local function defaultRow(template)
+    local r = {}
+    for key in pairs(ALL_DEFAULT_KEYS) do
+        r[key] = 0
+    end
+    for key, value in pairs(template) do
+        r[key] = value
+    end
+    return r
+end
+
+-- Mirrors the class compositions of Weights.CLASSES (without verified and
+-- dualWield), so tests see exactly the rows Weights.lua ships today.
+F.LEGACY = {
+    WARRIOR = {
+        [1] = copy(STR_MELEE),
+        [2] = copy(STR_MELEE),
+        [3] = copy(TANK),
+        default = defaultRow(STR_MELEE),
+    },
+    PALADIN = {
+        [1] = copy(HEALER),
+        [2] = copy(TANK),
+        [3] = copy(STR_MELEE),
+        default = defaultRow(STR_MELEE),
+    },
+    HUNTER = {
+        [1] = copy(HUNTER_RANGED),
+        [2] = copy(HUNTER_RANGED),
+        [3] = copy(HUNTER_RANGED),
+        default = defaultRow(HUNTER_RANGED),
+    },
+    ROGUE = {
+        [1] = copy(AGI_MELEE),
+        [2] = copy(AGI_MELEE),
+        [3] = copy(AGI_MELEE),
+        default = defaultRow(AGI_MELEE),
+    },
+    PRIEST = {
+        [1] = copy(HEALER),
+        [2] = copy(HEALER),
+        [3] = copy(CASTER),
+        default = defaultRow(HEALER),
+    },
+    SHAMAN = {
+        [1] = copy(CASTER),
+        [2] = copy(STR_MELEE),
+        [3] = copy(HEALER),
+        default = defaultRow(STR_MELEE),
+    },
+    MAGE = {
+        [1] = copy(CASTER),
+        [2] = copy(CASTER),
+        [3] = copy(CASTER),
+        default = defaultRow(CASTER),
+    },
+    WARLOCK = {
+        [1] = copy(CASTER),
+        [2] = copy(CASTER),
+        [3] = copy(CASTER),
+        default = defaultRow(CASTER),
+    },
+    DRUID = {
+        [1] = copy(CASTER),
+        [2] = copy(FERAL),
+        [3] = copy(HEALER),
+        default = defaultRow(FERAL),
+    },
+}
+
 -- The last ns loaded by F.load().  Used by F.api to access
 -- Gear.Weights.NO_LINE_KEYS and Gear.Weights.EQUIP_FORMATS.
 local gearWeights = nil
@@ -222,8 +429,9 @@ function F.slot(itemID, link, equipLoc)
     }
 end
 
--- Runs fn inside pcall with verified set to true for the given class(es),
--- then restores the previous values.
+-- Runs fn inside pcall with verified set to true for the given class(es)
+-- and Gear.Weights.Row pointing at F.LEGACY, then restores the previous
+-- values.
 function F.withVerified(Gear, classes, fn)
     if type(classes) == "string" then
         classes = { classes }
@@ -237,8 +445,20 @@ function F.withVerified(Gear, classes, fn)
             entry.verified = true
         end
     end
+    local originalRow = Gear.Weights.Row
+    Gear.Weights.Row = function(class, spec, level)
+        local entry = F.LEGACY[class]
+        if entry == nil then
+            return nil
+        end
+        if type(spec) == "number" and spec >= 1 and spec <= 3 and entry[spec] ~= nil then
+            return entry[spec]
+        end
+        return entry.default
+    end
     local results = { pcall(fn) }
     local ok = results[1]
+    Gear.Weights.Row = originalRow
     for i = 1, #classes do
         local token = classes[i]
         local entry = Gear.Weights.CLASSES[token]
