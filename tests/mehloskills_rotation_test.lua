@@ -145,7 +145,7 @@ end
 function tests.RotationForClassWithNoData(_, assert_eq)
     -- A class with no rotation data returns nil.
     local result = Skills.RotationFor({
-        class = "WARRIOR",
+        class = "DEATHKNIGHT",
         spells = {},
         level = 20,
     }, { rotations = rotations })
@@ -180,7 +180,7 @@ function tests.RotationBuildChoicesCases(_, assert_eq)
     assert_eq(choices[4].key, "frost", "fourth is frost")
 
     -- A class with no data returns empty list.
-    local empty = Skills.RotationBuildChoices(rotations, "WARRIOR")
+    local empty = Skills.RotationBuildChoices(rotations, "DEATHKNIGHT")
     assert_eq(#empty, 0, "class with no data returns empty list")
 end
 

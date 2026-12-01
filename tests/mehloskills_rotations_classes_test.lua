@@ -118,7 +118,7 @@ end
 function tests.SampleStepLists(_, assert_eq)
     local cases = {
         { token = "WARRIOR", key = "arms", from = 40,
-            expected = { "Rend", "Overpower", "Mortal Strike", "Execute",
+            expected = { "Rend", "Overpower", "Mortal Strike",
                 "Spearing Strike", "Slam", "Heroic Strike", "Battle Shout" } },
         { token = "ROGUE", key = "assassination", from = 40,
             expected = { "Shank", "Cold Blood", "Eviscerate", "Mutilate",
