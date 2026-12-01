@@ -450,10 +450,10 @@ function Weights.ArmorUsable(class, level, classID, subclassID, equipLoc)
     if type(entry) ~= "table" then
         return nil
     end
-    if type(level) ~= "number" then
+    if classID ~= 4 then
         return nil
     end
-    if classID ~= 4 then
+    if type(subclassID) ~= "number" then
         return nil
     end
     -- Exempt slots: these never get an armor verdict.
@@ -470,6 +470,9 @@ function Weights.ArmorUsable(class, level, classID, subclassID, equipLoc)
         return entry.shield
     end
     if subclassID >= 1 and subclassID <= 4 then
+        if type(level) ~= "number" then
+            return nil
+        end
         -- Walk steps in reverse to find the step matching the level.
         local steps = entry.steps
         local found = nil

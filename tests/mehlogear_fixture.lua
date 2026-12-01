@@ -237,7 +237,8 @@ function F.withVerified(Gear, classes, fn)
             entry.verified = true
         end
     end
-    local ok, err = pcall(fn)
+    local results = { pcall(fn) }
+    local ok = results[1]
     for i = 1, #classes do
         local token = classes[i]
         local entry = Gear.Weights.CLASSES[token]
@@ -246,8 +247,9 @@ function F.withVerified(Gear, classes, fn)
         end
     end
     if not ok then
-        error(err, 2)
+        error(results[2], 2)
     end
+    return results[2]
 end
 
 return F
