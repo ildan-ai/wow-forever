@@ -245,10 +245,11 @@ function tests.UpdateTalentsUnavailableNoHistory(_, assert_eq)
     local db = { version = 1, characters = {} }
     local api = identityApi()
     api.time = function() return 1000 end
-    api.GetActiveSpecGroup = function() error("fail") end
     for name, fn in pairs(fullTraitApi()) do
         api[name] = fn
     end
+    -- Override after the loop so the error is not overwritten.
+    api.GetActiveSpecGroup = function() error("fail") end
     Scan.UpdateTalents(db, api)
     local t = db.characters["guid-mage"].talents
     assert_eq(t.status, "unavailable", "unavailable with no history")
@@ -332,11 +333,33 @@ function tests.TalentScanRotationForSeesPoints(_, assert_eq)
     for name, fn in pairs(fullTraitApi()) do
         api[name] = fn
     end
+    -- Add spell book functions so UpdateSpells reads spells including
+    -- Fireball (133), the core step of the Arcane 10-19 band for level 12.
+    api.GetNumSpellBookSkillLines = function() return 1 end
+    api.GetSpellBookSkillLineInfo = function()
+        return { name = "Arcane", iconID = 1, itemIndexOffset = 0,
+            numSpellBookItems = 3, isGuild = false, offSpecID = nil }
+    end
+    local spellSlots = {
+        { spellID = 133, name = "Fireball", iconID = 135828, subName = "Rank 2", isPassive = false },
+        { spellID = 5143, name = "Arcane Missiles", iconID = 2, subName = "Rank 1", isPassive = false },
+        { spellID = 2136, name = "Fire Blast", iconID = 3, subName = "Rank 1", isPassive = false },
+    }
+    api.GetSpellBookItemInfo = function(slot)
+        return spellSlots[slot]
+    end
+    api.GetSpellLevelLearned = function(id)
+        local levels = { [133] = 6, [5143] = 10, [2136] = 10 }
+        return levels[id]
+    end
+    api.SpellBookSpellBank = { Player = 0 }
     Scan.UpdateTalents(db, api)
     Skills.EnsureDB(db)
     Scan.UpdateSpells(db, api)
     local record = db.characters["guid-mage"]
 
+    -- Verify the record has spells so the diagnosis is clear.
+    assert_eq(#record.spells, 3, "spells were scanned into the record")
     local result = Skills.RotationFor(record, { rotations = rotations, locale = "enUS" })
     assert_eq(result ~= nil, true, "RotationFor sees the talents")
     assert_eq(result.build.key, "arcane", "arcane-heavy selects arcane build")
