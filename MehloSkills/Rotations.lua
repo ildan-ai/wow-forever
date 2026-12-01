@@ -624,6 +624,289 @@ local rotations = {
                 },
             },
         },
+        -- Tree order guess: Beast Mastery=1, Marksmanship=2, Survival=3. Unverified until the in-game check records the real order and group ids. The manual build choice covers a wrong guess.
+        HUNTER = {
+            start = {
+                key = "start",
+                label = nil,
+                match = nil,
+                bands = {
+                    -- unverified in game
+                    -- Sources: WT, MG, WH, WGG
+                    {
+                        from = 1,
+                        to = 60,
+                        single = {
+                            { spell = 1130, name = "Hunter's Mark", note = "to open" },
+                            { spell = 75, name = "Auto Shot", core = true },
+                            { spell = 1978, name = "Serpent Sting", note = "on targets that live" },
+                            { spell = 3044, name = "Arcane Shot" },
+                            { spell = 2973, name = "Raptor Strike", note = "in melee" },
+                        },
+                    },
+                },
+            },
+            builds = {
+                -- Beast Mastery build
+                {
+                    key = "beastmastery",
+                    label = "Beast Mastery",
+                    match = { { group = 1, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: WT, MG, WH
+                        {
+                            from = 10,
+                            to = 24,
+                            single = {
+                                { spell = 1130, name = "Hunter's Mark", note = "to open" },
+                                { spell = 75, name = "Auto Shot", core = true },
+                                { spell = 1978, name = "Serpent Sting", note = "on targets that live" },
+                                { spell = 3044, name = "Arcane Shot" },
+                                { spell = 2973, name = "Raptor Strike", note = "in melee" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: MG, WH, WT, WGG
+                        {
+                            from = 25,
+                            to = 39,
+                            single = {
+                                { spell = 1130, name = "Hunter's Mark", note = "to open" },
+                                { spell = 75, name = "Auto Shot", core = true },
+                                { spell = 1978, name = "Serpent Sting", note = "on targets that live" },
+                                { spell = 1293241, name = "Summon Hawk", note = "keep two up" },
+                                { spell = 3044, name = "Arcane Shot" },
+                                { spell = 2973, name = "Raptor Strike", note = "in melee" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: WT, WGG, CC, WH
+                        {
+                            from = 40,
+                            to = 60,
+                            single = {
+                                { spell = 19574, name = "Bestial Wrath", note = "on cooldown" },
+                                { spell = 1293241, name = "Summon Hawk", note = "keep two up", core = true },
+                                { spell = 19434, name = "Aimed Shot", core = true },
+                                { spell = 3044, name = "Arcane Shot", note = "only when both hawks are up" },
+                                { spell = 1130, name = "Hunter's Mark", note = "keep up" },
+                            },
+                            aoe = {
+                                { spell = 2643, name = "Multi-Shot" },
+                                { spell = 1510, name = "Volley", note = "large packs" },
+                            },
+                        },
+                    },
+                },
+                -- Marksmanship build
+                {
+                    key = "marksmanship",
+                    label = "Marksmanship",
+                    match = { { group = 2, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: WT, WH, WGG
+                        {
+                            from = 20,
+                            to = 39,
+                            single = {
+                                { spell = 1130, name = "Hunter's Mark", note = "to open" },
+                                { spell = 75, name = "Auto Shot", core = true },
+                                { spell = 1978, name = "Serpent Sting" },
+                                { spell = { 19434, 3044 }, name = { "Aimed Shot", "Arcane Shot" }, note = "no fixed order" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: WGG, CC, WH, WT
+                        {
+                            from = 40,
+                            to = 60,
+                            single = {
+                                { spell = 19434, name = "Aimed Shot", core = true },
+                                { spell = 1310687, name = "Sniper Shot", note = "when you can stand still about 4 seconds" },
+                                { spell = 3044, name = "Arcane Shot" },
+                                { spell = 1130, name = "Hunter's Mark", note = "keep up" },
+                            },
+                            aoe = {
+                                { spell = 2643, name = "Multi-Shot" },
+                                { spell = 1510, name = "Volley", note = "large packs" },
+                            },
+                        },
+                    },
+                },
+                -- Survival build
+                {
+                    key = "survival",
+                    label = "Survival",
+                    match = { { group = 3, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: WT, WH, WGG
+                        {
+                            from = 20,
+                            to = 29,
+                            single = {
+                                { spell = 1130, name = "Hunter's Mark", note = "to open" },
+                                { spell = 75, name = "Auto Shot", core = true },
+                                { spell = 1978, name = "Serpent Sting", note = "before you go into melee" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: WGG, MG, CC, WT, WH
+                        {
+                            from = 30,
+                            to = 60,
+                            single = {
+                                { spell = 1495, name = "Mongoose Bite", note = "on proc", core = true },
+                                { spell = 2973, name = "Raptor Strike", core = true },
+                                { spell = 1317257, name = "Strider Kick" },
+                                { spell = 13795, name = "Immolation Trap", note = "in melee" },
+                                { spell = 1130, name = "Hunter's Mark", note = "keep up" },
+                            },
+                            aoe = {
+                                { spell = { 2643, 13813 }, name = { "Multi-Shot", "Explosive Trap" }, note = "no fixed order" },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        -- Tree order guess: Balance=1, Feral Combat=2, Restoration=3. Unverified until the in-game check records the real order and group ids. The manual build choice covers a wrong guess.
+        DRUID = {
+            start = {
+                key = "start",
+                label = nil,
+                match = nil,
+                bands = {
+                    -- unverified in game
+                    -- Sources: WT, MG, WH
+                    {
+                        from = 1,
+                        to = 60,
+                        single = {
+                            { spell = 5176, name = "Wrath", note = "to pull", core = true },
+                            { spell = 8921, name = "Moonfire", note = "keep up" },
+                        },
+                    },
+                },
+            },
+            builds = {
+                -- Balance build
+                {
+                    key = "balance",
+                    label = "Balance",
+                    match = { { group = 1, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: WT, MG, WH
+                        {
+                            from = 10,
+                            to = 19,
+                            single = {
+                                { spell = 5176, name = "Wrath", note = "to pull", core = true },
+                                { spell = 8921, name = "Moonfire", note = "keep up" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: WT, WGG, MG
+                        {
+                            from = 20,
+                            to = 29,
+                            single = {
+                                { spell = 8921, name = "Moonfire", note = "keep up" },
+                                { spell = { 5176, 2912 }, name = { "Wrath", "Starfire" }, note = "no fixed order", core = true },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: WT, WGG, MG, CC, WH, KL
+                        {
+                            from = 30,
+                            to = 60,
+                            single = {
+                                { spell = 8921, name = "Moonfire", note = "keep up" },
+                                { spell = 5570, name = "Insect Swarm", note = "keep up" },
+                                { spell = 2912, name = "Starfire", note = "with Eclipse charges", core = true },
+                                { spell = 5176, name = "Wrath", core = true },
+                            },
+                            aoe = {
+                                { spell = 8921, name = "Moonfire", note = "on each target" },
+                                { spell = 5570, name = "Insect Swarm", note = "on each target" },
+                                { spell = 16914, name = "Hurricane", note = "large packs" },
+                            },
+                        },
+                    },
+                },
+                -- Feral build
+                {
+                    key = "feral",
+                    label = "Feral Combat",
+                    byForm = true,
+                    match = { { group = 2, min = 5, most = true } },
+                    bands = {
+                        -- unverified in game
+                        -- Sources: WT, MG, WGG
+                        {
+                            from = 10,
+                            to = 19,
+                            form = "bear",
+                            single = {
+                                { spell = 99, name = "Demoralizing Roar" },
+                                { spell = 6807, name = "Maul", core = true },
+                            },
+                            aoe = {
+                                { spell = 99, name = "Demoralizing Roar" },
+                                { spell = 779, name = "Swipe" },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: WT, MG, WH, WGG
+                        {
+                            from = 20,
+                            to = 39,
+                            form = "cat",
+                            single = {
+                                { spell = 770, name = "Faerie Fire", note = "keep up" },
+                                { spell = 1822, name = "Rake", note = "keep up" },
+                                { spell = 1079, name = "Rip", note = "at 4 to 5 combo points if the target will live" },
+                                { spell = 22568, name = "Ferocious Bite", note = "at 4 to 5 combo points to finish" },
+                                { spell = { 1082, 5221 }, name = { "Claw", "Shred" }, note = "Shred from behind, Claw from the front", core = true },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: CC, WH, KL, WT, WGG
+                        {
+                            from = 40,
+                            to = 60,
+                            form = "cat",
+                            single = {
+                                { spell = 1322605, name = "Shifting Power", note = "when Energy is low" },
+                                { spell = 1079, name = "Rip", note = "at 5 combo points, keep up", core = true },
+                                { spell = 1822, name = "Rake", note = "keep up" },
+                                { spell = 22568, name = "Ferocious Bite", note = "at 5 combo points, only while Rip has time left" },
+                                { spell = { 5221, 1082 }, name = { "Shred", "Claw" }, note = "Shred from behind, Claw from the front", core = true },
+                            },
+                        },
+                        -- unverified in game
+                        -- Sources: WT, WGG, CC
+                        {
+                            from = 40,
+                            to = 60,
+                            form = "bear",
+                            single = {
+                                { spell = 407995, name = "Primal Bite", note = "on cooldown", core = true },
+                                { spell = nil, name = "Lacerate", note = "to 5 stacks", core = true }, -- id not collected yet
+                                { spell = 6807, name = "Maul", note = "with spare Rage" },
+                            },
+                            aoe = {
+                                { spell = 99, name = "Demoralizing Roar" },
+                                { spell = 779, name = "Swipe" },
+                            },
+                        },
+                    },
+                },
+            },
+        },
     },
 }
 
