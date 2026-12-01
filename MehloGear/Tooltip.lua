@@ -87,17 +87,22 @@ function Tooltip.ReadLines(tipApi, link)
     if type(lines) ~= "table" then
         return nil
     end
+    local function isRed(color)
+        if type(color) ~= "table" then
+            return false
+        end
+        if type(color.r) ~= "number" or type(color.g) ~= "number" or type(color.b) ~= "number" then
+            return false
+        end
+        return color.r >= 0.9 and color.g <= 0.2 and color.b <= 0.2
+    end
+
     local out = {}
     for i = 1, #lines do
         local line = lines[i]
         if type(line) == "table" then
             local red = false
-            local lc = line.leftColor
-            if type(lc) == "table" and lc.r >= 0.9 and lc.g <= 0.2 and lc.b <= 0.2 then
-                red = true
-            end
-            local rc = line.rightColor
-            if not red and type(rc) == "table" and rc.r >= 0.9 and rc.g <= 0.2 and rc.b <= 0.2 then
+            if isRed(line.leftColor) or isRed(line.rightColor) then
                 red = true
             end
             out[#out + 1] = {

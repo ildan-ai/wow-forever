@@ -21,7 +21,7 @@ _G.SlashCmdList = {}
 _G.UIParent = {}
 _G.MehloGearDB = nil
 
-for _, name in ipairs({ "Data.lua", "Judge.lua", "UI.lua" }) do
+for _, name in ipairs({ "Data.lua", "Weights.lua", "Judge.lua", "UI.lua" }) do
     local chunk = loadfile("MehloGear/" .. name)
     assert(chunk, "cannot load MehloGear/" .. name)
     chunk("MehloGear", ns)
@@ -80,7 +80,7 @@ end
 
 function tests.HeaderTextNamesCharacterAndLevel(_, assert_eq)
     assert_eq(UI.HeaderText({ name = "Sila", surname = "Dawnvale", level = 40 }),
-        "Sila Dawnvale  ·  Level 40", "display name, then the level")
+        "Sila Dawnvale  \194\183  Level 40", "display name, then the level")
     assert_eq(UI.HeaderText({ name = "Sila", level = 0 }), "Sila",
         "level zero is not read yet")
     assert_eq(UI.HeaderText({ name = "Sila" }), "Sila", "no level, name alone")
@@ -145,15 +145,15 @@ end
 
 -- The tooltip line for a verdict: pure, needs no judge.
 function tests.VerdictLineAnswersByVerdict(_, assert_eq)
-    local line = Tooltip.VerdictLine({ verdict = "upgrade", source = "itemlevel" })
+    local line = Tooltip.VerdictLine({ verdict = "upgrade" })
     assert_eq(line.text, "Upgrade", "upgrade text")
     assert_eq(string.find(line.text, "Mehlo", 1, true) == nil, true,
         "no Mehlo prefix on the verdict line")
     assert_eq(line.g > line.r, true, "upgrade is green")
-    line = Tooltip.VerdictLine({ verdict = "not", source = "pawn" })
-    assert_eq(line.text, "Not an upgrade (Pawn)", "pawn's verdict says so")
+    line = Tooltip.VerdictLine({ verdict = "not" })
+    assert_eq(line.text, "Not an upgrade", "not an upgrade text")
     assert_eq(line.r == line.g and line.g == line.b, true, "not an upgrade is grey")
-    assert_eq(Tooltip.VerdictLine({ verdict = "unknown", source = "itemlevel" }), nil,
+    assert_eq(Tooltip.VerdictLine({ verdict = "unknown" }), nil,
         "unknown adds no line")
     assert_eq(Tooltip.VerdictLine(nil), nil, "no verdict, no line")
 end
@@ -181,6 +181,99 @@ function tests.TooltipRegistersOneItemPostCall(_, assert_eq)
     assert_eq(type(postCalls[1].handler), "function", "the handler was captured")
 end
 
+-- Small helper that sets a class as verified, runs fn, and restores the
+-- original value, rethrowing any error.
+local function withVerified(classToken, fn)
+    local entry = ns.Gear.Weights.CLASSES[classToken]
+    local saved = entry and entry.verified
+    if entry then
+        entry.verified = true
+    end
+    local ok, err = pcall(fn)
+    if entry then
+        entry.verified = saved
+    end
+    if not ok then
+        error(err, 2)
+    end
+end
+
+-- Build a fake C_Item table where lookups work by both id and link.
+-- GetItemInfo returns the 16 return values; GetItemInfoInstant returns
+-- itemID, "Armor", "Leather", equipLoc, 0, classID, subclassID;
+-- GetItemStats returns the stats table or nil; GetItemSpell returns nil.
+local function fakeClient(items)
+    -- Build a lookup that maps both ids and links to the same spec.
+    local lookup = {}
+    for key, spec in pairs(items) do
+        local keyStr = type(key) == "string" and key or tostring(key)
+        lookup[keyStr] = spec
+        if spec.info and spec.info.link then
+            lookup[spec.info.link] = spec
+        end
+    end
+    local client = {}
+    function client.GetItemInfo(linkOrId)
+        local key = type(linkOrId) == "string" and linkOrId or tostring(linkOrId)
+        local spec = lookup[key]
+        if spec == nil then
+            return nil
+        end
+        local info = spec.info
+        if info == nil then
+            return nil
+        end
+        return info.name, info.link, info.quality, info.itemLevel, info.minLevel,
+            "Armor", "Leather", 1, info.equipLoc, 0, 0, info.classID, info.subclassID, 0, 0, nil
+    end
+    function client.GetItemInfoInstant(linkOrId)
+        local key = type(linkOrId) == "string" and linkOrId or tostring(linkOrId)
+        local spec = lookup[key]
+        if spec == nil then
+            return nil
+        end
+        local info = spec.info
+        if info == nil then
+            return nil
+        end
+        return info.link or key, "Armor", "Leather", info.equipLoc, 0, info.classID, info.subclassID
+    end
+    function client.GetItemStats(link)
+        local key = type(link) == "string" and link or tostring(link)
+        local spec = lookup[key]
+        if spec == nil then
+            return nil
+        end
+        return spec.stats
+    end
+    function client.GetItemSpell(link)
+        return nil
+    end
+    return client
+end
+
+local function recordFor(guid, class, level, slots)
+    return {
+        guid = guid, name = "Tester", class = class, level = level, lastSeen = 1,
+        slots = slots or {},
+    }
+end
+
+-- Save and restore _G entries around a test call.
+local function wrapAndSave(globals, fn)
+    local saved = {}
+    for name in pairs(globals) do
+        saved[name] = _G[name]
+    end
+    local ok, err = pcall(fn)
+    for name, _ in pairs(globals) do
+        _G[name] = saved[name]
+    end
+    if not ok then
+        error(err, 2)
+    end
+end
+
 function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
     local handler = postCalls[1].handler
     local added = {}
@@ -189,68 +282,65 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
             added[#added + 1] = { text = text, r = r, g = g, b = b }
         end,
     }
-    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
-        GameTooltip = _G.GameTooltip,
-        PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow }
-    _G.UnitGUID = function() return "guid-rogue" end
-    _G.GameTooltip = tooltip
-    ns.db = { version = 1, characters = { ["guid-rogue"] = {
-        guid = "guid-rogue", name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
-        slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } },
-    } } }
-
-    -- No Pawn around: plain item levels decide, a better helm is green.
-    _G.C_Item = {
-        GetItemInfo = function()
-            return "Bright Helm", "[Bright Helm]", 2, 15, nil, nil, nil, nil, "INVTYPE_HEAD"
-        end,
-        GetDetailedItemLevelInfo = function() return 15 end,
+    local restoreG = {
+        UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
     }
-    handler(tooltip, { id = 7001 })
-    assert_eq(added[1].text, "Upgrade", "a better item is an upgrade")
-    assert_eq(added[1].g > added[1].r, true, "and the line is green")
+    wrapAndSave(restoreG, function()
+        _G.UnitGUID = function() return "guid-rogue" end
+        _G.GameTooltip = tooltip
+        _G.C_TooltipInfo = nil
+        ns.db = { version = 1, characters = { ["guid-rogue"] = recordFor("guid-rogue", "ROGUE", 40, {
+            [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
+        }) } }
 
-    -- A worse helm is grey.
-    _G.C_Item = {
-        GetItemInfo = function()
-            return "Dim Helm", "[Dim Helm]", 2, 8, nil, nil, nil, nil, "INVTYPE_HEAD"
-        end,
-        GetDetailedItemLevelInfo = function() return 8 end,
-    }
-    handler(tooltip, { id = 7003 })
-    assert_eq(added[2].text, "Not an upgrade", "a worse item says so")
-    assert_eq(added[2].r == added[2].g and added[2].g == added[2].b, true, "and the line is grey")
+        local oldHelmStats = { ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 20 }
 
-    -- With Pawn's upgrade arrow the line says where the answer came from.
-    _G.C_Item = {
-        GetItemInfo = function()
-            return "Bright Helm", "[Bright Helm]", 2, 15, nil, nil, nil, nil, "INVTYPE_HEAD"
-        end,
-        GetDetailedItemLevelInfo = function() return 15 end,
-    }
-    _G.PawnShouldItemLinkHaveUpgradeArrow = function() return true end
-    handler(tooltip, { id = 7001 })
-    assert_eq(added[3].text, "Upgrade (Pawn)", "pawn's verdict is named")
+        withVerified("ROGUE", function()
+            -- A better helm: AGILITY 8, ARMOR 20 -> "Upgrade" green.
+            local items = {
+                [7001] = {
+                    info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                    stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
+                },
+            }
+            _G.C_Item = fakeClient(items)
+            handler(tooltip, { id = 7001 })
+            assert_eq(added[1].text, "Upgrade", "a better helm is an upgrade")
+            assert_eq(added[1].g > added[1].r, true, "and the line is green")
 
-    -- An item the client has no data for yet stays silent.
-    _G.PawnShouldItemLinkHaveUpgradeArrow = nil
-    _G.C_Item = {
-        GetItemInfo = function() return nil end,
-        GetDetailedItemLevelInfo = function() return nil end,
-    }
-    handler(tooltip, { id = 7002 })
-    -- So does an item nothing can be equipped in.
-    _G.C_Item = {
-        GetItemInfo = function() return "Copper Ore", "[Copper Ore]", 1, nil, nil, nil, nil, nil, nil end,
-        GetDetailedItemLevelInfo = function() return nil end,
-    }
-    handler(tooltip, { id = 2592 })
+            -- A worse helm: AGILITY 1, ARMOR 20 -> "Not an upgrade" grey.
+            items[7001].stats = { ITEM_MOD_AGILITY_SHORT = 1, RESISTANCE0_NAME = 20 }
+            handler(tooltip, { id = 7001 })
+            assert_eq(added[2].text, "Not an upgrade", "a worse helm says so")
+            assert_eq(added[2].r == added[2].g and added[2].g == added[2].b, true, "and the line is grey")
 
-    for name, value in pairs(saved) do _G[name] = value end
+            -- An item whose stats are not loaded (GetItemStats returns nil) adds nothing.
+            items[7001].stats = nil
+            handler(tooltip, { id = 7001 })
+        end)
+
+        -- An item with no equipLoc adds nothing.
+        local noItems = {
+            [2592] = {
+                info = { name = "Copper Ore", link = "[Copper Ore]", quality = 1, itemLevel = nil, minLevel = nil, equipLoc = nil, classID = 0, subclassID = 0 },
+                stats = nil,
+            },
+        }
+        _G.C_Item = fakeClient(noItems)
+        handler(tooltip, { id = 2592 })
+
+        -- With the class NOT verified (the shipped state) nothing is added.
+        _G.C_Item = fakeClient({
+            [7001] = {
+                info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
+            },
+        })
+        handler(tooltip, { id = 7001 })
+    end)
     ns.db = nil
-    assert_eq(#added, 3, "items without data or a slot add no line")
+    assert_eq(#added, 2, "only the two verdict items add lines")
 end
-
 
 function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
     local handler = postCalls[1].handler
@@ -260,55 +350,43 @@ function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
             added[#added + 1] = { text = text, r = r, g = g, b = b }
         end,
     }
-    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
-        GameTooltip = _G.GameTooltip,
-        PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow }
-    _G.UnitGUID = function() return "guid-rogue" end
-    _G.GameTooltip = tooltip
-    ns.db = { version = 1, characters = { ["guid-rogue"] = {
-        guid = "guid-rogue", name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
-        slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } },
-    } } }
-
-    -- The 5th GetItemInfo return is itemMinLevel; above the level stays silent.
-    _G.C_Item = {
-        GetItemInfo = function()
-            return "Bright Helm", "[Bright Helm]", 2, 15, 41, nil, nil, nil, "INVTYPE_HEAD"
-        end,
-        GetDetailedItemLevelInfo = function() return 15 end,
+    local restoreG = {
+        UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
     }
-    handler(tooltip, { id = 7001 })
-    assert_eq(#added, 0, "an item above the character level adds no line")
+    wrapAndSave(restoreG, function()
+        _G.UnitGUID = function() return "guid-rogue" end
+        _G.GameTooltip = tooltip
+        _G.C_TooltipInfo = nil
+        ns.db = { version = 1, characters = { ["guid-rogue"] = recordFor("guid-rogue", "ROGUE", 40, {
+            [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
+        }) } }
 
-    -- At the character level the item is wearable, so the line appears.
-    _G.C_Item = {
-        GetItemInfo = function()
-            return "Bright Helm", "[Bright Helm]", 2, 15, 40, nil, nil, nil, "INVTYPE_HEAD"
-        end,
-        GetDetailedItemLevelInfo = function() return 15 end,
-    }
-    handler(tooltip, { id = 7001 })
-    assert_eq(added[1].text, "Upgrade", "an item at the character level still gets its line")
+        withVerified("ROGUE", function()
+            -- minLevel 41 > level 40: no line.
+            local items = {
+                [7001] = {
+                    info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = 41, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                    stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
+                },
+            }
+            _G.C_Item = fakeClient(items)
+            handler(tooltip, { id = 7001 })
+            assert_eq(#added, 0, "an item above the character level adds no line")
 
-    -- A nil required level means anyone can wear it.
-    _G.C_Item = {
-        GetItemInfo = function()
-            return "Bright Helm", "[Bright Helm]", 2, 15, nil, nil, nil, nil, "INVTYPE_HEAD"
-        end,
-        GetDetailedItemLevelInfo = function() return 15 end,
-    }
-    handler(tooltip, { id = 7001 })
+            -- minLevel 40, same as character level: line appears.
+            items[7001].info.minLevel = 40
+            handler(tooltip, { id = 7001 })
+            assert_eq(added[1].text, "Upgrade", "an item at the character level gets its line")
 
-    for name, value in pairs(saved) do _G[name] = value end
+            -- nil minLevel: line appears.
+            items[7001].info.minLevel = nil
+            handler(tooltip, { id = 7001 })
+            assert_eq(added[2].text, "Upgrade", "an item with no required level keeps its line")
+        end)
+    end)
     ns.db = nil
-    assert_eq(added[2].text, "Upgrade", "an item with no required level keeps its line")
 end
 
-
--- Real GetItemInfoInstant order: itemID, itemType, itemSubType,
--- itemEquipLoc, icon, classID, subclassID. A mining pick (weapon class,
--- Miscellaneous subclass) gets no line; a shield beside a recorded
--- two-hander is not an upgrade.
 function tests.TooltipSkipsToolsAndShieldsBesideATwoHander(_, assert_eq)
     local handler = postCalls[1].handler
     local added = {}
@@ -317,45 +395,43 @@ function tests.TooltipSkipsToolsAndShieldsBesideATwoHander(_, assert_eq)
             added[#added + 1] = text
         end,
     }
-    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
-        GameTooltip = _G.GameTooltip,
-        PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow }
-    _G.PawnShouldItemLinkHaveUpgradeArrow = nil
-    _G.UnitGUID = function() return "guid-warrior" end
-    _G.GameTooltip = tooltip
-    ns.db = { version = 1, characters = { ["guid-warrior"] = {
-        guid = "guid-warrior", name = "Mehl", class = "WARRIOR", level = 14, lastSeen = 1,
-        slots = { [16] = { itemID = 8000, link = "[Axe]", itemLevel = 20, equipLoc = "INVTYPE_2HWEAPON" } },
-    } } }
-
-    _G.C_Item = {
-        GetItemInfo = function()
-            return "Mining Pick", "[Mining Pick]", 1, 5, nil, nil, nil, nil, "INVTYPE_WEAPONMAINHAND"
-        end,
-        GetItemInfoInstant = function()
-            return 2901, "Weapon", "Miscellaneous", "INVTYPE_WEAPONMAINHAND", 135, 2, 14
-        end,
-        GetDetailedItemLevelInfo = function() return 5 end,
+    local restoreG = {
+        UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
     }
-    handler(tooltip, { id = 2901 })
-    assert_eq(#added, 0, "a mining pick gets no line")
+    wrapAndSave(restoreG, function()
+        _G.UnitGUID = function() return "guid-warrior" end
+        _G.GameTooltip = tooltip
+        _G.C_TooltipInfo = nil
+        ns.db = { version = 1, characters = { ["guid-warrior"] = recordFor("guid-warrior", "WARRIOR", 14, {
+            [16] = { itemID = 8000, link = "[Axe]", itemLevel = 20, equipLoc = "INVTYPE_2HWEAPON" },
+        }) } }
 
-    _G.C_Item = {
-        GetItemInfo = function()
-            return "Welding Shield", "[Welding Shield]", 2, 15, nil, nil, nil, nil, "INVTYPE_SHIELD"
-        end,
-        GetItemInfoInstant = function()
-            return 8001, "Armor", "Shields", "INVTYPE_SHIELD", 136, 4, 6
-        end,
-        GetDetailedItemLevelInfo = function() return 15 end,
-    }
-    handler(tooltip, { id = 8001 })
-    assert_eq(added[1], "Not an upgrade", "a shield beside a two-hander is not an upgrade")
+        withVerified("WARRIOR", function()
+            -- Mining pick (classID 2, subclassID 14, INVTYPE_WEAPONMAINHAND) adds nothing.
+            local pickItems = {
+                [2901] = {
+                    info = { name = "Mining Pick", link = "[Mining Pick]", quality = 1, itemLevel = 5, minLevel = nil, equipLoc = "INVTYPE_WEAPONMAINHAND", classID = 2, subclassID = 14 },
+                    stats = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 5 },
+                },
+            }
+            _G.C_Item = fakeClient(pickItems)
+            handler(tooltip, { id = 2901 })
+            assert_eq(#added, 0, "a mining pick gets no line")
 
-    for name, value in pairs(saved) do _G[name] = value end
+            -- Shield (classID 4, subclassID 6, INVTYPE_SHIELD) adds "Not an upgrade".
+            local shieldItems = {
+                [8001] = {
+                    info = { name = "Welding Shield", link = "[Welding Shield]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_SHIELD", classID = 4, subclassID = 6 },
+                    stats = { ITEM_MOD_STRENGTH_SHORT = 5 },
+                },
+            }
+            _G.C_Item = fakeClient(shieldItems)
+            handler(tooltip, { id = 8001 })
+            assert_eq(added[1], "Not an upgrade", "a shield beside a two-hander is not an upgrade")
+        end)
+    end)
     ns.db = nil
 end
-
 
 function tests.AverageItemLevelCountsLikeTheCharacterSheet(_, assert_eq)
     assert_eq(UI.AverageItemLevel({ slots = {
@@ -564,10 +640,10 @@ function tests.HeaderLineIsNameThenGreyLevelAndAge(_, assert_eq)
     local now = 1000000
     assert_eq(UI.HeaderLine({ name = "Sila", surname = "Dawnvale", level = 40 },
         true, now, wrapName, wrapGrey),
-        "<Sila Dawnvale>[ · Level 40 · this character]",
+        "<Sila Dawnvale>[ \194\183 Level 40 \194\183 this character]",
         "display name, then the grey level and age")
     assert_eq(UI.HeaderLine({ name = "Sila", lastSeen = 0 }, false, now,
-        wrapName, wrapGrey), "<Sila>[ · not recorded yet]",
+        wrapName, wrapGrey), "<Sila>[ \194\183 not recorded yet]",
         "no level yet, only the name and the age")
     assert_eq(UI.HeaderLine(nil, false, now, wrapName, wrapGrey), "",
         "no record, empty line")
@@ -776,38 +852,44 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
             added[#added + 1] = text
         end,
     }
-    local saved = { UnitGUID = _G.UnitGUID, C_Item = _G.C_Item,
-        GameTooltip = _G.GameTooltip,
-        PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow }
-    _G.PawnShouldItemLinkHaveUpgradeArrow = nil
-    _G.UnitGUID = function() return "guid-rogue" end
-    _G.GameTooltip = tooltip
-    -- One better helm, the same setup the upgrade line test uses.
-    _G.C_Item = {
-        GetItemInfo = function()
-            return "Bright Helm", "[Bright Helm]", 2, 15, nil, nil, nil, nil, "INVTYPE_HEAD"
-        end,
-        GetDetailedItemLevelInfo = function() return 15 end,
+    local restoreG = {
+        UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
     }
-    ns.db = { version = 1, settings = { tooltipLine = false }, characters = {
-        ["guid-rogue"] = {
-            guid = "guid-rogue", name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
-            slots = { [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10 } },
-        } } }
-    handler(tooltip, { id = 7001 })
-    assert_eq(#added, 0, "tooltipLine false adds no line")
+    wrapAndSave(restoreG, function()
+        _G.UnitGUID = function() return "guid-rogue" end
+        _G.GameTooltip = tooltip
+        _G.C_TooltipInfo = nil
+        ns.db = { version = 1, settings = { tooltipLine = false }, characters = {
+            ["guid-rogue"] = recordFor("guid-rogue", "ROGUE", 40, {
+                [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
+            }) } }
 
-    ns.db.settings.tooltipLine = true
-    handler(tooltip, { id = 7001 })
-    assert_eq(#added, 1, "tooltipLine true adds the upgrade line")
-    assert_eq(added[1], "Upgrade", "and it is the verdict")
+        -- A better helm for the verified rogue, used in all three cases.
+        local items = {
+            [7001] = {
+                info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
+            },
+        }
 
-    -- No settings table at all keeps the line on.
-    ns.db.settings = nil
-    handler(tooltip, { id = 7001 })
-    assert_eq(#added, 2, "no settings table keeps the line on")
+        withVerified("ROGUE", function()
+            -- tooltipLine = false adds no line.
+            _G.C_Item = fakeClient(items)
+            handler(tooltip, { id = 7001 })
+            assert_eq(#added, 0, "tooltipLine false adds no line")
 
-    for name, value in pairs(saved) do _G[name] = value end
+            -- tooltipLine = true adds "Upgrade".
+            ns.db.settings.tooltipLine = true
+            handler(tooltip, { id = 7001 })
+            assert_eq(#added, 1, "tooltipLine true adds the upgrade line")
+            assert_eq(added[1], "Upgrade", "and it is the verdict")
+
+            -- No settings table keeps the line on.
+            ns.db.settings = nil
+            handler(tooltip, { id = 7001 })
+            assert_eq(#added, 2, "no settings table keeps the line on")
+        end)
+    end)
     ns.db = nil
 end
 
@@ -928,6 +1010,182 @@ function tests.AverageItemLevelIgnoresTheAmmoSlot(_, assert_eq)
         "a slot 0 level does not change the average")
     assert_eq(UI.SidebarLevelText(withAmmo), "13",
         "the column's text ignores the ammo slot too")
+end
+
+-- Tooltip.ReadLines: maps the tooltip data into the {left, right, red}
+-- format used by the judge.
+
+function tests.TooltipReadLinesMapsTheLines(_, assert_eq)
+    local tipApi = {
+        GetHyperlink = function()
+            return {
+                lines = {
+                    { leftText = "Name" },
+                    { leftText = "Cloth", leftColor = { r = 1, g = 0.125, b = 0.125 } },
+                    { leftText = "+5 Agility", rightText = "Speed 2.60", leftColor = { r = 1, g = 1, b = 1 } },
+                    "junk",
+                },
+            }
+        end,
+    }
+    local result = Tooltip.ReadLines(tipApi, "[Link]")
+    assert_eq(#result, 3, "three table entries returned")
+    assert_eq(result[1].left, "Name", "first line left text")
+    assert_eq(result[1].red, false, "name is not red")
+    assert_eq(result[2].left, "Cloth", "second line left text")
+    assert_eq(result[2].red, true, "cloth is red")
+    assert_eq(result[3].left, "+5 Agility", "third line left text")
+    assert_eq(result[3].right, "Speed 2.60", "third line right text")
+    assert_eq(result[3].red, false, "white text is not red")
+
+    -- A red rightColor also marks the line red.
+    tipApi = {
+        GetHyperlink = function()
+            return {
+                lines = {
+                    { leftText = "Dagger", rightText = "Speed 1.80", rightColor = { r = 1, g = 0, b = 0 } },
+                },
+            }
+        end,
+    }
+    result = Tooltip.ReadLines(tipApi, "[Link]")
+    assert_eq(#result, 1, "one line returned")
+    assert_eq(result[1].red, true, "red rightColor marks the line red")
+end
+
+function tests.TooltipReadLinesIsSafe(_, assert_eq)
+    -- Empty tipApi returns nil.
+    assert_eq(Tooltip.ReadLines({}, "[Link]"), nil, "empty tipApi returns nil")
+
+    -- GetHyperlink that errors returns nil.
+    local tipApi = {
+        GetHyperlink = function() error("boom") end,
+    }
+    assert_eq(Tooltip.ReadLines(tipApi, "[Link]"), nil, "error in GetHyperlink returns nil")
+
+    -- lines that is not a table returns nil.
+    tipApi = {
+        GetHyperlink = function() return { lines = "x" } end,
+    }
+    assert_eq(Tooltip.ReadLines(tipApi, "[Link]"), nil, "non-table lines returns nil")
+
+    -- A non-string link returns nil.
+    tipApi = {
+        GetHyperlink = function() return { lines = {} } end,
+    }
+    assert_eq(Tooltip.ReadLines(tipApi, 123), nil, "non-string link returns nil")
+
+    -- A nil tipApi returns nil.
+    assert_eq(Tooltip.ReadLines(nil, "[Link]"), nil, "nil tipApi returns nil")
+end
+
+-- TooltipHandlerSeesTooltipLines: when C_TooltipInfo is available the
+-- handler uses tooltip lines to decide wearability.
+
+function tests.TooltipHandlerSeesTooltipLines(_, assert_eq)
+    local handler = postCalls[1].handler
+    local added = {}
+    local tooltip = {
+        AddLine = function(_, text)
+            added[#added + 1] = text
+        end,
+    }
+    local restoreG = {
+        UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
+        ITEM_SPELL_TRIGGER_ONEQUIP = true, ITEM_SPELL_TRIGGER_ONUSE = true,
+        ITEM_SPELL_TRIGGER_ONPROC = true, ITEM_MOD_AGILITY = true,
+    }
+    wrapAndSave(restoreG, function()
+        _G.UnitGUID = function() return "guid-rogue" end
+        _G.GameTooltip = tooltip
+        _G.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
+        _G.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
+        _G.ITEM_SPELL_TRIGGER_ONPROC = "Chance on hit:"
+        _G.ITEM_MOD_AGILITY = "%c%d Agility"
+
+        -- The worn helm: Old Helm with +3 Agility.
+        local wornItems = {
+            [7000] = {
+                info = { name = "Old Helm", link = "[Old Helm]", quality = 2, itemLevel = 10, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
+        }
+        ns.db = { version = 1, characters = { ["guid-rogue"] = recordFor("guid-rogue", "ROGUE", 40, {
+            [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
+        }) } }
+
+        -- Case 1: A better helm (+8 Agility) with generated lines -> "Upgrade".
+        local hoverItems = {
+            [7001] = {
+                info = { name = "Bright Helm", link = "[Bright Helm]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 2 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
+            },
+        }
+        local hoverLines = {
+            { leftText = "Bright Helm" },
+            { leftText = "+8 Agility" },
+        }
+        local wornLines = {
+            { leftText = "Old Helm" },
+            { leftText = "+3 Agility" },
+        }
+
+        -- C_TooltipInfo.GetHyperlink returns lines for the link.
+        _G.C_TooltipInfo = {
+            GetHyperlink = function(link)
+                if link == "[Bright Helm]" then
+                    return { lines = hoverLines }
+                elseif link == "[Old Helm]" then
+                    return { lines = wornLines }
+                end
+                return nil
+            end,
+        }
+
+        -- The gear slot needs GetItemStats for the worn item; the hover
+        -- item stats come through the normal C_Item path.
+        -- C_Item.GetItemStats returns stats for both links.
+        local allItems = {}
+        for k, v in pairs(wornItems) do allItems[k] = v end
+        for k, v in pairs(hoverItems) do allItems[k] = v end
+        _G.C_Item = fakeClient(allItems)
+        -- Also ensure GetItemInfo works: the worn stats path in Judge
+        -- calls GetItemStats with the worn link, which fakeClient already
+        -- covers.  GetItemInfo also needs to work for itemInModel's
+        -- setIDOf check.  The fakeClient already returns info for both ids.
+
+        withVerified("ROGUE", function()
+            handler(tooltip, { id = 7001 })
+            assert_eq(#added, 1, "one line added with tooltip lines available")
+            assert_eq(added[1], "Upgrade", "a better helm is an upgrade")
+        end)
+
+        -- Case 2: A hovered helm with a red line (Plate, leftColor red) -> "Not an upgrade".
+        added = {}
+        ns.db = { version = 1, characters = { ["guid-rogue"] = recordFor("guid-rogue", "ROGUE", 40, {
+            [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
+        }) } }
+        _G.C_TooltipInfo = {
+            GetHyperlink = function(link)
+                if link == "[Bright Helm]" then
+                    return { lines = {
+                        { leftText = "Bright Helm" },
+                        { leftText = "Plate", leftColor = { r = 1, g = 0, b = 0 } },
+                        { leftText = "+8 Agility" },
+                    } }
+                elseif link == "[Old Helm]" then
+                    return { lines = wornLines }
+                end
+                return nil
+            end,
+        }
+        withVerified("ROGUE", function()
+            handler(tooltip, { id = 7001 })
+            assert_eq(#added, 1, "one line added for red line item")
+            assert_eq(added[1], "Not an upgrade", "red line makes it not an upgrade")
+        end)
+    end)
+    ns.db = nil
 end
 
 return tests
