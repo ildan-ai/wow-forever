@@ -10,8 +10,8 @@ local FRAME_NAME = "MehloSkillsFrame"
 
 -- The character column on the left side; the Inset and everything in it
 -- keep their size and move right by this much.
-local SIDEBAR_WIDTH = 150
-local SIDEBAR_ROW_HEIGHT = 24
+local SIDEBAR_WIDTH = 200
+local SIDEBAR_ROW_HEIGHT = 30
 -- The column runs from under the portrait to just above the bottom edge.
 local SIDEBAR_TOP = -64
 local SIDEBAR_BOTTOM = 8
@@ -20,10 +20,15 @@ local SIDEBAR_BOTTOM = 8
 local SIDEBAR_SCROLLBAR = 22
 local SIDEBAR_ICON_SIZE = 18
 local SIDEBAR_PAD = 4
+-- Room the row's text gets: the row spans the scroll frame (left edge
+-- 2*SIDEBAR_PAD in, right edge SIDEBAR_SCROLLBAR short of the column)
+-- minus the icon and its padding and a right pad.
+local SIDEBAR_TEXT_ROOM = SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR - 2 * SIDEBAR_PAD - (SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD) - SIDEBAR_PAD
 local FRAME_HEIGHT = 520
 -- Minimum frame width; a narrower value clamps to this.
-local MIN_FRAME_WIDTH = 730
-local DEFAULT_FRAME_WIDTH = 820
+local MIN_FRAME_WIDTH = 780
+local DEFAULT_FRAME_WIDTH = 870
+local MAX_FRAME_WIDTH = 1400
 
 -- Chrome around the list well's scroll frame: 4 px left inset plus
 -- 22 px scrollbar margin (UIPanelScrollFrameTemplate draws the bar
@@ -330,15 +335,15 @@ function UI.TrainerSummary(groups, level)
     return table.concat(parts, PART_SEPARATOR)
 end
 
--- Layout geometry: the frame width clamped to at least 730; sidebar, list,
+-- Layout geometry: the frame width clamped to at least MIN_FRAME_WIDTH; sidebar, list,
 -- detail and insets at each width. Non-number input gives the default.
 function UI.Geometry(frameWidth)
     local fw = type(frameWidth) == "number" and math.max(frameWidth, MIN_FRAME_WIDTH) or DEFAULT_FRAME_WIDTH
     return {
         frame = fw,
-        sidebar = 150,
+        sidebar = SIDEBAR_WIDTH,
         detail = 245,
-        list = fw - 150 - 245 - 50,
+        list = fw - SIDEBAR_WIDTH - 245 - 50,
         insets = 50,
     }
 end
@@ -392,19 +397,20 @@ function UI.TitleMarkup(title)
 end
 
 -- How much the list well's bottom edge rises for the trainer tab's bar.
--- The bar is 24 px and sits under the list well; when the bar is shown,
--- the list well's bottom moves up by this much. hasTrainerSeen is true
--- only when the character has a trainer.seen stamp that is a positive
--- number (meaning the trainer was visited and data was recorded).
+-- The bar is 24 px and sits under the list well with an 8 px gap; when
+-- the bar is shown, the list well's bottom moves up by that total.
+-- hasTrainerSeen is true only when the character has a trainer.seen
+-- stamp that is a positive number (meaning the trainer was visited and
+-- data was recorded).
 function UI.ListBottomOffset(view, hasTrainerSeen, stripState)
     if view == "Trainer" and hasTrainerSeen then
-        -- Trainer bar (24 px) plus gap.
-        return 28
+        -- Trainer bar (24 px) plus 8 px gap.
+        return 32
     end
     if view == "Spells" and (stripState == "ok" or stripState == "unsupported") then
-        -- Strip (80 px) plus gap. The unsupported state still needs the
-        -- strip frame to show a dim line.
-        return STRIP_HEIGHT + 4
+        -- Strip (80 px) plus 8 px gap. The unsupported state still needs
+        -- the strip frame to show a dim line.
+        return STRIP_HEIGHT + 8
     end
     return 0
 end
@@ -1283,33 +1289,67 @@ function UI.ToTrainText(record)
     return #now.services .. " to train"
 end
 
--- A sidebar row's label: the display name in the class color when the
--- row is recorded, grey when it is not, plus the to-train count and
--- " (you)" on the current character. paint wraps each part; without one
--- the text stays plain. A nil record is safe: the class is read only on
--- a table.
-function UI.SidebarRowLabel(record, isCurrent, recorded, paint)
+-- A character row shows the first name and, under it, the surname; the
+-- same parts UI.DisplayName joins.
+function UI.SidebarRowText(record)
+    local name = type(record) == "table" and record.name or nil
+    if type(name) ~= "string" or name == "" then
+        name = "Unknown"
+    end
+    local surname = type(record) == "table" and record.surname or nil
+    if type(surname) ~= "string" or surname == "" then
+        surname = nil
+    end
+    return name, surname
+end
+
+-- A row's two lines: the painted name and a painted suffix. The name
+-- takes the class color when the row is recorded, grey when it is not;
+-- the suffix gathers the level, the to-train count and " (you)" in that
+-- order. paint wraps each part; without one the text stays plain. The
+-- suffix is a separate string so a long name can be clipped without
+-- ever cutting the level, the count or the marker. A nil record is
+-- safe: the class is read only on a table.
+function UI.SidebarRowLine(record, isCurrent, recorded, paint)
     paint = paint or function(text) return text end
-    local name = UI.DisplayName(record)
-    local text
+    local name, surname = UI.SidebarRowText(record)
+    local text = name
+    if surname then
+        text = name .. " " .. surname
+    end
+    local nameText
     if recorded then
-        text = paint(name, "class", type(record) == "table" and record.class or nil)
+        nameText = paint(text, "class", type(record) == "table" and record.class or nil)
     else
-        text = paint(name, "grey")
+        nameText = paint(text, "grey")
     end
-    -- The count trails the name and leads the "(you)" suffix, so the
-    -- suffix always reads last.
-    local toTrain
+    local suffixText = ""
+    if type(record) == "table" and type(record.level) == "number" then
+        suffixText = suffixText .. paint(" (" .. record.level .. ")", "grey")
+    end
     if recorded then
-        toTrain = UI.ToTrainText(record)
-    end
-    if toTrain and toTrain ~= "" then
-        text = text .. paint(" " .. toTrain, "grey")
+        local toTrain = UI.ToTrainText(record)
+        if type(toTrain) == "string" and toTrain ~= "" then
+            suffixText = suffixText .. paint(" " .. toTrain, "grey")
+        end
     end
     if isCurrent then
-        text = text .. paint(" (you)", "grey")
+        suffixText = suffixText .. paint(" (you)", "grey")
     end
-    return text
+    return nameText, suffixText
+end
+
+-- The name is clipped to the room left after the suffix, so the suffix
+-- is never the part cut; an unmeasured name is treated as unbounded and
+-- an unmeasured suffix as taking no room.
+function UI.SidebarNameWidth(nameWidth, suffixWidth, available)
+    if type(nameWidth) ~= "number" then
+        nameWidth = math.huge
+    end
+    if type(suffixWidth) ~= "number" then
+        suffixWidth = 0
+    end
+    return math.min(nameWidth, math.max(available - suffixWidth, 0))
 end
 
 -- Hover text for a sidebar row with no save: what state it is in and
@@ -1591,9 +1631,9 @@ local function paintText(text, tone, class)
     return text
 end
 
--- One row per character: class icon and one label line naming the
--- character, anchored left and right so a name too long for the column
--- ends in "..." instead of running out.
+-- One row per character: class icon, a name line that clips and a
+-- suffix line that never does; both sit left-aligned, the suffix right
+-- after the name.
 local function ensureSidebarRows(count)
     for index = #sidebarRows + 1, count do
         local row = CreateFrame("Button", nil, sidebarChild)
@@ -1613,13 +1653,19 @@ local function ensureSidebarRows(count)
         icon:SetPoint("LEFT", row, "LEFT", SIDEBAR_PAD, 0)
         row.icon = icon
         local textLeft = SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD
-        local name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        -- Embedded color codes show through GameFontHighlight.
+        local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
         name:SetMaxLines(1)
         name:SetPoint("LEFT", row, "LEFT", textLeft, 0)
-        name:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
         row.nameLine = name
+        local level = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        level:SetJustifyH("LEFT")
+        level:SetWordWrap(false)
+        level:SetMaxLines(1)
+        level:SetPoint("LEFT", name, "RIGHT", 0, 0)
+        row.levelLine = level
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
@@ -1683,8 +1729,15 @@ local function refreshCharacters()
         local row = sidebarRows[index]
         local record = entry.record
         local isCurrent = entry.guid ~= nil and entry.guid == currentGuid()
-        row.nameLine:SetText(UI.SidebarRowLabel(record, isCurrent, entry.recorded, paintText))
-        row.nameLine:SetTextColor(1, 1, 1)
+        -- Measure the name unclipped, then give it the room it needs;
+        -- the suffix starts right after the name.
+        local nameText, suffixText = UI.SidebarRowLine(record, isCurrent, entry.recorded, paintText)
+        row.levelLine:SetText(suffixText)
+        row.nameLine:SetWidth(4096)
+        row.nameLine:SetText(nameText)
+        local nameWidth = numericGetter(row.nameLine, "GetStringWidth")
+        local suffixWidth = numericGetter(row.levelLine, "GetStringWidth")
+        row.nameLine:SetWidth(UI.SidebarNameWidth(nameWidth, suffixWidth, SIDEBAR_TEXT_ROOM))
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
             row.icon:SetAtlas(atlasName)
