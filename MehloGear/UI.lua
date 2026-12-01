@@ -668,7 +668,6 @@ local headerText
 local averageText
 local sheetInset
 local modelFrame
-local modelUsesScene
 local gripButton
 local userSizing = false
 local sizingStartWidth
@@ -1090,16 +1089,9 @@ local function refreshModel(show)
         return
     end
     modelFrame:Show()
-    if modelUsesScene then
-        local ok = pcall(_G.ModelSceneUtil.SetUpCharacterSheetScene, modelFrame)
-        if not ok then
-            modelFrame:Hide()
-        end
-    else
-        local ok = pcall(modelFrame.SetUnit, modelFrame, "player")
-        if not ok then
-            modelFrame:Hide()
-        end
+    local ok = pcall(modelFrame.SetUnit, modelFrame, "player")
+    if not ok then
+        modelFrame:Hide()
     end
 end
 
@@ -1210,22 +1202,14 @@ local function resetWindowSize()
         screenWidth, screenHeight))
 end
 
--- The 3D model between the slot columns, built once. A missing frame
--- type (or a client without the scene helper) leaves no model and no
--- error, so the sheet still works everywhere.
+-- The 3D model between the slot columns, built once. A DressUpModel with
+-- SetUnit("player") draws the logged-in character dressed (checked in game);
+-- a bare ModelScene does not, because Blizzard's character-sheet scene setup
+-- needs the scene mixin that only its own template carries. A missing frame
+-- type leaves no model and no error, so the sheet still works everywhere.
 local function buildModel(sheet)
     local rect = UI.ModelRect()
-    local sceneUtil = _G.ModelSceneUtil
-    local hasScene = type(sceneUtil) == "table"
-        and type(sceneUtil.SetUpCharacterSheetScene) == "function"
-    local ok, model = false, nil
-    if hasScene then
-        ok, model = pcall(CreateFrame, "ModelScene", nil, sheet)
-    end
-    if not (ok and model) then
-        hasScene = false
-        ok, model = pcall(CreateFrame, "DressUpModel", nil, sheet)
-    end
+    local ok, model = pcall(CreateFrame, "DressUpModel", nil, sheet)
     if not (ok and model) then
         return
     end
@@ -1233,7 +1217,6 @@ local function buildModel(sheet)
     model:SetPoint("BOTTOMRIGHT", sheet, "TOPRIGHT", -rect.left, rect.bottom)
     model:Hide()
     modelFrame = model
-    modelUsesScene = hasScene
 end
 
 local function buildFrame()
