@@ -320,14 +320,13 @@ function UI.SheetLayout(showAmmo)
     }
 end
 
--- The character column's item level line: the sheet's average rounded to
--- a whole number, or nothing when no level is known.
-function UI.SidebarLevelText(record)
+-- The item level line shown on the sheet and in a character row's tooltip: "Item level 15.5", or nil when no level is known.
+function UI.ItemLevelLine(record)
     local average = UI.AverageItemLevel(record)
     if average == nil then
         return nil
     end
-    return string.format("%d", math.floor(average + 0.5))
+    return string.format("Item level %.1f", average)
 end
 
 -- The empty state message for the content area: nil when the
@@ -882,6 +881,10 @@ local function rowOnEnter(row)
     tooltip:AddLine(name)
     local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
     tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    local itemLevel = UI.ItemLevelLine(record)
+    if itemLevel then
+        tooltip:AddLine(itemLevel)
+    end
     tooltip:Show()
 end
 
@@ -895,8 +898,7 @@ end
 
 -- One row per character: a class icon plus a name line and a suffix
 -- after it, anchored from the left, so a name too long for the column
--- ends in "..." instead of running out. The level keeps its own line at
--- the row's right edge.
+-- ends in "..." instead of running out.
 local function ensureSidebarRows(count)
     for index = #sidebarRows + 1, count do
         local row = CreateFrame("Button", nil, sidebarChild)
@@ -931,14 +933,6 @@ local function ensureSidebarRows(count)
         suffix:SetMaxLines(1)
         suffix:SetPoint("LEFT", name, "RIGHT", 0, 0)
         row.suffixLine = suffix
-        -- The average item level sits at the row's right edge as a quiet
-        -- grey suffix; shown only for recorded characters.
-        local levelLine = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        levelLine:SetWordWrap(false)
-        levelLine:SetMaxLines(1)
-        levelLine:SetTextColor(greyRGB())
-        levelLine:SetPoint("RIGHT", row, "RIGHT", -SIDEBAR_PAD, 0)
-        row.levelLine = levelLine
         row.textLeft = textLeft
         row:SetScript("OnClick", rowOnClick)
         row:SetScript("OnEnter", rowOnEnter)
@@ -990,31 +984,14 @@ local function refreshCharacters()
             entry.unrecorded == true, classWrap(record), grayWrap)
         row.suffixLine:SetText(suffixText)
         -- Measure the name unclipped, then give it the room it needs: the
-        -- suffix starts right after the name and never gets clipped. When
-        -- the level shows at the row's right edge, its width plus a pad
-        -- comes off the room first, so the suffix never runs into it.
+        -- suffix starts right after the name and never gets clipped.
         row.nameLine:SetWidth(4096)
         row.nameLine:SetText(nameText)
         local nameWidth = row.nameLine:GetStringWidth()
         local suffixWidth = row.suffixLine:GetStringWidth()
         local room = SIDEBAR_TEXT_ROOM
-        -- A recorded entry shows the sheet's average item level as a grey
-        -- suffix; one known only from another addon's save shows nothing,
-        -- since it was never measured here.
-        local levelText = entry.unrecorded ~= true and UI.SidebarLevelText(record) or nil
-        if levelText then
-            row.levelLine:SetText(levelText)
-            local levelWidth = row.levelLine:GetStringWidth()
-            if type(levelWidth) == "number" then
-                room = room - levelWidth - SIDEBAR_PAD
-            end
-        else
-            -- A reused row never keeps a stale level from its last fill.
-            row.levelLine:SetText("")
-        end
         row.nameLine:SetWidth(UI.SidebarNameWidth(nameWidth, suffixWidth, room))
         row.icon:SetDesaturated(entry.unrecorded == true)
-        row.levelLine:SetShown(levelText ~= nil)
         local atlasName = GetClassAtlas and GetClassAtlas(record.class or "UNKNOWN") or nil
         if atlasName then
             row.icon:SetAtlas(atlasName)
@@ -1113,8 +1090,7 @@ local function refreshSlots()
             drawSlot(slot, slots[slot])
         end
     end
-    local average = UI.AverageItemLevel(record)
-    averageText:SetText(average and string.format("Item level %.1f", average) or "")
+    averageText:SetText(UI.ItemLevelLine(record) or "")
 end
 
 function UI.Refresh()

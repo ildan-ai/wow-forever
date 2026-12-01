@@ -44,6 +44,17 @@ function tests.SidebarRowLineSplitsNameAndSuffix(_, assert_eq)
     assert_eq(nameText, "<c>Unknown</c>", "an empty name reads Unknown")
 end
 
+-- 1b. The row line carries no item level: the level leaves the row and
+-- lives in the row's tooltip instead.
+
+function tests.SidebarRowLineCarriesNoItemLevel(_, assert_eq)
+    local nameText, suffixText = UI.SidebarRowLine(
+        { name = "Sila", level = 60, slots = { [1] = { itemID = 1, itemLevel = 15 } } },
+        true, false, wrapClass, wrapGray)
+    assert_eq(nameText, "<c>Sila</c>", "the name alone is wrapped")
+    assert_eq(suffixText, "<g> (60)</g><g> (you)</g>", "level and you, no item level")
+end
+
 -- 2. The name width: the name clips, never the suffix.
 function tests.SidebarNameWidthClipsTheNameNeverTheSuffix(_, assert_eq)
     assert_eq(UI.SidebarNameWidth(50, 30, 140), 50, "room enough keeps the name")

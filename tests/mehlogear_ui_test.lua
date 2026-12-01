@@ -891,27 +891,28 @@ function tests.SheetLayoutNarrowsTheWindowAndCentresTheBottomRow(_, assert_eq)
     assert_eq(wide.bottomX[0], 61.5, "ammo right of centre")
 end
 
--- The character column's item level line: the sheet's average, rounded
--- to a whole number, or nothing when no level is known.
+-- The item level line shown on the sheet and in a character row's
+-- tooltip: the sheet's average, to one decimal, or nothing when no level
+-- is known.
 
-function tests.SidebarLevelTextRoundsTheAverage(_, assert_eq)
-    assert_eq(UI.SidebarLevelText({ slots = {
+function tests.ItemLevelLineUsesOneDecimal(_, assert_eq)
+    assert_eq(UI.ItemLevelLine({ slots = {
         [1] = { itemID = 1, itemLevel = 10 },
         [2] = { itemID = 1, itemLevel = 15 },
-    } }), "13", "12.5 rounds up")
-    assert_eq(UI.SidebarLevelText({ slots = {
+    } }), "Item level 12.5", "12.5 keeps its decimal")
+    assert_eq(UI.ItemLevelLine({ slots = {
         [1] = { itemID = 1, itemLevel = 10 },
         [2] = { itemID = 1, itemLevel = 14 },
-    } }), "12", "12 rounds down")
-    assert_eq(UI.SidebarLevelText({ slots = {
+    } }), "Item level 12.0", "a whole average still shows one decimal")
+    assert_eq(UI.ItemLevelLine({ slots = {
         [1] = { itemID = 1 },
-    } }), nil, "no known level, no text")
-    assert_eq(UI.SidebarLevelText({}), nil, "no slots, no text")
-    assert_eq(UI.SidebarLevelText(nil), nil, "no record, no text")
+    } }), nil, "no known level, no line")
+    assert_eq(UI.ItemLevelLine({}), nil, "no slots, no line")
+    assert_eq(UI.ItemLevelLine(nil), nil, "no record, no line")
 end
 
 -- The ammo slot never counts toward the average item level, neither in
--- the sheet's average itself nor in the column's text built on it.
+-- the sheet's average itself nor in the line built on it.
 
 function tests.AverageItemLevelIgnoresTheAmmoSlot(_, assert_eq)
     local plain = { slots = {
@@ -926,8 +927,8 @@ function tests.AverageItemLevelIgnoresTheAmmoSlot(_, assert_eq)
     } }
     assert_eq(UI.AverageItemLevel(withAmmo), 12.5,
         "a slot 0 level does not change the average")
-    assert_eq(UI.SidebarLevelText(withAmmo), "13",
-        "the column's text ignores the ammo slot too")
+    assert_eq(UI.ItemLevelLine(withAmmo), "Item level 12.5",
+        "the item level line ignores the ammo slot too")
 end
 
 return tests
