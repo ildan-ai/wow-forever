@@ -20,6 +20,9 @@ local S = {
     SPH = "ITEM_MOD_SPELL_HEALING_DONE_SHORT",
     RDPS = "RANGED_DPS",
     STA = "ITEM_MOD_STAMINA_SHORT",
+    DEF = "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT",
+    DPS = "ITEM_MOD_DAMAGE_PER_SECOND_SHORT",
+    STR = "ITEM_MOD_STRENGTH_SHORT",
 }
 
 local ALL_NINE = {
@@ -46,6 +49,34 @@ local PINNED = {
     ["HUNTER:1:leveling"] = {
         tiers = { { S.RDPS, S.AGI }, { S.HIT } },
         publishers = { "wow.gg", "Warcraft Tavern", "wowhandbook", "Mobalytics" },
+    },
+    ["MAGE:1:leveling"] = {
+        tiers = { { S.SP, S.SPD }, { S.INT } },
+        publishers = { "Warcraft Tavern", "Method", "Kami-labs" },
+    },
+    ["MAGE:2:leveling"] = {
+        tiers = { { S.SP, S.SPD }, { S.INT } },
+        publishers = { "Warcraft Tavern", "Method", "Kami-labs" },
+    },
+    ["MAGE:3:leveling"] = {
+        tiers = { { S.SP, S.SPD }, { S.INT } },
+        publishers = { "Warcraft Tavern", "Method", "Kami-labs" },
+    },
+    ["PALADIN:2:endgame"] = {
+        tiers = { { S.DEF }, { S.STA } },
+        publishers = { "Method", "wowhandbook", "Mobalytics" },
+    },
+    ["PALADIN:3:endgame"] = {
+        tiers = { { S.HIT } },
+        note = "second stat Expertise has no stat key yet",
+        zeros = {},
+        positive = { S.INT, S.STR },
+        publishers = { "Icy Veins/wow.gg", "Method", "Wowhead" },
+    },
+    ["SHAMAN:1:endgame"] = {
+        tiers = { { S.HIT, S.SP, S.SPD } },
+        zeros = { [S.SPH] = true },
+        publishers = { "Icy Veins/wow.gg", "Conquest Capped", "Method", "Mobalytics", "RankedBoost" },
     },
 }
 
@@ -122,9 +153,22 @@ local function checkRow(row, pinned, name, assert_eq)
     local lastLo = tierBounds(tiers[#tiers], row)
     for key, w in pairs(row) do
         if not named[key] then
-            assert_eq(w < lastLo, true,
-                name .. ": " .. key .. " is below the last tier")
+            -- Weapon DPS is weighted per DPS point on its own scale, so
+            -- skip S.DPS and S.RDPS here unless they appear in a tier.
+            if key == S.DPS or key == S.RDPS then
+                -- fall through
+            else
+                assert_eq(w < lastLo, true,
+                    name .. ": " .. key .. " is below the last tier")
+            end
         end
+    end
+
+    -- If pinned.positive exists, every listed key must have weight > 0.
+    for pi = 1, #(pinned.positive or {}) do
+        local pk = pinned.positive[pi]
+        assert_eq(row[pk] > 0, true,
+            name .. ": positive key " .. pk .. " has weight > 0")
     end
 
     for key in pairs(pinned.zeros or {}) do
@@ -202,6 +246,15 @@ function tests.ConsensusBandSwitchesAtSixty(_, assert_eq)
         "PRIEST 3 keeps the endgame row above 60")
     assert_eq(Weights.Row("SHAMAN", 3, 59), nil,
         "SHAMAN 3 has no leveling row at 59")
+
+    assert_eq(type(Weights.Row("MAGE", 1, 59)), "table",
+        "MAGE 1 has a leveling row at 59")
+    assert_eq(Weights.Row("MAGE", 1, 60), nil,
+        "MAGE 1 has no endgame row at 60")
+    assert_eq(type(Weights.Row("PALADIN", 2, 60)), "table",
+        "PALADIN 2 has an endgame row at 60")
+    assert_eq(Weights.Row("PALADIN", 2, 59), nil,
+        "PALADIN 2 has no leveling row at 59")
 end
 
 -- 4: ConsensusBadInputsGiveNoRow
@@ -226,7 +279,24 @@ function tests.ConsensusBadInputsGiveNoRow(_, assert_eq)
     end
 end
 
--- 5: ConsensusEveryClassStaysUnverified
+-- 5: ConsensusArcaneValuesIntellectMost
+function tests.ConsensusArcaneValuesIntellectMost(_, assert_eq)
+    local gearNs = F.load()
+    local Weights = gearNs.Gear.Weights
+    -- Arcane Intellect fact: Intellect is useful for all three Mage specs
+    -- while leveling, but Spell Power matters more.
+    local casterRow = Weights.Row("MAGE", 1, 59)
+    local fireRow = Weights.Row("MAGE", 2, 59)
+    local frostRow = Weights.Row("MAGE", 3, 59)
+    assert_eq(casterRow[S.INT] > fireRow[S.INT], true,
+        "MAGE spec 1 leveling INT > MAGE spec 2 leveling INT")
+    assert_eq(casterRow[S.INT] > frostRow[S.INT], true,
+        "MAGE spec 1 leveling INT > MAGE spec 3 leveling INT")
+    assert_eq(casterRow[S.INT] < casterRow[S.SP], true,
+        "MAGE spec 1 leveling INT < SP")
+end
+
+-- 6: ConsensusEveryClassStaysUnverified
 function tests.ConsensusEveryClassStaysUnverified(_, assert_eq)
     local gearNs = F.load()
     local Weights = gearNs.Gear.Weights
@@ -237,7 +307,7 @@ function tests.ConsensusEveryClassStaysUnverified(_, assert_eq)
     end
 end
 
--- 6: ConsensusJudgeSilentWhereNoRow
+-- 7: ConsensusJudgeSilentWhereNoRow
 -- Hit and Crit carry no recorded Equip wording yet, so these items use stats the judge can read.
 function tests.ConsensusJudgeSilentWhereNoRow(_, assert_eq)
     local gearNs = F.load()
@@ -246,13 +316,21 @@ function tests.ConsensusJudgeSilentWhereNoRow(_, assert_eq)
     local clothStats = { [S.SP] = 40, [S.INT] = 15 }
     local agiStats = { [S.AGI] = 25, [S.STA] = 5 }
 
-    -- MAGE spec 1: no pinned row at either band, so no verdict.
+    -- MAGE spec 1 at level 60: the leveling row exists at 59 but not 60.
     withVerifiedDirect(Gear, "MAGE", function()
+        local record = F.record("MAGE", 60, {}, { spec = 1, specPoints = 60 })
+        local api = F.api({ ["[Cand]"] = { stats = clothStats } })
+        assert_eq(Gear.Judge(api, record, chest(1)), nil,
+            "MAGE spec 1 level 60 has no row, no verdict")
+    end)
+
+    -- WARLOCK spec 1 at levels 59 and 60: no pinned row at either band.
+    withVerifiedDirect(Gear, "WARLOCK", function()
         for _, level in ipairs({ 59, 60 }) do
-            local record = F.record("MAGE", level, {}, { spec = 1, specPoints = level })
+            local record = F.record("WARLOCK", level, {}, { spec = 1, specPoints = level })
             local api = F.api({ ["[Cand]"] = { stats = clothStats } })
             assert_eq(Gear.Judge(api, record, chest(1)), nil,
-                "MAGE spec 1 level " .. level .. " has no row, no verdict")
+                "WARLOCK spec 1 level " .. level .. " has no row, no verdict")
         end
     end)
 
@@ -273,7 +351,7 @@ function tests.ConsensusJudgeSilentWhereNoRow(_, assert_eq)
     end)
 end
 
--- 7: ConsensusJudgeSpeaksWhereRowExists
+-- 8: ConsensusJudgeSpeaksWhereRowExists
 function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
@@ -311,6 +389,33 @@ function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
             "HUNTER spec 1 level 59 sees an upgrade")
     end)
 
+    -- MAGE spec 2 level 59 (Fire), cloth chest with SP and INT, empty slot.
+    withVerifiedDirect(Gear, "MAGE", function()
+        local record = F.record("MAGE", 59, {}, { spec = 2, specPoints = 59 })
+        local api = F.api({ ["[Cand]"] = { stats = { [S.SP] = 40, [S.INT] = 10 } } })
+        local v = Gear.Judge(api, record, chest(1))
+        assert_eq(type(v), "table",
+            "MAGE spec 2 level 59 gets a verdict")
+        assert_eq(v.verdict, "upgrade",
+            "MAGE spec 2 level 59 sees an upgrade")
+    end)
+
+    -- MAGE spec 1 level 59 (Arcane), worn cloth chest with SP and INT,
+    -- candidate cloth chest with higher SP and INT.
+    withVerifiedDirect(Gear, "MAGE", function()
+        local wornSlots = { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") }
+        local record = F.record("MAGE", 59, wornSlots, { spec = 1, specPoints = 59 })
+        local api = F.api({
+            ["[Cand]"] = { stats = { [S.SP] = 40, [S.INT] = 10 } },
+            ["[Worn]"] = { stats = { [S.SP] = 20, [S.INT] = 5 } },
+        })
+        local v = Gear.Judge(api, record, chest(1))
+        assert_eq(type(v), "table",
+            "MAGE spec 1 level 59 worn comparison gets a verdict")
+        assert_eq(v.verdict, "upgrade",
+            "MAGE spec 1 level 59 worn comparison sees an upgrade")
+    end)
+
     -- The Shadow row must not call a pure healing item an upgrade over a
     -- worn item with Spell Power and Intellect.
     withVerifiedDirect(Gear, "PRIEST", function()
@@ -326,7 +431,7 @@ function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
     end)
 end
 
--- 8: ConsensusEveryRowRestsOnThreePublishers
+-- 9: ConsensusEveryRowRestsOnThreePublishers
 -- Every pinned row must record at least three distinct publishers, and the
 -- combined "Icy Veins/wow.gg" entry must never be split into two names.
 function tests.ConsensusEveryRowRestsOnThreePublishers(_, assert_eq)

@@ -31,7 +31,7 @@ function tests.WeightsAllNineClassesShipUnverified(ns, assert_eq)
         "unknown class not verified")
 end
 
--- 2: Every value in every shipped row is a number >= 0, and exactly three rows ship.
+-- 2: Every value in every shipped row is a number >= 0, and exactly nine rows ship.
 function tests.WeightsRowsAreNonNegativeNumbers(ns, assert_eq)
     local bands = { "leveling", "endgame" }
     local rowCount = 0
@@ -60,8 +60,8 @@ function tests.WeightsRowsAreNonNegativeNumbers(ns, assert_eq)
             end
         end
     end
-    assert_eq(rowCount, 3,
-        "exactly three rows ship across all classes, got " .. rowCount)
+    assert_eq(rowCount, 9,
+        "exactly nine rows ship across all classes, got " .. rowCount)
 end
 
 -- 3: The 22 keys every shipped row must list.
