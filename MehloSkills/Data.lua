@@ -394,6 +394,20 @@ function Skills.TrainerGroups(record, query, sort)
     end
     local known = knownSpells(record)
     local source = trainerServices(record)
+
+    -- Collect superseded info: a known group service is superseded when
+    -- the character knows a strictly higher rank of the same spell name.
+    local function isSuperseded(service, rank, spellsByName)
+        if not rank then
+            return false
+        end
+        local spell = spellsByName[service.name]
+        if not spell or not spell.rank then
+            return false
+        end
+        return spell.rank > rank
+    end
+
     for index = 1, #source do
         local service = source[index]
         if type(service) == "table" and type(service.name) == "string" and service.name ~= ""
@@ -407,6 +421,7 @@ function Skills.TrainerGroups(record, query, sort)
                 icon = service.icon,
                 level = service.level,
                 cost = service.cost,
+                superseded = group.key == "known" and isSuperseded(service, rank, known),
             }
             if type(service.cost) == "number" then
                 group.cost = group.cost + service.cost

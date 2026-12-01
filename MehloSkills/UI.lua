@@ -329,6 +329,361 @@ function UI.TrainerSummary(groups, level)
     return table.concat(parts, PART_SEPARATOR)
 end
 
+-- Minimum frame width; a narrower value clamps to this.
+local MIN_FRAME_WIDTH = 730
+local DEFAULT_FRAME_WIDTH = 820
+
+-- Layout geometry: the frame width clamped to at least 730; sidebar, list,
+-- detail and insets at each width. Non-number input gives the default.
+function UI.Geometry(frameWidth)
+    local fw = type(frameWidth) == "number" and math.max(frameWidth, MIN_FRAME_WIDTH) or DEFAULT_FRAME_WIDTH
+    return {
+        frame = fw,
+        sidebar = 150,
+        detail = 245,
+        list = fw - 150 - 245 - 50,
+        insets = 50,
+    }
+end
+
+-- Short level text: "20" for a positive number, else "".
+function UI.LevelShort(level)
+    if type(level) == "number" and level > 0 then
+        return tostring(level)
+    end
+    return ""
+end
+
+-- Short rank text without the word "Rank": "3", "3/5", "".
+function UI.RankShort(rank, maxRank)
+    if type(rank) ~= "number" then
+        return ""
+    end
+    if type(maxRank) == "number" and maxRank > rank then
+        return rank .. "/" .. maxRank
+    end
+    return tostring(rank)
+end
+
+-- A group title such as "Arcane (7)" returns the name part unchanged and
+-- the trailing "(N)" in a dim grey color code. Text without a trailing
+-- "(N)" part returns unchanged.
+function UI.TitleMarkup(title)
+    if type(title) ~= "string" then
+        return ""
+    end
+    local count = string.match(title, " %((%d+)%)$")
+    if count then
+        local prefix = string.sub(title, 1, #title - #count - 3)
+        return prefix .. " |cff808080(" .. count .. ")|r"
+    end
+    return title
+end
+
+-- Key of the next selectable row (entries that have a key and are not
+-- titles or messages) one step up (-1) or down (+1) from currentKey,
+-- clamped at the ends. With no current key, delta +1 gives the first row
+-- and -1 the last. Returns nil when there are no selectable rows.
+function UI.NextSelectable(entries, currentKey, delta)
+    if type(entries) ~= "table" or #entries == 0 then
+        return nil
+    end
+    local selectable = {}
+    for index = 1, #entries do
+        local entry = entries[index]
+        if type(entry.key) == "string" and not entry.title and not entry.message then
+            selectable[#selectable + 1] = { key = entry.key, index = index }
+        end
+    end
+    if #selectable == 0 then
+        return nil
+    end
+    if type(currentKey) ~= "string" or currentKey == "" then
+        if delta > 0 then
+            return selectable[1].key
+        end
+        return selectable[#selectable].key
+    end
+    local currentIndex
+    for idx = 1, #selectable do
+        if selectable[idx].key == currentKey then
+            currentIndex = idx
+            break
+        end
+    end
+    if not currentIndex then
+        if delta > 0 then
+            return selectable[1].key
+        end
+        return selectable[#selectable].key
+    end
+    local target = currentIndex + delta
+    if target < 1 then
+        target = 1
+    elseif target > #selectable then
+        target = #selectable
+    end
+    return selectable[target].key
+end
+
+-- Trainer bar: countText (e.g. "3 ready now" or "Nothing to train right
+-- now") and copper total for the ready group (nil when 0 or missing).
+function UI.TrainerBar(groups)
+    if type(groups) ~= "table" or #groups < 1 then
+        return NOTHING_TO_TRAIN, nil
+    end
+    local now = groups[1]
+    if type(now) ~= "table" or now.key ~= "now" then
+        return NOTHING_TO_TRAIN, nil
+    end
+    if #now.services == 0 then
+        return NOTHING_TO_TRAIN, nil
+    end
+    local countText = #now.services .. " ready now"
+    local copper = type(now.cost) == "number" and now.cost > 0 and now.cost or nil
+    return countText, copper
+end
+
+-- The "next levels" part of the existing TrainerSummary (the text after
+-- the first part), "" when none.
+function UI.TrainerNextText(groups, level)
+    if type(groups) ~= "table" or #groups < 2 then
+        return ""
+    end
+    local nextGroup = groups[2]
+    if type(nextGroup) ~= "table" then
+        return ""
+    end
+    if #nextGroup.services > 0 then
+        local text = #nextGroup.services .. " more" .. nextLevelText(nextGroup, level)
+        local cost = groupCostText(nextGroup)
+        if cost then
+            text = text .. " for " .. cost
+        end
+        return text
+    end
+    local unlock = Skills.NextUnlock(groups)
+    if unlock then
+        local text = "Next at level " .. unlock.level .. ": " .. unlock.count
+        local cost = groupCostText(unlock)
+        if cost then
+            text = text .. " for " .. cost
+        end
+        return text
+    end
+    return ""
+end
+
+-- Skill bar fraction: a number 0..1 (0 when invalid).
+function UI.SkillBarFraction(skill, max)
+    if type(skill) == "number" and type(max) == "number" and max > 0 then
+        return math.max(0, math.min(1, skill / max))
+    end
+    return 0
+end
+
+-- Detail pane content for a list entry. api is injected:
+--   { GetSpellInfo = fn(spellID) -> { castTime, minRange, maxRange } | nil,
+--     GetSpellDescription = fn(spellID) -> string | nil,
+--     TooltipLines = fn(spellID) -> list of strings | nil }
+-- Returns nil for a nil entry.
+function UI.DetailFor(entry, record, api)
+    if not entry or not entry.detail then
+        return nil
+    end
+    local detail = entry.detail
+    local kind = detail.kind
+
+    if kind == "spell" then
+        local row = detail.row
+        if not row then
+            return nil
+        end
+        local icon = row.icon
+        local name = row.name or ""
+        local rank = UI.RankText(row.rank, row.maxRank)
+        local apiInj = type(api) == "table" and api or {}
+
+        -- Meta line: school and level.
+        local pieces = {}
+        if type(row.line) == "string" and row.line ~= "" then
+            pieces[#pieces + 1] = row.line
+        end
+        if row.passive == true then
+            pieces[#pieces + 1] = "Passive"
+        elseif type(row.level) == "number" and row.level > 0 then
+            pieces[#pieces + 1] = "Level " .. row.level
+        end
+        local meta = #pieces > 0 and table.concat(pieces, "  ·  ") or nil
+
+        -- Stats: cast time and range from the api.
+        local stats = {}
+        if type(apiInj.GetSpellInfo) == "function" then
+            local ok, info = pcall(apiInj.GetSpellInfo, row.spellID)
+            if ok and type(info) == "table" then
+                if type(info.castTime) == "number" then
+                    if info.castTime == 0 then
+                        stats[#stats + 1] = "Instant"
+                    else
+                        stats[#stats + 1] = (info.castTime / 1000) .. " sec cast"
+                    end
+                end
+                if type(info.minRange) == "number" and type(info.maxRange) == "number" then
+                    if info.minRange > 0 then
+                        stats[#stats + 1] = info.minRange .. " to " .. info.maxRange .. " yd range"
+                    else
+                        stats[#stats + 1] = info.maxRange .. " yd range"
+                    end
+                elseif type(info.maxRange) == "number" then
+                    stats[#stats + 1] = info.maxRange .. " yd range"
+                end
+            end
+        end
+
+        -- Description from GetSpellDescription, fallback to tooltip lines.
+        local description
+        if type(apiInj.GetSpellDescription) == "function" then
+            local ok, desc = pcall(apiInj.GetSpellDescription, row.spellID)
+            if ok and type(desc) == "string" and desc ~= "" then
+                description = desc
+            end
+        end
+        if not description and type(apiInj.TooltipLines) == "function" then
+            local ok, lines = pcall(apiInj.TooltipLines, row.spellID)
+            if ok and type(lines) == "table" then
+                -- Filter: remove lines that are just the name or rank text.
+                local filtered = {}
+                for _, line in ipairs(lines) do
+                    if type(line) == "string" and line ~= row.name
+                        and line ~= UI.RankText(row.rank, row.maxRank) then
+                        filtered[#filtered + 1] = line
+                    end
+                end
+                if #filtered > 0 then
+                    description = table.concat(filtered, "\n")
+                end
+            end
+        end
+
+        -- Status and cost for spells with a next rank.
+        local status
+        local cost
+        local nextRank = row.nextRank
+        if nextRank then
+            if nextRank.ready then
+                status = "Next rank ready to train"
+            elseif type(nextRank.level) == "number" then
+                status = "Next rank at level " .. nextRank.level
+            end
+            cost = UI.MoneyText(nextRank.cost)
+        end
+
+        return {
+            icon = icon,
+            name = name,
+            rank = rank,
+            meta = meta,
+            stats = #stats > 0 and stats or nil,
+            description = description,
+            status = status,
+            cost = cost,
+            kind = "spell",
+        }
+    end
+
+    if kind == "service" then
+        local service = detail.service
+        local statusKey = detail.status
+        if not service then
+            return nil
+        end
+        local icon = service.icon
+        local name = service.name or ""
+        local rank = UI.RankText(service.rank)
+        local metaPieces = {}
+        if type(service.level) == "number" and service.level > 0 then
+            metaPieces[#metaPieces + 1] = "Level " .. service.level
+        end
+        local meta = #metaPieces > 0 and table.concat(metaPieces, "  ·  ") or nil
+        local status
+        if statusKey == "now" then
+            status = "Ready to train"
+        elseif statusKey == "next" then
+            if type(service.level) == "number" then
+                status = "Later, level " .. service.level
+            else
+                status = "Later"
+            end
+        elseif statusKey == "later" then
+            if type(service.level) == "number" then
+                status = "Later, level " .. service.level
+            else
+                status = "Later"
+            end
+        elseif statusKey == "known" then
+            status = "Known"
+        end
+        local cost = UI.MoneyText(service.cost)
+        return {
+            icon = icon,
+            name = name,
+            rank = rank,
+            meta = meta,
+            status = status,
+            cost = cost,
+            kind = "service",
+        }
+    end
+
+    if kind == "profession" then
+        local name = detail.name or ""
+        local profession = detail.profession
+        local known, total = 0, 0
+        local hasRecipes = false
+        if type(profession) == "table" then
+            known, total = Skills.RecipeCounts(profession)
+            hasRecipes = total > 0 or (type(profession.recipesSeen) == "number" and profession.recipesSeen > 0)
+        end
+        local lines = {}
+        if hasRecipes and type(profession) == "table" and type(profession.recipes) == "table" then
+            -- Known recipes first, then not learned ones.
+            local knownRecipes, unknownRecipes = {}, {}
+            for _, recipe in ipairs(profession.recipes) do
+                if type(recipe) == "table" and type(recipe.name) == "string" then
+                    if recipe.learned then
+                        knownRecipes[#knownRecipes + 1] = recipe.name
+                    else
+                        unknownRecipes[#unknownRecipes + 1] = recipe.name
+                    end
+                end
+            end
+            for _, rname in ipairs(knownRecipes) do
+                lines[#lines + 1] = { name = rname, learned = true }
+            end
+            for _, rname in ipairs(unknownRecipes) do
+                lines[#lines + 1] = { name = rname, learned = false }
+            end
+        end
+        local status
+        if hasRecipes then
+            status = "Recipes " .. known .. "/" .. total
+        elseif type(profession) == "table" and type(profession.recipesSeen) == "number" and profession.recipesSeen > 0 then
+            status = "No recipes"
+        else
+            status = "Not recorded yet"
+        end
+        return {
+            icon = type(profession) == "table" and profession.icon or nil,
+            name = name,
+            status = status,
+            lines = #lines > 0 and lines or nil,
+            kind = "profession",
+        }
+    end
+
+    return nil
+end
+
 -- The sort and group buttons' labels.
 function UI.SortLabel(sort)
     return sort == "name" and "Sort: Name" or "Sort: Level"
@@ -464,13 +819,15 @@ local function trainerEntries(record, options)
             for serviceIndex = 1, title.closed and 0 or #group.services do
                 local service = group.services[serviceIndex]
                 entries[#entries + 1] = {
+                    key = "service:" .. service.name .. ":" .. tostring(service.rank or 0),
                     icon = service.icon,
                     name = service.name,
-                    rankInline = true,
-                    rank = UI.RankText(service.rank),
-                    level = UI.LevelText(service.level),
-                    right = group.key ~= "known" and (UI.MoneyText(service.cost) or "") or "",
-                    color = group.key == "now" and READY_COLOR or DETAIL_COLOR,
+                    rank = UI.RankShort(service.rank),
+                    level = UI.LevelShort(service.level),
+                    right = "",
+                    ready = group.key == "now",
+                    dim = service.superseded or nil,
+                    detail = { kind = "service", service = service, status = group.key },
                 }
             end
         end
@@ -485,13 +842,16 @@ end
 local function spellEntry(row)
     local nextRank = row.nextRank
     return {
+        key = "spell:" .. row.name,
         icon = row.icon,
         name = row.name,
         spellID = row.spellID,
-        rank = UI.RankText(row.rank, row.maxRank),
-        level = UI.LevelText(row.level, row.passive),
-        right = UI.NextRankText(nextRank),
-        color = (nextRank and nextRank.ready) and READY_COLOR or WAITING_COLOR,
+        rank = UI.RankShort(row.rank, row.maxRank),
+        level = UI.LevelShort(row.level),
+        right = "",
+        ready = nextRank and nextRank.ready or nil,
+        dim = nil,
+        detail = { kind = "spell", row = row },
     }
 end
 
@@ -576,29 +936,26 @@ local function professionEntries(record, options)
         local name = names[index]
         if Skills.MatchesSearch(name, query) then
             local profession = record.professions[name]
-            local known, total = Skills.RecipeCounts(profession)
-            local skill = ""
-            local right, color
-            if total > 0 then
-                right = "Recipes " .. known .. "/" .. total
-                color = DETAIL_COLOR
-            elseif type(profession.recipesSeen) == "number" and profession.recipesSeen > 0 then
-                right = "Empty"
-                color = DETAIL_COLOR
-            else
-                right = NOT_RECORDED
-                color = WAITING_COLOR
+            local _, total = Skills.RecipeCounts(profession)
+            local skillText = ""
+            local fraction = 0
+            if type(profession.skill) == "number" and type(profession.max) == "number" then
+                skillText = profession.skill .. "/" .. profession.max
+                fraction = UI.SkillBarFraction(profession.skill, profession.max)
+            end
+            -- A profession without recipes seen counts as unrecorded.
+            if total == 0 and type(profession.recipesSeen) ~= "number" then
                 anyUnrecorded = true
             end
-            if type(profession.skill) == "number" and type(profession.max) == "number" then
-                skill = profession.skill .. "/" .. profession.max
-            end
             entries[#entries + 1] = {
+                key = "profession:" .. name,
+                icon = type(profession) == "table" and profession.icon or nil,
                 name = name,
-                rank = skill,
-                level = "",
-                right = right,
-                color = color,
+                skillText = skillText,
+                fraction = fraction,
+                tall = true,
+                right = "",
+                detail = { kind = "profession", name = name, profession = profession },
             }
         end
     end

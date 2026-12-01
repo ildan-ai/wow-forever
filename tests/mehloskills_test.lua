@@ -954,4 +954,43 @@ function tests.EnsureDBKeepsProfessionIcon(_, assert_eq)
         "profession icon survives second load")
 end
 
+function tests.KnownGroupServiceSupersededWhenHigherRankKnown(_, assert_eq)
+    local record = {
+        level = 20,
+        spells = {
+            { spellID = 11, name = "Frostbolt", rank = "Rank 3", icon = 1, level = 14 },
+        },
+        trainer = {
+            seen = 1000,
+            services = {
+                { name = "Frostbolt", subText = "Rank 2", category = "used", level = 8, cost = 100 },
+                { name = "Frostbolt", subText = "Rank 3", category = "used", level = 14, cost = 200 },
+                { name = "Frostbolt", subText = "Rank 4", category = "unavailable", level = 26, cost = 500 },
+                { name = "Blink", subText = "Rank 1", category = "used", level = 20, cost = 90 },
+            },
+        },
+    }
+    local groups = Skills.TrainerGroups(record)
+    -- Known group: Frostbolt Rank 2, Frostbolt Rank 3, Blink
+    local known = groups[4]
+    assert_eq(known.key, "known", "fourth group is known")
+    -- Frostbolt Rank 2 is superseded (known rank 3 > 2)
+    assert_eq(known.services[1].name, "Frostbolt", "first known service")
+    assert_eq(known.services[1].rank, 2, "rank 2")
+    assert_eq(known.services[1].superseded, true, "rank 2 is superseded when rank 3 is known")
+    -- Frostbolt Rank 3 is not superseded (known rank 3 == 3)
+    assert_eq(known.services[2].name, "Frostbolt", "second known service")
+    assert_eq(known.services[2].rank, 3, "rank 3")
+    assert_eq(known.services[2].superseded, nil, "same rank is not superseded")
+    -- Blink has no rank
+    assert_eq(known.services[3].name, "Blink", "third known service")
+    assert_eq(known.services[3].superseded, nil, "no rank spell is not superseded")
+
+    -- Now group: Frostbolt Rank 4 should NOT have superseded (it is not known)
+    local now = groups[1]
+    assert_eq(now.key, "now", "first group is now")
+    assert_eq(now.services[1].name, "Frostbolt", "ready now")
+    assert_eq(now.services[1].superseded, nil, "ready now services never have superseded")
+end
+
 return tests

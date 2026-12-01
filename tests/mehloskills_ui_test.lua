@@ -211,10 +211,12 @@ function tests.ViewEntriesGroupTheTrainer(ns, assert_eq)
     assert_eq(rowNames(entries),
         "Can learn now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s | Flash Heal",
         "groups with rows, empty groups left out")
-    assert_eq(entries[2].rank, "Rank 1", "rank column")
-    assert_eq(entries[2].rankInline, true, "rank draws after the name")
-    assert_eq(entries[2].level, "Level 12", "level column")
-    assert_eq(entries[2].right, "42s", "cost column")
+    assert_eq(entries[2].rank, "1", "rank column short")
+    assert_eq(entries[2].level, "12", "level column short")
+    assert_eq(entries[2].right, "", "cost moved to detail pane")
+    assert_eq(entries[2].ready, true, "ready now marked")
+    assert_eq(entries[2].key, "service:Power Word: Fortitude:1", "trainer row has a key")
+    assert_eq(entries[4].key, "service:Flash Heal:2", "second service key")
     assert_eq(summary, "1 ready now for 42s  ·  Next at level 26: 1 for 91s", "summary line")
     local closedEntries = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", {})
     assert_eq(rowNames(closedEntries), "Can learn now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s",
@@ -229,7 +231,7 @@ function tests.ViewEntriesListSpellsByLevel(ns, assert_eq)
     assert_eq(summary, "2 spells", "summary line")
 end
 
-function tests.SpellRowsShowPassiveInTheLevelColumn(ns, assert_eq)
+function tests.SpellRowsShowShortLevel(ns, assert_eq)
     local record = {
         level = 20,
         spellLines = { { name = "General" } },
@@ -238,8 +240,11 @@ function tests.SpellRowsShowPassiveInTheLevelColumn(ns, assert_eq)
         },
     }
     local entries, summary = SkillsUI.ViewEntries(record, "Spells", { group = "none" })
-    assert_eq(entries[1].level, "Passive", "the passive spell's level column")
+    assert_eq(entries[1].level, "1", "short level column for passive at level 1")
+    assert_eq(entries[1].rank, "", "no rank")
+    assert_eq(entries[1].key, "spell:Shoot", "spell row has a key")
     assert_eq(entries[1].spellID, 1, "spell id for the tooltip")
+    assert_eq(entries[1].detail.kind, "spell", "detail references the spell row")
     assert_eq(summary, "1 spell", "summary line")
 end
 
@@ -311,8 +316,11 @@ end
 function tests.ViewEntriesListProfessions(ns, assert_eq)
     local entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", {})
     assert_eq(entries[1].name, "First Aid", "profession name")
-    assert_eq(entries[1].rank, "150/225", "skill column")
-    assert_eq(entries[1].right, "Recipes 1/2", "recipe counts")
+    assert_eq(entries[1].skillText, "150/225", "skill text")
+    assert_eq(entries[1].fraction, 150 / 225, "skill fraction")
+    assert_eq(entries[1].tall, true, "profession rows are tall")
+    assert_eq(entries[1].key, "profession:First Aid", "profession row has a key")
+    assert_eq(entries[1].detail.kind, "profession", "detail references the profession")
 end
 
 function tests.ViewEntriesListUnrecordedProfessions(ns, assert_eq)
@@ -320,19 +328,22 @@ function tests.ViewEntriesListUnrecordedProfessions(ns, assert_eq)
         name = "Rook",
         professions = {
             ["First Aid"] = { skill = 150, max = 225 },
-            ["Cooking"] = { skill = 10, max = 75, recipesSeen = 5, recipes = { { recipeID = 1, learned = true } } },
+            ["Cooking"] = { skill = 10, max = 75, icon = 111, recipesSeen = 5, recipes = { { recipeID = 1, learned = true } } },
             ["Mining"] = { skill = 5, max = 75, recipesSeen = 5, recipes = {} },
         },
     }
     local entries = SkillsUI.ViewEntries(record, "Professions", {})
-    assert_eq(#entries, 4, "three professions plus the how line")
+    assert_eq(#entries, 4, "three professions plus the how line for unrecorded")
     assert_eq(entries[1].name, "Cooking", "name order")
-    assert_eq(entries[1].right, "Recipes 1/1", "a recorded profession keeps its counts")
+    assert_eq(entries[1].skillText, "10/75", "skill text for cooking")
+    assert_eq(entries[1].detail.kind, "profession", "detail kind")
+    assert_eq(entries[1].key, "profession:Cooking", "profession key")
     assert_eq(entries[2].name, "First Aid", "second by name")
-    assert_eq(entries[2].right, "Not recorded yet.", "no recipes, no seen count")
-    assert_eq(entries[2].color[1], 0.6, "grey color")
+    assert_eq(entries[2].skillText, "150/225", "skill text for first aid")
+    assert_eq(entries[2].fraction, 150 / 225, "fraction for first aid")
     assert_eq(entries[3].name, "Mining", "third by name")
-    assert_eq(entries[3].right, "Empty", "seen recipes, none learned")
+    assert_eq(entries[3].skillText, "5/75", "skill text for mining")
+    assert_eq(entries[3].fraction, 5 / 75, "fraction for mining")
     assert_eq(entries[4].message, "Open each profession window on Rook.", "how to fill it")
     assert_eq(entries[4].grey, true, "the how line is grey")
     local filtered = SkillsUI.ViewEntries(record, "Professions", { query = "cook" })
@@ -692,13 +703,13 @@ function tests.UIDrawsTheEmptyMessages(ns, assert_eq)
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIDrawsTheTrainerRank(ns, assert_eq)
+function tests.UIDrawsTheTrainerRankShort(ns, assert_eq)
     ns2.db = savedDB()
     capturedTexts = {}
     local ok, err = pcall(SkillsUI.SelectView, "Trainer")
     assert(ok, err)
     SkillsUI.SelectView("Spells")
-    assert_eq(contains(capturedTexts, "Rank 1"), true, "trainer rank drawn")
+    assert_eq(contains(capturedTexts, "1"), true, "trainer short rank drawn")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
@@ -756,6 +767,393 @@ function tests.UISearchKeepsTheSelectedView(ns, assert_eq)
     assert(ok, err)
     assert_eq(SkillsUI.SelectedView(), "Trainer", "a nil search keeps the tab")
     SkillsUI.SelectView("Spells")
+end
+
+-- New helpers: Geometry, LevelShort, RankShort, TitleMarkup, NextSelectable,
+-- TrainerBar, TrainerNextText, SkillBarFraction, DetailFor.
+
+function tests.GeometryAt730(ns, assert_eq)
+    local g = SkillsUI.Geometry(730)
+    assert_eq(g.frame, 730, "frame at 730")
+    assert_eq(g.sidebar, 150, "sidebar 150")
+    assert_eq(g.detail, 245, "detail 245")
+    assert_eq(g.list, 285, "list = 730 - 150 - 245 - 50")
+    assert_eq(g.insets, 50, "insets 50")
+end
+
+function tests.GeometryAt820(ns, assert_eq)
+    local g = SkillsUI.Geometry(820)
+    assert_eq(g.frame, 820, "frame at 820")
+    assert_eq(g.list, 375, "list = 820 - 150 - 245 - 50")
+end
+
+function tests.GeometryBelowMinimum(ns, assert_eq)
+    local g = SkillsUI.Geometry(600)
+    assert_eq(g.frame, 730, "below minimum clamps to 730")
+    assert_eq(g.list, 285, "list at minimum")
+end
+
+function tests.GeometryNonNumberInput(ns, assert_eq)
+    local g = SkillsUI.Geometry(nil)
+    assert_eq(g.frame, 820, "nil gives default width")
+    g = SkillsUI.Geometry("x")
+    assert_eq(g.frame, 820, "string gives default width")
+end
+
+function tests.LevelShort(ns, assert_eq)
+    assert_eq(SkillsUI.LevelShort(20), "20", "positive level")
+    assert_eq(SkillsUI.LevelShort(1), "1", "level 1")
+    assert_eq(SkillsUI.LevelShort(0), "", "zero level empty")
+    assert_eq(SkillsUI.LevelShort(nil), "", "nil level empty")
+    assert_eq(SkillsUI.LevelShort(-1), "", "negative level empty")
+end
+
+function tests.RankShort(ns, assert_eq)
+    assert_eq(SkillsUI.RankShort(3, 5), "3/5", "rank with max")
+    assert_eq(SkillsUI.RankShort(5, 5), "5", "rank equals max")
+    assert_eq(SkillsUI.RankShort(3, nil), "3", "rank without max")
+    assert_eq(SkillsUI.RankShort(nil, 4), "", "no rank")
+end
+
+function tests.TitleMarkup(ns, assert_eq)
+    assert_eq(SkillsUI.TitleMarkup("Arcane (7)"), "Arcane |cff808080(7)|r", "trailing count dimmed")
+    assert_eq(SkillsUI.TitleMarkup("Can learn now (3)  ·  45s"),
+        "Can learn now (3)  ·  45s", "no trailing count, unchanged")
+    assert_eq(SkillsUI.TitleMarkup("Later (2)"), "Later |cff808080(2)|r", "just count")
+    assert_eq(SkillsUI.TitleMarkup(nil), "", "nil title")
+    assert_eq(SkillsUI.TitleMarkup(""), "", "empty title")
+end
+
+function tests.NextSelectableDown(ns, assert_eq)
+    local entries = {
+        { title = "Group", key = "g1" },
+        { key = "spell:A", name = "A" },
+        { key = "spell:B", name = "B" },
+        { title = "Group2", key = "g2" },
+        { key = "spell:C", name = "C" },
+        { message = "empty", grey = true },
+    }
+    assert_eq(SkillsUI.NextSelectable(entries, "spell:A", 1), "spell:B", "A down to B")
+    assert_eq(SkillsUI.NextSelectable(entries, "spell:B", 1), "spell:C", "B down to C")
+    assert_eq(SkillsUI.NextSelectable(entries, "spell:C", 1), "spell:C", "last clamps")
+    assert_eq(SkillsUI.NextSelectable(entries, "spell:A", -1), "spell:A", "first up clamps")
+    assert_eq(SkillsUI.NextSelectable(entries, "spell:C", -1), "spell:B", "C up to B")
+    assert_eq(SkillsUI.NextSelectable(entries, nil, 1), "spell:A",
+        "no current key, delta+1 gives first")
+    assert_eq(SkillsUI.NextSelectable(entries, nil, -1), "spell:C",
+        "no current key, delta-1 gives last")
+end
+
+function tests.NextSelectableEmpty(ns, assert_eq)
+    assert_eq(SkillsUI.NextSelectable({}, nil, 1), nil, "no entries returns nil")
+    assert_eq(SkillsUI.NextSelectable(nil, nil, 1), nil, "nil entries returns nil")
+    local onlyTitles = { { title = "Group", key = "g1" } }
+    assert_eq(SkillsUI.NextSelectable(onlyTitles, nil, 1), nil,
+        "only titles returns nil")
+end
+
+function tests.TrainerBarCountAndCost(ns, assert_eq)
+    local groups = {
+        { key = "now", services = { {}, {} }, cost = 6200 },
+        { key = "next", services = {}, cost = 0 },
+        { key = "later", services = {}, cost = 0 },
+        { key = "known", services = {}, cost = 0 },
+    }
+    local text, copper = SkillsUI.TrainerBar(groups)
+    assert_eq(text, "2 ready now", "count text")
+    assert_eq(copper, 6200, "copper total")
+end
+
+function tests.TrainerBarNothingToTrain(ns, assert_eq)
+    local groups = {
+        { key = "now", services = {}, cost = 0 },
+        { key = "next", services = {}, cost = 0 },
+        { key = "later", services = {}, cost = 0 },
+        { key = "known", services = {}, cost = 0 },
+    }
+    local text, copper = SkillsUI.TrainerBar(groups)
+    assert_eq(text, "Nothing to train right now", "nothing to train")
+    assert_eq(copper, nil, "no copper")
+    text, copper = SkillsUI.TrainerBar(nil)
+    assert_eq(text, "Nothing to train right now", "nil groups")
+end
+
+function tests.TrainerBarNoCost(ns, assert_eq)
+    local groups = {
+        { key = "now", services = { {} }, cost = 0 },
+        { key = "next", services = {}, cost = 0 },
+        { key = "later", services = {}, cost = 0 },
+        { key = "known", services = {}, cost = 0 },
+    }
+    local text, copper = SkillsUI.TrainerBar(groups)
+    assert_eq(text, "1 ready now", "count without cost")
+    assert_eq(copper, nil, "nil when cost is 0")
+end
+
+function tests.TrainerNextTextExists(ns, assert_eq)
+    local groups = {
+        { key = "now", services = {}, cost = 0 },
+        { key = "next", services = { { level = 24 } }, cost = 300, missingCost = false },
+        { key = "later", services = {}, cost = 0 },
+        { key = "known", services = {}, cost = 0 },
+    }
+    local text = SkillsUI.TrainerNextText(groups, 20)
+    assert_eq(text, "1 more at level 24 for 3s", "next levels text with cost")
+end
+
+function tests.TrainerNextTextEmpty(ns, assert_eq)
+    local groups = {
+        { key = "now", services = {}, cost = 0 },
+        { key = "next", services = {}, cost = 0 },
+        { key = "later", services = {}, cost = 0 },
+        { key = "known", services = {}, cost = 0 },
+    }
+    assert_eq(SkillsUI.TrainerNextText(groups, 20), "", "no next levels")
+    assert_eq(SkillsUI.TrainerNextText(nil, 20), "", "nil groups")
+end
+
+function tests.SkillBarFractionValid(ns, assert_eq)
+    assert_eq(SkillsUI.SkillBarFraction(150, 225), 150 / 225, "150/225")
+    assert_eq(SkillsUI.SkillBarFraction(0, 225), 0, "0/225")
+    assert_eq(SkillsUI.SkillBarFraction(225, 225), 1, "capped at 1")
+    assert_eq(SkillsUI.SkillBarFraction(300, 225), 1, "beyond max caps")
+end
+
+function tests.SkillBarFractionInvalid(ns, assert_eq)
+    assert_eq(SkillsUI.SkillBarFraction(nil, 225), 0, "nil skill")
+    assert_eq(SkillsUI.SkillBarFraction(150, nil), 0, "nil max")
+    assert_eq(SkillsUI.SkillBarFraction(150, 0), 0, "zero max")
+    assert_eq(SkillsUI.SkillBarFraction("x", 225), 0, "string skill")
+end
+
+function tests.DetailForSpellWithNextRank(ns, assert_eq)
+    local row = {
+        name = "Frostbolt", icon = 1, spellID = 116,
+        rank = 3, maxRank = 5, level = 14,
+        line = "Frost", passive = nil,
+        nextRank = { rank = 4, level = 20, cost = 2000, ready = true },
+    }
+    local entry = { key = "spell:Frostbolt", detail = { kind = "spell", row = row } }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.kind, "spell", "spell detail kind")
+    assert_eq(d.icon, 1, "icon")
+    assert_eq(d.name, "Frostbolt", "name")
+    assert_eq(d.rank, "Rank 3/5", "rank text")
+    assert_eq(d.meta, "Frost  ·  Level 14", "meta line")
+    assert_eq(d.status, "Next rank ready to train", "next rank ready")
+    assert_eq(d.stats, nil, "no client info means no stats")
+end
+
+function tests.DetailForSpellWithClientInfo(ns, assert_eq)
+    local row = {
+        name = "Arcane Blast", icon = 2, spellID = 30451,
+        rank = nil, maxRank = nil, level = 20,
+        line = "Arcane", passive = nil,
+        nextRank = nil,
+    }
+    local entry = { key = "spell:Arcane Blast", detail = { kind = "spell", row = row } }
+    local api = {
+        GetSpellInfo = function(id)
+            if id == 30451 then return { castTime = 1500, minRange = 0, maxRange = 30 } end
+            return nil
+        end,
+        GetSpellDescription = function(id)
+            if id == 30451 then return "Blasts the target with Arcane energy." end
+            return nil
+        end,
+    }
+    local d = SkillsUI.DetailFor(entry, nil, api)
+    assert_eq(d.kind, "spell", "spell detail kind")
+    assert_eq(d.name, "Arcane Blast", "name")
+    assert_eq(d.rank, "", "no rank")
+    assert_eq(d.meta, "Arcane  ·  Level 20", "meta line")
+    assert_eq(d.stats[1], "1.5 sec cast", "cast time from client info")
+    assert_eq(d.stats[2], "30 yd range", "range from client info")
+    assert_eq(d.description, "Blasts the target with Arcane energy.",
+        "description from GetSpellDescription")
+    assert_eq(d.status, nil, "no next rank")
+end
+
+function tests.DetailForPassiveSpell(ns, assert_eq)
+    local row = {
+        name = "Arcane Intellect", icon = 3, spellID = 1459,
+        rank = nil, maxRank = nil, level = 1,
+        line = "Arcane", passive = true,
+    }
+    local entry = { key = "spell:Arcane Intellect", detail = { kind = "spell", row = row } }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.meta, "Arcane  ·  Passive", "passive meta")
+    assert_eq(d.stats, nil, "no stats for passive without client info")
+end
+
+function tests.DetailForSpellDescriptionFallbackTooltip(ns, assert_eq)
+    local row = {
+        name = "Fireball", icon = 4, spellID = 133,
+        rank = 2, maxRank = 4, level = 12,
+        line = "Fire", passive = nil,
+    }
+    local entry = { key = "spell:Fireball", detail = { kind = "spell", row = row } }
+    local api = {
+        GetSpellDescription = function() return nil end,
+        TooltipLines = function(id)
+            if id == 133 then
+                return { "Fireball", "Rank 2", "Hurls a fiery ball that causes Fire damage." }
+            end
+            return nil
+        end,
+    }
+    local d = SkillsUI.DetailFor(entry, nil, api)
+    -- The name and rank text are filtered out.
+    assert_eq(d.description, "Hurls a fiery ball that causes Fire damage.",
+        "tooltip fallback, name and rank filtered")
+end
+
+function tests.DetailForTrainerServiceReady(ns, assert_eq)
+    local service = {
+        name = "Polymorph", icon = 5, rank = 2, level = 20, cost = 4200,
+    }
+    local entry = {
+        key = "service:Polymorph:2",
+        detail = { kind = "service", service = service, status = "now" },
+    }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.kind, "service", "service detail kind")
+    assert_eq(d.name, "Polymorph", "service name")
+    assert_eq(d.rank, "Rank 2", "rank text")
+    assert_eq(d.meta, "Level 20", "meta level")
+    assert_eq(d.status, "Ready to train", "ready status")
+    assert_eq(d.cost, "42s", "cost shown")
+end
+
+function tests.DetailForTrainerServiceLater(ns, assert_eq)
+    local service = {
+        name = "Frostbolt", icon = 6, rank = 5, level = 26, cost = 9100,
+    }
+    local entry = {
+        key = "service:Frostbolt:5",
+        detail = { kind = "service", service = service, status = "later" },
+    }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.status, "Later, level 26", "later status with level")
+    assert_eq(d.cost, "91s", "cost shown")
+end
+
+function tests.DetailForTrainerServiceKnown(ns, assert_eq)
+    local service = {
+        name = "Blink", icon = 7, rank = 1, level = 20, cost = 90,
+    }
+    local entry = {
+        key = "service:Blink:1",
+        detail = { kind = "service", service = service, status = "known" },
+    }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.status, "Known", "known status")
+    assert_eq(d.cost, "90c", "cost for known spell still shown")
+end
+
+function tests.DetailForProfession(ns, assert_eq)
+    local profession = {
+        icon = 134400,
+        skill = 150, max = 225,
+        recipesSeen = 2000,
+        recipes = {
+            { recipeID = 1, name = "Linen Bandage", learned = true },
+            { recipeID = 2, name = "Heavy Linen Bandage", learned = false },
+        },
+    }
+    local entry = {
+        key = "profession:First Aid",
+        detail = { kind = "profession", name = "First Aid", profession = profession },
+    }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.kind, "profession", "profession detail kind")
+    assert_eq(d.name, "First Aid", "profession name")
+    assert_eq(d.status, "Recipes 1/2", "recipe status")
+    assert_eq(#d.lines, 2, "two recipe lines")
+    assert_eq(d.lines[1].name, "Linen Bandage", "known recipe first")
+    assert_eq(d.lines[1].learned, true, "known recipe flagged")
+    assert_eq(d.lines[2].name, "Heavy Linen Bandage", "unknown recipe second")
+    assert_eq(d.lines[2].learned, false, "unknown recipe not flagged")
+end
+
+function tests.DetailForProfessionNoRecipes(ns, assert_eq)
+    local profession = { icon = 134400, recipesSeen = 2000, recipes = {} }
+    local entry = {
+        key = "profession:Mining",
+        detail = { kind = "profession", name = "Mining", profession = profession },
+    }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.status, "No recipes", "seen but empty")
+    assert_eq(d.lines, nil, "no lines")
+end
+
+function tests.DetailForProfessionNotRecorded(ns, assert_eq)
+    local profession = { icon = 134400 }
+    local entry = {
+        key = "profession:Fishing",
+        detail = { kind = "profession", name = "Fishing", profession = profession },
+    }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.status, "Not recorded yet", "never seen")
+end
+
+function tests.DetailForNilEntry(ns, assert_eq)
+    assert_eq(SkillsUI.DetailFor(nil, nil, {}), nil, "nil entry")
+    assert_eq(SkillsUI.DetailFor({}, nil, {}), nil, "entry without detail")
+end
+
+function tests.ViewEntriesHaveUniqueKeys(ns, assert_eq)
+    local entries, _ = SkillsUI.ViewEntries(SAVED_RECORD, "Spells", { group = "none" })
+    local seen = {}
+    for _, entry in ipairs(entries) do
+        if type(entry.key) == "string" then
+            assert_eq(seen[entry.key], nil, "key " .. entry.key .. " already seen")
+            seen[entry.key] = true
+        end
+    end
+end
+
+function tests.TrainerEntriesHaveKeys(ns, assert_eq)
+    local entries, _ = SkillsUI.ViewEntries(SAVED_RECORD, "Trainer", { closed = { ["trainer:later"] = false } })
+    local selectable = 0
+    for _, entry in ipairs(entries) do
+        if not entry.title and not entry.message then
+            assert_eq(type(entry.key), "string", "key must be a string for rows")
+            selectable = selectable + 1
+            assert_eq(type(entry.detail), "table", "detail must be a table")
+        end
+    end
+    assert_eq(selectable, 2, "two selectable rows")
+end
+
+function tests.DetailForSpellStatusAndCost(ns, assert_eq)
+    local row = {
+        name = "Frostbolt", icon = 1, spellID = 116,
+        rank = 3, maxRank = 5, level = 14,
+        line = "Frost", passive = nil,
+        nextRank = { rank = 4, level = 26, cost = 9100, ready = false },
+    }
+    local entry = { key = "spell:Frostbolt", detail = { kind = "spell", row = row } }
+    local d = SkillsUI.DetailFor(entry, nil, {})
+    assert_eq(d.status, "Next rank at level 26", "next rank not yet ready")
+    assert_eq(d.cost, "91s", "cost shown")
+end
+
+function tests.DetailForSpellWithInstantCast(ns, assert_eq)
+    local row = {
+        name = "Shoot", icon = 5, spellID = 5019,
+        rank = nil, level = 1, line = "General",
+    }
+    local entry = { key = "spell:Shoot", detail = { kind = "spell", row = row } }
+    local api = {
+        GetSpellInfo = function(id)
+            if id == 5019 then return { castTime = 0, maxRange = 30 } end
+            return nil
+        end,
+    }
+    local d = SkillsUI.DetailFor(entry, nil, api)
+    assert_eq(d.stats[1], "Instant", "instant cast")
+    assert_eq(d.stats[2], "30 yd range", "range")
 end
 
 return tests
