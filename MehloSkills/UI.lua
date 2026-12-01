@@ -2813,12 +2813,9 @@ local function endSizing()
     UI.SavePlacement()
 end
 
-local function buildFrame()
-    if not CreateFrame or not _G.UISpecialFrames then
-        return
-    end
-
-    frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
+-- Sets the frame's opening size and position: where the player last left
+-- it, else centered.
+local function applyInitialWindow()
     -- Opens where the player last left it, else centered.
     local screenWidth, screenHeight = screenSize()
     local saved = type(ns.db) == "table" and ns.db.settings or nil
@@ -2826,22 +2823,12 @@ local function buildFrame()
     frame:SetSize(width, height)
     local anchor = UI.WindowPlacement(saved, screenWidth, screenHeight)
     frame:SetPoint(anchor.point, UIParent, anchor.relPoint, anchor.x, anchor.y)
-    frame:SetTitle("Mehlo Skills")
-    optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    frame:SetClampedToScreen(true)
-    frame:SetToplevel(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", function()
-        frame:StopMovingOrSizing()
-        UI.SavePlacement()
-    end)
-    -- Resize grip.
-    frame:SetResizable(true)
     -- Width runs from the minimum to the maximum, height is free up to the screen.
     frame:SetResizeBounds(MIN_FRAME_WIDTH, FRAME_HEIGHT, MAX_FRAME_WIDTH, math.max(FRAME_HEIGHT, screenHeight or FRAME_HEIGHT))
+end
+
+-- Builds the resize grip, with the drag handlers that remember the size.
+local function createGrip()
     local grip = CreateFrame("Button", nil, frame)
     grip:SetSize(16, 16)
     grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
@@ -2875,6 +2862,30 @@ local function buildFrame()
             _G.GameTooltip:Hide()
         end
     end)
+end
+
+local function buildFrame()
+    if not CreateFrame or not _G.UISpecialFrames then
+        return
+    end
+
+    frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
+    applyInitialWindow()
+    frame:SetTitle("Mehlo Skills")
+    optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:SetClampedToScreen(true)
+    frame:SetToplevel(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        UI.SavePlacement()
+    end)
+    -- Resize grip.
+    frame:SetResizable(true)
+    createGrip()
     frame:Hide()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
 
