@@ -274,6 +274,60 @@ local function wrapAndSave(globals, fn)
     end
 end
 
+-- Build a C_TooltipInfo from items keyed by link or id.  Iterates
+-- pairs(items) to find the spec whose info.link matches, because keys
+-- may be either link strings or numeric ids.  Returns nil when no spec
+-- matches.  The lines table includes the item name, then one line per
+-- stat in sorted key order: ITEM_MOD_AGILITY_SHORT -> "+v Agility",
+-- ITEM_MOD_STAMINA_SHORT -> "+v Stamina",
+-- ITEM_MOD_STRENGTH_SHORT -> "+v Strength",
+-- ITEM_MOD_INTELLECT_SHORT -> "+v Intellect",
+-- ITEM_MOD_SPIRIT_SHORT -> "+v Spirit",
+-- RESISTANCE0_NAME -> "v Armor",
+-- any other key adds no line.
+local function tooltipInfoFor(items)
+    return {
+        GetHyperlink = function(link)
+            local spec
+            for _, s in pairs(items) do
+                if type(s) == "table" and type(s.info) == "table" and s.info.link == link then
+                    spec = s
+                    break
+                end
+            end
+            if spec == nil or spec.stats == nil then
+                return nil
+            end
+            local lines = {}
+            lines[#lines + 1] = { leftText = spec.info.name }
+            -- Collect keys and sort them for consistent order.
+            local keys = {}
+            for k in pairs(spec.stats) do
+                keys[#keys + 1] = k
+            end
+            table.sort(keys)
+            for _, k in ipairs(keys) do
+                local v = spec.stats[k]
+                if k == "ITEM_MOD_AGILITY_SHORT" then
+                    lines[#lines + 1] = { leftText = "+" .. v .. " Agility" }
+                elseif k == "ITEM_MOD_STAMINA_SHORT" then
+                    lines[#lines + 1] = { leftText = "+" .. v .. " Stamina" }
+                elseif k == "ITEM_MOD_STRENGTH_SHORT" then
+                    lines[#lines + 1] = { leftText = "+" .. v .. " Strength" }
+                elseif k == "ITEM_MOD_INTELLECT_SHORT" then
+                    lines[#lines + 1] = { leftText = "+" .. v .. " Intellect" }
+                elseif k == "ITEM_MOD_SPIRIT_SHORT" then
+                    lines[#lines + 1] = { leftText = "+" .. v .. " Spirit" }
+                elseif k == "RESISTANCE0_NAME" then
+                    lines[#lines + 1] = { leftText = v .. " Armor" }
+                end
+                -- Any other key adds no line.
+            end
+            return { lines = lines }
+        end,
+    }
+end
+
 function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
     local handler = postCalls[1].handler
     local added = {}
@@ -284,10 +338,22 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
     }
     local restoreG = {
         UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
+        ITEM_SPELL_TRIGGER_ONEQUIP = true, ITEM_SPELL_TRIGGER_ONUSE = true,
+        ITEM_SPELL_TRIGGER_ONPROC = true, ITEM_MOD_AGILITY = true,
+        ITEM_MOD_STAMINA = true, ITEM_MOD_STRENGTH = true,
+        ITEM_MOD_INTELLECT = true, ITEM_MOD_SPIRIT = true,
     }
     wrapAndSave(restoreG, function()
         _G.UnitGUID = function() return "guid-rogue" end
         _G.GameTooltip = tooltip
+        _G.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
+        _G.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
+        _G.ITEM_SPELL_TRIGGER_ONPROC = "Chance on hit:"
+        _G.ITEM_MOD_AGILITY = "%c%d Agility"
+        _G.ITEM_MOD_STAMINA = "%c%d Stamina"
+        _G.ITEM_MOD_STRENGTH = "%c%d Strength"
+        _G.ITEM_MOD_INTELLECT = "%c%d Intellect"
+        _G.ITEM_MOD_SPIRIT = "%c%d Spirit"
         ns.db = { version = 1, characters = { ["guid-rogue"] = recordFor("guid-rogue", "ROGUE", 40, {
             [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
         }) } }
@@ -305,21 +371,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
                 stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
             },
         }
-        _G.C_TooltipInfo = {
-            GetHyperlink = function(link)
-                local spec = items[link]
-                if not spec or not spec.stats then
-                    return nil
-                end
-                local lines = {}
-                lines[#lines + 1] = { leftText = spec.info.name }
-                local agi = spec.stats.ITEM_MOD_AGILITY_SHORT
-                if agi then
-                    lines[#lines + 1] = { leftText = "+" .. agi .. " Agility" }
-                end
-                return { lines = lines }
-            end,
-        }
+        _G.C_TooltipInfo = tooltipInfoFor(items)
 
         withVerified("ROGUE", function()
             -- A better helm: AGILITY 8, ARMOR 20 -> "Upgrade" green.
@@ -376,10 +428,22 @@ function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
     }
     local restoreG = {
         UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
+        ITEM_SPELL_TRIGGER_ONEQUIP = true, ITEM_SPELL_TRIGGER_ONUSE = true,
+        ITEM_SPELL_TRIGGER_ONPROC = true, ITEM_MOD_AGILITY = true,
+        ITEM_MOD_STAMINA = true, ITEM_MOD_STRENGTH = true,
+        ITEM_MOD_INTELLECT = true, ITEM_MOD_SPIRIT = true,
     }
     wrapAndSave(restoreG, function()
         _G.UnitGUID = function() return "guid-rogue" end
         _G.GameTooltip = tooltip
+        _G.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
+        _G.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
+        _G.ITEM_SPELL_TRIGGER_ONPROC = "Chance on hit:"
+        _G.ITEM_MOD_AGILITY = "%c%d Agility"
+        _G.ITEM_MOD_STAMINA = "%c%d Stamina"
+        _G.ITEM_MOD_STRENGTH = "%c%d Strength"
+        _G.ITEM_MOD_INTELLECT = "%c%d Intellect"
+        _G.ITEM_MOD_SPIRIT = "%c%d Spirit"
         ns.db = { version = 1, characters = { ["guid-rogue"] = recordFor("guid-rogue", "ROGUE", 40, {
             [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
         }) } }
@@ -396,21 +460,7 @@ function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
                 stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
             },
         }
-        _G.C_TooltipInfo = {
-            GetHyperlink = function(link)
-                local spec = items[link]
-                if not spec or not spec.stats then
-                    return nil
-                end
-                local lines = {}
-                lines[#lines + 1] = { leftText = spec.info.name }
-                local agi = spec.stats.ITEM_MOD_AGILITY_SHORT
-                if agi then
-                    lines[#lines + 1] = { leftText = "+" .. agi .. " Agility" }
-                end
-                return { lines = lines }
-            end,
-        }
+        _G.C_TooltipInfo = tooltipInfoFor(items)
 
         withVerified("ROGUE", function()
             -- minLevel 41 > level 40: no line.
@@ -899,10 +949,22 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
     }
     local restoreG = {
         UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
+        ITEM_SPELL_TRIGGER_ONEQUIP = true, ITEM_SPELL_TRIGGER_ONUSE = true,
+        ITEM_SPELL_TRIGGER_ONPROC = true, ITEM_MOD_AGILITY = true,
+        ITEM_MOD_STAMINA = true, ITEM_MOD_STRENGTH = true,
+        ITEM_MOD_INTELLECT = true, ITEM_MOD_SPIRIT = true,
     }
     wrapAndSave(restoreG, function()
         _G.UnitGUID = function() return "guid-rogue" end
         _G.GameTooltip = tooltip
+        _G.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
+        _G.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
+        _G.ITEM_SPELL_TRIGGER_ONPROC = "Chance on hit:"
+        _G.ITEM_MOD_AGILITY = "%c%d Agility"
+        _G.ITEM_MOD_STAMINA = "%c%d Stamina"
+        _G.ITEM_MOD_STRENGTH = "%c%d Strength"
+        _G.ITEM_MOD_INTELLECT = "%c%d Intellect"
+        _G.ITEM_MOD_SPIRIT = "%c%d Spirit"
         ns.db = { version = 1, settings = { tooltipLine = false }, characters = {
             ["guid-rogue"] = recordFor("guid-rogue", "ROGUE", 40, {
                 [1] = { itemID = 7000, link = "[Old Helm]", itemLevel = 10, equipLoc = "INVTYPE_HEAD" },
@@ -920,21 +982,7 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
                 stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
             },
         }
-        _G.C_TooltipInfo = {
-            GetHyperlink = function(link)
-                local spec = items[link]
-                if not spec or not spec.stats then
-                    return nil
-                end
-                local lines = {}
-                lines[#lines + 1] = { leftText = spec.info.name }
-                local agi = spec.stats.ITEM_MOD_AGILITY_SHORT
-                if agi then
-                    lines[#lines + 1] = { leftText = "+" .. agi .. " Agility" }
-                end
-                return { lines = lines }
-            end,
-        }
+        _G.C_TooltipInfo = tooltipInfoFor(items)
 
         withVerified("ROGUE", function()
             -- tooltipLine = false adds no line.

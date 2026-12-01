@@ -144,14 +144,12 @@ function tests.JudgeItemSpells(ns, assert_eq)
         cand(), { noLines = true })
     assert_eq(result, nil, "10g: nil when lines unavailable and cand has spell")
 
-    -- (h) noLines and no spell on either item: "upgrade".
+    -- (h) noLines and no spell on either item: no verdict (no tooltip data).
     result = judge("ROGUE", 40, WORN_SLOT,
         itemsFor({ [S.AGI] = 3, [S.ARMOR] = 40 }, nil,
                  { [S.AGI] = 5 }, nil),
         cand(), { noLines = true })
-    assert_eq(type(result), "table", "10h: verdict is a table")
-    assert_eq(result.verdict, "upgrade", "10h: upgrade")
-    assert_eq(result.source, "stats", "10h: source is stats")
+    assert_eq(result, nil, "10h: nil when lines unavailable")
 
     -- (i) apiOpts noSpell = true: upgrade for (a).
     result = judge("ROGUE", 40, WORN_SLOT,
