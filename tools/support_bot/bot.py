@@ -412,9 +412,9 @@ def add_label(api, repo, number, label):
 def find_version(api, repo, issue):
     """Return (linked, version) for a closed issue.
 
-    linked is True when a trusted comment contains a version or a trusted
-    cross-referenced pull request exists.  version is the version string
-    (e.g. "v1.2.3") when one was found, otherwise None.
+    linked is True when a trusted comment names a version or a merged pull
+    request from a trusted author mentions the issue.  version is the version
+    string (e.g. "v1.2.3") when one was found, otherwise None.
     """
     comments = api.github(
         "GET", f"/repos/{repo}/issues/{issue['number']}/comments?per_page=100"
