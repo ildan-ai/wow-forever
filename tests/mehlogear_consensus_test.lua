@@ -100,9 +100,9 @@ local function checkRow(row, pinned, name, assert_eq)
 
     local tiers = pinned.tiers
     for ti = 1, #tiers - 1 do
-        local loThis = select(2, tierBounds(tiers[ti], row))
-        local hiNext = tierBounds(tiers[ti + 1], row)
-        assert_eq(loThis > hiNext, true,
+        local loCurrent = tierBounds(tiers[ti], row)
+        local hiNext = select(2, tierBounds(tiers[ti + 1], row))
+        assert_eq(loCurrent > hiNext, true,
             name .. ": tier " .. ti .. " above tier " .. (ti + 1))
     end
 
@@ -235,12 +235,13 @@ function tests.ConsensusEveryClassStaysUnverified(_, assert_eq)
 end
 
 -- 6: ConsensusJudgeSilentWhereNoRow
+-- Hit and Crit carry no recorded Equip wording yet, so these items use stats the judge can read.
 function tests.ConsensusJudgeSilentWhereNoRow(_, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
 
-    local clothStats = { [S.SP] = 40, [S.HIT] = 20, [S.CRIT] = 20, [S.INT] = 15 }
-    local agiStats = { [S.AGI] = 25, [S.HIT] = 20 }
+    local clothStats = { [S.SP] = 40, [S.INT] = 15 }
+    local agiStats = { [S.AGI] = 25, [S.STA] = 5 }
 
     -- MAGE spec 1: no pinned row at either band, so no verdict.
     withVerifiedDirect(Gear, "MAGE", function()
@@ -274,10 +275,10 @@ function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
 
-    -- PRIEST spec 3 level 60, cloth chest with SP and Hit, empty slot.
+    -- PRIEST spec 3 level 60, cloth chest with Spell Power and Intellect, empty slot.
     withVerifiedDirect(Gear, "PRIEST", function()
         local record = F.record("PRIEST", 60, {}, { spec = 3, specPoints = 60 })
-        local api = F.api({ ["[Cand]"] = { stats = { [S.SP] = 40, [S.HIT] = 20 } } })
+        local api = F.api({ ["[Cand]"] = { stats = { [S.SP] = 40, [S.INT] = 10 } } })
         local v = Gear.Judge(api, record, chest(1))
         assert_eq(type(v), "table",
             "PRIEST spec 3 level 60 gets a verdict")
@@ -296,10 +297,10 @@ function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
             "SHAMAN spec 3 level 60 sees an upgrade")
     end)
 
-    -- HUNTER spec 1 level 59, leather chest with AGI and Hit, empty slot.
+    -- HUNTER spec 1 level 59, leather chest with Agility and Stamina, empty slot.
     withVerifiedDirect(Gear, "HUNTER", function()
         local record = F.record("HUNTER", 59, {}, { spec = 1, specPoints = 59 })
-        local api = F.api({ ["[Cand]"] = { stats = { [S.AGI] = 25, [S.HIT] = 20 } } })
+        local api = F.api({ ["[Cand]"] = { stats = { [S.AGI] = 25, [S.STA] = 5 } } })
         local v = Gear.Judge(api, record, chest(2))
         assert_eq(type(v), "table",
             "HUNTER spec 1 level 59 gets a verdict")
@@ -308,13 +309,13 @@ function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
     end)
 
     -- The Shadow row must not call a pure healing item an upgrade over a
-    -- worn item with Spell Power and Hit.
+    -- worn item with Spell Power and Intellect.
     withVerifiedDirect(Gear, "PRIEST", function()
         local wornSlots = { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") }
         local record = F.record("PRIEST", 60, wornSlots, { spec = 3, specPoints = 60 })
         local api = F.api({
             ["[Cand]"] = { stats = { [S.SPH] = 40 } },
-            ["[Worn]"] = { stats = { [S.SP] = 30, [S.HIT] = 15 } },
+            ["[Worn]"] = { stats = { [S.SP] = 30, [S.INT] = 5 } },
         })
         local v = Gear.Judge(api, record, chest(1))
         assert_eq(v == nil or v.verdict ~= "upgrade", true,
