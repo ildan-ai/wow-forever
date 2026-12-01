@@ -846,4 +846,86 @@ function tests.UnrecordedLoggedInCharacterGivesNoSend(ns, assert_eq)
     assert_eq(verdict, nil, "unrecorded logged-in character gives nil verdict")
 end
 
+function tests.NaNSkillGivesNoVerdict(ns, assert_eq)
+    local db = makeSkillsDB()
+    -- Give the alt a NaN skill
+    db.characters["Player-6925-0123EFGH"].professions.Tailoring.skill = 0 / 0
+    local snapshot = Keep.Snapshot(db)
+    -- Player has skill 40 (in range), alt has NaN skill (fails inRange)
+    -- Only player qualifies -> keep
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    assert_eq(verdict.kind, "keep", "NaN skill on alt, player keeps")
+
+    -- Put player's skill out of range so only the alt would qualify.
+    -- With NaN skill on alt, no candidate at all -> nil (no maybe either)
+    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 100
+    snapshot = Keep.Snapshot(db)
+    verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    assert_eq(verdict, nil, "NaN skill on only candidate gives nil, no maybe")
+end
+
+function tests.InfiniteSkillGivesNoVerdict(ns, assert_eq)
+    local db = makeSkillsDB()
+    -- Give the alt an infinite skill (math.huge)
+    db.characters["Player-6925-0123EFGH"].professions.Tailoring.skill = math.huge
+    local snapshot = Keep.Snapshot(db)
+    -- Only player qualifies -> keep
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    assert_eq(verdict.kind, "keep", "infinite skill on alt, player keeps")
+
+    -- Put player out of range -> no candidate, nil
+    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 100
+    snapshot = Keep.Snapshot(db)
+    verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    assert_eq(verdict, nil, "infinite skill on only candidate gives nil")
+end
+
+function tests.NaNMaxTreatedAsUnknownMax(ns, assert_eq)
+    local db = makeSkillsDB()
+    -- Give the alt a NaN max.  inRange should treat NaN max as unknown
+    -- (not finite) and not check skill < max, so skill is still judged
+    -- by the range.
+    db.characters["Player-6925-0123EFGH"].professions.Tailoring.max = 0 / 0
+    -- Alt has skill 1, well below to=43, so should be in range
+    local snapshot = Keep.Snapshot(db)
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    -- Both players in range, alt has lower skill -> send to alt
+    assert_eq(verdict.kind, "send", "NaN max treated as unknown, alt is still sendable")
+    assert_eq(verdict.to, "Alt", "NaN max alt is the target")
+end
+
+function tests.NaNDiffTreatedAsNil(ns, assert_eq)
+    local db = makeSkillsDB()
+    -- Give the alt a recipe with NaN diff.  copyCharacter should
+    -- convert it to nil (finite check fails).
+    db.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes = {
+        { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 / 0 },
+    }
+    local snapshot = Keep.Snapshot(db)
+    local recipe = snapshot.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes[1]
+    assert_eq(recipe.diff, nil, "NaN diff becomes nil in snapshot")
+    -- Player has better diff (0) -> keep
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    assert_eq(verdict.kind, "keep", "NaN diff on alt, player with diff 0 keeps")
+end
+
+function tests.NaNQtyDropsReagentList(ns, assert_eq)
+    local db = makeSkillsDB()
+    -- Give the alt a recipe where one reagent has NaN qty.
+    -- copyReagents sees the non-finite qty and returns nil.
+    db.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes = {
+        { out = 2996, learned = true, r = { { id = 2589, qty = 0 / 0 } }, diff = 0 },
+    }
+    local snapshot = Keep.Snapshot(db)
+    local recipe = snapshot.characters["Player-6925-0123EFGH"].professions.Tailoring.recipes[1]
+    assert_eq(recipe.r, nil, "NaN qty drops reagent list to nil")
+    -- Without matching reagents, alt's recipe differs from path -> maybe
+    -- Put player out of range to see the maybe
+    db.characters["Player-6925-0123ABCD"].professions.Tailoring.skill = 100
+    snapshot = Keep.Snapshot(db)
+    local verdict = Keep.Verdict(snapshot, 2589, makeCtx())
+    assert_eq(verdict.kind, "maybe", "NaN qty on alt gives maybe")
+    assert_eq(verdict.name, "Alt", "NaN qty maybe names the alt")
+end
+
 return tests

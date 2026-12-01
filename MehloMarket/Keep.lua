@@ -6,6 +6,11 @@ ns.Keep = Keep
 -- the decision logic of who should keep an item for their profession.
 -- No client calls; never writes to the tables it reads.
 
+-- Return true when v is a finite (non-NaN, non-infinite) number.
+local function finite(v)
+    return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+end
+
 -- Parse the second dash-separated field of a GUID as the realm segment.
 -- "Player-6925-0123ABCD" returns "6925".  Returns nil when the GUID
 -- does not split into at least two dash-delimited fields.
@@ -47,7 +52,7 @@ local function copyReagents(r)
         end
         local id = pair.id
         local qty = pair.qty
-        if type(id) ~= "number" or id <= 0 or type(qty) ~= "number"
+        if not finite(id) or id <= 0 or not finite(qty)
             or qty ~= math.floor(qty) or qty <= 0 then
             return nil
         end
@@ -74,16 +79,16 @@ local function copyCharacter(guid, charEntry)
         guid = guid,
         name = displayName(charEntry.name, charEntry.surname),
         faction = type(charEntry.faction) == "string" and charEntry.faction or nil,
-        level = type(charEntry.level) == "number" and charEntry.level or nil,
+        level = finite(charEntry.level) and charEntry.level or nil,
         professions = {},
         counts = nil,
     }
     for profName, p in pairs(professions) do
         if type(p) == "table" then
             local copied = {
-                skill = type(p.skill) == "number" and p.skill or nil,
-                max = type(p.max) == "number" and p.max or nil,
-                skillAtScan = type(p.skillAtScan) == "number" and p.skillAtScan or nil,
+                skill = finite(p.skill) and p.skill or nil,
+                max = finite(p.max) and p.max or nil,
+                skillAtScan = finite(p.skillAtScan) and p.skillAtScan or nil,
                 recipes = nil,
             }
             local recipes = p.recipes
@@ -96,9 +101,9 @@ local function copyCharacter(guid, charEntry)
                     end
                     if type(recipe) == "table" and recipe.learned == true then
                         copiedRecipes[#copiedRecipes + 1] = {
-                            out = type(recipe.out) == "number" and recipe.out or nil,
+                            out = finite(recipe.out) and recipe.out or nil,
                             r = copyReagents(recipe.r),
-                            diff = type(recipe.diff) == "number" and recipe.diff or nil,
+                            diff = finite(recipe.diff) and recipe.diff or nil,
                         }
                         count = count + 1
                     end
@@ -228,15 +233,15 @@ end
 
 -- Determine whether a character has skill within the range for a
 -- profession, and whether the skill has room to grow (skill < max
--- when max is set).
+-- when max is set).  Non-finite values cause the check to fail.
 local function inRange(prof, from, to)
-    if type(prof.skill) ~= "number" then
+    if not finite(prof.skill) then
         return false
     end
     if prof.skill < from or prof.skill >= to then
         return false
     end
-    if type(prof.max) == "number" and prof.skill >= prof.max then
+    if finite(prof.max) and not (prof.skill < prof.max) then
         return false
     end
     return true
@@ -411,66 +416,79 @@ function Keep.Verdict(snapshot, itemID, ctx)
                     end
                 end
                 if usesItem then
-                    local out = entry.out
-                    local make = itemName(out)
-                    if type(make) == "string" and make ~= "" then
-                        for guid, c in pairs(snapshot.characters) do
-                            if type(c) == "table" then
-                                local prof = c.professions[entry.prof]
-                                if type(prof) == "table" then
-                                    local s = prof.skill
-                                    if type(s) == "number" and inRange(prof, entry.from, entry.to) then
-                                        local recipe = findRecipe(prof, out)
-                                        if recipe then
-                                            -- Recipe found in the profession's recorded list.
-                                            local recipeMatch = recipe.r ~= nil and reagentsMatch(recipe.r, r)
-                                            if recipeMatch then
-                                                local diffOK = not isFreshTrivial(recipe, prof.skillAtScan, s)
-                                                if diffOK then
-                                                    -- Candidate: has the matching recipe and is not
-                                                    -- blocked by a fresh trivial diff.
-                                                    local cur = chars[guid]
-                                                    if not cur then
-                                                        chars[guid] = {
-                                                            guid = guid,
-                                                            name = c.name,
-                                                            skill = s,
-                                                            counts = c.counts,
-                                                            profName = entry.prof,
-                                                            make = make,
-                                                            bestDiff = bestDiff(prof, out, s),
-                                                            to = entry.to,
-                                                        }
-                                                    else
-                                                        -- Keep the better entry: best fresh difficulty,
-                                                        -- then lowest to.
-                                                        local bestHere = bestDiff(prof, out, s)
-                                                        local replace = false
-                                                        if bestHere ~= nil then
-                                                            if cur.bestDiff == nil then
-                                                                replace = true
-                                                            elseif bestHere < cur.bestDiff then
-                                                                replace = true
-                                                            elseif bestHere == cur.bestDiff
-                                                                and entry.to < cur.to then
-                                                                replace = true
-                                                            end
+                    if not finite(entry.from) or not finite(entry.to) then
+                        -- skip entry with non-finite bounds
+                    else
+                        local out = entry.out
+                        local make = itemName(out)
+                        if type(make) == "string" and make ~= "" then
+                            for guid, c in pairs(snapshot.characters) do
+                                if type(c) == "table" then
+                                    local prof = c.professions[entry.prof]
+                                    if type(prof) == "table" then
+                                        local s = prof.skill
+                                        if inRange(prof, entry.from, entry.to) then
+                                            local recipe = findRecipe(prof, out)
+                                            if recipe then
+                                                -- Recipe found in the profession's recorded list.
+                                                local recipeMatch = recipe.r ~= nil and reagentsMatch(recipe.r, r)
+                                                if recipeMatch then
+                                                    local diffOK = not isFreshTrivial(recipe, prof.skillAtScan, s)
+                                                    if diffOK then
+                                                        -- Candidate: has the matching recipe and is not
+                                                        -- blocked by a fresh trivial diff.
+                                                        local cur = chars[guid]
+                                                        if not cur then
+                                                            chars[guid] = {
+                                                                guid = guid,
+                                                                name = c.name,
+                                                                skill = s,
+                                                                counts = c.counts,
+                                                                profName = entry.prof,
+                                                                make = make,
+                                                                bestDiff = bestDiff(prof, out, s),
+                                                                to = entry.to,
+                                                            }
                                                         else
-                                                            if cur.bestDiff == nil
-                                                                and entry.to < cur.to then
-                                                                replace = true
+                                                            -- Keep the better entry: best fresh difficulty,
+                                                            -- then lowest to.
+                                                            local bestHere = bestDiff(prof, out, s)
+                                                            local replace = false
+                                                            if bestHere ~= nil then
+                                                                if cur.bestDiff == nil then
+                                                                    replace = true
+                                                                elseif bestHere < cur.bestDiff then
+                                                                    replace = true
+                                                                elseif bestHere == cur.bestDiff
+                                                                    and entry.to < cur.to then
+                                                                    replace = true
+                                                                end
+                                                            else
+                                                                if cur.bestDiff == nil
+                                                                    and entry.to < cur.to then
+                                                                    replace = true
+                                                                end
                                                             end
-                                                        end
-                                                        if replace then
-                                                            cur.profName = entry.prof
-                                                            cur.make = make
-                                                            cur.bestDiff = bestHere
-                                                            cur.to = entry.to
+                                                            if replace then
+                                                                cur.profName = entry.prof
+                                                                cur.make = make
+                                                                cur.bestDiff = bestHere
+                                                                cur.to = entry.to
+                                                            end
                                                         end
                                                     end
+                                                else
+                                                    -- Recipe exists but r is nil or differs: maybe.
+                                                    if not maybeChars[guid] then
+                                                        maybeChars[guid] = {
+                                                            guid = guid,
+                                                            name = c.name,
+                                                            profName = entry.prof,
+                                                        }
+                                                    end
                                                 end
-                                            else
-                                                -- Recipe exists but r is nil or differs: maybe.
+                                            elseif prof.recipes == nil then
+                                                -- No recipes recorded at all: maybe.
                                                 if not maybeChars[guid] then
                                                     maybeChars[guid] = {
                                                         guid = guid,
@@ -479,17 +497,8 @@ function Keep.Verdict(snapshot, itemID, ctx)
                                                     }
                                                 end
                                             end
-                                        elseif prof.recipes == nil then
-                                            -- No recipes recorded at all: maybe.
-                                            if not maybeChars[guid] then
-                                                maybeChars[guid] = {
-                                                    guid = guid,
-                                                    name = c.name,
-                                                    profName = entry.prof,
-                                                }
-                                            end
+                                            -- recipes recorded but recipe not found: no maybe
                                         end
-                                        -- recipes recorded but recipe not found: no maybe
                                     end
                                 end
                             end
