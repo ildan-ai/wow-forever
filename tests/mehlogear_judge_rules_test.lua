@@ -765,7 +765,48 @@ function tests.JudgeWornSlotWithoutEquipLocIsSilentForWeapons(ns, assert_eq)
     assert_eq(result.source, "stats", "18b: source is stats")
 end
 
--- 19: JudgeOldGatesStillHold
+-- 19: JudgeWornSlotWithUnknownEquipLocIsSilentForWeapons
+function tests.JudgeWornSlotWithUnknownEquipLocIsSilentForWeapons(ns, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+    local function judge(...) return F.judge(Gear, ...) end
+
+    -- ROGUE off hand setup.  Worn slot 17 with equipLoc "INVTYPE_BOGUS": nil.
+    local wornSlots = { [17] = F.slot(9001, "[Worn]", "INVTYPE_BOGUS") }
+    local result = judge("ROGUE", 40, wornSlots,
+        itemsFor({ [S.AGI] = 4, [S.DPS] = 10 },
+                 { speed = 2.0 },
+                 { [S.AGI] = 8, [S.DPS] = 12 },
+                 { speed = 2.0 }),
+        cand({ equipLoc = "INVTYPE_WEAPONOFFHAND", classID = 2, subclassID = 15 }))
+    assert_eq(result, nil, "19a: worn slot 17 INVTYPE_BOGUS nil")
+
+    -- Worn slot 17 with equipLoc "INVTYPE_HOLDABLE" (stats { INT 5 }),
+    -- known non-weapon off hand: judged normally, clear gain "upgrade".
+    local wornSlots2 = { [17] = F.slot(9001, "[Worn]", "INVTYPE_HOLDABLE") }
+    result = judge("ROGUE", 40, wornSlots2,
+        itemsFor({ [S.INT] = 5 }, nil,
+                 { [S.AGI] = 8, [S.DPS] = 12 },
+                 { speed = 2.0 }),
+        cand({ equipLoc = "INVTYPE_WEAPONOFFHAND", classID = 2, subclassID = 15 }))
+    assert_eq(type(result), "table", "19b: worn holdable verdict is a table")
+    assert_eq(result.verdict, "upgrade", "19b: worn holdable upgrade")
+    assert_eq(result.source, "stats", "19b: source is stats")
+
+    -- Control with INVTYPE_WEAPONOFFHAND and equal speed bands: "upgrade".
+    local wornSlots3 = { [17] = F.slot(9001, "[Worn]", "INVTYPE_WEAPONOFFHAND") }
+    result = judge("ROGUE", 40, wornSlots3,
+        itemsFor({ [S.AGI] = 4, [S.DPS] = 10 },
+                 { speed = 2.0 },
+                 { [S.AGI] = 8, [S.DPS] = 12 },
+                 { speed = 2.0 }),
+        cand({ equipLoc = "INVTYPE_WEAPONOFFHAND", classID = 2, subclassID = 15 }))
+    assert_eq(type(result), "table", "19c: worn weapon off hand control verdict is a table")
+    assert_eq(result.verdict, "upgrade", "19c: worn weapon off hand control upgrade")
+    assert_eq(result.source, "stats", "19c: source is stats")
+end
+
+-- 20: JudgeOldGatesStillHold
 function tests.JudgeOldGatesStillHold(ns, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear

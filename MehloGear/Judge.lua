@@ -30,6 +30,10 @@ local ONE_HAND_MAIN_LOCS = {
     ["INVTYPE_WEAPON"] = true,
     ["INVTYPE_WEAPONMAINHAND"] = true,
 }
+local NON_WEAPON_BAND_FREE_LOCS = {
+    ["INVTYPE_SHIELD"] = true,
+    ["INVTYPE_HOLDABLE"] = true,
+}
 
 -- Caches for stat patterns (keyed by strings table) and format patterns.
 local statPatternCache = setmetatable({}, { __mode = "k" })
@@ -706,6 +710,9 @@ function Gear.Judge(api, record, item)
                     if speedBand(wspeed) ~= speedBand(candSpeed) then
                         return nil
                     end
+                elseif not NON_WEAPON_BAND_FREE_LOCS[wepLoc] then
+                    -- An unrecognized equip location: no verdict.
+                    return nil
                 end
             end
         end
