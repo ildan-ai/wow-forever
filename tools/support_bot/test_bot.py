@@ -372,8 +372,7 @@ class SupportBotTests(unittest.TestCase):
         self.assertEqual(posted_301, [])
         self.assertEqual(get_301, [])
 
-
-# 22
+    # 22
     def test_closed_with_trusted_cross_referenced_pr_no_version(self):
         self.world.add_thread("301", "Bags vanish", "t1", "broken")
         self.run_bot()
@@ -472,6 +471,41 @@ class SupportBotTests(unittest.TestCase):
         updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
         self.assertEqual(len(updates), 1)
         self.assertIn(url + " was closed without a code change.", updates[0])
+
+    # 26
+    def test_closed_with_two_trusted_prs_first_no_version_second_with_version(self):
+        self.world.add_thread("301", "Bags vanish", "t1", "broken")
+        self.run_bot()
+        issue = self.issue()
+        number = issue["number"]
+        url = issue["html_url"]
+        self.world.close_issue(number)
+        self.world.timeline[number] = [
+            {
+                "event": "cross-referenced",
+                "source": {
+                    "issue": {
+                        "pull_request": True,
+                        "author_association": "COLLABORATOR",
+                        "title": "Fix bags",
+                    }
+                },
+            },
+            {
+                "event": "cross-referenced",
+                "source": {
+                    "issue": {
+                        "pull_request": True,
+                        "author_association": "MEMBER",
+                        "title": "Release v2.0.1",
+                    }
+                },
+            },
+        ]
+        self.run_bot()
+        updates = [p for p in self.world.bot_posts("301") if p.startswith("Update:")]
+        self.assertEqual(len(updates), 1)
+        self.assertIn(url + " is closed and the fix is in v2.0.1.", updates[0])
 
 
 if __name__ == "__main__":

@@ -428,6 +428,7 @@ def find_version(api, repo, issue):
     events = api.github(
         "GET", f"/repos/{repo}/issues/{issue['number']}/timeline?per_page=100"
     ) or []
+    linked = False
     for event in events:
         if event.get("event") != "cross-referenced":
             continue
@@ -437,11 +438,11 @@ def find_version(api, repo, issue):
             continue
         if source_issue.get("author_association") not in TRUSTED:
             continue
+        linked = True
         match = VERSION_RE.search(source_issue.get("title") or "")
         if match:
             return True, "v" + match.group(1)
-        return True, None
-    return False, None
+    return linked, None
 
 
 def closed_text(issue_url, linked, version, state_reason):
