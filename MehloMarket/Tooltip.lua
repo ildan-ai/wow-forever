@@ -426,9 +426,26 @@ local function onItemTooltip(tooltip, data)
     if ok and type(answer) == "string" then
         bind = answer
     end
+    -- Resolve the item name from the client cache.  Returns nil when
+    -- C_Item.GetItemInfo is not available or the item is not yet cached,
+    -- which means no advice this hover.
+    local function itemName(id)
+        local cItem = _G.C_Item
+        if type(cItem) ~= "table" or type(cItem.GetItemInfo) ~= "function" then
+            return nil
+        end
+        local ok, name = pcall(cItem.GetItemInfo, id)
+        if ok and type(name) == "string" then
+            return name
+        end
+        return nil
+    end
+    local keepVerdict = Tooltip.KeepVerdict(db, data.id, guid, bind,
+        _G.MehloSkillsDB, _G.MehloBagsDB, itemName)
     local loading = Market.SnapshotLoading(db, now)
     local lines = Tooltip.MarketLines(db, data.id, info, now, guid, moneyText,
-        stackCount(tooltip), { bind = bind, loading = loading, numberText = numberText })
+        stackCount(tooltip), { bind = bind, loading = loading, numberText = numberText,
+            keep = keepVerdict })
     if #lines == 0 then
         return
     end
@@ -443,6 +460,41 @@ local function onItemTooltip(tooltip, data)
             tooltip:AddLine(line.text, line.r, line.g, line.b)
         end
     end
+end
+
+-- Result of Keep.Verdict for an item, or nil when the keep setting is
+-- off, when ns.Keep or ns.Paths is missing, or on any error. Pure:
+-- depends only on its arguments and the globals it reads (ns.Keep,
+-- ns.Paths). ns.Keep and ns.Paths are looked up at call time because
+-- Keep.lua and Paths.lua load before Tooltip.lua in the .toc.
+function Tooltip.KeepVerdict(db, itemID, playerGUID, bind, skillsDB, bagsDB, itemName)
+    if type(db) ~= "table" or type(db.settings) ~= "table" then
+        return nil
+    end
+    if db.settings.keep == false then
+        return nil
+    end
+    local keepModule = ns.Keep
+    local paths = ns.Paths
+    if type(keepModule) ~= "table" or type(paths) ~= "table" then
+        return nil
+    end
+    local ok, result = pcall(function()
+        local snapshot = keepModule.Snapshot(skillsDB, bagsDB, { [itemID] = true })
+        if not snapshot then
+            return nil
+        end
+        return keepModule.Verdict(snapshot, itemID, {
+            paths = paths,
+            playerGUID = playerGUID,
+            bind = bind,
+            itemName = itemName,
+        })
+    end)
+    if ok then
+        return result
+    end
+    return nil
 end
 
 Tooltip.OnItemTooltip = onItemTooltip

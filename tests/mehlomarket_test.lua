@@ -20,6 +20,8 @@ _G.Enum = nil
 local marketNs = {}
 for _, file in ipairs({
     "MehloMarket/Data.lua",
+    "MehloMarket/Keep.lua",
+    "MehloMarket/Paths.lua",
     "MehloMarket/Disenchant.lua",
     "MehloMarket/Scan.lua",
     "MehloMarket/Tooltip.lua",
@@ -2110,7 +2112,14 @@ end
 
 function tests.KeepAdviceSettingOffHidesVerdictLine(ns, assert_eq)
     -- When shows.advice == false, the verdict is ignored. No verdict
-    -- line and no advice line show, but the vendor price line stays.
+    -- line and no advice line show, but the vendor price line and the
+    -- lowest buyout line stay.
+    local function hasLineWith(lines, needle)
+        for _, l in ipairs(lines) do
+            if string.find(l.text, needle, 1, true) then return true end
+        end
+        return false
+    end
     local now = 100000
     local db = keepPricedDB(now)
     db.settings.advice = false
@@ -2119,8 +2128,8 @@ function tests.KeepAdviceSettingOffHidesVerdictLine(ns, assert_eq)
     local withAdviceOff = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = verdict })
     -- The vendor price line still shows; no verdict line and no advice line.
-    assert_eq(#withAdviceOff, 1, "advice off: vendor line stays")
-    assert_eq(withAdviceOff[1].text, "Vendor: 50c", "the vendor line is present")
+    assert_eq(hasLineWith(withAdviceOff, "Vendor: 50c"), true,
+        "advice off: vendor line is present")
     local function hasMehlo(lines)
         for _, l in ipairs(lines) do
             if string.find(l.text, "Mehlo:", 1, true) then return true end
@@ -2201,6 +2210,129 @@ function tests.KeepMalformedVerdictIgnored(ns, assert_eq)
         { keep = { kind = "maybe", name = "X", prof = "" } })
     local last10 = lines10[#lines10]
     assert_eq(last10.text, todayAdvice, "empty prof in maybe is ignored")
+end
+
+-- KeepVerdict tests: the gate that calls Keep.Verdict through pcall.
+
+-- A skills DB with two same-realm same-faction characters. The logged-in
+-- character (playerGUID prefix) is a leatherworker. The other character
+-- is a tailor who knows Bolt of Linen Cloth (out=2996, reagent 2589 x2,
+-- skill 10).
+local function keepVerdictSkillsDB()
+    return {
+        version = 1,
+        characters = {
+            ["Player-6925-AAAA0001"] = {
+                name = "Logger",
+                faction = "Alliance",
+                professions = {
+                    Leatherworking = {
+                        skill = 50,
+                        max = 300,
+                        recipes = {},
+                    },
+                },
+            },
+            ["Player-6925-AAAA0002"] = {
+                name = "Tailor",
+                faction = "Alliance",
+                professions = {
+                    Tailoring = {
+                        skill = 10,
+                        max = 300,
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 },
+                        },
+                    },
+                },
+            },
+        },
+    }
+end
+
+-- The paths entry that matches the tailor's recipe: Tailoring,
+-- out=2996, from=1, to=43, reagent 2589 x2.
+local function keepVerdictPaths()
+    return {
+        entries = {
+            { prof = "Tailoring", out = 2996, from = 1, to = 43,
+                r = { { id = 2589, n = 2 } } },
+        },
+    }
+end
+
+-- Save and restore ns.Paths around a test that replaces it.
+local function withPaths(fn)
+    local saved = marketNs.Paths
+    marketNs.Paths = keepVerdictPaths()
+    local ok, err = pcall(fn)
+    marketNs.Paths = saved
+    assert(ok, err)
+end
+
+function tests.KeepVerdictReturnsNilWhenKeepSettingIsOff(_, assert_eq)
+    local db = Market.EnsureDB(nil)
+    db.settings.keep = false
+    local result = Tooltip.KeepVerdict(db, 2589, "guid", "unbound",
+        keepVerdictSkillsDB(), nil,
+        function(id) return "Bolt of Linen Cloth" end)
+    assert_eq(result, nil, "keep setting off returns nil")
+end
+
+function tests.KeepVerdictReturnsNilWhenSkillsDBIsNil(_, assert_eq)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local result = Tooltip.KeepVerdict(db, 2589, "guid", "unbound",
+            nil, nil,
+            function(id) return "Bolt of Linen Cloth" end)
+        assert_eq(result, nil, "nil skillsDB returns nil")
+    end)
+end
+
+function tests.KeepVerdictReturnsNilWhenItemNameReturnsNil(_, assert_eq)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local result = Tooltip.KeepVerdict(db, 2589, "Player-6925-AAAA0001", "unbound",
+            keepVerdictSkillsDB(), nil,
+            function() return nil end)
+        assert_eq(result, nil, "itemName returning nil returns nil")
+    end)
+end
+
+function tests.KeepVerdictReturnsSendVerdict(_, assert_eq)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local result = Tooltip.KeepVerdict(db, 2589, "Player-6925-AAAA0001", "unbound",
+            keepVerdictSkillsDB(), nil,
+            function(id)
+                if id == 2996 then return "Bolt of Linen Cloth" end
+                return nil
+            end)
+        assert_eq(type(result), "table", "result is a table")
+        assert_eq(result.kind, "send", "kind is send")
+        assert_eq(result.to, "Tailor", "sent to the tailor")
+        assert_eq(result.guid, "Player-6925-AAAA0002", "guid of the tailor")
+        assert_eq(result.make, "Bolt of Linen Cloth", "crafted item name")
+    end)
+end
+
+function tests.KeepVerdictDoesNotThrowWhenSkillsDBIsGarbage(_, assert_eq)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local ok, result = pcall(Tooltip.KeepVerdict, db, 2589, "guid", "unbound",
+            "junk string", nil,
+            function(id) return "Bolt of Linen Cloth" end)
+        assert_eq(ok, true, "string skillsDB does not throw")
+        assert_eq(result, nil, "string skillsDB returns nil")
+    end)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local ok, result = pcall(Tooltip.KeepVerdict, db, 2589, "guid", "unbound",
+            42, nil,
+            function(id) return "Bolt of Linen Cloth" end)
+        assert_eq(ok, true, "number skillsDB does not throw")
+        assert_eq(result, nil, "number skillsDB returns nil")
+    end)
 end
 
 return tests
