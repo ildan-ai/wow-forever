@@ -14,14 +14,16 @@ local function makeFake(created, name)
     fake.GetWidth = function(self) return self.width end
     fake.GetHeight = function(self) return self.height end
     fake.SetPoint = function(self, ...) self.points[#self.points + 1] = { ... } end
-    fake.GetPoint = function(self) return unpack(self.savedPoint or { "CENTER", _G.UIParent, "CENTER", 0, 0 }) end
+    fake.GetPoint = function(self) return unpack(rawget(self, "savedPoint") or { "CENTER", _G.UIParent, "CENTER", 0, 0 }) end
     fake.SetScript = function(self, event, fn) self.scripts[event] = fn end
     fake.HookScript = function(self, event, fn) self.hooks[event] = fn end
     fake.SetResizable = function(self, value) self.resizable = value end
     fake.SetResizeBounds = function(self, ...) self.bounds = { ... } end
     fake.StartSizing = function(self, ...) self.startSizing = { ... } end
-    fake.StopMovingOrSizing = function(self) self.stops = (self.stops or 0) + 1 end
+    fake.StopMovingOrSizing = function(self) self.stops = (rawget(self, "stops") or 0) + 1 end
     fake.IsShown = function() return false end
+    fake.CreateFontString = function() return makeFake(created, nil) end
+    fake.CreateTexture = function() return makeFake(created, nil) end
     setmetatable(fake, { __index = function(self) return self end, __call = function(self) return self end })
     if name then created[name] = fake end
     return fake
@@ -29,9 +31,10 @@ end
 
 -- Loads the addon files fresh and returns ns, the created frames by name and a restore function.
 local function boot(settings, screenW, screenH)
-    local saved = { CreateFrame = _G.CreateFrame, UIParent = _G.UIParent,
-        UISpecialFrames = _G.UISpecialFrames, SlashCmdList = _G.SlashCmdList,
-        MehloGearFrame = _G.MehloGearFrame, MehloGearDB = _G.MehloGearDB }
+    local names = { "CreateFrame", "UIParent", "UISpecialFrames", "SlashCmdList",
+        "MehloGearFrame", "MehloGearDB", "SLASH_MEHLOGEAR1", "MehloGear_Toggle", "MehloGear_OnCompartmentClick" }
+    local values = {}
+    for _, name in ipairs(names) do values[name] = _G[name] end
     local created = {}
     _G.CreateFrame = function(_, name) return makeFake(created, name) end
     _G.UIParent = { GetWidth = function() return screenW end, GetHeight = function() return screenH end }
@@ -46,8 +49,7 @@ local function boot(settings, screenW, screenH)
     end
     ns.db = ns.Gear.EnsureDB({ settings = settings or {} })
     local function restore()
-        for key, value in pairs(saved) do _G[key] = value end
-        _G.MehloGearFrame = saved.MehloGearFrame
+        for _, name in ipairs(names) do _G[name] = values[name] end
     end
     return ns, created, restore
 end
