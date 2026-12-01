@@ -40,6 +40,8 @@ assert(type(rotations) == "table", "Rotations.lua did not define ns.Rotations")
 local GROUP_IDS = { 101, 102, 103 }
 
 -- Full fake trait api: three groups, spent points 30, 5, 0.
+-- The fake GetGroupCurrencyInfo returns entries only for groups with
+-- spent > 0, each carrying traitNodeGroupID, matching the real API.
 local function fullTraitApi()
     return {
         GetActiveSpecGroup = function() return 1 end,
@@ -54,11 +56,16 @@ local function fullTraitApi()
         end,
         GetGroupCurrencyInfo = function(_, groupIDs)
             local result = {}
-            for i, gid in ipairs(groupIDs) do
-                local spent = 0
-                if gid == 101 then spent = 30
-                elseif gid == 102 then spent = 5 end
-                result[i] = { currencyInfos = { { spent = spent } } }
+            -- Only groups with spent > 0 get an entry; group 103 with 0
+            -- has no entry and is read as 0 by the caller.
+            local points = { [101] = 30, [102] = 5 }
+            for _, gid in ipairs(groupIDs) do
+                if points[gid] then
+                    result[#result + 1] = {
+                        traitNodeGroupID = gid,
+                        currencyInfos = { { spent = points[gid] } },
+                    }
+                end
             end
             return result
         end,
@@ -99,14 +106,11 @@ function tests.ReadTalentsOkPath(_, assert_eq)
 end
 
 function tests.ReadTalentsZeroPointsOk(_, assert_eq)
-    -- Zero points everywhere is a valid ok result.
+    -- Zero points everywhere is a valid ok result. The API returns an
+    -- empty table (no entries at all) when every group has zero points.
     local api = fullTraitApi()
-    api.GetGroupCurrencyInfo = function(_, groupIDs)
-        local result = {}
-        for i = 1, #groupIDs do
-            result[i] = { currencyInfos = { { spent = 0 } } }
-        end
-        return result
+    api.GetGroupCurrencyInfo = function()
+        return {}
     end
     local result = Scan.ReadTalents(api)
     assert_eq(result.status, "ok", "zero points is still ok")
@@ -118,12 +122,10 @@ end
 function tests.ReadTalentsMissingCurrencyInfosIsUnavailable(_, assert_eq)
     -- When currencyInfos[1] is missing, the whole read is unavailable.
     local api = fullTraitApi()
-    api.GetGroupCurrencyInfo = function(_, groupIDs)
-        local result = {}
-        for i = 1, #groupIDs do
-            result[i] = { currencyInfos = {} }
-        end
-        return result
+    api.GetGroupCurrencyInfo = function()
+        return {
+            { traitNodeGroupID = 101, currencyInfos = {} },
+        }
     end
     local result = Scan.ReadTalents(api)
     assert_eq(result.status, "unavailable", "missing currencyInfos[1] is unavailable")
@@ -133,12 +135,10 @@ end
 function tests.ReadTalentsMalformedSpentIsUnavailable(_, assert_eq)
     -- When a spent value is a string (not a number), the whole read is unavailable.
     local api = fullTraitApi()
-    api.GetGroupCurrencyInfo = function(_, groupIDs)
-        local result = {}
-        for i = 1, #groupIDs do
-            result[i] = { currencyInfos = { { spent = "not a number" } } }
-        end
-        return result
+    api.GetGroupCurrencyInfo = function()
+        return {
+            { traitNodeGroupID = 101, currencyInfos = { { spent = "not a number" } } },
+        }
     end
     local result = Scan.ReadTalents(api)
     assert_eq(result.status, "unavailable", "malformed spent is unavailable")
@@ -202,17 +202,96 @@ function tests.ReadTalentsEmptyDisplaysIsUnavailable(_, assert_eq)
 end
 
 function tests.ReadTalentsShortCurrenciesIsUnavailable(_, assert_eq)
+    -- A non-table currency entry makes the read unavailable. ({ nil } is
+    -- an empty table in Lua, so a string stands in for the bad entry.)
     local api = fullTraitApi()
-    api.GetGroupCurrencyInfo = function(_, groupIDs)
-        -- Return fewer entries than groupIDs.
-        local result = {}
-        for i = 1, #groupIDs - 1 do
-            result[i] = { currencyInfos = { { spent = 10 } } }
-        end
-        return result
+    api.GetGroupCurrencyInfo = function()
+        return { "not a table" }
     end
     local result = Scan.ReadTalents(api)
-    assert_eq(result.status, "unavailable", "short currencies is unavailable")
+    assert_eq(result.status, "unavailable", "non-table currency entry is unavailable")
+end
+
+-- Real Mage shape: three display groups, one currency entry (only the
+-- group with spent points), matching the bug report.
+function tests.ReadTalentsRealMageShape(_, assert_eq)
+    local api = fullTraitApi()
+    -- Override to match the real Mage tree IDs from the bug report.
+    api.GetGroupDisplayInfoByTreeID = function()
+        return {
+            { groupID = 11582, displayName = "Arcane" },
+            { groupID = 11594, displayName = "Fire" },
+            { groupID = 11601, displayName = "Frost" },
+        }
+    end
+    api.GetGroupCurrencyInfo = function()
+        return {
+            { traitNodeGroupID = 11582, currencyInfos = { { spent = 5 } } },
+        }
+    end
+    local result = Scan.ReadTalents(api)
+    assert_eq(result.status, "ok", "real mage shape is ok")
+    assert_eq(result.groups[11582], 5, "real mage arcane points")
+    assert_eq(result.groups[11594], 0, "real mage fire points (no entry)")
+    assert_eq(result.groups[11601], 0, "real mage frost points (no entry)")
+    assert_eq(result.order[1], 11582, "first group in order")
+    assert_eq(result.order[2], 11594, "second group in order")
+    assert_eq(result.order[3], 11601, "third group in order")
+    assert_eq(#result.order, 3, "three groups in order")
+end
+
+-- Zero currency entries: every group reads as 0.
+-- A points value that is not a whole, non-negative count fails closed.
+function tests.ReadTalentsBadSpentValueIsUnavailable(_, assert_eq)
+    local bad = { -1, 2.5, 0 / 0, math.huge }
+    for i = 1, #bad do
+        local api = fullTraitApi()
+        local value = bad[i]
+        api.GetGroupCurrencyInfo = function()
+            return { { traitNodeGroupID = 101, currencyInfos = { { spent = value } } } }
+        end
+        local result = Scan.ReadTalents(api)
+        assert_eq(result.status, "unavailable", "bad spent value " .. i .. " is unavailable")
+    end
+end
+
+function tests.ReadTalentsZeroCurrencyEntries(_, assert_eq)
+    local api = fullTraitApi()
+    api.GetGroupCurrencyInfo = function()
+        return {}
+    end
+    local result = Scan.ReadTalents(api)
+    assert_eq(result.status, "ok", "zero currency entries is ok")
+    assert_eq(result.groups[101], 0, "group 101 is 0")
+    assert_eq(result.groups[102], 0, "group 102 is 0")
+    assert_eq(result.groups[103], 0, "group 103 is 0")
+    assert_eq(#result.order, 3, "three groups in order")
+end
+
+-- An entry with a traitNodeGroupID not in the display groups is
+-- unrecognized data: unavailable.
+function tests.ReadTalentsUnknownTraitNodeGroupID(_, assert_eq)
+    local api = fullTraitApi()
+    api.GetGroupCurrencyInfo = function()
+        return {
+            { traitNodeGroupID = 999, currencyInfos = { { spent = 5 } } },
+        }
+    end
+    local result = Scan.ReadTalents(api)
+    assert_eq(result.status, "unavailable", "unknown traitNodeGroupID is unavailable")
+end
+
+-- Duplicate traitNodeGroupID entries are unrecognized data: unavailable.
+function tests.ReadTalentsDuplicateTraitNodeGroupID(_, assert_eq)
+    local api = fullTraitApi()
+    api.GetGroupCurrencyInfo = function()
+        return {
+            { traitNodeGroupID = 101, currencyInfos = { { spent = 5 } } },
+            { traitNodeGroupID = 101, currencyInfos = { { spent = 3 } } },
+        }
+    end
+    local result = Scan.ReadTalents(api)
+    assert_eq(result.status, "unavailable", "duplicate traitNodeGroupID is unavailable")
 end
 
 function tests.UpdateTalentsOkSavesWithAt(_, assert_eq)
@@ -500,8 +579,11 @@ function tests.WiringTalentEventCallsUpdateTalents(_, assert_eq)
             end,
             GetGroupCurrencyInfo = function(_, groupIDs)
                 local result = {}
-                for i = 1, #groupIDs do
-                    result[i] = { currencyInfos = { { spent = 10 } } }
+                for _, gid in ipairs(groupIDs) do
+                    result[#result + 1] = {
+                        traitNodeGroupID = gid,
+                        currencyInfos = { { spent = 10 } },
+                    }
                 end
                 return result
             end,

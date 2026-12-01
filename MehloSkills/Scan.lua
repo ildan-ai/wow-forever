@@ -285,22 +285,52 @@ function Scan.ReadTalents(api)
             end
         end
         local currencies = api.GetGroupCurrencyInfo(configID, groupIDs)
-        if type(currencies) ~= "table" or #currencies < #groupIDs then
+        if type(currencies) ~= "table" then
             return nil
+        end
+        -- Build a set of valid group IDs so we can reject entries with
+        -- unrecognized traitNodeGroupID values.
+        local groupIDSet = {}
+        for _, gid in ipairs(groupIDs) do
+            groupIDSet[gid] = true
+        end
+        -- Map each currency entry by its traitNodeGroupID so the order of
+        -- the returned array does not matter. Groups with no entry are 0.
+        local currencyByGroup = {}
+        for index = 1, #currencies do
+            local entry = currencies[index]
+            if type(entry) ~= "table" or type(entry.traitNodeGroupID) ~= "number" then
+                return nil
+            end
+            -- An unrecognized or duplicate traitNodeGroupID fails closed.
+            if not groupIDSet[entry.traitNodeGroupID] then
+                return nil
+            end
+            if currencyByGroup[entry.traitNodeGroupID] ~= nil then
+                return nil
+            end
+            if type(entry.currencyInfos) ~= "table"
+                or type(entry.currencyInfos[1]) ~= "table"
+                or type(entry.currencyInfos[1].spent) ~= "number" then
+                return nil
+            end
+            -- Points spent are a whole count; NaN, negative or fractional
+            -- values are not a talent read.
+            local spent = entry.currencyInfos[1].spent
+            if not (spent >= 0 and spent < math.huge and spent == math.floor(spent)) then
+                return nil
+            end
+            currencyByGroup[entry.traitNodeGroupID] = spent
         end
         local groups = {}
         local order = {}
         for index, gid in ipairs(groupIDs) do
             order[index] = gid
-            local currencyEntry = currencies[index]
-            if type(currencyEntry) ~= "table" or type(currencyEntry.currencyInfos) ~= "table"
-                or type(currencyEntry.currencyInfos[1]) ~= "table" then
-                return nil
+            if currencyByGroup[gid] == nil then
+                groups[gid] = 0
+            else
+                groups[gid] = currencyByGroup[gid]
             end
-            if type(currencyEntry.currencyInfos[1].spent) ~= "number" then
-                return nil
-            end
-            groups[gid] = currencyEntry.currencyInfos[1].spent
         end
         return {
             status = "ok",
