@@ -1,8 +1,6 @@
 local _ = ...
 
--- Tests for the stat-based Gear.Judge rules (tests 1-9, part A).
--- These call the current Judge.lua (which uses item levels and Pawn)
--- and are expected to fail until the new Judge.lua lands.
+-- Stat judge rules, part A: unverified classes, unloaded stats, item level never deciding, usability, spec rows and stale specs, margin edges, set pieces. Part B is tests/mehlogear_judge_rules_test.lua.
 
 local F = loadfile("tests/mehlogear_fixture.lua")()
 

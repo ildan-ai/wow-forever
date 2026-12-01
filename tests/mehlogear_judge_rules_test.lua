@@ -1,8 +1,6 @@
 local _ = ...
 
--- Tests for the MehloGear Judge rules, using the fixture to build api and
--- record tables.  These tests target the new Judge that is being written
--- and will fail against the current Judge (expected).
+-- Stat judge rules, part B: item spells and effect lines, unknown stat keys, stat line matching, weapon speed bands, two-handers, off hands, rings and empty slots, dual wield, and the old gates.
 
 local F = loadfile("tests/mehlogear_fixture.lua")()
 local tests = {}

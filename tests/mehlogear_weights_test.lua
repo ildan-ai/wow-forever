@@ -1,8 +1,6 @@
 local _ = ...
 
--- Tests for MehloGear Weights.lua, using the fixture for static data.
--- Judge-based cases run through the fixture and the real Weights.lua,
--- and will fail until the new Judge.lua lands (expected).
+-- Weights data checks and the archetype known-answer fixtures: every class ships unverified, rows are non-negative, usable tables, the closed Equip format list, and one set of verdicts per role.
 
 local F = loadfile("tests/mehlogear_fixture.lua")()
 local gearNs = F.load()
