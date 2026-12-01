@@ -2749,14 +2749,83 @@ function UI.Refresh()
     refreshStrip()
 end
 
+-- Tip shown on the resize grip.
+UI.GRIP_TIP = "Drag to resize. Right-click to reset the size."
+
+-- The screen's width and height, nil where the client gives none.
+local function screenSize()
+    if not _G.UIParent then
+        return nil, nil
+    end
+    return numericGetter(_G.UIParent, "GetWidth"), numericGetter(_G.UIParent, "GetHeight")
+end
+
+-- Remember where the player put the window. Only a placement relative to
+-- the screen is saved; anything else keeps the default next time.
+function UI.SavePlacement()
+    if not frame or type(ns.db) ~= "table" or type(ns.db.settings) ~= "table" then
+        return
+    end
+    local point, relativeTo, relPoint, x, y = frame:GetPoint(1)
+    if relativeTo ~= nil and relativeTo ~= _G.UIParent then
+        return
+    end
+    ns.db.settings.windowPoint = UI.PlacementRecord(point, relPoint, x, y)
+end
+
+-- Sets the window to its wanted size: the saved size when the player chose
+-- one, otherwise the default.
+function UI.ApplyWindowSize()
+    if not frame then
+        return
+    end
+    local screenWidth, screenHeight = screenSize()
+    local saved = type(ns.db) == "table" and ns.db.settings or nil
+    local width, height = UI.WindowSize(saved, screenWidth, screenHeight)
+    frame:SetSize(width, height)
+end
+
+-- A grip drag in progress, and the size it started from, so a click that
+-- moves nothing saves nothing.
+local userSizing = false
+local sizingStartWidth
+local sizingStartHeight
+
+-- Ends a grip drag: stop sizing, remember the size only when the drag
+-- changed it, and remember the position the drag left behind. Safe to call
+-- when no drag is running.
+local function endSizing()
+    if not userSizing then
+        return
+    end
+    userSizing = false
+    frame:StopMovingOrSizing()
+    local width = numericGetter(frame, "GetWidth")
+    local height = numericGetter(frame, "GetHeight")
+    if width and height and type(ns.db) == "table" and type(ns.db.settings) == "table" then
+        if width ~= sizingStartWidth or height ~= sizingStartHeight then
+            ns.db.settings.windowWidth = width
+            ns.db.settings.windowHeight = height
+        end
+    end
+    sizingStartWidth = nil
+    sizingStartHeight = nil
+    UI.SavePlacement()
+end
+
 local function buildFrame()
     if not CreateFrame or not _G.UISpecialFrames then
         return
     end
 
     frame = CreateFrame("Frame", FRAME_NAME, UIParent, "ButtonFrameTemplate")
-    frame:SetSize(DEFAULT_FRAME_WIDTH, FRAME_HEIGHT)
-    frame:SetPoint("CENTER")
+    -- Opens where the player last left it, else centered.
+    local screenWidth, screenHeight = screenSize()
+    local saved = type(ns.db) == "table" and ns.db.settings or nil
+    local width, height = UI.WindowSize(saved, screenWidth, screenHeight)
+    frame:SetSize(width, height)
+    local anchor = UI.WindowPlacement(saved, screenWidth, screenHeight)
+    frame:SetPoint(anchor.point, UIParent, anchor.relPoint, anchor.x, anchor.y)
     frame:SetTitle("Mehlo Skills")
     optionalCall(ButtonFrameTemplate_ShowPortrait, frame)
     frame:SetMovable(true)
@@ -2765,20 +2834,46 @@ local function buildFrame()
     frame:SetToplevel(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        UI.SavePlacement()
+    end)
     -- Resize grip.
     frame:SetResizable(true)
-    frame:SetResizeBounds(MIN_FRAME_WIDTH, FRAME_HEIGHT, 1400, FRAME_HEIGHT)
+    -- Width runs from the minimum to the maximum, height is free up to the screen.
+    frame:SetResizeBounds(MIN_FRAME_WIDTH, FRAME_HEIGHT, MAX_FRAME_WIDTH, math.max(FRAME_HEIGHT, screenHeight or FRAME_HEIGHT))
     local grip = CreateFrame("Button", nil, frame)
-    grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
     grip:SetSize(16, 16)
-    grip:SetNormalTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Up")
-    grip:SetHighlightTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight")
-    grip:SetScript("OnMouseDown", function()
-        frame:StartSizing("BOTTOMRIGHT")
+    grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function(_, button)
+        if button == "RightButton" then
+            if type(ns.db) == "table" and type(ns.db.settings) == "table" then
+                ns.db.settings.windowWidth = nil
+                ns.db.settings.windowHeight = nil
+            end
+            UI.ApplyWindowSize()
+            return
+        end
+        sizingStartWidth = numericGetter(frame, "GetWidth")
+        sizingStartHeight = numericGetter(frame, "GetHeight")
+        userSizing = true
+        frame:StartSizing("BOTTOMRIGHT", true)
     end)
-    grip:SetScript("OnMouseUp", function()
-        frame:StopMovingOrSizing()
+    grip:SetScript("OnMouseUp", endSizing)
+    grip:SetScript("OnEnter", function()
+        if _G.GameTooltip then
+            _G.GameTooltip:SetOwner(grip, "ANCHOR_TOP")
+            _G.GameTooltip:SetText(UI.GRIP_TIP)
+            _G.GameTooltip:Show()
+        end
+    end)
+    grip:SetScript("OnLeave", function()
+        if _G.GameTooltip then
+            _G.GameTooltip:Hide()
+        end
     end)
     frame:Hide()
     table.insert(_G.UISpecialFrames, FRAME_NAME)
@@ -2794,15 +2889,22 @@ local function buildFrame()
     end)
 
     -- OnSizeChanged: update list well width and refresh rows. Guard against
-    -- recursion: only act when the width actually changed.
+    -- recursion: only act when the width or height actually changed.
     local lastFrameWidth
+    local lastFrameHeight
     frame:SetScript("OnSizeChanged", function()
         if not listWell then
             return
         end
         local fw = numericGetter(frame, "GetWidth")
-        if fw and fw ~= lastFrameWidth then
-            lastFrameWidth = fw
+        local fh = numericGetter(frame, "GetHeight")
+        if (fw and fw ~= lastFrameWidth) or (fh and fh ~= lastFrameHeight) then
+            if fw then
+                lastFrameWidth = fw
+            end
+            if fh then
+                lastFrameHeight = fh
+            end
             -- Determine offsets for the trainer bar or strip.
             local record = selectedEntry and selectedEntry.record or nil
             local hasTrainer = record and type(record.trainer) == "table"
@@ -3102,6 +3204,7 @@ end
 
 function UI.Toggle()
     if not frame then
+        currentDB()
         buildFrame()
     end
     if not frame then
