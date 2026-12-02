@@ -1,0 +1,550 @@
+local _ = ...
+
+-- The tooltip verdict API the Market owner rule stands on: Mehlo Gear
+-- answers one read-only question about the hovered item, for the
+-- character at the keyboard and, for an unbound BoE, for recorded
+-- characters on the same realm and faction.
+local F = loadfile("tests/mehlogear_fixture.lua")()
+F.load()
+
+local gearNs = {}
+for _, file in ipairs({ "Data.lua", "Weights.lua", "Judge.lua", "Tooltip.lua" }) do
+    local chunk = loadfile("MehloGear/" .. file)
+    assert(chunk, "cannot load MehloGear/" .. file)
+    chunk("MehloGear", gearNs)
+end
+local Gear = gearNs.Gear
+local GearTooltip = gearNs.Tooltip
+assert(type(Gear) == "table", "MehloGear did not define ns.Gear")
+assert(type(GearTooltip) == "table", "MehloGear did not define ns.Tooltip")
+
+-- The stat keys the fixture's item stats are written with.
+local S = {
+    STR = "ITEM_MOD_STRENGTH_SHORT",
+    AGI = "ITEM_MOD_AGILITY_SHORT",
+    STA = "ITEM_MOD_STAMINA_SHORT",
+    ARMOR = "RESISTANCE0_NAME",
+}
+
+-- The bind labels the tests share, and the hovered line arrays built
+-- from them.
+local BOE = "Binds when equipped"
+local SOULBOUND = "Soulbound"
+local boeLines = { { leftText = BOE } }
+local soulboundLines = { { leftText = SOULBOUND } }
+
+-- Every _G string the judge reads comes from the fixture; the names
+-- are captured so each test can put the client's world back.
+local GLOBAL_NAMES = { "C_Item", "C_TooltipInfo", "UnitGUID", "GameTooltip",
+    "ITEM_BIND_ON_EQUIP", "ITEM_SOULBOUND", "ITEM_ACCOUNTBOUND",
+    "ITEM_BNETACCOUNTBOUND", "ITEM_BIND_TO_ACCOUNT", "ITEM_BIND_TO_BNETACCOUNT",
+    "ITEM_BIND_ON_PICKUP" }
+for name in pairs(F.strings) do
+    GLOBAL_NAMES[#GLOBAL_NAMES + 1] = name
+end
+
+-- A chest the judge can read: the fixture api answers the stats and
+-- the tooltip lines, the spec answers the item facts the tooltip
+-- itself reads off C_Item. Fields can be flipped from inside fn
+-- because the stubs read the spec at call time.
+local function chestSpec(fields)
+    local spec = {
+        itemID = 9002, link = "[Cand]",
+        minLevel = 30, equipLoc = "INVTYPE_CHEST",
+        classID = 4, subclassID = 3,
+    }
+    for key, value in pairs(fields or {}) do
+        spec[key] = value
+    end
+    return spec
+end
+
+-- A hunter chest the logged-in character already beats, so own reads
+-- "not" while an alt with an empty chest still gains.
+local items = {
+    ["[Worn]"] = { stats = { [S.AGI] = 5, [S.STA] = 5, [S.ARMOR] = 40 } },
+    ["[Cand]"] = { stats = { [S.AGI] = 50, [S.STA] = 20, [S.ARMOR] = 300 } },
+    ["[WornBetter]"] = { stats = { [S.AGI] = 500, [S.STA] = 100, [S.ARMOR] = 900 } },
+}
+
+-- A one-hand mace: outside the Hunter weapon list, so only usability
+-- decides the answer.
+local maceItems = {
+    ["[Worn]"] = { stats = { [S.STR] = 5 }, speed = 2.0 },
+    ["[Cand]"] = { stats = { [S.STR] = 5 }, speed = 2.0 },
+}
+local maceSpec = {
+    itemID = 9002, link = "[Cand]",
+    minLevel = 30, equipLoc = "INVTYPE_WEAPONMAINHAND",
+    classID = 2, subclassID = 4, noLines = true,
+}
+
+-- Installs the client world the Gear tooltip reads, runs fn inside
+-- pcall, then puts every replaced global back.
+local function withWorld(spec, fn)
+    local saved = {}
+    for _, name in ipairs(GLOBAL_NAMES) do
+        saved[name] = _G[name]
+    end
+    local api = F.api(items)
+    local ok, err = pcall(function()
+        _G.UnitGUID = function() return "guid-me" end
+        _G.ITEM_BIND_ON_EQUIP = BOE
+        _G.ITEM_SOULBOUND = SOULBOUND
+        _G.C_TooltipInfo = {
+            GetHyperlink = function(link)
+                if spec.noLines then return nil end
+                local raw = api.GetTooltipLines(link)
+                if raw == nil then return nil end
+                local out = {}
+                for i = 1, #raw do
+                    out[#out + 1] = {
+                        leftText = raw[i].left,
+                        rightText = raw[i].right,
+                        leftColor = raw[i].red and { r = 1, g = 0, b = 0 } or nil,
+                    }
+                end
+                return { lines = out }
+            end,
+        }
+        _G.C_Item = {
+            GetItemInfo = function()
+                return "Cand", spec.link, 2, 25, spec.minLevel,
+                    nil, nil, nil, spec.equipLoc
+            end,
+            GetItemInfoInstant = function()
+                return spec.itemID, "Armor", "Cloth", spec.equipLoc,
+                    nil, spec.classID, spec.subclassID
+            end,
+            GetItemStats = spec.badStats
+                and function() error("boom") end
+                or function(link) return api.GetItemStats(link) end,
+            GetItemSpell = function(link) return api.GetItemSpell(link) end,
+        }
+        for name in pairs(F.strings) do
+            _G[name] = F.strings[name]
+        end
+        fn(spec)
+    end)
+    for _, name in ipairs(GLOBAL_NAMES) do
+        _G[name] = saved[name]
+    end
+    if not ok then
+        error(err, 0)
+    end
+end
+
+-- A record with the identity fields the verdicts read. Empty slots
+-- make the chest an upgrade with an infinite gain.
+local function record(guid, class, level, slots, fields)
+    local r = F.record(class, level, slots, fields or {})
+    r.guid = guid
+    return r
+end
+
+-- The logged-in hunter already wears a better chest; the alt has an
+-- empty one, so the hovered chest is a gain for the alt alone. Both
+-- carry the realm and faction that tie them together.
+local function upgradeDB(opts)
+    opts = opts or {}
+    local me = record("guid-me", "HUNTER", 40,
+        { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" })
+    local alt = record("guid-alt", "HUNTER", opts.altLevel or 40, opts.altSlots,
+        { name = "Aldo", surname = "Wren", realm = "Realm", faction = "Alliance" })
+    return {
+        version = 1,
+        characters = { ["guid-me"] = me, ["guid-alt"] = alt },
+        settings = {},
+    }
+end
+
+local function setDB(db)
+    gearNs.db = db
+    return db
+end
+
+local tests = {}
+
+function tests.IsUnboundBoEReadsAnEquipLine(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        assert_eq(GearTooltip.IsUnboundBoE(boeLines), true,
+            "the binds-when-equipped line means unbound")
+        assert_eq(GearTooltip.IsUnboundBoE(
+            { { leftText = "junk" }, { leftText = BOE } }), true,
+            "the equip line counts wherever it sits")
+    end)
+end
+
+function tests.IsUnboundBoEFalseForBoundOrUnreadable(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        assert_eq(GearTooltip.IsUnboundBoE(soulboundLines), false,
+            "a soulbound item is not unbound")
+        assert_eq(GearTooltip.IsUnboundBoE(
+            { { leftText = SOULBOUND }, { leftText = BOE } }), false,
+            "a soulbound line outweighs the equip line")
+        _G.ITEM_ACCOUNTBOUND = "Binds to your account"
+        assert_eq(GearTooltip.IsUnboundBoE(
+            { { leftText = "Binds to your account" }, { leftText = BOE } }), false,
+            "an account bound line outweighs the equip line")
+        -- A global that is not a string says nothing and is ignored.
+        _G.ITEM_BIND_ON_PICKUP = 5
+        assert_eq(GearTooltip.IsUnboundBoE(boeLines), true,
+            "a non-string bind global is ignored")
+        assert_eq(GearTooltip.IsUnboundBoE(nil), false, "no lines at all")
+        assert_eq(GearTooltip.IsUnboundBoE({}), false, "an empty tooltip")
+        assert_eq(GearTooltip.IsUnboundBoE("junk"), false, "lines not a table")
+        assert_eq(GearTooltip.IsUnboundBoE({ { }, "junk" }), false,
+            "entries without a readable leftText say nothing")
+    end)
+end
+
+function tests.UpgradeVerdictIsPublishedAsAGlobal(ns, assert_eq)
+    -- Tooltip.lua must publish the read-only global as soon as it
+    -- loads, as the very same function the table exposes.
+    assert_eq(type(_G.MehloGear_UpgradeVerdict), "function",
+        "Tooltip.lua publishes MehloGear_UpgradeVerdict")
+    assert_eq(_G.MehloGear_UpgradeVerdict, GearTooltip.UpgradeVerdict,
+        "the global is the table's UpgradeVerdict")
+end
+
+function tests.VerdictsAnswersNilForJunkOrUnequippable(ns, assert_eq)
+    withWorld(chestSpec(), function(spec)
+        F.withVerified(Gear, "HUNTER", function()
+            setDB({ version = 1, characters = {}, settings = {} })
+            assert_eq(GearTooltip.Verdicts(nil, boeLines), nil, "no link at all")
+            assert_eq(GearTooltip.Verdicts(5, boeLines), nil, "a non-string link")
+            assert_eq(GearTooltip.Verdicts("", boeLines), nil, "an empty link")
+            spec.equipLoc = nil
+            assert_eq(GearTooltip.Verdicts("[Cand]", boeLines), nil,
+                "an item without an equip location is not gear")
+            spec.equipLoc = "INVTYPE_CHEST"
+            gearNs.db = nil
+            assert_eq(GearTooltip.Verdicts("[Cand]", boeLines), nil,
+                "no saved characters, no verdicts")
+            -- A client API that raises must never break the tooltip.
+            spec.badStats = true
+            setDB(upgradeDB())
+            local ok, answer = pcall(function()
+                return GearTooltip.Verdicts("[Cand]", boeLines)
+            end)
+            assert_eq(ok, true, "a raising API never escapes Verdicts")
+            assert_eq(answer, nil, "a raising API answers nothing")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.VerdictsJudgesTheLoggedInCharacter(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            local me = record("guid-me", "HUNTER", 40, nil,
+                { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" })
+            setDB({ version = 1, characters = { ["guid-me"] = me }, settings = {} })
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "a readable equippable item gives a table")
+            assert_eq(type(v.own), "table", "the logged-in character gets a verdict")
+            assert_eq(v.own.verdict, "upgrade", "an empty chest slot gains")
+            assert_eq(v.own.confidence, "low", "the fixture row carries low confidence")
+            assert_eq(type(v.own.reason), "string", "the verdict carries a reason")
+            assert_eq(type(v.alts), "table", "alts is always a table")
+            assert_eq(#v.alts, 0, "no other records, no alt entries")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.VerdictsOwnNotWhenTheClassCannotUseIt(ns, assert_eq)
+    -- A one-hand mace is not in the Hunter weapon list: usability
+    -- decides, the stats never get weighed.
+    local savedItems = items
+    local spec = maceSpec
+    -- withWorld closes over items; run the mace case through the same
+    -- helper by swapping the table it reads.
+    local ok, err = pcall(function()
+        items = maceItems
+        withWorld(spec, function()
+            F.withVerified(Gear, "HUNTER", function()
+                local me = record("guid-me", "HUNTER", 40, nil,
+                    { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" })
+                setDB({ version = 1, characters = { ["guid-me"] = me }, settings = {} })
+                local v = GearTooltip.Verdicts("[Cand]", boeLines)
+                assert_eq(type(v), "table", "a usable question still gets a table")
+                assert_eq(v.own.verdict, "not", "a mace is not for hunters")
+                assert_eq(type(v.own.reason), "string", "the not carries a reason")
+                assert_eq(#v.alts, 0, "no alt can use it either")
+                gearNs.db = nil
+            end)
+        end)
+    end)
+    items = savedItems
+    assert(ok, err)
+end
+
+function tests.VerdictsFindsAnAltUpgradeForUnboundBoE(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            setDB(upgradeDB())
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "a readable item gives a table")
+            assert_eq(v.own.verdict, "not", "the logged-in hunter already beats it")
+            assert_eq(#v.alts, 1, "one same-realm alt gains")
+            local entry = v.alts[1]
+            assert_eq(entry.name, "Aldo Wren", "the surname joins the name when saved")
+            assert_eq(entry.level, 40, "the alt's saved level")
+            assert_eq(entry.atLevel, nil, "an upgrade now carries no future level")
+            assert_eq(entry.gain, math.huge, "an empty slot gains infinitely")
+            assert_eq(entry.confidence, "low", "the fixture row carries low confidence")
+            assert_eq(type(entry.reason), "string", "the entry carries a reason")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.VerdictsSkipsAltsOffRealmOrFaction(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            local function altRec(guid, name, realm, faction)
+                return record(guid, "HUNTER", 40, nil,
+                    { name = name, realm = realm, faction = faction })
+            end
+            local db = {
+                version = 1,
+                characters = {
+                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                        { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
+                    ["guid-alt"] = altRec("guid-alt", "Aldo", "Realm", "Alliance"),
+                    ["guid-x"] = altRec("guid-x", "Xara", "Other", "Alliance"),
+                    ["guid-y"] = altRec("guid-y", "Yuri", "Realm", "Horde"),
+                    ["guid-z"] = altRec("guid-z", "Zed", nil, "Alliance"),
+                    ["guid-w"] = altRec("guid-w", "Wren", "Realm", nil),
+                },
+                settings = {},
+            }
+            setDB(db)
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(#v.alts, 1, "only the same realm and faction counts")
+            assert_eq(v.alts[1].name, "Aldo", "the matching alt")
+
+            -- The logged-in record's own realm is the other side of the
+            -- comparison: missing there, no alt can match.
+            db.characters["guid-me"].realm = nil
+            v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(#v.alts, 0, "no logged-in realm, no alts")
+
+            -- A bound item belongs to nobody else, so no alt entries.
+            db.characters["guid-me"].realm = "Realm"
+            local v2 = GearTooltip.Verdicts("[Cand]", soulboundLines)
+            assert_eq(type(v2), "table", "a bound item still gets a table")
+            assert_eq(#v2.alts, 0, "a soulbound item is never an alt's gain")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.VerdictsMarksAFutureUpgradeAtLevel(ns, assert_eq)
+    withWorld(chestSpec({ minLevel = 40 }), function()
+        F.withVerified(Gear, "HUNTER", function()
+            -- Mail needs level 40: at 39 the level gate answers nil,
+            -- at 40 the same chest is an upgrade.
+            setDB(upgradeDB({ altLevel = 39 }))
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(#v.alts, 1, "the future level still counts")
+            local entry = v.alts[1]
+            assert_eq(entry.level, 39, "the alt's own saved level")
+            assert_eq(entry.atLevel, 40, "the level the item becomes wearable")
+            assert_eq(entry.gain, math.huge, "the gain is judged at that level")
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), "upgrade",
+                "a future upgrade is an upgrade answer")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.VerdictsSortsAltsByGainThenName(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            local db = {
+                version = 1,
+                characters = {
+                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                        { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
+                    ["guid-a"] = record("guid-a", "HUNTER", 40,
+                        { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") },
+                        { name = "Aldo", realm = "Realm", faction = "Alliance" }),
+                    ["guid-b"] = record("guid-b", "HUNTER", 40, nil,
+                        { name = "Bram", surname = "Stone", realm = "Realm", faction = "Alliance" }),
+                    ["guid-c"] = record("guid-c", "HUNTER", 40, nil,
+                        { name = "Cara", surname = "Vale", realm = "Realm", faction = "Alliance" }),
+                },
+                settings = {},
+            }
+            setDB(db)
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(#v.alts, 3, "every same-realm alt with a gain")
+            assert_eq(v.alts[1].name, "Bram Stone", "an infinite gain leads")
+            assert_eq(v.alts[2].name, "Cara Vale", "infinite gains tie by name")
+            assert_eq(v.alts[3].name, "Aldo", "a percentage gain follows, no surname kept")
+            assert_eq(v.alts[3].gain < math.huge, true, "the filled slot gains a percentage")
+            assert_eq(v.alts[3].gain > 0, true, "and still gains")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.AltLineRendersTheList(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            local function dbWithAlts(alts)
+                local characters = {
+                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                        { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
+                }
+                for i, alt in ipairs(alts) do
+                    characters["guid-alt" .. i] = alt
+                end
+                return { version = 1, characters = characters, settings = {} }
+            end
+            local function altRec(name, surname)
+                return record("guid-alt", "HUNTER", 40, nil,
+                    { name = name, surname = surname, realm = "Realm", faction = "Alliance" })
+            end
+
+            assert_eq(GearTooltip.AltLine(nil), nil, "no list, no line")
+            assert_eq(GearTooltip.AltLine({}), nil, "an empty list, no line")
+
+            -- One entry: the name with the confidence suffix.
+            setDB(dbWithAlts({ altRec("Aldo", "Wren") }))
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            local line = GearTooltip.AltLine(v.alts)
+            assert_eq(line.text, "Mehlo: upgrade for Aldo Wren (low confidence)",
+                "one entry reads plain with its confidence")
+            assert_eq(line.r, 0, "upgrade green red")
+            assert_eq(line.g, 0.8, "upgrade green green")
+            assert_eq(line.b, 0, "upgrade green blue")
+            assert_eq(line.detail, v.alts[1].reason, "the detail is the first reason")
+
+            -- Two entries joined with and, no remainder.
+            setDB(dbWithAlts({ altRec("Aldo", "Wren"), altRec("Bram", "Stone") }))
+            v = GearTooltip.Verdicts("[Cand]", boeLines)
+            line = GearTooltip.AltLine(v.alts)
+            assert_eq(line.text, "Mehlo: upgrade for Aldo Wren and Bram Stone (low confidence)",
+                "two names join with and")
+
+            -- Four entries: the first two shown, the rest counted.
+            setDB(dbWithAlts({
+                altRec("Aldo", "Wren"), altRec("Bram", "Stone"),
+                altRec("Cara", "Vale"), altRec("Dori", "Ash"),
+            }))
+            v = GearTooltip.Verdicts("[Cand]", boeLines)
+            line = GearTooltip.AltLine(v.alts)
+            assert_eq(line.text,
+                "Mehlo: upgrade for Aldo Wren, Bram Stone and 2 more (low confidence)",
+                "the remainder is counted after the first two")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.AltLineRendersAFutureUpgradeAtLevel(ns, assert_eq)
+    withWorld(chestSpec({ minLevel = 40 }), function()
+        F.withVerified(Gear, "HUNTER", function()
+            setDB(upgradeDB({ altLevel = 39 }))
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            local line = GearTooltip.AltLine(v.alts)
+            assert_eq(line.text, "Mehlo: upgrade for Aldo Wren at level 40",
+                "a future upgrade reads with its level and no confidence")
+            assert_eq(line.detail, v.alts[1].reason, "the detail is still the first reason")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.UpgradeVerdictAnswersFollowTheOwnerRule(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            -- Own not, alt upgrade: the owner rule gives the item to
+            -- Gear, so Market must yield its advice line.
+            setDB(upgradeDB())
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), "upgrade",
+                "an alt's gain wins the item for Gear")
+            assert_eq(_G.MehloGear_UpgradeVerdict("[Cand]", boeLines), "upgrade",
+                "the global answers the same question")
+            assert_eq(GearTooltip.UpgradeVerdict("junk", boeLines), nil,
+                "a junk link answers nothing")
+
+            -- Nobody gains: the market advice stays.
+            setDB({
+                version = 1,
+                characters = {
+                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                        { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
+                },
+                settings = {},
+            })
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), "not",
+                "a beaten item is not an upgrade")
+
+            -- The player turned Gear's line off: Gear shows nothing and
+            -- answers nothing, so Market behaves as today.
+            local db = upgradeDB()
+            db.settings.tooltipLine = false
+            setDB(db)
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), nil,
+                "the Gear setting off answers nil")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.UpgradeVerdictAnswersUpgradeWithoutAnOwnVerdict(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            -- The logged-in record's class is not verified, so its own
+            -- verdict is nil; the alt's gain still wins the item.
+            local db = upgradeDB()
+            db.characters["guid-me"].class = "UNKNOWN"
+            setDB(db)
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), "upgrade",
+                "an alt's gain needs no own verdict")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.OnItemTooltipAddsTheAltLineAfterTheOwnLine(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            setDB(upgradeDB())
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            local altLine = GearTooltip.AltLine(v.alts)
+            local calls = {}
+            _G.GameTooltip = {
+                AddLine = function(_, ...)
+                    calls[#calls + 1] = { args = { ... } }
+                end,
+            }
+            GearTooltip.OnItemTooltip(_G.GameTooltip, {
+                id = 9002, hyperlink = "[Cand]", lines = boeLines,
+            })
+            assert_eq(#calls, 4, "own line, own detail, alt line, alt detail")
+            assert_eq(calls[1].args[1], "Mehlo: not an upgrade (high confidence)",
+                "the logged-in verdict line comes first, as today")
+            assert_eq(calls[2].args[1], v.own.reason, "the own detail follows")
+            assert_eq(calls[3].args[1], altLine.text, "the alt line follows the own verdict")
+            assert_eq(calls[3].args[2], 0, "the alt line is green")
+            assert_eq(calls[3].args[3], 0.8, "the alt line is green")
+            assert_eq(calls[4].args[1], altLine.detail, "the alt detail follows")
+            assert_eq(calls[4].args[2], 0.6, "the alt detail reads grey")
+            assert_eq(calls[4].args[3], 0.6, "the alt detail reads grey")
+            assert_eq(calls[4].args[4], 0.6, "the alt detail reads grey")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+return tests
