@@ -478,9 +478,10 @@ local function handleEvent(_, event, arg1)
     if event == "PLAYER_LEVEL_UP" then
         local db = currentDB()
         local api = buildApi()
-        Scan.UpdateLevel(db, api, arg1)
-        -- The tree does not change on a ding. A good read stamps specLevel with the new level so the judge keeps the tree; a failed read leaves the saved spec, and the judge then falls back to the default row.
-        Scan.UpdateSpec(db, api, false)
+        if Scan.UpdateLevel(db, api, arg1) then
+            -- The tree does not change on a ding. A good read stamps specLevel with the new level so the judge keeps the tree; a failed read leaves the saved spec, and the judge then falls back to the default row. Only when a saved record exists, because UpdateSpec would create one.
+            Scan.UpdateSpec(db, api, false)
+        end
         return
     end
 end
