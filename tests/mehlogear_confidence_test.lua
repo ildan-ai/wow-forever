@@ -907,4 +907,69 @@ function tests.WeightsRowsStayPlain(_, assert_eq)
     end
 end
 
+-- 1m: Real client %s formats cause Judge to fail (unless handled)
+function tests.RealClientPercentSFormatsJudgeMageBoots(_, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+
+    local record = F.record("MAGE", 14, { [8] = F.slot(9001, "[Worn]", "INVTYPE_FEET") }, { spec = 1, specPoints = 14 })
+    local items = {
+        ["[Worn]"] = itemSpec({ ["RESISTANCE0_NAME"] = 22, [S.STA] = 2, [S.INT] = 2 }),
+        ["[Cand]"] = itemSpec({ ["RESISTANCE0_NAME"] = 20, [S.STA] = 2, [S.SP] = 2 }),
+    }
+    local item = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        equipLoc = "INVTYPE_FEET", classID = 4, subclassID = 1,
+    }
+
+    assert_eq(F.strings.ITEM_MOD_STAMINA, "%c%s Stamina",
+        "fixture strings use real client %s format")
+
+    withVerifiedDirect(Gear, "MAGE", function()
+        local v = Gear.Judge(F.api(items), record, item)
+        assert_eq(type(v), "table", "%s format judge returns a table")
+        assert_eq(v.verdict, "upgrade", "%s format judge verdict is upgrade")
+        assert_eq(v.confidence, "medium", "%s format judge confidence is medium")
+        local expected = "; +24% over your feet"
+        local found = v.reason:sub(-#expected) == expected
+        assert_eq(found, true,
+            "reason ends with +24% over your feet, got " .. tostring(v.reason))
+    end)
+end
+
+function tests.PercentDFormatsStillParse(_, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+
+    local record = F.record("MAGE", 14, { [8] = F.slot(9001, "[Worn]", "INVTYPE_FEET") }, { spec = 1, specPoints = 14 })
+    local items = {
+        ["[Worn]"] = itemSpec({ ["RESISTANCE0_NAME"] = 22, [S.STA] = 2, [S.INT] = 2 }),
+        ["[Cand]"] = itemSpec({ ["RESISTANCE0_NAME"] = 20, [S.STA] = 2, [S.SP] = 2 }),
+    }
+    local item = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        equipLoc = "INVTYPE_FEET", classID = 4, subclassID = 1,
+    }
+
+    local api = F.api(items)
+    -- Override strings with %d formats so Judge's formatPattern accepts them.
+    api.strings = {}
+    for k, v in pairs(F.strings) do
+        api.strings[k] = v
+    end
+    api.strings.ITEM_MOD_STAMINA = "%c%d Stamina"
+    api.strings.ITEM_MOD_INTELLECT = "%c%d Intellect"
+
+    withVerifiedDirect(Gear, "MAGE", function()
+        local v = Gear.Judge(api, record, item)
+        assert_eq(type(v), "table", "%d format judge returns a table")
+        assert_eq(v.verdict, "upgrade", "%d format judge verdict is upgrade")
+        assert_eq(v.confidence, "medium", "%d format judge confidence is medium")
+        local expected = "; +24% over your feet"
+        local found = v.reason:sub(-#expected) == expected
+        assert_eq(found, true,
+            "reason ends with +24% over your feet, got " .. tostring(v.reason))
+    end)
+end
+
 return tests

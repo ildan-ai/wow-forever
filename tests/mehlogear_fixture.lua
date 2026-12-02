@@ -22,11 +22,11 @@ F.strings = {
         WARLOCK = "Warlock",
         DRUID = "Druid",
     },
-    ITEM_MOD_STRENGTH = "%c%d Strength",
-    ITEM_MOD_AGILITY = "%c%d Agility",
-    ITEM_MOD_STAMINA = "%c%d Stamina",
-    ITEM_MOD_INTELLECT = "%c%d Intellect",
-    ITEM_MOD_SPIRIT = "%c%d Spirit",
+    ITEM_MOD_STRENGTH = "%c%s Strength",
+    ITEM_MOD_AGILITY = "%c%s Agility",
+    ITEM_MOD_STAMINA = "%c%s Stamina",
+    ITEM_MOD_INTELLECT = "%c%s Intellect",
+    ITEM_MOD_SPIRIT = "%c%s Spirit",
 }
 
 -- Frozen weight templates: these are frozen mechanics rows for tests only;
@@ -333,7 +333,7 @@ function F.api(items, opts)
                     if statName then
                         local fmt = F.strings["ITEM_MOD_" .. statName]
                         if fmt then
-                            local text = fmt:gsub("%%c", "+"):gsub("%%d", tostring(value))
+                            local text = (fmt:gsub("%%c", "+"):gsub("%%d", tostring(value)):gsub("%%s", tostring(value)))
                             lines[#lines + 1] = { left = text }
                         else
                             local found = false

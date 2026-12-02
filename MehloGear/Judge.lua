@@ -115,9 +115,9 @@ local function escapeMagic(s)
     return result
 end
 
--- Turn a client format string with %c and %d into an anchored Lua pattern.
+-- Turn a client format string with %c, %d and %s into an anchored Lua pattern.
 -- Returns nil when fmt is not a string or still contains another
--- %-conversion such as %s.
+-- %-conversion other than those three.
 local function formatPattern(fmt)
     if type(fmt) ~= "string" then
         return nil
@@ -128,7 +128,7 @@ local function formatPattern(fmt)
         local c = fmt:sub(i, i)
         if c == "%" then
             local nextc = fmt:sub(i + 1, i + 1)
-            if nextc == "" or (nextc ~= "c" and nextc ~= "d") then
+            if nextc == "" or (nextc ~= "c" and nextc ~= "d" and nextc ~= "s") then
                 return nil
             end
             i = i + 2
@@ -142,7 +142,7 @@ local function formatPattern(fmt)
     -- Escape magic chars.
     local escaped = escapeMagic(fmt)
     -- Replace %c and %d with capture groups.
-    local pattern = escaped:gsub("%%c", "([%%+%%%-])"):gsub("%%d", "(%%d+)")
+    local pattern = escaped:gsub("%%c", "([%%+%%%-])"):gsub("%%d", "(%%d+)"):gsub("%%s", "(%%d+)")
     return "^" .. pattern .. "$"
 end
 
