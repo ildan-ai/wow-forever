@@ -38,6 +38,7 @@ assert(type(Keep) == "table")
 local function pricedDB(now)
     return { version = 1,
         prices = { [2589] = { unit = 200, seen = now - 7200, auctions = 3 },
+            [3830] = { unit = 200, seen = now - 60, auctions = 3 },
             [11083] = { unit = 40, seen = now - 60, auctions = 2 },
             [10998] = { unit = 150, seen = now - 60, auctions = 1 },
             [11084] = { unit = 900, seen = now - 60, auctions = 1 } },
@@ -189,18 +190,29 @@ function tests.RecipeLearnSendHigherSkillAltWins(ns, assert_eq)
 end
 
 function tests.RecipeLearnSendEqualSkillNameAscending(ns, assert_eq)
-    withHandler(function(run)
-        local calls = run({ id = 3830, lines = recipeLines() })
-        local list = texts(calls)
-        assert_eq(has(list, "send it to Alan to learn at Alchemy 110"), true)
-    end, function()
-        local db = baseDB(); db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
-        db.characters[A1].professions.Alchemy.skill = 100
-        db.characters[A2].professions.Alchemy.skill = 100
-        -- Swap insertion order to ensure result is not order-dependent.
-        local swapped = {}; for k, v in pairs(db.characters) do swapped[k] = v end
-        return swapped
-    end)
+    -- Two runs: one where Alan has the lower guid, one where Alan has the higher guid.
+    -- Bobby (Alchemy 100) and Alan (Alchemy 100) both qualify; Alan sorts before Bobby
+    -- on name.
+    local function runWithOrder(alansGuid, bobbysGuid)
+        withHandler(function(run)
+            local calls = run({ id = 3830, lines = recipeLines() })
+            local list = texts(calls)
+            assert_eq(has(list, "send it to Alan to learn at Alchemy 110"), true)
+        end, function()
+            local db = baseDB(); db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+            db.characters[bobbysGuid] = { name = "Bobby", faction = "Alliance", level = 80,
+                professions = { Alchemy = { skill = 100, max = 150, recipes = {} } } }
+            db.characters[alansGuid] = { name = "Alan", faction = "Alliance", level = 70,
+                professions = { Alchemy = { skill = 100, max = 150, recipes = {} } } }
+            db.characters[A1] = nil; db.characters[A2] = nil
+            -- Copy Charlie back in.
+            db.characters[A3] = { name = "Charlie", faction = "Alliance", level = 60,
+                professions = { Tailoring = { skill = 100, max = 150, recipes = {} } } }
+            return db
+        end)
+    end
+    runWithOrder("Player-6925-11111111", "Player-6925-22222222")
+    runWithOrder("Player-6925-22222222", "Player-6925-11111111")
 end
 
 -- Case 6: Already known line.
