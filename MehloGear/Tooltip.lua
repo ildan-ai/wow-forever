@@ -1,3 +1,9 @@
+-- This file publishes the read-only global function
+-- MehloGear_UpgradeVerdict(link, lines) so Mehlo Market can ask one
+-- question about the hovered item. Market calls it only when it exists,
+-- always inside pcall, and the answer is computed from saved records and
+-- client reads alone: nothing is ever written by it.
+
 local _, ns = ...
 
 local Gear = ns.Gear
@@ -183,6 +189,244 @@ local function displayedLink(data)
     return nil
 end
 
+-- The bind lines that keep an item with one character. Each is read
+-- from the client at call time; a global that is not a string says
+-- nothing and is skipped, because a missing label cannot bind anything.
+local BOUND_LINE_GLOBALS = {
+    "ITEM_SOULBOUND",
+    "ITEM_ACCOUNTBOUND",
+    "ITEM_BNETACCOUNTBOUND",
+    "ITEM_BIND_TO_ACCOUNT",
+    "ITEM_BIND_TO_BNETACCOUNT",
+    "ITEM_BIND_ON_PICKUP",
+}
+
+-- True when the tooltip shows the equip bind line and none of the lines
+-- that tie the item to one character or account. A tooltip this reader
+-- cannot parse says nothing, so the answer is false.
+function Tooltip.IsUnboundBoE(lines)
+    if type(lines) ~= "table" then
+        return false
+    end
+    local bound = {}
+    for _, name in ipairs(BOUND_LINE_GLOBALS) do
+        local text = _G[name]
+        if type(text) == "string" then
+            bound[text] = true
+        end
+    end
+    local equipBind = _G.ITEM_BIND_ON_EQUIP
+    if type(equipBind) ~= "string" then
+        equipBind = nil
+    end
+    local unbound = false
+    for i = 1, #lines do
+        local entry = lines[i]
+        if type(entry) == "table" and type(entry.leftText) == "string" then
+            if bound[entry.leftText] then
+                return false
+            end
+            if entry.leftText == equipBind then
+                unbound = true
+            end
+        end
+    end
+    return unbound
+end
+
+-- The alt entries for an unbound BoE: one per same-realm, same-faction
+-- record whose judged answer is an upgrade now, or at the level the item
+-- asks for. The record is never written to; the future-level judgement
+-- reads a shallow copy whose level is raised to the item's requirement.
+local function altEntries(api, item)
+    local alts = {}
+    local characters = type(ns.db) == "table"
+        and type(ns.db.characters) == "table" and ns.db.characters or nil
+    if not characters then
+        return alts
+    end
+    local myRecord = currentRecord()
+    if not myRecord then
+        return alts
+    end
+    -- Realm and faction tie the characters together; without mine on
+    -- either side no other record can be judged a neighbour.
+    local myRealm = myRecord.realm
+    local myFaction = myRecord.faction
+    if type(myRealm) ~= "string" or type(myFaction) ~= "string" then
+        return alts
+    end
+    local myGuid = _G.UnitGUID and _G.UnitGUID("player") or nil
+    for guid, record in pairs(characters) do
+        if guid ~= myGuid and type(record) == "table"
+            and type(record.realm) == "string" and record.realm == myRealm
+            and type(record.faction) == "string" and record.faction == myFaction
+            and type(record.name) == "string" then
+            local verdict = Gear.Judge(api, record, item)
+            local atLevel
+            if verdict == nil
+                and type(item.minLevel) == "number"
+                and type(record.level) == "number"
+                and item.minLevel > record.level then
+                local copy = {}
+                for key, value in pairs(record) do
+                    copy[key] = value
+                end
+                copy.level = item.minLevel
+                verdict = Gear.Judge(api, copy, item)
+                atLevel = item.minLevel
+            end
+            if type(verdict) == "table" and verdict.verdict == "upgrade" then
+                local name = record.name
+                if type(record.surname) == "string" then
+                    name = name .. " " .. record.surname
+                end
+                alts[#alts + 1] = {
+                    name = name,
+                    level = record.level,
+                    atLevel = atLevel,
+                    gain = type(verdict.percent) == "number" and verdict.percent or math.huge,
+                    confidence = verdict.confidence,
+                    reason = verdict.reason,
+                }
+            end
+        end
+    end
+    table.sort(alts, function(a, b)
+        local ga = a.gain
+        local gb = b.gain
+        if type(ga) ~= "number" then ga = -math.huge end
+        if type(gb) ~= "number" then gb = -math.huge end
+        if ga ~= gb then
+            return ga > gb
+        end
+        local na = tostring(a.name)
+        local nb = tostring(b.name)
+        if na ~= nb then
+            return na < nb
+        end
+        return false
+    end)
+    return alts
+end
+
+-- The full answer about one hovered item: the logged-in character's own
+-- verdict plus, for an unbound BoE, the alt entries. Any failure inside
+-- stays inside: a raising client API answers nothing at all.
+function Tooltip.Verdicts(link, lines)
+    if type(link) ~= "string" or link == "" then
+        return nil
+    end
+    if type(ns.db) ~= "table" then
+        return nil
+    end
+    if not (Gear and Gear.Judge) then
+        return nil
+    end
+    local ok, result = pcall(function()
+        local itemID = tonumber(link:match("item:(%d+)"))
+        local facts = itemFacts(itemID, link)
+        -- Only equippable items get a verdict; a bag of ore has none.
+        if not facts.equipLoc then
+            return nil
+        end
+        local item = {
+            itemID = itemID,
+            link = link, equipLoc = facts.equipLoc,
+            minLevel = facts.minLevel,
+            classID = facts.classID, subclassID = facts.subclassID,
+        }
+        local api = judgeApi()
+        local own = Gear.Judge(api, currentRecord(), item)
+        local alts = {}
+        if Tooltip.IsUnboundBoE(lines) then
+            alts = altEntries(api, item)
+        end
+        return { own = own, alts = alts }
+    end)
+    if not ok then
+        return nil
+    end
+    return result
+end
+
+-- The one Market-facing line for the alt upgrades: green, naming the
+-- first two characters, counting the rest. A future upgrade reads with
+-- its level and without a confidence word, because the gain belongs to
+-- a character who cannot wear the item yet.
+function Tooltip.AltLine(alts)
+    if type(alts) ~= "table" or #alts == 0 then
+        return nil
+    end
+    local function render(entry)
+        if type(entry) ~= "table" or type(entry.name) ~= "string" then
+            return nil
+        end
+        if entry.atLevel ~= nil then
+            return entry.name .. " at level " .. tostring(entry.atLevel)
+        end
+        return entry.name
+    end
+    local first = render(alts[1])
+    if not first then
+        return nil
+    end
+    local list
+    local count = #alts
+    if count == 1 then
+        list = first
+    elseif count == 2 then
+        list = first .. " and " .. (render(alts[2]) or "?")
+    else
+        list = first .. ", " .. (render(alts[2]) or "?")
+            .. " and " .. (count - 2) .. " more"
+    end
+    local text = "Mehlo: upgrade for " .. list
+    local conf = type(alts[1]) == "table" and alts[1].confidence or nil
+    if alts[1].atLevel == nil
+        and (conf == "high" or conf == "medium" or conf == "low") then
+        text = text .. " (" .. conf .. " confidence)"
+    end
+    local detail
+    if type(alts[1].reason) == "string" then
+        detail = alts[1].reason
+    end
+    return { text = text, r = GREEN.r, g = GREEN.g, b = GREEN.b, detail = detail }
+end
+
+-- The one-word answer Mehlo Market stands on, published so another addon
+-- can ask without reaching into this addon's tables.
+function Tooltip.UpgradeVerdict(link, lines)
+    local ok, answer = pcall(function()
+        if type(ns.db) ~= "table" then
+            return nil
+        end
+        -- The Gear setting off means Gear shows and answers nothing.
+        if type(ns.db.settings) == "table" and ns.db.settings.tooltipLine == false then
+            return nil
+        end
+        local verdicts = Tooltip.Verdicts(link, lines)
+        if type(verdicts) ~= "table" then
+            return nil
+        end
+        local own = verdicts.own
+        if type(own) == "table" and own.verdict == "upgrade" then
+            return "upgrade"
+        end
+        if type(verdicts.alts) == "table" and #verdicts.alts > 0 then
+            return "upgrade"
+        end
+        if type(own) == "table" and own.verdict == "not" then
+            return "not"
+        end
+        return nil
+    end)
+    if not ok then
+        return nil
+    end
+    return answer
+end
+
 -- Globals are read inside the handler so loading this file never
 -- touches the client API before it exists, and so tests can run first.
 local function onItemTooltip(tooltip, data)
@@ -208,26 +452,33 @@ local function onItemTooltip(tooltip, data)
     if not link then
         return
     end
-    local facts = itemFacts(data.id, link)
-    -- Only equippable items get a verdict; a bag of ore has none.
-    if not facts.equipLoc then
+    -- One call answers for the logged-in character and, when the item is
+    -- an unbound BoE, for the alts that could use it.
+    local verdicts = Tooltip.Verdicts(link, data.lines)
+    if type(verdicts) ~= "table" then
         return
     end
-    local item = {
-        itemID = data.id,
-        link = link, equipLoc = facts.equipLoc,
-        minLevel = facts.minLevel,
-        classID = facts.classID, subclassID = facts.subclassID,
-    }
-    local line = Tooltip.VerdictLine(Gear.Judge(judgeApi(), currentRecord(), item))
-    if not line then
-        return
+    local line = Tooltip.VerdictLine(verdicts.own)
+    if line then
+        tooltip:AddLine(line.text, line.r, line.g, line.b)
+        if line.detail then
+            tooltip:AddLine(line.detail, 0.6, 0.6, 0.6)
+        end
     end
-    tooltip:AddLine(line.text, line.r, line.g, line.b)
-    if line.detail then
-        tooltip:AddLine(line.detail, 0.6, 0.6, 0.6)
+    local altLine = Tooltip.AltLine(verdicts.alts)
+    if altLine then
+        tooltip:AddLine(altLine.text, altLine.r, altLine.g, altLine.b)
+        if altLine.detail then
+            tooltip:AddLine(altLine.detail, 0.6, 0.6, 0.6)
+        end
     end
 end
+
+Tooltip.OnItemTooltip = onItemTooltip
+
+-- The global is the very function the table exposes, set once at load so
+-- Mehlo Market can call it inside pcall without reaching into the addon.
+_G.MehloGear_UpgradeVerdict = Tooltip.UpgradeVerdict
 
 -- AddTooltipPostCall is Blizzard's public registration API, not a hook.
 if _G.TooltipDataProcessor and _G.TooltipDataProcessor.AddTooltipPostCall

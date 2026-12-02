@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Unbound Bind on Equip items: when the item would be an upgrade now, or at a higher level, for another of your characters on the same realm and faction, the tooltip adds one line naming up to two of them.
+- Mehlo Gear now saves each character's realm and faction (a character must log in once to be matched).
+- Mehlo Gear exposes a read-only function so Mehlo Market can stay quiet on gear Mehlo Gear calls an upgrade.
+
 ## 0.2.0
 
 - The upgrade line now judges by your class and talent spec, with the stat weights built into the addon. Pawn is no longer used.

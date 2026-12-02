@@ -547,4 +547,171 @@ function tests.OnItemTooltipAddsTheAltLineAfterTheOwnLine(ns, assert_eq)
     end)
 end
 
+function tests.VerdictsAltClassCannotEquipGetsNoEntry(ns, assert_eq)
+    -- Mail is usable by hunters only from level 40 per
+    -- Weights.ARMOR_BY_CLASS: at 26 with minLevel 20 met, only the
+    -- class rule blocks, so the alt gets no entry and Market keeps
+    -- its line.
+    withWorld(chestSpec({ minLevel = 20 }), function()
+        F.withVerified(Gear, "HUNTER", function()
+            setDB(upgradeDB({ altLevel = 26 }))
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "a readable item gives a table")
+            assert_eq(v.own.verdict, "not", "the logged-in hunter already beats it")
+            assert_eq(type(v.alts), "table", "alts is always a table")
+            assert_eq(#v.alts, 0,
+                "a hunter too low for mail gets no alt entry")
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), "not",
+                "no alt gain, Market keeps its line")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.VerdictsUnverifiedAltGetsNoEntry(ns, assert_eq)
+    -- Only the logged-in hunter is verified; the mage is not, so even
+    -- a cloth chest they could wear earns no alt entry.
+    withWorld(chestSpec({ subclassID = 1 }), function()
+        F.withVerified(Gear, "HUNTER", function()
+            setDB({
+                version = 1,
+                characters = {
+                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                        { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
+                    ["guid-alt"] = record("guid-alt", "MAGE", 40, nil,
+                        { name = "Aldo", surname = "Wren", realm = "Realm", faction = "Alliance" }),
+                },
+                settings = {},
+            })
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "a readable item gives a table")
+            assert_eq(type(v.alts), "table", "alts is always a table")
+            assert_eq(#v.alts, 0,
+                "an unverified alt class gets no alt entry")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.UpgradeVerdictNilWhenLineSettingOff(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            local db = upgradeDB()
+            db.settings.tooltipLine = false
+            setDB(db)
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), nil,
+                "the Gear setting off answers nil even though an alt gains")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.VerdictsMoreThanTwoAlts(ns, assert_eq)
+    -- Differing worn chest quality gives differing percentage gains:
+    -- the closer the worn chest is to the candidate, the smaller the
+    -- gain. The swap follows the mace test's pattern, because
+    -- withWorld closes over the shared items table.
+    local savedItems = items
+    local spread = {
+        ["[Worn]"] = { stats = { [S.AGI] = 5, [S.STA] = 5, [S.ARMOR] = 40 } },
+        ["[WornMid]"] = { stats = { [S.AGI] = 20, [S.STA] = 10, [S.ARMOR] = 150 } },
+        ["[WornHi]"] = { stats = { [S.AGI] = 35, [S.STA] = 15, [S.ARMOR] = 220 } },
+        ["[WornBetter]"] = { stats = { [S.AGI] = 500, [S.STA] = 100, [S.ARMOR] = 900 } },
+        ["[Cand]"] = { stats = { [S.AGI] = 50, [S.STA] = 20, [S.ARMOR] = 300 } },
+    }
+    local ok, err = pcall(function()
+        items = spread
+        withWorld(chestSpec(), function()
+            F.withVerified(Gear, "HUNTER", function()
+                local function altRec(guid, name, surname, link)
+                    local slots
+                    if link then
+                        slots = { [5] = F.slot(9001, link, "INVTYPE_CHEST") }
+                    end
+                    return record(guid, "HUNTER", 40, slots,
+                        { name = name, surname = surname, realm = "Realm", faction = "Alliance" })
+                end
+                setDB({
+                    version = 1,
+                    characters = {
+                        ["guid-me"] = record("guid-me", "HUNTER", 40,
+                            { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                            { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
+                        ["guid-a"] = altRec("guid-a", "Alpha", "Ash", nil),
+                        ["guid-b"] = altRec("guid-b", "Bravo", "Birch", "[Worn]"),
+                        ["guid-c"] = altRec("guid-c", "Charlie", "Cedar", "[WornMid]"),
+                        ["guid-d"] = altRec("guid-d", "Delta", "Dale", "[WornHi]"),
+                    },
+                    settings = {},
+                })
+                local v = GearTooltip.Verdicts("[Cand]", boeLines)
+                assert_eq(#v.alts, 4, "every same-realm alt with a gain")
+                assert_eq(v.alts[1].name, "Alpha Ash", "an empty slot leads")
+                assert_eq(v.alts[1].gain, math.huge, "the empty slot gains infinitely")
+                assert_eq(v.alts[2].name, "Bravo Birch", "the weakest worn chest follows")
+                assert_eq(v.alts[3].name, "Charlie Cedar", "the middle worn chest follows")
+                assert_eq(v.alts[4].name, "Delta Dale", "the strongest worn chest is last")
+                assert_eq(v.alts[2].gain > v.alts[3].gain, true,
+                    "a weaker worn chest means a bigger gain")
+                assert_eq(v.alts[3].gain > v.alts[4].gain, true,
+                    "the gains differ and sort downward")
+
+                -- Four entries: the first two shown, the rest counted.
+                local line = GearTooltip.AltLine(v.alts)
+                assert_eq(type(line), "table", "four entries give a line")
+                assert_eq(type(line.text), "string", "the line carries text")
+                assert_eq(string.find(line.text, "Alpha Ash", 1, true) ~= nil, true,
+                    "the largest gain is named")
+                assert_eq(string.find(line.text, "Bravo Birch", 1, true) ~= nil, true,
+                    "the second largest gain is named")
+                assert_eq(string.find(line.text, " and 2 more", 1, true) ~= nil, true,
+                    "the remainder is counted after the first two")
+                assert_eq(line.detail, v.alts[1].reason,
+                    "the detail is the first entry's reason")
+                gearNs.db = nil
+            end)
+        end)
+    end)
+    items = savedItems
+    assert(ok, err)
+
+    -- Built by hand: entries without a confidence word read plain, so
+    -- the counted remainder closes the line.
+    withWorld(chestSpec(), function()
+        local handAlts = {
+            { name = "Alpha Ash", gain = 40, reason = "alpha reason" },
+            { name = "Bravo Birch", gain = 20, reason = "bravo reason" },
+            { name = "Charlie Cedar", gain = 10, reason = "charlie reason" },
+            { name = "Delta Dale", gain = 5, reason = "delta reason" },
+        }
+        local line = GearTooltip.AltLine(handAlts)
+        assert_eq(type(line), "table", "hand entries give a line")
+        assert_eq(string.sub(line.text, -#(" and 2 more")), " and 2 more",
+            "the line ends with the counted remainder")
+        assert_eq(line.detail, handAlts[1].reason,
+            "the detail is the first entry's reason")
+    end)
+end
+
+function tests.UpgradeVerdictNeverErrorsOnJunk(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            setDB(upgradeDB())
+            for _, junk in ipairs({ nil, 5, true, {}, "" }) do
+                local okLink, answer = pcall(GearTooltip.UpgradeVerdict, junk, boeLines)
+                assert_eq(okLink, true, "a junk link never raises")
+                assert_eq(answer, nil, "a junk link answers nothing")
+            end
+            for _, junk in ipairs({ 5, "x", { 5 } }) do
+                local okLines, answer = pcall(GearTooltip.UpgradeVerdict, "[Cand]", junk)
+                assert_eq(okLines, true, "junk lines never raise")
+                assert_eq(answer == nil or answer == "not", true,
+                    "junk lines answer without an upgrade")
+            end
+            gearNs.db = nil
+        end)
+    end)
+end
+
 return tests

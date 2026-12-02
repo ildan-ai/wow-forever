@@ -148,6 +148,14 @@ local function sanitizeRecord(record)
     if type(record.surname) ~= "string" then
         record.surname = nil
     end
+    -- Realm and faction are only useful as strings; anything else has
+    -- no meaning and is dropped.
+    if type(record.realm) ~= "string" then
+        record.realm = nil
+    end
+    if type(record.faction) ~= "string" then
+        record.faction = nil
+    end
     if type(record.class) ~= "string" then
         record.class = "UNKNOWN"
     end

@@ -305,6 +305,20 @@ function Scan.UpdateCharacter(db, api, parts)
                 record.usesAmmo = usesAmmo
             end
         end
+        -- The realm and faction come from the client as strings; a
+        -- missing or odd answer leaves the saved value alone.
+        if type(api.GetRealmName) == "function" then
+            local realm = api.GetRealmName()
+            if type(realm) == "string" then
+                record.realm = realm
+            end
+        end
+        if type(api.UnitFactionGroup) == "function" then
+            local faction = api.UnitFactionGroup("player")
+            if type(faction) == "string" then
+                record.faction = faction
+            end
+        end
         record.lastSeen = api.time()
     end
     if parts.slots then
@@ -346,6 +360,8 @@ local function buildApi()
         UnitClass = _G.UnitClass,
         UnitLevel = _G.UnitLevel,
         UnitUsesAmmo = _G.UnitUsesAmmo,
+        GetRealmName = _G.GetRealmName,
+        UnitFactionGroup = _G.UnitFactionGroup,
         time = _G.time,
         INVSLOT_FIRST_EQUIPPED = _G.INVSLOT_FIRST_EQUIPPED,
         INVSLOT_LAST_EQUIPPED = _G.INVSLOT_LAST_EQUIPPED,

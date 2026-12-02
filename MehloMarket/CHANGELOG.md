@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On gear that Mehlo Gear calls an upgrade (for you, or for another of your characters when the item is unbound Bind on Equip), the sell or auction line is dropped so the tooltip does not contradict itself. Nothing changes when Mehlo Gear is not loaded or says nothing.
+
 ## 0.2.0
 
 - The advice line now says "Mehlo: send it to <character> to make <item>" (or "keep it to make <item>" on the character that can use it) for profession reagents one of your characters needs, instead of "sell to vendor" or "auction it".
