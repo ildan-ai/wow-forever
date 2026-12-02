@@ -703,6 +703,38 @@ function Skills.RotationBuildChoices(rotations, classToken)
     return choices
 end
 
+-- Map a shapeshift form id to a form name: "cat" for 1, "bear" for 5
+-- and 8. The ids come from the game's shapeshift form id
+-- (GetShapeshiftFormID), the call the game's own UI uses with
+-- DRUID_CAT_FORM and DRUID_BEAR_FORM; the ids are unverified in game.
+-- nil for anything else, including non-numbers.
+function Skills.FormName(id)
+    if type(id) ~= "number" then
+        return nil
+    end
+    if id == 1 then
+        return "cat"
+    end
+    if id == 5 or id == 8 then
+        return "bear"
+    end
+    return nil
+end
+
+-- The current form name from a getter. Fail closed: returns nil when
+-- getter is not a function, when calling it fails, or when the id maps
+-- to no known form. Never returns a form it cannot prove.
+function Skills.CurrentForm(getter)
+    if type(getter) ~= "function" then
+        return nil
+    end
+    local ok, id = pcall(getter)
+    if not ok then
+        return nil
+    end
+    return Skills.FormName(id)
+end
+
 -- Select a build given a class's rotation data, the saved talents and
 -- a manual key. Returns the build and the selection method: "manual",
 -- "auto" or "start". A build with an empty or missing match table never
@@ -780,6 +812,19 @@ end
 --   nameOf - function(spellID) -> localized name or nil
 --   locale - locale string (default "enUS")
 --   level - override the record's level
+--   form - the current shapeshift form ("cat" or "bear" or nil)
+--
+-- Form-aware builds: a build may carry byForm = true, in which case
+-- each of its bands carries form = "cat" or form = "bear". For such a
+-- build, a form of "cat" or "bear" narrows the result to the bands of
+-- that form (any other form shows nothing); the previous-band fallback
+-- stays within the filtered bands and never falls back to the start
+-- build. Builds without byForm behave exactly as before; the start
+-- build is never byForm.
+--
+-- Advice steps: a step may carry always = true (an advice step with no
+-- spell, shown at its position regardless of the spellbook, text from
+-- its name). An always step never counts toward the core check.
 function Skills.RotationFor(record, options)
     if type(record) ~= "table" then
         return nil
@@ -807,6 +852,27 @@ function Skills.RotationFor(record, options)
         return nil
     end
 
+    -- Form-aware builds: narrow to the bands of the requested form. Any
+    -- other form (or none) shows nothing for such a build.
+    if build.byForm then
+        if opts.form ~= "cat" and opts.form ~= "bear" then
+            return nil
+        end
+        local filtered = {}
+        for _, band in ipairs(build.bands or {}) do
+            if band.form == opts.form then
+                filtered[#filtered + 1] = band
+            end
+        end
+        local narrowed = {}
+        for key, value in pairs(build) do
+            narrowed[key] = value
+        end
+        narrowed.bands = filtered
+        narrowed.byForm = true
+        build = narrowed
+    end
+
     -- Build the set of known spell names from the record's spells.
     local known = {}
     if type(record.spells) == "table" then
@@ -830,6 +896,11 @@ function Skills.RotationFor(record, options)
 
     -- Resolve a single step to known status.
     local function stepKnown(step)
+        -- An always step is advice with no spell: it shows at its
+        -- position regardless of the spellbook.
+        if step.always then
+            return true, nil, step.name, nil
+        end
         local ids = type(step.spell) == "table" and step.spell or (step.spell and { step.spell } or nil)
         local names = type(step.name) == "table" and step.name or (step.name and { step.name } or nil)
         local canMatchByName = locale == "enUS" or locale == "enGB"
@@ -928,7 +999,8 @@ function Skills.RotationFor(record, options)
         end
         local single = band.single or {}
         for _, step in ipairs(single) do
-            if step.core then
+            -- An always step is advice, never part of the core check.
+            if step.core and not step.always then
                 local ok = stepKnown(step)
                 if not ok then
                     return false
@@ -965,6 +1037,10 @@ function Skills.RotationFor(record, options)
                 band = prev
                 bandIndex = prevIndex
                 simplified = true
+            elseif build.byForm then
+                -- Form-aware builds never fall back to the start build:
+                -- within the filtered form there is nothing to show.
+                return nil
             else
                 -- Fall back to the start build.
                 basics = true

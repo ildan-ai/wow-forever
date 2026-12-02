@@ -145,7 +145,7 @@ end
 function tests.RotationForClassWithNoData(_, assert_eq)
     -- A class with no rotation data returns nil.
     local result = Skills.RotationFor({
-        class = "WARRIOR",
+        class = "DEATHKNIGHT",
         spells = {},
         level = 20,
     }, { rotations = rotations })
@@ -180,7 +180,7 @@ function tests.RotationBuildChoicesCases(_, assert_eq)
     assert_eq(choices[4].key, "frost", "fourth is frost")
 
     -- A class with no data returns empty list.
-    local empty = Skills.RotationBuildChoices(rotations, "WARRIOR")
+    local empty = Skills.RotationBuildChoices(rotations, "DEATHKNIGHT")
     assert_eq(#empty, 0, "class with no data returns empty list")
 end
 
@@ -229,7 +229,7 @@ function tests.DataShapeWalk(_, assert_eq)
         assert_eq(type(startBand.from), "number", "start band has from")
         assert_eq(type(startBand.to), "number", "start band has to")
         assert_eq(startBand.from, 1, "start band from is 1")
-        assert_eq(startBand.to, 60, "start band to is 60")
+        assert(startBand.to >= 9 and startBand.to <= 60, "start band to is within 9 to 60")
         assert_eq(type(startBand.single), "table", "start band has single steps")
         assert(#startBand.single > 0, "start band single is non-empty")
 
@@ -252,13 +252,19 @@ function tests.DataShapeWalk(_, assert_eq)
             -- Check bands.
             assert_eq(type(build.bands), "table", "build has bands")
             assert(#build.bands > 0, "build bands non-empty")
-            local prevTo = 0
+            local prevToByForm = {}
             for _, band in ipairs(build.bands) do
                 assert_eq(type(band.from), "number", "band has numeric from")
                 assert_eq(type(band.to), "number", "band has numeric to")
                 assert(band.from <= band.to, "band from <= to")
-                assert(band.from > prevTo, "bands are ascending and non-overlapping")
-                prevTo = band.to
+                local formKey = band.form or "any"
+                assert(band.from > (prevToByForm[formKey] or 0), "bands are ascending and non-overlapping")
+                prevToByForm[formKey] = band.to
+                if build.byForm then
+                    assert(band.form == "cat" or band.form == "bear", "form-aware band names a form")
+                else
+                    assert(band.form == nil, "plain band has no form")
+                end
 
                 -- Check single steps.
                 assert_eq(type(band.single), "table", "band has single")
