@@ -3,7 +3,7 @@ local _ = ...
 -- The tooltip verdict API the Market owner rule stands on: Mehlo Gear
 -- answers one read-only question about the hovered item, for the
 -- character at the keyboard and, for an unbound BoE, for recorded
--- characters on the same realm and faction.
+-- characters on the same server and faction.
 local F = loadfile("tests/mehlogear_fixture.lua")()
 F.load()
 
@@ -38,7 +38,7 @@ local soulboundLines = { { leftText = SOULBOUND } }
 local GLOBAL_NAMES = { "C_Item", "C_TooltipInfo", "UnitGUID", "GameTooltip",
     "ITEM_BIND_ON_EQUIP", "ITEM_SOULBOUND", "ITEM_ACCOUNTBOUND",
     "ITEM_BNETACCOUNTBOUND", "ITEM_BIND_TO_ACCOUNT", "ITEM_BIND_TO_BNETACCOUNT",
-    "ITEM_BIND_ON_PICKUP" }
+    "ITEM_BIND_ON_PICKUP", "GetRealmName", "GetNormalizedRealmName" }
 for name in pairs(F.strings) do
     GLOBAL_NAMES[#GLOBAL_NAMES + 1] = name
 end
@@ -88,7 +88,7 @@ local function withWorld(spec, fn)
     end
     local api = F.api(items)
     local ok, err = pcall(function()
-        _G.UnitGUID = function() return "guid-me" end
+        _G.UnitGUID = function() return "Player-6925-03EC2B3B" end
         _G.ITEM_BIND_ON_EQUIP = BOE
         _G.ITEM_SOULBOUND = SOULBOUND
         _G.C_TooltipInfo = {
@@ -144,17 +144,19 @@ end
 
 -- The logged-in hunter already wears a better chest; the alt has an
 -- empty one, so the hovered chest is a gain for the alt alone. Both
--- carry the realm and faction that tie them together.
+-- carry the server id and faction that tie them together.
+local ME_GUID = "Player-6925-03EC2B3B"
+local ALT_GUID = "Player-6925-0000000A"
 local function upgradeDB(opts)
     opts = opts or {}
-    local me = record("guid-me", "HUNTER", 40,
+    local me = record(ME_GUID, "HUNTER", 40,
         { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
-        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" })
-    local alt = record("guid-alt", "HUNTER", opts.altLevel or 40, opts.altSlots,
-        { name = "Aldo", surname = "Wren", realm = "Realm", faction = "Alliance" })
+        { name = "Main", surname = "One", faction = "Alliance" })
+    local alt = record(ALT_GUID, "HUNTER", opts.altLevel or 40, opts.altSlots,
+        { name = "Aldo", surname = "Wren", faction = "Alliance" })
     return {
         version = 1,
-        characters = { ["guid-me"] = me, ["guid-alt"] = alt },
+        characters = { [ME_GUID] = me, [ALT_GUID] = alt },
         settings = {},
     }
 end
@@ -238,9 +240,9 @@ end
 function tests.VerdictsJudgesTheLoggedInCharacter(ns, assert_eq)
     withWorld(chestSpec(), function()
         F.withVerified(Gear, "HUNTER", function()
-            local me = record("guid-me", "HUNTER", 40, nil,
-                { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" })
-            setDB({ version = 1, characters = { ["guid-me"] = me }, settings = {} })
+            local me = record(ME_GUID, "HUNTER", 40, nil,
+                { name = "Main", surname = "One", faction = "Alliance" })
+            setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
             local v = GearTooltip.Verdicts("[Cand]", boeLines)
             assert_eq(type(v), "table", "a readable equippable item gives a table")
             assert_eq(type(v.own), "table", "the logged-in character gets a verdict")
@@ -265,9 +267,9 @@ function tests.VerdictsOwnNotWhenTheClassCannotUseIt(ns, assert_eq)
         items = maceItems
         withWorld(spec, function()
             F.withVerified(Gear, "HUNTER", function()
-                local me = record("guid-me", "HUNTER", 40, nil,
-                    { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" })
-                setDB({ version = 1, characters = { ["guid-me"] = me }, settings = {} })
+                local me = record(ME_GUID, "HUNTER", 40, nil,
+                    { name = "Main", surname = "One", faction = "Alliance" })
+                setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
                 local v = GearTooltip.Verdicts("[Cand]", boeLines)
                 assert_eq(type(v), "table", "a usable question still gets a table")
                 assert_eq(v.own.verdict, "not", "a mace is not for hunters")
@@ -288,7 +290,7 @@ function tests.VerdictsFindsAnAltUpgradeForUnboundBoE(ns, assert_eq)
             local v = GearTooltip.Verdicts("[Cand]", boeLines)
             assert_eq(type(v), "table", "a readable item gives a table")
             assert_eq(v.own.verdict, "not", "the logged-in hunter already beats it")
-            assert_eq(#v.alts, 1, "one same-realm alt gains")
+            assert_eq(#v.alts, 1, "one same-server alt gains")
             local entry = v.alts[1]
             assert_eq(entry.name, "Aldo Wren", "the surname joins the name when saved")
             assert_eq(entry.level, 40, "the alt's saved level")
@@ -301,40 +303,39 @@ function tests.VerdictsFindsAnAltUpgradeForUnboundBoE(ns, assert_eq)
     end)
 end
 
-function tests.VerdictsSkipsAltsOffRealmOrFaction(ns, assert_eq)
+function tests.VerdictsSkipsAltsOffServerOrFaction(ns, assert_eq)
     withWorld(chestSpec(), function()
         F.withVerified(Gear, "HUNTER", function()
-            local function altRec(guid, name, realm, faction)
+            local function altRec(guid, name, faction)
                 return record(guid, "HUNTER", 40, nil,
-                    { name = name, realm = realm, faction = faction })
+                    { name = name, faction = faction })
             end
             local db = {
                 version = 1,
                 characters = {
-                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                    [ME_GUID] = record(ME_GUID, "HUNTER", 40,
                         { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
-                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
-                    ["guid-alt"] = altRec("guid-alt", "Aldo", "Realm", "Alliance"),
-                    ["guid-x"] = altRec("guid-x", "Xara", "Other", "Alliance"),
-                    ["guid-y"] = altRec("guid-y", "Yuri", "Realm", "Horde"),
-                    ["guid-z"] = altRec("guid-z", "Zed", nil, "Alliance"),
-                    ["guid-w"] = altRec("guid-w", "Wren", "Realm", nil),
+                        { name = "Main", surname = "One", faction = "Alliance" }),
+                    [ALT_GUID] = altRec(ALT_GUID, "Aldo", "Alliance"),
+                    ["Player-1234-0000000C"] = altRec("Player-1234-0000000C", "Xara", "Alliance"),
+                    ["Player-6925-0000000B"] = altRec("Player-6925-0000000B", "Yuri", "Horde"),
+                    ["Player-6925-0000000D"] = altRec("Player-6925-0000000D", "Zed", nil),
                 },
                 settings = {},
             }
             setDB(db)
             local v = GearTooltip.Verdicts("[Cand]", boeLines)
-            assert_eq(#v.alts, 1, "only the same realm and faction counts")
+            assert_eq(#v.alts, 1, "only the same server and faction counts")
             assert_eq(v.alts[1].name, "Aldo", "the matching alt")
 
-            -- The logged-in record's own realm is the other side of the
-            -- comparison: missing there, no alt can match.
-            db.characters["guid-me"].realm = nil
+            -- The logged-in record's own faction is the other side of
+            -- the comparison: missing there, no alt can match.
+            db.characters[ME_GUID].faction = nil
             v = GearTooltip.Verdicts("[Cand]", boeLines)
-            assert_eq(#v.alts, 0, "no logged-in realm, no alts")
+            assert_eq(#v.alts, 0, "no logged-in faction, no alts")
 
             -- A bound item belongs to nobody else, so no alt entries.
-            db.characters["guid-me"].realm = "Realm"
+            db.characters[ME_GUID].faction = "Alliance"
             local v2 = GearTooltip.Verdicts("[Cand]", soulboundLines)
             assert_eq(type(v2), "table", "a bound item still gets a table")
             assert_eq(#v2.alts, 0, "a soulbound item is never an alt's gain")
@@ -343,46 +344,61 @@ function tests.VerdictsSkipsAltsOffRealmOrFaction(ns, assert_eq)
     end)
 end
 
-function tests.VerdictsEmptyRealmNeverMatches(ns, assert_eq)
-    -- An empty string is not a realm: records carrying one must never
-    -- be tied together, so the alt gets no entry even though it would
-    -- gain. Built like upgradeDB but with the identity fields empty.
-    local function emptyRealmDB(opts)
-        opts = opts or {}
-        local me = record("guid-me", "HUNTER", 40,
-            { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
-            { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" })
-        local alt = record("guid-alt", "HUNTER", 40, nil,
-            { name = "Aldo", surname = "Wren", realm = "Realm", faction = "Alliance" })
-        if opts.emptyFactionToo then
-            me.realm, me.faction = "", ""
-            alt.realm, alt.faction = "", ""
-        else
-            me.realm, alt.realm = "", ""
-        end
+function tests.VerdictsMalformedGuidNeverMatches(ns, assert_eq)
+    -- A malformed or missing guid parses to no server id, so the alt
+    -- can never be a neighbour, even when the faction agrees. Built
+    -- like upgradeDB but with broken guids one at a time.
+    local function malformedDB(altGuid)
+        local alt = record(altGuid, "HUNTER", 40, nil,
+            { name = "Aldo", surname = "Wren", faction = "Alliance" })
         return {
             version = 1,
-            characters = { ["guid-me"] = me, ["guid-alt"] = alt },
+            characters = {
+                [ME_GUID] = record(ME_GUID, "HUNTER", 40,
+                    { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                    { name = "Main", surname = "One", faction = "Alliance" }),
+                [altGuid or "some-key"] = alt,
+            },
             settings = {},
         }
     end
 
     withWorld(chestSpec(), function()
         F.withVerified(Gear, "HUNTER", function()
-            -- Both records carry empty realm and empty faction.
-            setDB(emptyRealmDB({ emptyFactionToo = true }))
+            local badGuids = { "garbage", "", "Player--0000000A",
+                "Creature-0-6925-1-1-1-1", nil, "6925" }
+            for _, bad in ipairs(badGuids) do
+                setDB(malformedDB(bad))
+                local v = GearTooltip.Verdicts("[Cand]", boeLines)
+                assert_eq(type(v), "table", "a readable item gives a table")
+                assert_eq(#v.alts, 0,
+                    "a malformed or missing alt guid matches nobody")
+            end
+
+            -- A live guid that parses to nothing matches nobody either.
+            _G.UnitGUID = function() return "garbage" end
+            setDB(malformedDB(ALT_GUID))
             local v = GearTooltip.Verdicts("[Cand]", boeLines)
             assert_eq(type(v), "table", "a readable item gives a table")
-            assert_eq(#v.alts, 0,
-                "empty realm and faction on both records match nobody")
+            assert_eq(#v.alts, 0, "a malformed live guid matches nobody")
+            gearNs.db = nil
+        end)
+    end)
+end
 
-            -- Only the realm is empty on both; the factions agree but
-            -- still say nothing without a realm.
-            setDB(emptyRealmDB())
-            v = GearTooltip.Verdicts("[Cand]", boeLines)
+function tests.VerdictsEmptyRealmNameNoLongerBlocks(ns, assert_eq)
+    -- The realm APIs no longer decide the neighbourhood: same-server
+    -- same-faction alts still gain even when the client answers no
+    -- realm at all.
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            _G.GetRealmName = function() return "" end
+            _G.GetNormalizedRealmName = function() return "" end
+            setDB(upgradeDB())
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
             assert_eq(type(v), "table", "a readable item gives a table")
-            assert_eq(#v.alts, 0,
-                "an empty realm on both records matches nobody")
+            assert_eq(#v.alts, 1, "the same-server alt still gains")
+            assert_eq(v.alts[1].name, "Aldo Wren", "the matching alt")
             gearNs.db = nil
         end)
     end)
@@ -413,22 +429,22 @@ function tests.VerdictsSortsAltsByGainThenName(ns, assert_eq)
             local db = {
                 version = 1,
                 characters = {
-                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                    [ME_GUID] = record(ME_GUID, "HUNTER", 40,
                         { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
-                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
-                    ["guid-a"] = record("guid-a", "HUNTER", 40,
+                        { name = "Main", surname = "One", faction = "Alliance" }),
+                    ["Player-6925-0000000A"] = record("Player-6925-0000000A", "HUNTER", 40,
                         { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") },
-                        { name = "Aldo", realm = "Realm", faction = "Alliance" }),
-                    ["guid-b"] = record("guid-b", "HUNTER", 40, nil,
-                        { name = "Bram", surname = "Stone", realm = "Realm", faction = "Alliance" }),
-                    ["guid-c"] = record("guid-c", "HUNTER", 40, nil,
-                        { name = "Cara", surname = "Vale", realm = "Realm", faction = "Alliance" }),
+                        { name = "Aldo", faction = "Alliance" }),
+                    ["Player-6925-0000000B"] = record("Player-6925-0000000B", "HUNTER", 40, nil,
+                        { name = "Bram", surname = "Stone", faction = "Alliance" }),
+                    ["Player-6925-0000000C"] = record("Player-6925-0000000C", "HUNTER", 40, nil,
+                        { name = "Cara", surname = "Vale", faction = "Alliance" }),
                 },
                 settings = {},
             }
             setDB(db)
             local v = GearTooltip.Verdicts("[Cand]", boeLines)
-            assert_eq(#v.alts, 3, "every same-realm alt with a gain")
+            assert_eq(#v.alts, 3, "every same-server alt with a gain")
             assert_eq(v.alts[1].name, "Bram Stone", "an infinite gain leads")
             assert_eq(v.alts[2].name, "Cara Vale", "infinite gains tie by name")
             assert_eq(v.alts[3].name, "Aldo", "a percentage gain follows, no surname kept")
@@ -444,18 +460,20 @@ function tests.AltLineRendersTheList(ns, assert_eq)
         F.withVerified(Gear, "HUNTER", function()
             local function dbWithAlts(alts)
                 local characters = {
-                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                    [ME_GUID] = record(ME_GUID, "HUNTER", 40,
                         { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
-                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
+                        { name = "Main", surname = "One", faction = "Alliance" }),
                 }
                 for i, alt in ipairs(alts) do
-                    characters["guid-alt" .. i] = alt
+                    local key = "Player-6925-0000000" .. string.char(64 + i)
+                    alt.guid = key
+                    characters[key] = alt
                 end
                 return { version = 1, characters = characters, settings = {} }
             end
             local function altRec(name, surname)
-                return record("guid-alt", "HUNTER", 40, nil,
-                    { name = name, surname = surname, realm = "Realm", faction = "Alliance" })
+                return record("Player-6925-0000000A", "HUNTER", 40, nil,
+                    { name = name, surname = surname, faction = "Alliance" })
             end
 
             assert_eq(GearTooltip.AltLine(nil), nil, "no list, no line")
@@ -525,9 +543,9 @@ function tests.UpgradeVerdictAnswersFollowTheOwnerRule(ns, assert_eq)
             setDB({
                 version = 1,
                 characters = {
-                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                    [ME_GUID] = record(ME_GUID, "HUNTER", 40,
                         { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
-                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
+                        { name = "Main", surname = "One", faction = "Alliance" }),
                 },
                 settings = {},
             })
@@ -552,7 +570,7 @@ function tests.UpgradeVerdictAnswersUpgradeWithoutAnOwnVerdict(ns, assert_eq)
             -- The logged-in record's class is not verified, so its own
             -- verdict is nil; the alt's gain still wins the item.
             local db = upgradeDB()
-            db.characters["guid-me"].class = "UNKNOWN"
+            db.characters[ME_GUID].class = "UNKNOWN"
             setDB(db)
             assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), "upgrade",
                 "an alt's gain needs no own verdict")
@@ -622,11 +640,11 @@ function tests.VerdictsUnverifiedAltGetsNoEntry(ns, assert_eq)
             setDB({
                 version = 1,
                 characters = {
-                    ["guid-me"] = record("guid-me", "HUNTER", 40,
+                    [ME_GUID] = record(ME_GUID, "HUNTER", 40,
                         { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
-                        { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
-                    ["guid-alt"] = record("guid-alt", "MAGE", 40, nil,
-                        { name = "Aldo", surname = "Wren", realm = "Realm", faction = "Alliance" }),
+                        { name = "Main", surname = "One", faction = "Alliance" }),
+                    [ALT_GUID] = record(ALT_GUID, "MAGE", 40, nil,
+                        { name = "Aldo", surname = "Wren", faction = "Alliance" }),
                 },
                 settings = {},
             })
@@ -676,23 +694,23 @@ function tests.VerdictsMoreThanTwoAlts(ns, assert_eq)
                         slots = { [5] = F.slot(9001, link, "INVTYPE_CHEST") }
                     end
                     return record(guid, "HUNTER", 40, slots,
-                        { name = name, surname = surname, realm = "Realm", faction = "Alliance" })
+                        { name = name, surname = surname, faction = "Alliance" })
                 end
                 setDB({
                     version = 1,
                     characters = {
-                        ["guid-me"] = record("guid-me", "HUNTER", 40,
+                        [ME_GUID] = record(ME_GUID, "HUNTER", 40,
                             { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
-                            { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" }),
-                        ["guid-a"] = altRec("guid-a", "Alpha", "Ash", nil),
-                        ["guid-b"] = altRec("guid-b", "Bravo", "Birch", "[Worn]"),
-                        ["guid-c"] = altRec("guid-c", "Charlie", "Cedar", "[WornMid]"),
-                        ["guid-d"] = altRec("guid-d", "Delta", "Dale", "[WornHi]"),
+                            { name = "Main", surname = "One", faction = "Alliance" }),
+                        ["Player-6925-0000000A"] = altRec("Player-6925-0000000A", "Alpha", "Ash", nil),
+                        ["Player-6925-0000000B"] = altRec("Player-6925-0000000B", "Bravo", "Birch", "[Worn]"),
+                        ["Player-6925-0000000C"] = altRec("Player-6925-0000000C", "Charlie", "Cedar", "[WornMid]"),
+                        ["Player-6925-0000000D"] = altRec("Player-6925-0000000D", "Delta", "Dale", "[WornHi]"),
                     },
                     settings = {},
                 })
                 local v = GearTooltip.Verdicts("[Cand]", boeLines)
-                assert_eq(#v.alts, 4, "every same-realm alt with a gain")
+                assert_eq(#v.alts, 4, "every same-server alt with a gain")
                 assert_eq(v.alts[1].name, "Alpha Ash", "an empty slot leads")
                 assert_eq(v.alts[1].gain, math.huge, "the empty slot gains infinitely")
                 assert_eq(v.alts[2].name, "Bravo Birch", "the weakest worn chest follows")
