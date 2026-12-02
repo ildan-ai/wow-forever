@@ -223,15 +223,14 @@ function tests.NoConsensusTreesAreEmpty(_, assert_eq)
     }, { rotations = ns.Rotations, locale = "enUS" })
     assert_eq(warlock, nil, "WARLOCK demonology at level 30 with no band returns nil")
 
-    -- WARRIOR arms (group 1), level 10: arms bands start at 12, so level 10 has no band.
-    local warrior = Skills.RotationFor({
-        class = "WARRIOR", level = 10,
-        spells = { spell("Heroic Strike"), spell("Rend"), spell("Charge"),
-            spell("Battle Shout") },
-        talents = { status = "ok", groups = { [501] = 30, [502] = 0, [503] = 0 },
-            order = { 501, 502, 503 }, at = 1 },
+    -- HUNTER marksmanship (group 2), level 15: marksmanship bands start at 20 and the start list ends at 9, so nothing shows.
+    local hunter = Skills.RotationFor({
+        class = "HUNTER", level = 15,
+        spells = { spell("Auto Shot"), spell("Serpent Sting"), spell("Arcane Shot"), spell("Hunter's Mark") },
+        talents = { status = "ok", groups = { [601] = 0, [602] = 30, [603] = 0 },
+            order = { 601, 602, 603 }, at = 1 },
     }, { rotations = ns.Rotations, locale = "enUS" })
-    assert_eq(warrior, nil, "WARRIOR arms at level 10 with no band returns nil")
+    assert_eq(hunter, nil, "HUNTER marksmanship at level 15 with no band returns nil")
 
     -- DRUID has no restoration build at all.
     assert_eq(findBuild("DRUID", "restoration"), nil,

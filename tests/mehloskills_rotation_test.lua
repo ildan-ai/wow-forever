@@ -229,7 +229,7 @@ function tests.DataShapeWalk(_, assert_eq)
         assert_eq(type(startBand.from), "number", "start band has from")
         assert_eq(type(startBand.to), "number", "start band has to")
         assert_eq(startBand.from, 1, "start band from is 1")
-        assert_eq(startBand.to, 60, "start band to is 60")
+        assert(startBand.to >= 9 and startBand.to <= 60, "start band to is within 9 to 60")
         assert_eq(type(startBand.single), "table", "start band has single steps")
         assert(#startBand.single > 0, "start band single is non-empty")
 

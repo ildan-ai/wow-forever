@@ -299,11 +299,12 @@ local rotations = {
                 label = nil,
                 match = nil,
                 bands = {
+                    -- A start list is consensus only inside its own band; outside it the reader shows nothing.
                     -- unverified in game
                     -- Sources: WT, WGG, WH, MG, GF
                     {
                         from = 1,
-                        to = 60,
+                        to = 11,
                         single = {
                             { spell = 100, name = "Charge", note = "to open" },
                             { spell = 772, name = "Rend", note = "if the target will live" },
@@ -497,7 +498,7 @@ local rotations = {
                     -- Sources: WT, WGG, MG, WH
                     {
                         from = 1,
-                        to = 60,
+                        to = 9,
                         single = {
                             { spell = 1752, name = "Sinister Strike", note = "to build", core = true },
                             { spell = 2098, name = "Eviscerate", note = "at 3 to 5 combo points" },
@@ -641,7 +642,7 @@ local rotations = {
                     -- Sources: WT, MG, WH, WGG
                     {
                         from = 1,
-                        to = 60,
+                        to = 9,
                         single = {
                             { spell = 1130, name = "Hunter's Mark", note = "to open" },
                             { spell = 75, name = "Auto Shot", core = true },
@@ -794,7 +795,7 @@ local rotations = {
                     -- Sources: WT, MG, WH
                     {
                         from = 1,
-                        to = 60,
+                        to = 9,
                         single = {
                             { spell = 5176, name = "Wrath", note = "to pull", core = true },
                             { spell = 8921, name = "Moonfire", note = "keep up" },
@@ -934,7 +935,7 @@ local rotations = {
                     -- Sources: WT, CC, ME
                     {
                         from = 1,
-                        to = 60,
+                        to = 9,
                         single = {
                             { spell = 17, name = "Power Word: Shield", note = "before the pull" },
                             { spell = 585, name = "Smite", core = true },
@@ -1066,7 +1067,7 @@ local rotations = {
                     -- Sources: WT, CC, ME, IVG
                     {
                         from = 1,
-                        to = 60,
+                        to = 9,
                         single = {
                             { spell = { 348, 172, 980, 686 }, name = { "Immolate", "Corruption", "Bane of Agony", "Shadow Bolt" }, note = "no fixed order", core = true },
                             { spell = 5019, name = "Shoot", note = "to finish" },
@@ -1198,7 +1199,7 @@ local rotations = {
                     -- Sources: WT, CC, ME, IVG
                     {
                         from = 1,
-                        to = 60,
+                        to = 9,
                         single = {
                             { spell = 20271, name = "Judgement", core = true },
                             { spell = 679, name = "Holy Strike", core = true },
@@ -1314,7 +1315,7 @@ local rotations = {
                     -- Sources: WT, HB, IVG, CC, ME
                     {
                         from = 1,
-                        to = 60,
+                        to = 9,
                         single = {
                             { spell = 403, name = "Lightning Bolt", note = "to pull", core = true },
                             { spell = 8042, name = "Earth Shock" },
