@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hovering a character in the side column now also shows the zone that character was last in.
 - With "Open instead of default bags" on, Mehlo Bags now also opens at the auction house in place of Blizzard's bags, and closes when you leave it.
 
 ## 0.1.0

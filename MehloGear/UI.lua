@@ -501,6 +501,13 @@ end
 -- character has no data; suffixText is the level in " (level)" form and,
 -- on the current character, a " (you)" marker, so the name can be clipped
 -- without ever cutting the suffix.
+function UI.RowZoneLine(record)
+    if type(record) == "table" and type(record.zone) == "string" and record.zone ~= "" then
+        return "Zone: " .. record.zone
+    end
+    return nil
+end
+
 function UI.SidebarRowLine(record, isCurrent, unrecorded, wrapClass, wrapGray)
     local name, surname = UI.SidebarRowText(record)
     local nameText = surname and name .. " " .. surname or name
@@ -905,6 +912,10 @@ local function rowOnEnter(row)
     tooltip:AddLine(name)
     local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
     tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    local zoneLine = UI.RowZoneLine(record)
+    if zoneLine then
+        tooltip:AddLine(zoneLine)
+    end
     local itemLevel = UI.ItemLevelLine(record)
     if itemLevel then
         tooltip:AddLine(itemLevel)
