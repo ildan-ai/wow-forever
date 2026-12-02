@@ -1,0 +1,194 @@
+local _ = ...
+
+local gearCalls = { events = {}, scripts = {} }
+_G.CreateFrame = function()
+    return {
+        RegisterEvent = function(_, event)
+            gearCalls.events[#gearCalls.events + 1] = event
+        end,
+        SetScript = function(_, script, handler)
+            gearCalls.scripts[script] = handler
+        end,
+    }
+end
+
+local gearNs = {}
+local FILES = { "Data.lua", "Weights.lua", "Judge.lua", "Scan.lua" }
+for index = 1, #FILES do
+    local chunk = loadfile("MehloGear/" .. FILES[index])
+    assert(chunk, "cannot load MehloGear/" .. FILES[index])
+    chunk("MehloGear", gearNs)
+end
+
+local F = loadfile("tests/mehlogear_fixture.lua")()
+F.load()
+
+local GLOBAL_NAMES = { "UnitGUID", "UnitName", "UnitClass", "UnitLevel", "time",
+    "GetInventoryItemID", "GetInventoryItemLink", "C_Item", "C_Timer" }
+
+local function withGlobals(globals, fn)
+    local saved = {}
+    for _, name in ipairs(GLOBAL_NAMES) do
+        saved[name] = _G[name]
+    end
+    for name, value in pairs(globals) do
+        _G[name] = value
+    end
+    local ok, err = pcall(fn)
+    for _, name in ipairs(GLOBAL_NAMES) do
+        _G[name] = saved[name]
+    end
+    assert(ok, err)
+end
+
+local function fire(globals, db, event, ...)
+    withGlobals(globals, function()
+        gearNs.db = db
+        gearCalls.scripts.OnEvent(nil, event, ...)
+    end)
+end
+
+local function hunterRecord(level, extra)
+    extra = extra or {}
+    local record = F.record("HUNTER", level,
+        { [6] = F.slot(9100, "[Worn]", "INVTYPE_WAIST") }, extra)
+    record.guid = "guid-hunter"
+    return record
+end
+
+local tests = {}
+
+function tests.LevelUpEventIsRegistered(ns, assert_eq)
+    local found = false
+    for _, event in ipairs(gearCalls.events) do
+        if event == "PLAYER_LEVEL_UP" then
+            found = true
+            break
+        end
+    end
+    assert_eq(found, true, "PLAYER_LEVEL_UP is registered")
+end
+
+-- client order unverified on Forever; in-game check owed
+function tests.LevelUpPayloadBeatsAStaleUnitLevel(ns, assert_eq)
+    local record = hunterRecord(20)
+    local db = { version = 1, characters = { ["guid-hunter"] = record } }
+    fire({
+        UnitGUID = function() return "guid-hunter" end,
+        UnitLevel = function() return 20 end,
+        time = function() return 500 end,
+    }, db, "PLAYER_LEVEL_UP", 21)
+    assert_eq(record.level, 21, "payload 21 raises level from 20")
+end
+
+function tests.LevelUpFallsBackToUnitLevelWithoutPayload(ns, assert_eq)
+    local record = hunterRecord(20)
+    local db = { version = 1, characters = { ["guid-hunter"] = record } }
+    fire({
+        UnitGUID = function() return "guid-hunter" end,
+        UnitLevel = function() return 21 end,
+        time = function() return 500 end,
+    }, db, "PLAYER_LEVEL_UP")
+    assert_eq(record.level, 21, "UnitLevel 21 raises level from 20")
+end
+
+function tests.LevelUpNeverLowersTheSavedLevel(ns, assert_eq)
+    local record = hunterRecord(20)
+    local db = { version = 1, characters = { ["guid-hunter"] = record } }
+    fire({
+        UnitGUID = function() return "guid-hunter" end,
+        UnitLevel = function() return 20 end,
+        time = function() return 500 end,
+    }, db, "PLAYER_LEVEL_UP", 19)
+    assert_eq(record.level, 20, "payload 19 does not lower level")
+
+    local record2 = hunterRecord(20)
+    local db2 = { version = 1, characters = { ["guid-hunter"] = record2 } }
+    fire({
+        UnitGUID = function() return "guid-hunter" end,
+        UnitLevel = function() return 18 end,
+        time = function() return 500 end,
+    }, db2, "PLAYER_LEVEL_UP", 19)
+    assert_eq(record2.level, 20, "payload 19 and UnitLevel 18 does not lower level")
+end
+
+function tests.LevelUpLeavesTheSpecReadAlone(ns, assert_eq)
+    local record = hunterRecord(20, { spec = 1, specPoints = 17, specLevel = 20 })
+    local db = { version = 1, characters = { ["guid-hunter"] = record } }
+    fire({
+        UnitGUID = function() return "guid-hunter" end,
+        UnitLevel = function() return 20 end,
+        time = function() return 500 end,
+    }, db, "PLAYER_LEVEL_UP", 21)
+    assert_eq(record.level, 21, "level raised to 21")
+    assert_eq(record.spec, 1, "spec unchanged")
+    assert_eq(record.specPoints, 17, "specPoints unchanged")
+    assert_eq(record.specLevel, 20, "specLevel unchanged")
+end
+
+function tests.LevelUpWithNoRecordWritesNothing(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local ok, err = pcall(function()
+        gearCalls.scripts.OnEvent(nil, "PLAYER_LEVEL_UP", 21)
+    end)
+    assert_eq(ok, true, "no error when db.characters is empty and guid is nil")
+    -- No record created
+    assert_eq(next(db.characters), nil, "db.characters still empty")
+
+    local db2 = { version = 1, characters = {} }
+    local globals = {
+        UnitGUID = function() return "guid-hunter" end,
+        UnitLevel = function() return 20 end,
+        time = function() return 500 end,
+    }
+    local ok2, err2 = pcall(function()
+        withGlobals(globals, function()
+            gearNs.db = db2
+            gearCalls.scripts.OnEvent(nil, "PLAYER_LEVEL_UP", 21)
+        end)
+    end)
+    assert_eq(ok2, true, "no error when db.characters is empty and guid is set")
+    assert_eq(next(db2.characters), nil, "db2.characters still empty")
+end
+
+function tests.LevelUpLetsTheJudgeSeeTheNewLevel(ns, assert_eq)
+    local S = {
+        AGI = "ITEM_MOD_AGILITY_SHORT",
+        STA = "ITEM_MOD_STAMINA_SHORT",
+        ARMOR = "RESISTANCE0_NAME",
+    }
+
+    local items = {
+        ["[Worn]"] = { stats = { [S.ARMOR] = 48, [S.AGI] = 4, [S.STA] = 4 } },
+        ["[Cand]"] = { stats = { [S.ARMOR] = 51, [S.AGI] = 5, [S.STA] = 5 } },
+    }
+
+    local record = hunterRecord(20, { spec = 1, specPoints = 17, specLevel = 20 })
+    local db = { version = 1, characters = { ["guid-hunter"] = record } }
+
+    local candItem = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        minLevel = 21, equipLoc = "INVTYPE_WAIST", classID = 4, subclassID = 2,
+    }
+
+    -- Judge before the event: gated by minimum level, returns nil
+    F.withVerified(gearNs.Gear, "HUNTER", function()
+        local v = gearNs.Gear.Judge(F.api(items), record, candItem)
+        assert_eq(v, nil, "before level-up, item minLevel 21 gates level 20")
+    end)
+
+    -- Fire PLAYER_LEVEL_UP with payload 21
+    fire({
+        UnitGUID = function() return "guid-hunter" end,
+        UnitLevel = function() return 20 end,
+        time = function() return 500 end,
+    }, db, "PLAYER_LEVEL_UP", 21)
+
+    -- Judge the same record table after the event
+    F.withVerified(gearNs.Gear, "HUNTER", function()
+        local v = gearNs.Gear.Judge(F.api(items), record, candItem)
+        assert_eq(type(v), "table", "after level-up, judge returns a table")
+    end)
+end
+
+return tests
