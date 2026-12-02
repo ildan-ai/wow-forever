@@ -422,6 +422,34 @@ local function effectsAndStatsOk(api, class, link, stats, lines)
                             end
                         end
                     end
+                    if not equipMatch and type(W.EQUIP_PAIR_FORMATS) == "table" then
+                        for ei = 1, #W.EQUIP_PAIR_FORMATS do
+                            local epf = W.EQUIP_PAIR_FORMATS[ei]
+                            local pat = formatPatternCache[epf.format]
+                            if pat == nil then
+                                pat = formatPattern(epf.format)
+                                formatPatternCache[epf.format] = pat
+                            end
+                            if pat then
+                                local n1s, n2s = rest:match(pat)
+                                if n1s and n2s then
+                                    local n1 = tonumber(n1s)
+                                    local n2 = tonumber(n2s)
+                                    if n1 and n2 then
+                                        if stats[epf.keys[1]] ~= n1
+                                            or stats[epf.keys[2]] ~= n2 then
+                                            return false, {}
+                                        end
+                                        matched[epf.keys[1]] = true
+                                        matched[epf.keys[2]] = true
+                                        explained = true
+                                        equipMatch = true
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
                     if not equipMatch then
                         hasUnknownEquip = true
                     end

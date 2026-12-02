@@ -522,6 +522,14 @@ Weights.EQUIP_FORMATS = {
     { format = "Increases the block value of your shield by %d.", key = "ITEM_MOD_BLOCK_VALUE_SHORT" },
 }
 
+-- Pair formats: one Equip line explains two stats.  The wording was
+-- recorded from the client in game and anything not listed means no
+-- verdict.  The first %d maps to keys[1], the second to keys[2].
+Weights.EQUIP_PAIR_FORMATS = {
+    { format = "Increases healing done by up to %d and damage done by up to %d for all magical spells and effects.",
+      keys = { "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" } },
+}
+
 function Weights.IsVerified(class)
     local entry = Weights.CLASSES[class]
     if type(entry) ~= "table" then
