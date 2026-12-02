@@ -263,10 +263,10 @@ local function altEntries(api, item)
         return alts
     end
     -- Faction ties the characters together; without mine no other
-    -- record can be judged a neighbour. An empty string is not a
-    -- faction, so it matches nobody either.
+    -- record can be judged a neighbour. An empty string or one made
+    -- only of whitespace is not a faction either.
     local myFaction = myRecord.faction
-    if type(myFaction) ~= "string" or myFaction == "" then
+    if type(myFaction) ~= "string" or not myFaction:match("%S") then
         return alts
     end
     local myGuid = _G.UnitGUID and _G.UnitGUID("player") or nil
@@ -279,7 +279,7 @@ local function altEntries(api, item)
         if recordServerId and recordServerId == myServerId
             and not (myGuid ~= nil and record.guid == myGuid)
             and record ~= myRecord
-            and type(record.faction) == "string" and record.faction ~= ""
+            and type(record.faction) == "string" and record.faction:match("%S")
             and record.faction == myFaction
             and type(record.name) == "string" then
             local verdict = Gear.Judge(api, record, item)
