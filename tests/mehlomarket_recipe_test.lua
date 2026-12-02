@@ -200,12 +200,11 @@ function tests.RecipeLearnSendEqualSkillNameAscending(ns, assert_eq)
             assert_eq(has(list, "send it to Alan to learn at Alchemy 110"), true)
         end, function()
             local db = baseDB(); db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+            db.characters[A1] = nil; db.characters[A2] = nil
             db.characters[bobbysGuid] = { name = "Bobby", faction = "Alliance", level = 80,
                 professions = { Alchemy = { skill = 100, max = 150, recipes = {} } } }
             db.characters[alansGuid] = { name = "Alan", faction = "Alliance", level = 70,
                 professions = { Alchemy = { skill = 100, max = 150, recipes = {} } } }
-            db.characters[A1] = nil; db.characters[A2] = nil
-            -- Copy Charlie back in.
             db.characters[A3] = { name = "Charlie", faction = "Alliance", level = 60,
                 professions = { Tailoring = { skill = 100, max = 150, recipes = {} } } }
             return db
@@ -288,9 +287,12 @@ end
 
 -- Case 9: settings.keep = false; settings.advice = false.
 function tests.RecipeLearnKeepSettingOffReturnsNil(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local db = pricedDB(NOW); db.settings.keep = false
     local result = Tooltip.RecipeVerdict(db, 3830, ME, "unbound", baseDB(), recipeLines(),
         { classID = 9, spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(result, nil)
 end
 
@@ -413,32 +415,47 @@ end
 
 -- Case 13: Class check.
 function tests.TooltipRecipeVerdictRequiresClassNine(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(), recipeLines(),
         { classID = 9, spellID = 3173, spellName = "Minor Magic Resistance Potion" })
-    assert_eq(type(result), "table")
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
+    assert_eq(type(result), "table"); assert_eq(result.kind, "learnkeep"); assert_eq(result.prof, "Alchemy"); assert_eq(result.skill, 110)
 end
 
 function tests.TooltipRecipeVerdictClassSevenReturnsNil(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(), recipeLines(),
         { classID = 7, spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(result, nil)
 end
 
 function tests.TooltipRecipeVerdictNilClassReturnsNil(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(), recipeLines(), {})
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(result, nil)
 end
 
 function tests.TooltipRecipeVerdictNoRecipeRequirementReturnsNil(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(),
         { { leftText = "Recipe: Foo" }, { leftText = "Requires Level 12" } },
         { classID = 9, spellID = 3173, spellName = "X" })
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(result, nil)
 end
 
 function tests.TooltipRecipeVerdictGarbageSkillsDBDoesNotThrow(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local ok, result = pcall(Tooltip.RecipeVerdict, pricedDB(NOW), 3830, ME, "unbound",
         "garbage", recipeLines(), { classID = 9, spellID = 3173, spellName = "X" })
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(ok, true); assert_eq(result, nil)
 end
 
