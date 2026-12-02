@@ -17,6 +17,11 @@ local ADVICE_COLOR = { r = 1, g = 0.82, b = 0 }
 local PLAIN = { r = 1, g = 1, b = 1 }
 local DOUBTFUL = { r = 0.6, g = 0.6, b = 0.6 }
 
+-- Return true when v is a finite (non-NaN, non-infinite) number.
+local function finite(v)
+    return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+end
+
 local ADVICE_TEXT = {
     vendor = "Mehlo: sell to vendor",
     auction = "Mehlo: auction it",
@@ -295,11 +300,6 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         end
     end
     return lines
-end
-
--- Return true when v is a finite (non-NaN, non-infinite) number.
-local function finite(v)
-    return type(v) == "number" and v == v and v > -math.huge and v < math.huge
 end
 
 -- Parse a recipe requirement line from the tooltip.
