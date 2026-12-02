@@ -235,14 +235,16 @@ function Tooltip.IsUnboundBoE(lines)
 end
 
 -- The server id inside a guid: the digits after the Player prefix, or
--- nil when the guid is not a string or does not parse as one. Same
+-- nil when the guid is not a string or does not parse as one. A well
+-- formed guid is Player-<digits>-<hex digits> and nothing else, so the
+-- whole shape must match. Same
 -- server means both guids parse to the same id; a nil id matches
 -- nobody, so an unreadable guid can never be judged a neighbour.
 local function serverId(guid)
     if type(guid) ~= "string" then
         return nil
     end
-    return guid:match("^Player%-(%d+)%-")
+    return guid:match("^Player%-(%d+)%-%x+$")
 end
 
 -- The alt entries for an unbound BoE: one per same server, same faction
