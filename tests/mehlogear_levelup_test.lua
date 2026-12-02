@@ -41,6 +41,47 @@ local function withGlobals(globals, fn)
     assert(ok, err)
 end
 
+local function fakeTraitGlobals(groups, fail)
+    local api = {}
+    api.GetActiveSpecGroup = function() return 1 end
+    api.GetCombatConfigIDForSpecGroup = function(g) return 900 + g end
+    api.GetConfigInfo = function(configID)
+        if fail then
+            error("boom")
+        end
+        return { treeIDs = { 77 } }
+    end
+    api.GetGroupDisplayInfoByTreeID = function(treeID)
+        return {
+            { groupID = 101 },
+            { groupID = 102 },
+            { groupID = 103 },
+        }
+    end
+    api.GetGroupCurrencyInfo = function(configID, groupIDs)
+        local result = {}
+        for i = 1, #groupIDs do
+            local gid = groupIDs[i]
+            local pos = gid - 100
+            if (groups[pos] or 0) > 0 then
+                result[#result + 1] = { traitNodeGroupID = gid, currencyInfos = { { spent = groups[pos] } } }
+            end
+        end
+        return result
+    end
+    return {
+        C_SpecializationInfo = {
+            GetActiveSpecGroup = api.GetActiveSpecGroup,
+            GetCombatConfigIDForSpecGroup = api.GetCombatConfigIDForSpecGroup,
+        },
+        C_Traits = {
+            GetConfigInfo = api.GetConfigInfo,
+            GetGroupDisplayInfoByTreeID = api.GetGroupDisplayInfoByTreeID,
+            GetGroupCurrencyInfo = api.GetGroupCurrencyInfo,
+        },
+    }
+end
+
 local function fire(globals, db, event, ...)
     local args = { n = select("#", ...), ... }
     withGlobals(globals, function()
@@ -113,18 +154,103 @@ function tests.LevelUpNeverLowersTheSavedLevel(ns, assert_eq)
     assert_eq(record2.level, 20, "payload 19 and UnitLevel 18 does not lower level")
 end
 
-function tests.LevelUpLeavesTheSpecReadAlone(ns, assert_eq)
+function tests.LevelUpKeepsTheTreeAfterAValidRead(ns, assert_eq)
+    local S = {
+        AGI = "ITEM_MOD_AGILITY_SHORT",
+        STA = "ITEM_MOD_STAMINA_SHORT",
+        ARMOR = "RESISTANCE0_NAME",
+    }
+
+    local items = {
+        ["[Worn]"] = { stats = { [S.ARMOR] = 48, [S.AGI] = 4, [S.STA] = 4 } },
+        ["[Cand]"] = { stats = { [S.ARMOR] = 51, [S.AGI] = 5, [S.STA] = 5 } },
+    }
+
     local record = hunterRecord(20, { spec = 1, specPoints = 17, specLevel = 20 })
     local db = { version = 1, characters = { ["guid-hunter"] = record } }
-    fire({
+
+    local candItem = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        minLevel = 1, equipLoc = "INVTYPE_WAIST", classID = 4, subclassID = 2,
+    }
+
+    local traitGlobals = fakeTraitGlobals({ 31, 0, 0 })
+    local globals = {
         UnitGUID = function() return "guid-hunter" end,
         UnitLevel = function() return 20 end,
         time = function() return 500 end,
-    }, db, "PLAYER_LEVEL_UP", 21)
+    }
+    for name, value in pairs(traitGlobals) do
+        globals[name] = value
+    end
+
+    fire(globals, db, "PLAYER_LEVEL_UP", 21)
+
     assert_eq(record.level, 21, "level raised to 21")
+    assert_eq(record.specLevel, 21, "specLevel raised to 21")
     assert_eq(record.spec, 1, "spec unchanged")
-    assert_eq(record.specPoints, 17, "specPoints unchanged")
-    assert_eq(record.specLevel, 20, "specLevel unchanged")
+
+    F.withVerified(gearNs.Gear, "HUNTER", function()
+        local capturedSpec
+        local originalRow = gearNs.Gear.Weights.Row
+        gearNs.Gear.Weights.Row = function(class, spec, level)
+            capturedSpec = spec
+            return originalRow(class, spec, level)
+        end
+        local v = gearNs.Gear.Judge(F.api(items), record, candItem)
+        gearNs.Gear.Weights.Row = originalRow
+        assert_eq(capturedSpec, 1, "judge uses spec 1, not the default row")
+    end)
+end
+
+function tests.LevelUpFailedReadKeepsOldSpecAndUsesTheDefaultRow(ns, assert_eq)
+    local S = {
+        AGI = "ITEM_MOD_AGILITY_SHORT",
+        STA = "ITEM_MOD_STAMINA_SHORT",
+        ARMOR = "RESISTANCE0_NAME",
+    }
+
+    local items = {
+        ["[Worn]"] = { stats = { [S.ARMOR] = 48, [S.AGI] = 4, [S.STA] = 4 } },
+        ["[Cand]"] = { stats = { [S.ARMOR] = 51, [S.AGI] = 5, [S.STA] = 5 } },
+    }
+
+    local record = hunterRecord(20, { spec = 1, specPoints = 17, specLevel = 20 })
+    local db = { version = 1, characters = { ["guid-hunter"] = record } }
+
+    local candItem = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        minLevel = 1, equipLoc = "INVTYPE_WAIST", classID = 4, subclassID = 2,
+    }
+
+    local traitGlobals = fakeTraitGlobals({ 31, 0, 0 }, true)
+    local globals = {
+        UnitGUID = function() return "guid-hunter" end,
+        UnitLevel = function() return 20 end,
+        time = function() return 500 end,
+    }
+    for name, value in pairs(traitGlobals) do
+        globals[name] = value
+    end
+
+    fire(globals, db, "PLAYER_LEVEL_UP", 21)
+
+    assert_eq(record.level, 21, "level raised to 21")
+    assert_eq(record.spec, 1, "spec unchanged after failed read")
+    assert_eq(record.specPoints, 17, "specPoints unchanged after failed read")
+    assert_eq(record.specLevel, 20, "specLevel unchanged after failed read")
+
+    F.withVerified(gearNs.Gear, "HUNTER", function()
+        local capturedSpec
+        local originalRow = gearNs.Gear.Weights.Row
+        gearNs.Gear.Weights.Row = function(class, spec, level)
+            capturedSpec = spec
+            return originalRow(class, spec, level)
+        end
+        local v = gearNs.Gear.Judge(F.api(items), record, candItem)
+        gearNs.Gear.Weights.Row = originalRow
+        assert_eq(capturedSpec, nil, "judge uses the default row (spec is nil)")
+    end)
 end
 
 function tests.LevelUpWithNoRecordWritesNothing(ns, assert_eq)
