@@ -100,7 +100,7 @@ function tests.PlanOpensForTheThreeInteractions(ns, assert_eq)
     plan = mine.Interact.Plan("BANKFRAME_OPENED", ctx)
     assert_eq(plan.action, "open", "bank action")
     assert_eq(plan.reason, "bank", "bank reason")
-    assert_eq(plan.view, "Bank", "bank view")
+    assert_eq(plan.view, "Bags", "bank opens on the bags view")
 end
 
 function tests.PlanNeedsTheSettingAndTheSecureLayer(ns, assert_eq)
@@ -209,7 +209,7 @@ function tests.HandlerOpensTheWindowForAMailbox(ns, assert_eq)
     assert_eq(recording[1][3], "Bags", "bags view")
 end
 
-function tests.HandlerOpensTheBankView(ns, assert_eq)
+function tests.HandlerOpensTheBagsViewAtTheBank(ns, assert_eq)
     stubCombat(false)
     local mine, _, handler, recording = load(true)
     mine.UI.shown = false
@@ -218,7 +218,7 @@ function tests.HandlerOpensTheBankView(ns, assert_eq)
     assert_eq(#recording, 1, "exactly one call recorded")
     assert_eq(recording[1][1], "OpenFor", "open call")
     assert_eq(recording[1][2], "bank", "bank reason")
-    assert_eq(recording[1][3], "Bank", "bank view")
+    assert_eq(recording[1][3], "Bags", "bank opens on the bags view")
 end
 
 function tests.HandlerDoesNothingWithTheSettingOff(ns, assert_eq)
