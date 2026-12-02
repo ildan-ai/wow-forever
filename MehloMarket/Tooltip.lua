@@ -14,11 +14,6 @@ ns.Tooltip = Tooltip
 -- The advice line speaks in Blizzard gold; a price that is old or rests
 -- on too few days reads grey, so it is not taken for a firm number.
 local ADVICE_COLOR = { r = 1, g = 0.82, b = 0 }
-
--- Return true when v is a finite (non-NaN, non-infinite) number.
-local function finite(v)
-    return type(v) == "number" and v == v and v > -math.huge and v < math.huge
-end
 local PLAIN = { r = 1, g = 1, b = 1 }
 local DOUBTFUL = { r = 0.6, g = 0.6, b = 0.6 }
 
@@ -115,71 +110,6 @@ end
 -- and no market value. The optional opts carries what the caller knows
 -- beyond the db: a bind answer, whether a scan snapshot is on its way,
 -- and a number renderer.
--- Parse a recipe requirement line from the tooltip.
--- Reads _G.ITEM_MIN_SKILL and _G.ITEM_SPELL_KNOWN.
--- Returns (requirement, known) where requirement is { prof = string, skill = number }
--- or nil, known is a boolean.
--- A format string without exactly one %s then one %d, or a missing
--- global, returns nil, false.
-function Tooltip.RecipeRequirement(lines)
-    local patternSource = _G.ITEM_MIN_SKILL
-    if type(patternSource) ~= "string" then
-        return nil, false
-    end
-    local knownText = _G.ITEM_SPELL_KNOWN
-    -- Escape Lua magic characters for the pattern.
-    local magic = { ["."] = "%.", ["+"] = "%+", ["*"] = "%*", ["?"] = "%?",
-        ["["] = "%[", ["]"] = "%]", ["("] = "%(", [")"] = "%)",
-        ["-"] = "%-", ["^"] = "%^", ["$"] = "%$", ["%"] = "%%" }
-    local escaped = patternSource:gsub("(.)", function(c)
-        return magic[c] or c
-    end)
-    -- Replace the escaped %s with the profession capture, and escaped %d
-    -- with the skill capture.  The escaped version of %s is %%s, and
-    -- %d becomes %%d.
-    local pattern = "^" .. escaped:gsub("%%s", "(.+)"):gsub("%%d", "(%d+)") .. "$"
-    -- Verify the source had exactly one %s and one %d by checking the
-    -- pattern has exactly one (.+) and one (%d+).
-    local _, countProf = escaped:gsub("%%s", "")
-    local _, countSkill = escaped:gsub("%%d", "")
-    if countProf ~= 1 or countSkill ~= 1 then
-        return nil, false
-    end
-    -- Strip |cRRGGBBAA (8 hex digits) and |r from a string.
-    local function stripColor(s)
-        if type(s) ~= "string" then
-            return s
-        end
-        s = s:gsub("|c[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]" ..
-            "[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]", "")
-        s = s:gsub("|r", "")
-        return s
-    end
-    local known = false
-    local result = nil
-    for _, line in ipairs(type(lines) == "table" and lines or {}) do
-        if type(line) == "table" and type(line.leftText) == "string" then
-            local cleaned = stripColor(line.leftText)
-            if type(knownText) == "string" and knownText ~= "" and cleaned == knownText then
-                known = true
-            end
-            if not result then
-                local profName, skillStr = cleaned:match(pattern)
-                if profName and skillStr then
-                    local skill = tonumber(skillStr)
-                    if finite(skill) then
-                        result = { prof = profName, skill = skill }
-                    end
-                end
-            end
-        end
-    end
-    if result then
-        return result, known
-    end
-    return nil, known
-end
-
 function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count, opts)
     if type(moneyText) ~= "function" then
         moneyText = Market.MoneyText
@@ -365,6 +295,72 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         end
     end
     return lines
+end
+
+-- Return true when v is a finite (non-NaN, non-infinite) number.
+local function finite(v)
+    return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+end
+
+-- Parse a recipe requirement line from the tooltip.
+-- Reads _G.ITEM_MIN_SKILL and _G.ITEM_SPELL_KNOWN.
+-- Returns (requirement, known) where requirement is { prof = string, skill = number }
+-- or nil, known is a boolean.
+-- A format string without exactly one %s then one %d, or a missing
+-- global, returns nil, false.
+function Tooltip.RecipeRequirement(lines)
+    local raw = _G.ITEM_MIN_SKILL
+    if type(raw) ~= "string" then
+        return nil, false
+    end
+    local knownText = _G.ITEM_SPELL_KNOWN
+    -- Find the %s and %d positions with plain find.
+    local sStart, sEnd = raw:find("%s", 1, true)
+    local dStart, dEnd = raw:find("%d", 1, true)
+    if not sStart or not dStart or sStart > dStart then
+        return nil, false
+    end
+    -- Escape Lua magic characters in each literal piece.
+    local function esc(s)
+        return s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+    end
+    local lead = esc(raw:sub(1, sStart - 1))
+    local mid = esc(raw:sub(sEnd + 1, dStart - 1))
+    local tail = esc(raw:sub(dEnd + 1))
+    local pattern = "^" .. lead .. "(.+)" .. mid .. "(%d+)" .. tail .. "$"
+    -- Strip |cRRGGBBAA (8 hex digits) and |r from a string.
+    local function stripColor(s)
+        if type(s) ~= "string" then
+            return s
+        end
+        s = s:gsub("|c[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]" ..
+            "[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]", "")
+        s = s:gsub("|r", "")
+        return s
+    end
+    local known = false
+    local result = nil
+    for _, line in ipairs(type(lines) == "table" and lines or {}) do
+        if type(line) == "table" and type(line.leftText) == "string" then
+            local cleaned = stripColor(line.leftText)
+            if type(knownText) == "string" and knownText ~= "" and cleaned == knownText then
+                known = true
+            end
+            if not result then
+                local profName, skillStr = cleaned:match(pattern)
+                if profName and skillStr then
+                    local skill = tonumber(skillStr)
+                    if finite(skill) then
+                        result = { prof = profName, skill = skill }
+                    end
+                end
+            end
+        end
+    end
+    if result then
+        return result, known
+    end
+    return nil, known
 end
 
 local function currentDB()

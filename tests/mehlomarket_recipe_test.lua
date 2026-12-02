@@ -369,10 +369,28 @@ end
 function tests.RecipeLearnExistingKeepVerdictWorks(ns, assert_eq)
     local savedPaths = marketNs.Paths
     marketNs.Paths = { entries = { { prof = "Tailoring", out = 2996, from = 1, to = 43, r = { { id = 2589, n = 2 } } } } }
-    local result = Tooltip.KeepVerdict(pricedDB(NOW), 2589, ME, "unbound", baseDB(), nil,
+    local skillsDB = {
+        version = 1,
+        characters = {
+            ["Player-6925-AAAA0001"] = {
+                name = "Logger",
+                faction = "Alliance",
+                professions = { Leatherworking = { skill = 50, max = 300, recipes = {} } },
+            },
+            ["Player-6925-AAAA0002"] = {
+                name = "Tailor",
+                faction = "Alliance",
+                professions = { Tailoring = { skill = 10, max = 300, recipes = { { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 } } } },
+            },
+        },
+    }
+    local result = Tooltip.KeepVerdict(pricedDB(NOW), 2589, "Player-6925-AAAA0001", "unbound", skillsDB, nil,
         function(id) if id == 2996 then return "Bolt of Linen Cloth" end; return nil end)
     marketNs.Paths = savedPaths
-    assert_eq(type(result), "table"); assert_eq(result.kind, "send")
+    assert_eq(type(result), "table"); assert_eq(result.kind, "send"); assert_eq(result.to, "Tailor")
+    local recipeVerdict = Tooltip.RecipeVerdict(pricedDB(NOW), 2589, "Player-6925-AAAA0001", "unbound", skillsDB, {},
+        { classID = 7, spellID = 3173, spellName = "X" })
+    assert_eq(recipeVerdict, nil)
 end
 
 -- Case 12: Non-English format.
