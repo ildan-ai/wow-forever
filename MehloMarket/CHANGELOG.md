@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - The advice line now says "Mehlo: send it to <character> to make <item>" (or "keep it to make <item>" on the character that can use it) for profession reagents one of your characters needs, instead of "sell to vendor" or "auction it".
 - It reads what Mehlo Skills recorded (recipes, reagents, skill) and what Mehlo Bags counts, never writes to them, and stays quiet where data is missing.
