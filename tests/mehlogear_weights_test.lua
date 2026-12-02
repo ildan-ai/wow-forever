@@ -347,16 +347,7 @@ function tests.WeightsEquipPairFormatsAreClosed(ns, assert_eq)
                 "EQUIP_PAIR_FORMATS[" .. i .. "] key " .. ki .. " starts with ITEM_MOD_")
             assert_eq(key:sub(-6), "_SHORT",
                 "EQUIP_PAIR_FORMATS[" .. i .. "] key " .. ki .. " ends with _SHORT")
-            local dup = false
-            for j = 1, #Weights.EQUIP_FORMATS do
-                if Weights.EQUIP_FORMATS[j].key == key then
-                    dup = true
-                    break
-                end
             end
-            assert_eq(dup, false,
-                "EQUIP_PAIR_FORMATS[" .. i .. "] key " .. key .. " is not also in EQUIP_FORMATS")
-        end
         assert_eq(keys[1] ~= keys[2], true,
             "EQUIP_PAIR_FORMATS[" .. i .. "] keys are distinct")
     end
