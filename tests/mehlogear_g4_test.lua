@@ -190,6 +190,36 @@ function tests.G4SpecLevelSurvivesSaveAndLoad(_, assert_eq)
     EnsureDB(db4)
     assert_eq(db4.characters["g"].specLevel, nil,
         "G4: absent specLevel stays nil")
+
+    -- specLevel = 0/0 (NaN) becomes nil.
+    local db5 = {
+        version = 1,
+        characters = {
+            ["g"] = {
+                guid = "g", name = "A", class = "HUNTER", level = 27,
+                slots = {}, spec = 1, specPoints = 17, specLevel = 0/0,
+            },
+        },
+        settings = {},
+    }
+    EnsureDB(db5)
+    assert_eq(db5.characters["g"].specLevel, nil,
+        "G4: specLevel NaN becomes nil")
+
+    -- specLevel = math.huge becomes nil.
+    local db6 = {
+        version = 1,
+        characters = {
+            ["g"] = {
+                guid = "g", name = "A", class = "HUNTER", level = 27,
+                slots = {}, spec = 1, specPoints = 17, specLevel = math.huge,
+            },
+        },
+        settings = {},
+    }
+    EnsureDB(db6)
+    assert_eq(db6.characters["g"].specLevel, nil,
+        "G4: specLevel infinity becomes nil")
 end
 
 -- 5. The combined Equip line "Increases healing done by up to 20 and
