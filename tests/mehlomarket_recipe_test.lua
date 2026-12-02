@@ -1,0 +1,463 @@
+local _ = ...
+
+-- Load MehloMarket the same way mehlomarket_gear_wins_test.lua does.
+local savedCreateFrame = _G.CreateFrame
+local savedEnum = _G.Enum
+_G.CreateFrame = function()
+    return { RegisterEvent = function() end, SetScript = function() end }
+end
+_G.Enum = nil
+
+local marketNs = {}
+for _, file in ipairs({
+    "MehloMarket/Data.lua", "MehloMarket/Keep.lua", "MehloMarket/Paths.lua",
+    "MehloMarket/Disenchant.lua", "MehloMarket/Scan.lua", "MehloMarket/Tooltip.lua",
+}) do
+    local chunk = loadfile(file)
+    assert(chunk, "cannot load " .. file)
+    chunk("MehloMarket", marketNs)
+end
+do
+    local scannerFrame = _G.CreateFrame
+    _G.CreateFrame = function()
+        return { RegisterEvent = function() end, SetScript = function() end }
+    end
+    local chunk = loadfile("MehloMarket/Settings.lua")
+    assert(chunk, "cannot load MehloMarket/Settings.lua")
+    chunk("MehloMarket", marketNs)
+    _G.CreateFrame = scannerFrame
+end
+_G.CreateFrame = savedCreateFrame
+_G.Enum = savedEnum
+
+local Tooltip = marketNs.Tooltip
+local Keep = marketNs.Keep
+assert(type(Tooltip) == "table")
+assert(type(Keep) == "table")
+
+local function pricedDB(now)
+    return { version = 1,
+        prices = { [2589] = { unit = 200, seen = now - 7200, auctions = 3 },
+            [11083] = { unit = 40, seen = now - 60, auctions = 2 },
+            [10998] = { unit = 150, seen = now - 60, auctions = 1 },
+            [11084] = { unit = 900, seen = now - 60, auctions = 1 } },
+        enchanters = { ["guid-enchanter"] = 225 }, settings = { vendor = true } }
+end
+
+local NOW = 100000
+local P = "Player-6925-"
+local ME = P .. "0123ABCD"
+local A1 = P .. "11111111"
+local A2 = P .. "22222222"
+local A3 = P .. "33333333"
+
+-- 4 characters: logged-in has Alchemy 81, Bobby 150, Alan 50, Charlie
+-- Tailoring. Skills DB: { version = 1, characters = { [guid] = {...} } }
+local function baseDB()
+    return { version = 1, characters = {
+        [ME] = { name = "Mehlo", faction = "Alliance", level = 14,
+            professions = { Alchemy = { skill = 81, max = 150,
+                recipes = { { learned = true, recipeID = 2332, name = "Minor Healing Potion" } } } } },
+        [A1] = { name = "Bobby", faction = "Alliance", level = 80,
+            professions = { Alchemy = { skill = 150, max = 150, recipes = {} } } },
+        [A2] = { name = "Alan", faction = "Alliance", level = 70,
+            professions = { Alchemy = { skill = 50, max = 150, recipes = {} } } },
+        [A3] = { name = "Charlie", faction = "Alliance", level = 60,
+            professions = { Tailoring = { skill = 100, max = 150, recipes = {} } } },
+    } }
+end
+
+local function recipeLines()
+    return { { leftText = "Recipe: Minor Magic Resistance Potion" },
+        { leftText = "Requires Level 12" }, { leftText = "Requires Alchemy (110)" } }
+end
+
+local function recipeLinesKnown()
+    return { { leftText = "Recipe: Minor Magic Resistance Potion" },
+        { leftText = "Requires Level 12" }, { leftText = "Requires Alchemy (110)" },
+        { leftText = "Already known" } }
+end
+
+-- Stub client globals, run fn, restore. Pattern like withHandlerWorld in
+-- mehlomarket_gear_wins_test.lua, extended for recipe globals.
+local function withHandler(specFn, skillDB)
+    local names = { "GameTooltip", "C_Item", "time", "UnitGUID",
+        "ITEM_SOULBOUND", "ITEM_BIND_ON_EQUIP", "BreakUpLargeNumbers",
+        "ITEM_MIN_SKILL", "ITEM_SPELL_KNOWN", "MehloSkillsDB" }
+    local saved = {}
+    for _, n in ipairs(names) do saved[n] = _G[n] end
+    local ok, err = pcall(function()
+        local state = { classID = 9, spellID = 3173, spellName = "Minor Magic Resistance Potion" }
+        local calls = {}
+        local function note(kind, ...) calls[#calls + 1] = { kind = kind, args = { ... } } end
+        _G.GameTooltip = { AddLine = function(_, ...) note("AddLine", ...) end,
+            AddDoubleLine = function(_, ...) note("AddDoubleLine", ...) end,
+            GetOwner = function() return nil end }
+        _G.C_Item = { GetItemInfo = function() return nil, nil, 2, 25, nil, nil, nil, nil, "INVTYPE_CHEST", nil, 50 end,
+            GetItemInfoInstant = function() return 3830, "Recipe", "Alchemy", nil, nil, state.classID, 0 end,
+            GetItemSpell = function() return state.spellName, state.spellID end,
+            GetItemLinkByGUID = function() return nil end }
+        _G.time = function() return 100000 end
+        _G.UnitGUID = function() return ME end
+        _G.ITEM_SOULBOUND = "Soulbound"
+        _G.ITEM_BIND_ON_EQUIP = "Binds when equipped"
+        _G.BreakUpLargeNumbers = function(n) return "N" .. n end
+        _G.ITEM_MIN_SKILL = "Requires %s (%d)"
+        _G.ITEM_SPELL_KNOWN = "Already known"
+        _G.MehloSkillsDB = skillDB and skillDB() or baseDB()
+        marketNs.db = pricedDB(NOW)
+        local function run(data) calls = {}; Tooltip.OnItemTooltip(_G.GameTooltip, data); return calls end
+        specFn(run, state)
+    end)
+    for _, n in ipairs(names) do _G[n] = saved[n] end
+    marketNs.db = nil
+    _G.MehloSkillsDB = nil
+    assert(ok, err)
+end
+
+local function texts(calls)
+    local found = {}
+    for _, c in ipairs(calls) do for _, a in ipairs(c.args) do if type(a) == "string" then found[#found + 1] = a end end end
+    return found
+end
+
+local function has(list, needle)
+    for _, t in ipairs(list) do if string.find(t, needle, 1, true) then return true end end
+    return false
+end
+
+local tests = {}
+
+-- Case 1: Logged-in char has Alchemy 81 (below 110), not learned.
+function tests.RecipeLearnKeepLoggedInChar(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "keep it to learn at Alchemy 110"), true)
+        assert_eq(has(list, "auction it"), false)
+        assert_eq(has(list, "Vendor:"), true)
+        assert_eq(has(list, "Lowest buyout"), true)
+    end)
+end
+
+-- Case 2: Logged-in char has Alchemy 150, not learned: same keep.
+function tests.RecipeLearnKeepLoggedInHighSkill(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "keep it to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB(); db.characters[ME].professions.Alchemy.skill = 150; return db
+    end)
+end
+
+-- Case 3: Only an alt has Alchemy (logged-in has Tailoring).
+function tests.RecipeLearnSendToAlt(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Bobby to learn at Alchemy 110"), true)
+        assert_eq(has(list, "auction it"), false)
+    end, function()
+        local db = baseDB(); db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }; return db
+    end)
+end
+
+-- Case 4: Alt send blocked when the item is bound.
+function tests.RecipeLearnSendBlockedByBind(ns, assert_eq)
+    withHandler(function(run)
+        local lines = { { leftText = "Soulbound" }, { leftText = "Recipe: Minor Magic Resistance Potion" },
+            { leftText = "Requires Level 12" }, { leftText = "Requires Alchemy (110)" } }
+        local calls = run({ id = 3830, lines = lines })
+        local list = texts(calls)
+        assert_eq(has(list, "learn"), false)
+        assert_eq(has(list, "auction it"), false)
+    end, function()
+        local db = baseDB(); db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }; return db
+    end)
+end
+
+-- Case 5: Two alts: higher skill wins; equal skill name ascending.
+function tests.RecipeLearnSendHigherSkillAltWins(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Bobby to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB(); db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }; return db
+    end)
+end
+
+function tests.RecipeLearnSendEqualSkillNameAscending(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Alan to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB(); db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        db.characters[A1].professions.Alchemy.skill = 100
+        db.characters[A2].professions.Alchemy.skill = 100
+        -- Swap insertion order to ensure result is not order-dependent.
+        local swapped = {}; for k, v in pairs(db.characters) do swapped[k] = v end
+        return swapped
+    end)
+end
+
+-- Case 6: Already known line.
+function tests.RecipeRequirementReturnsKnownForAlreadyKnownLine(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
+    local req, known = Tooltip.RecipeRequirement(recipeLinesKnown())
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
+    assert_eq(req ~= nil, true); assert_eq(req.prof, "Alchemy"); assert_eq(req.skill, 110); assert_eq(known, true)
+end
+
+function tests.RecipeLearnAlreadyKnownShowsAuction(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLinesKnown() })
+        local list = texts(calls)
+        assert_eq(has(list, "auction it"), true); assert_eq(has(list, "learn"), false)
+    end)
+end
+
+-- Case 7: Nobody has the profession.
+function tests.RecipeLearnNobodyHasProfession(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "auction it"), true); assert_eq(has(list, "learn"), false)
+    end, function()
+        local db = baseDB()
+        for _, g in ipairs({ ME, A1, A2, A3 }) do
+            db.characters[g].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        end
+        return db
+    end)
+end
+
+-- Case 8: Char with learned recipe (by ID, by name) is skipped.
+function tests.RecipeLearnSkipsAltWithLearnedRecipeId(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Alan to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB()
+        db.characters[A1].professions.Alchemy.recipes = { { learned = true, recipeID = 3173, name = "Minor Magic Resistance Potion" } }
+        db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        return db
+    end)
+end
+
+function tests.RecipeLearnSkipsAltWithLearnedRecipeName(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Alan to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB()
+        db.characters[A1].professions.Alchemy.recipes = { { learned = true, name = "Minor Magic Resistance Potion" } }
+        db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        return db
+    end)
+end
+
+function tests.RecipeLearnSkipsLoggedInWithLearnedRecipe(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Bobby to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB()
+        db.characters[ME].professions.Alchemy.recipes = { { learned = true, recipeID = 3173, name = "Minor Magic Resistance Potion" } }
+        return db
+    end)
+end
+
+-- Case 9: settings.keep = false; settings.advice = false.
+function tests.RecipeLearnKeepSettingOffReturnsNil(ns, assert_eq)
+    local db = pricedDB(NOW); db.settings.keep = false
+    local result = Tooltip.RecipeVerdict(db, 3830, ME, "unbound", baseDB(), recipeLines(),
+        { classID = 9, spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+    assert_eq(result, nil)
+end
+
+function tests.RecipeLearnKeepSettingOffShowsAuctionInHandler(ns, assert_eq)
+    withHandler(function(run)
+        marketNs.db.settings.keep = false
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "auction it"), true); assert_eq(has(list, "learn"), false)
+    end)
+end
+
+function tests.RecipeLearnAdviceSettingOffHidesLine(ns, assert_eq)
+    withHandler(function(run)
+        marketNs.db.settings.advice = false
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "Mehlo:"), false); assert_eq(has(list, "Vendor:"), true)
+    end)
+end
+
+function tests.RecipeLearnAdviceSettingOffMatchesKeepVerdictBehavior(ns, assert_eq)
+    local db = pricedDB(NOW); db.settings.advice = false; local info = { vendor = 50 }
+    local lv = Tooltip.MarketLines(db, 2589, info, NOW, nil, nil, nil, { keep = { kind = "learnkeep", prof = "Alchemy", skill = 110 } })
+    local kv = Tooltip.MarketLines(db, 2589, info, NOW, nil, nil, nil, { keep = { kind = "keep", make = "Elixir" } })
+    assert_eq(#lv, #kv)
+    for i = 1, #lv do assert_eq(lv[i].text, kv[i].text) end
+end
+
+-- Case 10: nil, version 2, garbage: no throw, unchanged.
+function tests.RecipeLearnNilSkillsDBShowsAuction(ns, assert_eq)
+    withHandler(function(run)
+        _G.MehloSkillsDB = nil
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "auction it"), true); assert_eq(has(list, "learn"), false)
+    end)
+end
+
+function tests.RecipeLearnVersion2SkillsDBShowsAuction(ns, assert_eq)
+    withHandler(function(run)
+        _G.MehloSkillsDB = { version = 2, characters = {} }
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "auction it"), true); assert_eq(has(list, "learn"), false)
+    end)
+end
+
+function tests.RecipeLearnGarbageSkillsDBDoesNotThrow(ns, assert_eq)
+    withHandler(function(run)
+        _G.MehloSkillsDB = "garbage string"
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "auction it"), true)
+    end)
+end
+
+-- Case 11: Trade good (classID 7) unchanged. Existing Keep.Verdict works.
+function tests.RecipeLearnOrdinaryTradeGoodUnchanged(ns, assert_eq)
+    withHandler(function(run, state)
+        state.classID = 7
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "auction it"), true); assert_eq(has(list, "learn"), false)
+    end)
+end
+
+function tests.RecipeRequirementWithMissingGlobalsReturnsNilFalse(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = nil; _G.ITEM_SPELL_KNOWN = nil
+    local req, known = Tooltip.RecipeRequirement(recipeLines())
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
+    assert_eq(req, nil); assert_eq(known, false)
+end
+
+function tests.RecipeLearnExistingKeepVerdictWorks(ns, assert_eq)
+    local savedPaths = marketNs.Paths
+    marketNs.Paths = { entries = { { prof = "Tailoring", out = 2996, from = 1, to = 43, r = { { id = 2589, n = 2 } } } } }
+    local result = Tooltip.KeepVerdict(pricedDB(NOW), 2589, ME, "unbound", baseDB(), nil,
+        function(id) if id == 2996 then return "Bolt of Linen Cloth" end; return nil end)
+    marketNs.Paths = savedPaths
+    assert_eq(type(result), "table"); assert_eq(result.kind, "send")
+end
+
+-- Case 12: Non-English format.
+function tests.RecipeRequirementParsesNonEnglish(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = "Benoetigt %s (%d)"; _G.ITEM_SPELL_KNOWN = "Bereits bekannt"
+    local req, known = Tooltip.RecipeRequirement({ { leftText = "Rezept: Kleinere Magieresistanz" },
+        { leftText = "Benoetigt Alchemie (110)" }, { leftText = "Bereits bekannt" } })
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
+    assert_eq(req ~= nil, true); assert_eq(req.prof, "Alchemie"); assert_eq(req.skill, 110); assert_eq(known, true)
+end
+
+function tests.RecipeRequirementNonEnglishDoesNotMatchEnglishLine(ns, assert_eq)
+    local s1 = _G.ITEM_MIN_SKILL
+    _G.ITEM_MIN_SKILL = "Benoetigt %s (%d)"
+    local req, known = Tooltip.RecipeRequirement(recipeLines())
+    _G.ITEM_MIN_SKILL = s1
+    assert_eq(req, nil); assert_eq(known, false)
+end
+
+-- Case 13: Class check.
+function tests.TooltipRecipeVerdictRequiresClassNine(ns, assert_eq)
+    local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(), recipeLines(),
+        { classID = 9, spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+    assert_eq(type(result), "table")
+end
+
+function tests.TooltipRecipeVerdictClassSevenReturnsNil(ns, assert_eq)
+    local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(), recipeLines(),
+        { classID = 7, spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+    assert_eq(result, nil)
+end
+
+function tests.TooltipRecipeVerdictNilClassReturnsNil(ns, assert_eq)
+    local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(), recipeLines(), {})
+    assert_eq(result, nil)
+end
+
+function tests.TooltipRecipeVerdictNoRecipeRequirementReturnsNil(ns, assert_eq)
+    local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(),
+        { { leftText = "Recipe: Foo" }, { leftText = "Requires Level 12" } },
+        { classID = 9, spellID = 3173, spellName = "X" })
+    assert_eq(result, nil)
+end
+
+function tests.TooltipRecipeVerdictGarbageSkillsDBDoesNotThrow(ns, assert_eq)
+    local ok, result = pcall(Tooltip.RecipeVerdict, pricedDB(NOW), 3830, ME, "unbound",
+        "garbage", recipeLines(), { classID = 9, spellID = 3173, spellName = "X" })
+    assert_eq(ok, true); assert_eq(result, nil)
+end
+
+-- MarketLines rendering.
+function tests.MarketLinesLearnKeepRendersCorrectly(ns, assert_eq)
+    local lines = Tooltip.MarketLines(pricedDB(NOW), 2589, { vendor = 50 }, NOW, nil, nil, nil,
+        { keep = { kind = "learnkeep", prof = "Alchemy", skill = 110 } })
+    local last = lines[#lines]
+    assert_eq(last.text, "Mehlo: keep it to learn at Alchemy 110")
+    assert_eq(last.r, 1); assert_eq(last.g, 0.82); assert_eq(last.b, 0)
+end
+
+function tests.MarketLinesLearnSendRendersCorrectly(ns, assert_eq)
+    local lines = Tooltip.MarketLines(pricedDB(NOW), 2589, { vendor = 50 }, NOW, nil, nil, nil,
+        { keep = { kind = "learnsend", to = "Bobby", prof = "Alchemy", skill = 110 } })
+    local last = lines[#lines]
+    assert_eq(last.text, "Mehlo: send it to Bobby to learn at Alchemy 110")
+    assert_eq(last.r, 1); assert_eq(last.g, 0.82); assert_eq(last.b, 0)
+end
+
+-- Keep.RecipeVerdict pure function tests.
+function tests.KeepRecipeVerdictLoggedInKeep(ns, assert_eq)
+    local snapshot = Keep.Snapshot(baseDB())
+    local result = Keep.RecipeVerdict(snapshot, { prof = "Alchemy", skill = 110 },
+        { playerGUID = ME, bind = "unbound", spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+    assert_eq(type(result), "table"); assert_eq(result.kind, "learnkeep"); assert_eq(result.prof, "Alchemy"); assert_eq(result.skill, 110)
+end
+
+function tests.KeepRecipeVerdictNilSnapshotReturnsNil(ns, assert_eq)
+    local result = Keep.RecipeVerdict(nil, { prof = "Alchemy", skill = 110 },
+        { playerGUID = ME, bind = "unbound", spellID = 3173, spellName = "X" })
+    assert_eq(result, nil)
+end
+
+-- Tooltip.RecipeRequirement pure function tests.
+function tests.RecipeRequirementReturnsReqAndKnown(ns, assert_eq)
+    local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
+    _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
+    local req, known = Tooltip.RecipeRequirement(recipeLines())
+    _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
+    assert_eq(req ~= nil, true); assert_eq(req.prof, "Alchemy"); assert_eq(req.skill, 110); assert_eq(known, false)
+end
+
+function tests.RecipeRequirementReturnsNilForNoMatch(ns, assert_eq)
+    local s1 = _G.ITEM_MIN_SKILL
+    _G.ITEM_MIN_SKILL = "Requires %s (%d)"
+    local req, known = Tooltip.RecipeRequirement({ { leftText = "Random" }, { leftText = "Foo" } })
+    _G.ITEM_MIN_SKILL = s1
+    assert_eq(req, nil); assert_eq(known, false)
+end
+
+return tests
