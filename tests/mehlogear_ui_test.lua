@@ -1660,8 +1660,11 @@ end
 
 function tests.TooltipGivesNoVerdictWhenNoLinkResolves(_, assert_eq)
     local handler = postCalls[1].handler
+    local added = {}
     local tooltip = {
-        AddLine = function() end,
+        AddLine = function(_, text, r, g, b)
+            added[#added + 1] = { text = text, r = r, g = g, b = b }
+        end,
     }
     local restoreG = {
         UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
@@ -1681,51 +1684,64 @@ function tests.TooltipGivesNoVerdictWhenNoLinkResolves(_, assert_eq)
         _G.ITEM_MOD_STRENGTH = "%c%d Strength"
         _G.ITEM_MOD_INTELLECT = "%c%d Intellect"
         _G.ITEM_MOD_SPIRIT = "%c%d Spirit"
-        local worn = {
+
+        -- Same items shape as TooltipJudgesTheSuffixedLinkFromTheHyperlink.
+        local items = {
             ["[Dark Leather Cloak]"] = {
                 info = { name = "Dark Leather Cloak", link = "[Dark Leather Cloak]", quality = 2, itemLevel = 12, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
                 stats = { ITEM_MOD_STRENGTH_SHORT = 2, ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 18 },
             },
+            [2001] = {
+                info = { name = "Battleforge Cloak", link = "[Battleforge Cloak]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { RESISTANCE0_NAME = 20 },
+            },
+            ["[Battleforge Cloak of the Monkey]"] = {
+                info = { name = "Battleforge Cloak of the Monkey", link = "[Battleforge Cloak of the Monkey]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, ITEM_MOD_STAMINA_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
         }
-        _G.C_TooltipInfo = tooltipInfoFor(worn)
+        _G.C_TooltipInfo = tooltipInfoFor(items)
         ns.db = { version = 1, characters = { ["guid-hunter"] = newItemRecordFor("guid-hunter", "HUNTER", 26, {
             [15] = { itemID = 101, link = "[Dark Leather Cloak]", itemLevel = 12, equipLoc = "INVTYPE_CLOAK" },
         }) } }
 
-        local calledAdd = false
-        function tooltip.AddLine()
-            calledAdd = true
-        end
-
         withVerified("HUNTER", function()
-            -- Case 1: data = { id = 2001 } only, no hyperlink, no guid.
-            _G.C_Item = {
-                GetItemInfo = function() return nil end,
-                GetItemInfoInstant = function() return nil end,
-                GetItemStats = function() return nil end,
-                GetItemSpell = function() return nil end,
-            }
-            calledAdd = false
+            -- Case 1: data has only id 2001, no hyperlink, no guid.
+            -- The bare id 2001 WOULD produce a verdict if the handler fell
+            -- back to it, but with no link the handler has nothing to show.
+            _G.C_Item = recordingClient(items)
+            added = {}
             handler(tooltip, { id = 2001 })
-            assert_eq(calledAdd, false, "no link at all adds no line")
+            assert_eq(#added, 0, "no link at all adds no line")
 
             -- Case 2: data has guid but GetItemLinkByGUID returns nil.
             _G.C_Item.GetItemLinkByGUID = function() return nil end
-            calledAdd = false
+            added = {}
             handler(tooltip, { id = 2001, guid = "Item-1-0-ABC" })
-            assert_eq(calledAdd, false, "guid that returns nil adds no line")
+            assert_eq(#added, 0, "guid that returns nil adds no line")
 
             -- Case 3: data has guid but GetItemLinkByGUID errors.
             _G.C_Item.GetItemLinkByGUID = function() error("boom") end
-            calledAdd = false
+            added = {}
             handler(tooltip, { id = 2001, guid = "g" })
-            assert_eq(calledAdd, false, "guid that errors adds no line")
+            assert_eq(#added, 0, "guid that errors adds no line")
 
             -- Case 4: data has empty hyperlink.
+            _G.C_Item = recordingClient(items)
             _G.C_Item.GetItemLinkByGUID = function() return nil end
-            calledAdd = false
+            added = {}
             handler(tooltip, { id = 2001, hyperlink = "" })
-            assert_eq(calledAdd, false, "empty hyperlink adds no line")
+            assert_eq(#added, 0, "empty hyperlink adds no line")
+
+            -- Case 5 (positive control): data has a valid hyperlink.
+            -- The harness can produce a line when a link is available.
+            _G.C_Item = recordingClient(items)
+            added = {}
+            handler(tooltip, { id = 2001, hyperlink = "[Battleforge Cloak]" })
+            local foundMehlo = string.find((added[1] or {}).text or "", "Mehlo:", 1, true)
+            assert_eq(foundMehlo ~= nil, true,
+                "a normal link produces a Mehlo: line, got "
+                .. tostring((added[1] or {}).text))
         end)
     end)
     ns.db = nil
