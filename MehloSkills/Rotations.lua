@@ -697,7 +697,7 @@ local rotations = {
                             to = 60,
                             single = {
                                 { spell = 19574, name = "Bestial Wrath", note = "on cooldown" },
-                                { spell = 1293241, name = "Summon Hawk", note = "keep two up", core = true },
+                                { spell = 1293241, name = "Summon Hawk", note = "keep two up" },
                                 { spell = 19434, name = "Aimed Shot", core = true },
                                 { spell = 3044, name = "Arcane Shot", note = "only when both hawks are up" },
                                 { spell = 1130, name = "Hunter's Mark", note = "keep up" },
