@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With "Open instead of default bags" on, Mehlo Bags now also opens at the auction house in place of Blizzard's bags, and closes when you leave it.
+
 ## 0.1.0
 
 First release.

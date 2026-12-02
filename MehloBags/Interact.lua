@@ -1,7 +1,8 @@
 local _, ns = ...
 
 -- With the "Open instead of default bags" setting on, opening a mailbox,
--- vendor or bank shows Mehlo Bags in place of Blizzard's bags. The addon
+-- vendor, bank or auction house shows Mehlo Bags in place of Blizzard's
+-- bags. The addon
 -- listens to the interaction events instead of hooking Blizzard's bag
 -- functions or registering on Blizzard's bag callbacks, because the events
 -- say exactly which interaction happened and have matching close events.
@@ -15,9 +16,11 @@ local OPEN = {
     MAIL_SHOW = { reason = "mail", view = "Bags" },
     MERCHANT_SHOW = { reason = "merchant", view = "Bags" },
     BANKFRAME_OPENED = { reason = "bank", view = "Bank" },
+    AUCTION_HOUSE_SHOW = { reason = "auction", view = "Bags" },
 }
 
 local CLOSE = {
+    AUCTION_HOUSE_CLOSED = "auction",
     MAIL_CLOSED = "mail",
     MERCHANT_CLOSED = "merchant",
     BANKFRAME_CLOSED = "bank",
@@ -30,6 +33,17 @@ local EVENTS = {
     "MAIL_CLOSED",
     "MERCHANT_CLOSED",
     "BANKFRAME_CLOSED",
+    "AUCTION_HOUSE_SHOW",
+    "AUCTION_HOUSE_CLOSED",
+}
+
+-- AUCTION_HOUSE_SHOW and AUCTION_HOUSE_CLOSED are registered through pcall,
+-- because registering an event the client does not know raises an error, and
+-- the auction close event is unverified on the Forever client. The other
+-- events are known and stay unwrapped.
+local OPTIONAL = {
+    AUCTION_HOUSE_SHOW = true,
+    AUCTION_HOUSE_CLOSED = true,
 }
 
 -- Pure: the event list, as a fresh copy each call so callers cannot
@@ -140,6 +154,10 @@ end
 local frame = CreateFrame("Frame")
 local events = Interact.Events()
 for index = 1, #events do
-    frame:RegisterEvent(events[index])
+    if OPTIONAL[events[index]] then
+        pcall(frame.RegisterEvent, frame, events[index])
+    else
+        frame:RegisterEvent(events[index])
+    end
 end
 frame:SetScript("OnEvent", handleEvent)
