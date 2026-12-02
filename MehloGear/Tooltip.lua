@@ -163,6 +163,26 @@ local function judgeApi()
     }
 end
 
+-- Pick the link that carries the full stats of the tooltip item:
+-- prefer a guid-resolved link (which includes enchant and suffix data
+-- the API resolves), then the hyperlink the event gave us, else nil.
+-- Modeled on Blizzard's TooltipUtil.GetDisplayedItem.
+local function displayedLink(data)
+    if type(data) == "table" and type(data.guid) == "string" then
+        local C_Item = _G.C_Item
+        if type(C_Item) == "table" and type(C_Item.GetItemLinkByGUID) == "function" then
+            local ok, link = pcall(C_Item.GetItemLinkByGUID, data.guid)
+            if ok and type(link) == "string" and link ~= "" then
+                return link
+            end
+        end
+    end
+    if type(data) == "table" and type(data.hyperlink) == "string" and data.hyperlink ~= "" then
+        return data.hyperlink
+    end
+    return nil
+end
+
 -- Globals are read inside the handler so loading this file never
 -- touches the client API before it exists, and so tests can run first.
 local function onItemTooltip(tooltip, data)
@@ -182,14 +202,20 @@ local function onItemTooltip(tooltip, data)
     if type(data) ~= "table" or type(data.id) ~= "number" then
         return
     end
-    local facts = itemFacts(data.id)
+    -- Resolve the link that carries the exact stats (suffix, enchant, etc.).
+    -- A suffixed item judged from its id would be judged on the wrong stats.
+    local link = displayedLink(data)
+    if not link then
+        return
+    end
+    local facts = itemFacts(data.id, link)
     -- Only equippable items get a verdict; a bag of ore has none.
     if not facts.equipLoc then
         return
     end
     local item = {
         itemID = data.id,
-        link = facts.link, equipLoc = facts.equipLoc,
+        link = link, equipLoc = facts.equipLoc,
         minLevel = facts.minLevel,
         classID = facts.classID, subclassID = facts.subclassID,
     }

@@ -401,7 +401,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
         withVerified("ROGUE", function()
             -- A better helm: AGILITY 8, ARMOR 20 -> upgrade green.
             _G.C_Item = fakeClient(items)
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             local foundMehlo = string.find(added[1].text or "", "Mehlo: upgrade", 1, true)
             assert_eq(foundMehlo ~= nil, true,
                 "a better helm line starts with Mehlo: upgrade, got "
@@ -415,7 +415,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
 
             -- A worse helm: AGILITY 1, ARMOR 20 -> "not" grey.
             items[7001].stats = { ITEM_MOD_AGILITY_SHORT = 1, RESISTANCE0_NAME = 20 }
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             local foundNot = string.find(added[3].text or "", "Mehlo: not an upgrade", 1, true)
             assert_eq(foundNot ~= nil, true,
                 "a worse helm line starts with Mehlo: not an upgrade, got "
@@ -425,7 +425,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
 
             -- An item whose stats are not loaded (GetItemStats returns nil) adds nothing.
             items[7001].stats = nil
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
         end)
 
         -- An item with no equipLoc adds nothing.
@@ -436,7 +436,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
             },
         }
         _G.C_Item = fakeClient(noItems)
-        handler(tooltip, { id = 2592 })
+        handler(tooltip, { id = 2592, hyperlink = "[Copper Ore]" })
 
         -- With the class NOT verified (the shipped state) nothing is added.
         _G.C_Item = fakeClient({
@@ -449,7 +449,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
                 stats = { ITEM_MOD_AGILITY_SHORT = 8, RESISTANCE0_NAME = 20 },
             },
         })
-        handler(tooltip, { id = 7001 })
+        handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
     end)
     ns.db = nil
     assert_eq(#added, 4, "two verdict items each add two lines")
@@ -502,12 +502,12 @@ function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
         withVerified("ROGUE", function()
             -- minLevel 41 > level 40: no line.
             _G.C_Item = fakeClient(items)
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             assert_eq(#added, 0, "an item above the character level adds no line")
 
             -- minLevel 40, same as character level: line appears.
             items[7001].info.minLevel = 40
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             local found1 = string.find(added[1].text or "", "Mehlo: upgrade", 1, true)
             assert_eq(found1 ~= nil, true,
                 "an item at the character level starts with Mehlo: upgrade, got "
@@ -515,7 +515,7 @@ function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
 
             -- nil minLevel: line appears.
             items[7001].info.minLevel = nil
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             local found2 = string.find(added[3].text or "", "Mehlo: upgrade", 1, true)
             assert_eq(found2 ~= nil, true,
                 "an item with no required level starts with Mehlo: upgrade, got "
@@ -553,7 +553,7 @@ function tests.TooltipSkipsToolsAndShieldsBesideATwoHander(_, assert_eq)
                 },
             }
             _G.C_Item = fakeClient(pickItems)
-            handler(tooltip, { id = 2901 })
+            handler(tooltip, { id = 2901, hyperlink = "[Mining Pick]" })
             assert_eq(#added, 0, "a mining pick gets no line")
 
             -- Shield (classID 4, subclassID 6, INVTYPE_SHIELD) adds "Not an upgrade".
@@ -564,7 +564,7 @@ function tests.TooltipSkipsToolsAndShieldsBesideATwoHander(_, assert_eq)
                 },
             }
             _G.C_Item = fakeClient(shieldItems)
-            handler(tooltip, { id = 8001 })
+            handler(tooltip, { id = 8001, hyperlink = "[Welding Shield]" })
             local foundShield = string.find(added[1] or "", "Mehlo: not an upgrade", 1, true)
             assert_eq(foundShield ~= nil, true,
                 "a shield beside a two-hander starts with Mehlo: not an upgrade, got "
@@ -1033,12 +1033,12 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
         withVerified("ROGUE", function()
             -- tooltipLine = false adds no line.
             _G.C_Item = fakeClient(items)
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             assert_eq(#added, 0, "tooltipLine false adds no line")
 
             -- tooltipLine = true adds the upgrade line.
             ns.db.settings.tooltipLine = true
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             assert_eq(#added >= 1, true, "tooltipLine true adds at least one line")
             local foundSetting = string.find(added[1] or "", "Mehlo: upgrade", 1, true)
             assert_eq(foundSetting ~= nil, true,
@@ -1047,7 +1047,7 @@ function tests.TooltipLineFollowsTheSetting(_, assert_eq)
 
             -- No settings table keeps the line on.
             ns.db.settings = nil
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             assert_eq(#added, 4, "no settings table keeps the line on")
         end)
     end)
@@ -1172,6 +1172,71 @@ function tests.AverageItemLevelIgnoresTheAmmoSlot(_, assert_eq)
         "a slot 0 level does not change the average")
     assert_eq(UI.ItemLevelLine(withAmmo), "Item level 12.5",
         "the item level line ignores the ammo slot too")
+end
+
+local function newItemRecordFor(guid, class, level, slots, extra)
+    extra = extra or {}
+    local r = {
+        guid = guid, name = "Tester", class = class, level = level, lastSeen = 1,
+        slots = slots or {},
+    }
+    for key, value in pairs(extra) do
+        r[key] = value
+    end
+    return r
+end
+
+-- Build a fake C_Item that records every link passed to GetItemStats.
+local function recordingClient(items, calls)
+    calls = calls or {}
+    -- Build a lookup that maps both ids and links to the same spec.
+    local lookup = {}
+    for key, spec in pairs(items) do
+        local keyStr = type(key) == "string" and key or tostring(key)
+        lookup[keyStr] = spec
+        if spec.info and spec.info.link then
+            lookup[spec.info.link] = spec
+        end
+    end
+    local client = {}
+    function client.GetItemInfo(linkOrId)
+        local key = type(linkOrId) == "string" and linkOrId or tostring(linkOrId)
+        local spec = lookup[key]
+        if spec == nil then
+            return nil
+        end
+        local info = spec.info
+        if info == nil then
+            return nil
+        end
+        return info.name, info.link, info.quality, info.itemLevel, info.minLevel,
+            "Armor", "Leather", 1, info.equipLoc, 0, 0, info.classID, info.subclassID, 0, 0, nil
+    end
+    function client.GetItemInfoInstant(linkOrId)
+        local key = type(linkOrId) == "string" and linkOrId or tostring(linkOrId)
+        local spec = lookup[key]
+        if spec == nil then
+            return nil
+        end
+        local info = spec.info
+        if info == nil then
+            return nil
+        end
+        return info.link or key, "Armor", "Leather", info.equipLoc, 0, info.classID, info.subclassID
+    end
+    function client.GetItemStats(link)
+        local key = type(link) == "string" and link or tostring(link)
+        local spec = lookup[key]
+        calls[#calls + 1] = key
+        if spec == nil then
+            return nil
+        end
+        return spec.stats
+    end
+    function client.GetItemSpell(link)
+        return nil
+    end
+    return client, calls
 end
 
 -- Tooltip.ReadLines: maps the tooltip data into the {left, right, red}
@@ -1317,7 +1382,7 @@ function tests.TooltipHandlerSeesTooltipLines(_, assert_eq)
         -- setIDOf check.  The fakeClient already returns info for both ids.
 
         withVerified("ROGUE", function()
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             -- Two lines: verdict text and grey reason.
             assert_eq(#added >= 1, true, "at least one line added with tooltip lines available")
             local foundUp = string.find(added[1] or "", "Mehlo: upgrade", 1, true)
@@ -1346,7 +1411,7 @@ function tests.TooltipHandlerSeesTooltipLines(_, assert_eq)
             end,
         }
         withVerified("ROGUE", function()
-            handler(tooltip, { id = 7001 })
+            handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
             assert_eq(#added, 2, "two lines added for red line item")
             local foundRed = string.find(added[1] or "", "Mehlo: not an upgrade", 1, true)
             assert_eq(foundRed ~= nil, true,
@@ -1354,6 +1419,461 @@ function tests.TooltipHandlerSeesTooltipLines(_, assert_eq)
                 .. tostring(added[1]))
             assert_eq(added[2], "You cannot use this item",
                 "second line is the reason, got " .. tostring(added[2]))
+        end)
+    end)
+    ns.db = nil
+end
+
+function tests.TooltipJudgesTheSuffixedLinkFromTheHyperlink(_, assert_eq)
+    local handler = postCalls[1].handler
+    local added = {}
+    local tooltip = {
+        AddLine = function(_, text, r, g, b)
+            added[#added + 1] = { text = text, r = r, g = g, b = b }
+        end,
+    }
+    local restoreG = {
+        UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
+        ITEM_SPELL_TRIGGER_ONEQUIP = true, ITEM_SPELL_TRIGGER_ONUSE = true,
+        ITEM_SPELL_TRIGGER_ONPROC = true, ITEM_MOD_AGILITY = true,
+        ITEM_MOD_STAMINA = true, ITEM_MOD_STRENGTH = true,
+        ITEM_MOD_INTELLECT = true, ITEM_MOD_SPIRIT = true,
+    }
+    wrapAndSave(restoreG, function()
+        _G.UnitGUID = function() return "guid-hunter" end
+        _G.GameTooltip = tooltip
+        _G.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
+        _G.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
+        _G.ITEM_SPELL_TRIGGER_ONPROC = "Chance on hit:"
+        _G.ITEM_MOD_AGILITY = "%c%d Agility"
+        _G.ITEM_MOD_STAMINA = "%c%d Stamina"
+        _G.ITEM_MOD_STRENGTH = "%c%d Strength"
+        _G.ITEM_MOD_INTELLECT = "%c%d Intellect"
+        _G.ITEM_MOD_SPIRIT = "%c%d Spirit"
+        ns.db = { version = 1, characters = { ["guid-hunter"] = newItemRecordFor("guid-hunter", "HUNTER", 26, {
+            [15] = { itemID = 101, link = "[Dark Leather Cloak]", itemLevel = 12, equipLoc = "INVTYPE_CLOAK" },
+        }) } }
+
+        -- Worn [Dark Leather Cloak]: STR=2, AGI=3, ARMOR=18 scores 7.76 for a hunter
+        -- (str*0.4 + agi*2.2 + armor*0.02).
+        -- The suffixed link is keyed by its link string, separate from the plain id.
+        -- Hovered [Battleforge Cloak of the Monkey]: AGI=3, STA=3, ARMOR=20 scores 8.2 (upgrade).
+        local items = {
+            ["[Dark Leather Cloak]"] = {
+                info = { name = "Dark Leather Cloak", link = "[Dark Leather Cloak]", quality = 2, itemLevel = 12, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { ITEM_MOD_STRENGTH_SHORT = 2, ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 18 },
+            },
+            [2001] = {
+                info = { name = "Battleforge Cloak", link = "[Battleforge Cloak]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { RESISTANCE0_NAME = 20 },
+            },
+            ["[Battleforge Cloak of the Monkey]"] = {
+                info = { name = "Battleforge Cloak of the Monkey", link = "[Battleforge Cloak of the Monkey]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, ITEM_MOD_STAMINA_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
+        }
+        _G.C_TooltipInfo = tooltipInfoFor(items)
+
+        withVerified("HUNTER", function()
+            local statsCalls = {}
+            _G.C_Item, statsCalls = recordingClient(items, statsCalls)
+            handler(tooltip, { id = 2001, hyperlink = "[Battleforge Cloak of the Monkey]" })
+            local foundMehlo = string.find(added[1].text or "", "Mehlo: upgrade", 1, true)
+            assert_eq(foundMehlo ~= nil, true,
+                "suffixed link line starts with Mehlo: upgrade, got "
+                .. tostring(added[1].text))
+            assert_eq(added[1].g > added[1].r, true, "and the line is green")
+
+            -- The judged stats came from the suffixed link, not the plain one.
+            local foundSuffixed = false
+            local foundPlain = false
+            for _, link in ipairs(statsCalls) do
+                if link == "[Battleforge Cloak of the Monkey]" then
+                    foundSuffixed = true
+                end
+                if link == "[Battleforge Cloak]" then
+                    foundPlain = true
+                end
+            end
+            assert_eq(foundSuffixed, true,
+                "the suffixed link was passed to GetItemStats")
+            assert_eq(foundPlain, false,
+                "the plain [Battleforge Cloak] was not passed to GetItemStats")
+        end)
+    end)
+    ns.db = nil
+end
+
+function tests.TooltipResolvesAGuidToTheSuffixedLink(_, assert_eq)
+    local handler = postCalls[1].handler
+    local added = {}
+    local tooltip = {
+        AddLine = function(_, text, r, g, b)
+            added[#added + 1] = { text = text, r = r, g = g, b = b }
+        end,
+    }
+    local restoreG = {
+        UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
+        ITEM_SPELL_TRIGGER_ONEQUIP = true, ITEM_SPELL_TRIGGER_ONUSE = true,
+        ITEM_SPELL_TRIGGER_ONPROC = true, ITEM_MOD_AGILITY = true,
+        ITEM_MOD_STAMINA = true, ITEM_MOD_STRENGTH = true,
+        ITEM_MOD_INTELLECT = true, ITEM_MOD_SPIRIT = true,
+    }
+    wrapAndSave(restoreG, function()
+        _G.UnitGUID = function() return "guid-hunter" end
+        _G.GameTooltip = tooltip
+        _G.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
+        _G.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
+        _G.ITEM_SPELL_TRIGGER_ONPROC = "Chance on hit:"
+        _G.ITEM_MOD_AGILITY = "%c%d Agility"
+        _G.ITEM_MOD_STAMINA = "%c%d Stamina"
+        _G.ITEM_MOD_STRENGTH = "%c%d Strength"
+        _G.ITEM_MOD_INTELLECT = "%c%d Intellect"
+        _G.ITEM_MOD_SPIRIT = "%c%d Spirit"
+        ns.db = { version = 1, characters = { ["guid-hunter"] = newItemRecordFor("guid-hunter", "HUNTER", 26, {
+            [15] = { itemID = 101, link = "[Dark Leather Cloak]", itemLevel = 12, equipLoc = "INVTYPE_CLOAK" },
+        }) } }
+
+        local items = {
+            ["[Dark Leather Cloak]"] = {
+                info = { name = "Dark Leather Cloak", link = "[Dark Leather Cloak]", quality = 2, itemLevel = 12, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { ITEM_MOD_STRENGTH_SHORT = 2, ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 18 },
+            },
+            [2001] = {
+                info = { name = "Battleforge Cloak", link = "[Battleforge Cloak]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { RESISTANCE0_NAME = 20 },
+            },
+            ["[Battleforge Cloak of the Monkey]"] = {
+                info = { name = "Battleforge Cloak of the Monkey", link = "[Battleforge Cloak of the Monkey]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, ITEM_MOD_STAMINA_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
+        }
+        _G.C_TooltipInfo = tooltipInfoFor(items)
+
+        -- Record which guid was asked for.
+        local askedGuid = nil
+        _G.C_Item = {
+            GetItemLinkByGUID = function(guid)
+                askedGuid = guid
+                return "[Battleforge Cloak of the Monkey]"
+            end,
+        }
+        -- Ensure the handler also has a GetItemStats route that resolves
+        -- the suffixed link.  The handler calls GetItemStats on C_Item.
+        -- We override GetItemStats on the same C_Item.
+        function _G.C_Item.GetItemInfo(linkOrId)
+            local key = type(linkOrId) == "string" and linkOrId or tostring(linkOrId)
+            local spec
+            for _, s in pairs(items) do
+                if type(s) == "table" and type(s.info) == "table" then
+                    if s.info.link == key or tostring(s.info.link) == key then
+                        spec = s
+                        break
+                    end
+                end
+            end
+            if spec == nil then
+                for _, s in pairs(items) do
+                    if type(s) == "table" and type(s.info) == "table" then
+                        for k, v in pairs(items) do
+                            if tostring(k) == key and type(v) == "table" and type(v.info) == "table" then
+                                spec = v
+                                break
+                            end
+                        end
+                        if spec then break end
+                    end
+                end
+            end
+            if spec == nil then
+                return nil
+            end
+            local info = spec.info
+            return info.name, info.link, info.quality, info.itemLevel, info.minLevel,
+                "Armor", "Leather", 1, info.equipLoc, 0, 0, info.classID, info.subclassID, 0, 0, nil
+        end
+        function _G.C_Item.GetItemInfoInstant(linkOrId)
+            local key = type(linkOrId) == "string" and linkOrId or tostring(linkOrId)
+            local spec
+            for _, s in pairs(items) do
+                if type(s) == "table" and type(s.info) == "table" and s.info.link == key then
+                    spec = s
+                    break
+                end
+            end
+            if spec == nil then
+                for k, v in pairs(items) do
+                    if tostring(k) == key and type(v) == "table" and type(v.info) == "table" then
+                        spec = v
+                        break
+                    end
+                end
+            end
+            if spec == nil then
+                return nil
+            end
+            local info = spec.info
+            return info.link or key, "Armor", "Leather", info.equipLoc, 0, info.classID, info.subclassID
+        end
+        function _G.C_Item.GetItemStats(link)
+            local key = type(link) == "string" and link or tostring(link)
+            local spec
+            for _, s in pairs(items) do
+                if type(s) == "table" and type(s.info) == "table" and s.info.link == key then
+                    spec = s
+                    break
+                end
+            end
+            if spec == nil then
+                for k, v in pairs(items) do
+                    if tostring(k) == key and type(v) == "table" and type(v.info) == "table" then
+                        spec = v
+                        break
+                    end
+                end
+            end
+            if spec == nil then
+                return nil
+            end
+            return spec.stats
+        end
+        function _G.C_Item.GetItemSpell(link)
+            return nil
+        end
+
+        withVerified("HUNTER", function()
+            handler(tooltip, { id = 2001, guid = "Item-1-0-ABC", hyperlink = "[Battleforge Cloak]" })
+            local foundMehlo = string.find(added[1].text or "", "Mehlo: upgrade", 1, true)
+            assert_eq(foundMehlo ~= nil, true,
+                "guid-resolved link line starts with Mehlo: upgrade, got "
+                .. tostring(added[1].text))
+            assert_eq(added[1].g > added[1].r, true, "and the line is green")
+
+            -- The guid was asked for.
+            assert_eq(askedGuid, "Item-1-0-ABC",
+                "C_Item.GetItemLinkByGUID was called with the guid, got "
+                .. tostring(askedGuid))
+        end)
+    end)
+    ns.db = nil
+end
+
+function tests.TooltipGivesNoVerdictWhenNoLinkResolves(_, assert_eq)
+    local handler = postCalls[1].handler
+    local added = {}
+    local tooltip = {
+        AddLine = function(_, text, r, g, b)
+            added[#added + 1] = { text = text, r = r, g = g, b = b }
+        end,
+    }
+    local restoreG = {
+        UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
+        ITEM_SPELL_TRIGGER_ONEQUIP = true, ITEM_SPELL_TRIGGER_ONUSE = true,
+        ITEM_SPELL_TRIGGER_ONPROC = true, ITEM_MOD_AGILITY = true,
+        ITEM_MOD_STAMINA = true, ITEM_MOD_STRENGTH = true,
+        ITEM_MOD_INTELLECT = true, ITEM_MOD_SPIRIT = true,
+    }
+    wrapAndSave(restoreG, function()
+        _G.UnitGUID = function() return "guid-hunter" end
+        _G.GameTooltip = tooltip
+        _G.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
+        _G.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
+        _G.ITEM_SPELL_TRIGGER_ONPROC = "Chance on hit:"
+        _G.ITEM_MOD_AGILITY = "%c%d Agility"
+        _G.ITEM_MOD_STAMINA = "%c%d Stamina"
+        _G.ITEM_MOD_STRENGTH = "%c%d Strength"
+        _G.ITEM_MOD_INTELLECT = "%c%d Intellect"
+        _G.ITEM_MOD_SPIRIT = "%c%d Spirit"
+
+        -- Same items shape as TooltipJudgesTheSuffixedLinkFromTheHyperlink.
+        local items = {
+            ["[Dark Leather Cloak]"] = {
+                info = { name = "Dark Leather Cloak", link = "[Dark Leather Cloak]", quality = 2, itemLevel = 12, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { ITEM_MOD_STRENGTH_SHORT = 2, ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 18 },
+            },
+            [2001] = {
+                info = { name = "Battleforge Cloak", link = "[Battleforge Cloak]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { RESISTANCE0_NAME = 20 },
+            },
+            ["[Battleforge Cloak of the Monkey]"] = {
+                info = { name = "Battleforge Cloak of the Monkey", link = "[Battleforge Cloak of the Monkey]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, ITEM_MOD_STAMINA_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
+        }
+        _G.C_TooltipInfo = tooltipInfoFor(items)
+        ns.db = { version = 1, characters = { ["guid-hunter"] = newItemRecordFor("guid-hunter", "HUNTER", 26, {
+            [15] = { itemID = 101, link = "[Dark Leather Cloak]", itemLevel = 12, equipLoc = "INVTYPE_CLOAK" },
+        }) } }
+
+        withVerified("HUNTER", function()
+            -- Case 1: data has only id 2001, no hyperlink, no guid.
+            -- The bare id 2001 WOULD produce a verdict if the handler fell
+            -- back to it, but with no link the handler has nothing to show.
+            _G.C_Item = recordingClient(items)
+            added = {}
+            handler(tooltip, { id = 2001 })
+            assert_eq(#added, 0, "no link at all adds no line")
+
+            -- Case 2: data has guid but GetItemLinkByGUID returns nil.
+            _G.C_Item.GetItemLinkByGUID = function() return nil end
+            added = {}
+            handler(tooltip, { id = 2001, guid = "Item-1-0-ABC" })
+            assert_eq(#added, 0, "guid that returns nil adds no line")
+
+            -- Case 3: data has guid but GetItemLinkByGUID errors.
+            _G.C_Item.GetItemLinkByGUID = function() error("boom") end
+            added = {}
+            handler(tooltip, { id = 2001, guid = "g" })
+            assert_eq(#added, 0, "guid that errors adds no line")
+
+            -- Case 4: data has empty hyperlink.
+            _G.C_Item = recordingClient(items)
+            _G.C_Item.GetItemLinkByGUID = function() return nil end
+            added = {}
+            handler(tooltip, { id = 2001, hyperlink = "" })
+            assert_eq(#added, 0, "empty hyperlink adds no line")
+
+            -- Case 5 (positive control): data has a valid hyperlink.
+            -- The harness can produce a line when a link is available.
+            _G.C_Item = recordingClient(items)
+            added = {}
+            handler(tooltip, { id = 2001, hyperlink = "[Battleforge Cloak]" })
+            local foundMehlo = string.find((added[1] or {}).text or "", "Mehlo:", 1, true)
+            assert_eq(foundMehlo ~= nil, true,
+                "a normal link produces a Mehlo: line, got "
+                .. tostring((added[1] or {}).text))
+        end)
+    end)
+    ns.db = nil
+end
+
+function tests.TooltipGuidFallsBackToTheHyperlinkWhenItDoesNotResolve(_, assert_eq)
+    local handler = postCalls[1].handler
+    local added = {}
+    local tooltip = {
+        AddLine = function(_, text, r, g, b)
+            added[#added + 1] = { text = text, r = r, g = g, b = b }
+        end,
+    }
+    local restoreG = {
+        UnitGUID = true, C_Item = true, GameTooltip = true, C_TooltipInfo = true,
+        ITEM_SPELL_TRIGGER_ONEQUIP = true, ITEM_SPELL_TRIGGER_ONUSE = true,
+        ITEM_SPELL_TRIGGER_ONPROC = true, ITEM_MOD_AGILITY = true,
+        ITEM_MOD_STAMINA = true, ITEM_MOD_STRENGTH = true,
+        ITEM_MOD_INTELLECT = true, ITEM_MOD_SPIRIT = true,
+    }
+    wrapAndSave(restoreG, function()
+        _G.UnitGUID = function() return "guid-hunter" end
+        _G.GameTooltip = tooltip
+        _G.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
+        _G.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
+        _G.ITEM_SPELL_TRIGGER_ONPROC = "Chance on hit:"
+        _G.ITEM_MOD_AGILITY = "%c%d Agility"
+        _G.ITEM_MOD_STAMINA = "%c%d Stamina"
+        _G.ITEM_MOD_STRENGTH = "%c%d Strength"
+        _G.ITEM_MOD_INTELLECT = "%c%d Intellect"
+        _G.ITEM_MOD_SPIRIT = "%c%d Spirit"
+        ns.db = { version = 1, characters = { ["guid-hunter"] = newItemRecordFor("guid-hunter", "HUNTER", 26, {
+            [15] = { itemID = 101, link = "[Dark Leather Cloak]", itemLevel = 12, equipLoc = "INVTYPE_CLOAK" },
+        }) } }
+
+        local items = {
+            ["[Dark Leather Cloak]"] = {
+                info = { name = "Dark Leather Cloak", link = "[Dark Leather Cloak]", quality = 2, itemLevel = 12, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { ITEM_MOD_STRENGTH_SHORT = 2, ITEM_MOD_AGILITY_SHORT = 3, RESISTANCE0_NAME = 18 },
+            },
+            [2001] = {
+                info = { name = "Battleforge Cloak", link = "[Battleforge Cloak]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { RESISTANCE0_NAME = 20 },
+            },
+            ["[Battleforge Cloak of the Monkey]"] = {
+                info = { name = "Battleforge Cloak of the Monkey", link = "[Battleforge Cloak of the Monkey]", quality = 2, itemLevel = 15, minLevel = nil, equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 },
+                stats = { ITEM_MOD_AGILITY_SHORT = 3, ITEM_MOD_STAMINA_SHORT = 3, RESISTANCE0_NAME = 20 },
+            },
+        }
+        _G.C_TooltipInfo = tooltipInfoFor(items)
+
+        _G.C_Item = {
+            GetItemLinkByGUID = function() return nil end,
+            GetItemInfo = function(linkOrId)
+                local key = type(linkOrId) == "string" and linkOrId or tostring(linkOrId)
+                local spec
+                for _, s in pairs(items) do
+                    if type(s) == "table" and type(s.info) == "table" and s.info.link == key then
+                        spec = s
+                        break
+                    end
+                end
+                if spec == nil then
+                    for k, v in pairs(items) do
+                        if tostring(k) == key and type(v) == "table" and type(v.info) == "table" then
+                            spec = v
+                            break
+                        end
+                    end
+                end
+                if spec == nil then
+                    return nil
+                end
+                local info = spec.info
+                return info.name, info.link, info.quality, info.itemLevel, info.minLevel,
+                    "Armor", "Leather", 1, info.equipLoc, 0, 0, info.classID, info.subclassID, 0, 0, nil
+            end,
+            GetItemInfoInstant = function(linkOrId)
+                local key = type(linkOrId) == "string" and linkOrId or tostring(linkOrId)
+                local spec
+                for _, s in pairs(items) do
+                    if type(s) == "table" and type(s.info) == "table" and s.info.link == key then
+                        spec = s
+                        break
+                    end
+                end
+                if spec == nil then
+                    for k, v in pairs(items) do
+                        if tostring(k) == key and type(v) == "table" and type(v.info) == "table" then
+                            spec = v
+                            break
+                        end
+                    end
+                end
+                if spec == nil then
+                    return nil
+                end
+                local info = spec.info
+                return info.link or key, "Armor", "Leather", info.equipLoc, 0, info.classID, info.subclassID
+            end,
+            GetItemStats = function(link)
+                local key = type(link) == "string" and link or tostring(link)
+                local spec
+                for _, s in pairs(items) do
+                    if type(s) == "table" and type(s.info) == "table" and s.info.link == key then
+                        spec = s
+                        break
+                    end
+                end
+                if spec == nil then
+                    for k, v in pairs(items) do
+                        if tostring(k) == key and type(v) == "table" and type(v.info) == "table" then
+                            spec = v
+                            break
+                        end
+                    end
+                end
+                if spec == nil then
+                    return nil
+                end
+                return spec.stats
+            end,
+            GetItemSpell = function() return nil end,
+        }
+
+        withVerified("HUNTER", function()
+            handler(tooltip, { id = 2001, guid = "g", hyperlink = "[Battleforge Cloak of the Monkey]" })
+            local foundMehlo = string.find(added[1].text or "", "Mehlo: upgrade", 1, true)
+            assert_eq(foundMehlo ~= nil, true,
+                "fallback hyperlink line starts with Mehlo: upgrade, got "
+                .. tostring(added[1].text))
+            assert_eq(added[1].g > added[1].r, true, "and the line is green")
         end)
     end)
     ns.db = nil

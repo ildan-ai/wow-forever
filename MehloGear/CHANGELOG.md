@@ -8,6 +8,7 @@
 - It stays silent when it cannot judge at all: no talent read, a class not yet checked in game, items that have not loaded, weapons of a different speed.
 - Every class ships switched off in this version, so no upgrade line shows until a class passes its in game checks.
 - Item level never decides an upgrade.
+- The upgrade line now judges the exact item shown, including its random suffix ("of the Monkey", "of Stamina"). When the shown item's link cannot be read, there is no verdict.
 - The Gear window follows the Mehlo Bags layout: a wider character column showing name, (level) and (you), and a window you can resize from the bottom-right corner (right-click the corner to reset). Size and position are remembered.
 - The character sheet sits centred in a taller window, with a 3D model of the character you are logged in as.
 
