@@ -65,6 +65,17 @@ local items = {
     ["[Worn]"] = { stats = { [S.AGI] = 5, [S.STA] = 5, [S.ARMOR] = 40 } },
     ["[Cand]"] = { stats = { [S.AGI] = 50, [S.STA] = 20, [S.ARMOR] = 300 } },
     ["[WornBetter]"] = { stats = { [S.AGI] = 500, [S.STA] = 100, [S.ARMOR] = 900 } },
+    ["[Robe]"] = {
+        stats = {
+            [S.ARMOR] = 39,
+            ["ITEM_MOD_SPELL_HEALING_DONE_SHORT"] = 20,
+            ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 7,
+        },
+        lines = {
+            { left = "Shimmering Robe of Healing" },
+            { left = "Equip: Increases healing done by up to 20 and damage done by up to 7 for all magical spells and effects." },
+        },
+    },
 }
 
 -- A one-hand mace: outside the Hunter weapon list, so only usability
@@ -799,6 +810,54 @@ function tests.UpgradeVerdictNeverErrorsOnJunk(ns, assert_eq)
             end
             gearNs.db = nil
         end)
+    end)
+end
+
+-- A BoE robe with the combined healing-and-damage Equip line awards
+-- the robe to a level 20 alt the logged-in Hunter cannot use yet,
+-- naming the alt at its future level.
+function tests.VerdictsBoERobeNamesAnAltAtItsFutureLevel(ns, assert_eq)
+    local robeSpec = chestSpec({ link = "[Robe]", minLevel = 20,
+        classID = 4, subclassID = 1 })
+    withWorld(robeSpec, function()
+        local saved = {}
+        for _, token in ipairs({ "HUNTER", "MAGE" }) do
+            local entry = Gear.Weights.CLASSES[token]
+            if entry then
+                saved[token] = entry.verified
+                entry.verified = true
+            end
+        end
+
+        local me = record(ME_GUID, "HUNTER", 27, {},
+            { name = "Mehl", surname = "On", faction = "Alliance",
+              spec = 1, specPoints = 17, specLevel = 27 })
+        local alt = record(ALT_GUID, "MAGE", 14, {},
+            { name = "Mehl", surname = "Os", faction = "Alliance",
+              spec = 1, specPoints = 4, specLevel = 14 })
+        setDB({
+            version = 1,
+            characters = { [ME_GUID] = me, [ALT_GUID] = alt },
+            settings = {},
+        })
+
+        local v = GearTooltip.Verdicts("[Robe]", boeLines)
+        assert_eq(type(v), "table", "a robe gives a verdicts table")
+        assert_eq(#v.alts, 1, "one alt gains with the robe")
+        assert_eq(v.alts[1].atLevel, 20,
+            "the mage alt needs level 20 for the cloth robe")
+        local line = GearTooltip.AltLine(v.alts)
+        assert_eq(line.text,
+            "Mehlo: upgrade for Mehl Os at level 20",
+            "the alt line reads the name, surname and future level")
+
+        for token, value in pairs(saved) do
+            local entry = Gear.Weights.CLASSES[token]
+            if entry then
+                entry.verified = value
+            end
+        end
+        gearNs.db = nil
     end)
 end
 
