@@ -866,4 +866,39 @@ function tests.VerdictsBoERobeNamesAnAltAtItsFutureLevel(ns, assert_eq)
     end)
 end
 
+function tests.VerdictsWhitespaceFactionMatchesNobody(ns, assert_eq)
+    -- When both the logged-in record and the alt carry a whitespace-only
+    -- faction, neither can be the other's neighbour, so no alt entries
+    -- appear and the own verdict answers "not".
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            setDB(upgradeDB())
+            local me = gearNs.db.characters[ME_GUID]
+            local alt = gearNs.db.characters[ALT_GUID]
+            me.faction = " "
+            alt.faction = " "
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "a readable item gives a table")
+            assert_eq(#v.alts, 0, "whitespace factions match nobody")
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), "not",
+                "a whitespace faction gives no upgrade")
+            gearNs.db = nil
+        end)
+    end)
+
+    -- The logged-in faction is a real faction and the alt's faction is
+    -- whitespace: no alt either.
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            setDB(upgradeDB())
+            local alt = gearNs.db.characters[ALT_GUID]
+            alt.faction = " "
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "a readable item gives a table")
+            assert_eq(#v.alts, 0, "an alt with whitespace faction matches nobody")
+            gearNs.db = nil
+        end)
+    end)
+end
+
 return tests

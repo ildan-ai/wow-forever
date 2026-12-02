@@ -151,7 +151,7 @@ local function sanitizeRecord(record)
     -- The client's realm answers are empty here, so a realm saved by an
     -- earlier build is dead data and is dropped.
     record.realm = nil
-    if type(record.faction) ~= "string" or record.faction == "" then
+    if type(record.faction) ~= "string" or not record.faction:match("%S") then
         record.faction = nil
     end
     if type(record.class) ~= "string" then
