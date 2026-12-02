@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Unbound Bind on Equip items: when the item would be an upgrade now, or at a higher level, for another of your characters on the same realm and faction, the tooltip adds one line naming up to two of them.
-- Mehlo Gear now saves each character's realm and faction (a character must log in once to be matched).
+- Unbound Bind on Equip items: when the item would be an upgrade now, or at a higher level, for another of your characters on the same server and faction, the tooltip adds one line naming up to two of them.
+- Mehlo Gear now saves each character's faction (a character must log in once to be matched); same server is read from the character's saved id.
 - Mehlo Gear exposes a read-only function so Mehlo Market can stay quiet on gear Mehlo Gear calls an upgrade.
 
 ## 0.2.0

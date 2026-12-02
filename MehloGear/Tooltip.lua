@@ -234,7 +234,18 @@ function Tooltip.IsUnboundBoE(lines)
     return unbound
 end
 
--- The alt entries for an unbound BoE: one per same-realm, same-faction
+-- The server id inside a guid: the digits after the Player prefix, or
+-- nil when the guid is not a string or does not parse as one. Same
+-- server means both guids parse to the same id; a nil id matches
+-- nobody, so an unreadable guid can never be judged a neighbour.
+local function serverId(guid)
+    if type(guid) ~= "string" then
+        return nil
+    end
+    return guid:match("^Player%-(%d+)%-")
+end
+
+-- The alt entries for an unbound BoE: one per same server, same faction
 -- record whose judged answer is an upgrade now, or at the level the item
 -- asks for. The record is never written to; the future-level judgement
 -- reads a shallow copy whose level is raised to the item's requirement.
@@ -249,20 +260,20 @@ local function altEntries(api, item)
     if not myRecord then
         return alts
     end
-    -- Realm and faction tie the characters together; without mine on
-    -- either side no other record can be judged a neighbour. An empty
-    -- string is not a realm or a faction, so it matches nobody either.
-    local myRealm = myRecord.realm
+    -- Faction ties the characters together; without mine no other
+    -- record can be judged a neighbour. An empty string is not a
+    -- faction, so it matches nobody either.
     local myFaction = myRecord.faction
-    if type(myRealm) ~= "string" or myRealm == ""
-        or type(myFaction) ~= "string" or myFaction == "" then
+    if type(myFaction) ~= "string" or myFaction == "" then
         return alts
     end
-    local myGuid = _G.UnitGUID and _G.UnitGUID("player") or nil
-    for guid, record in pairs(characters) do
-        if guid ~= myGuid and type(record) == "table"
-            and type(record.realm) == "string" and record.realm ~= ""
-            and record.realm == myRealm
+    local myServerId = serverId(_G.UnitGUID and _G.UnitGUID("player") or nil)
+    if not myServerId then
+        return alts
+    end
+    for _, record in pairs(characters) do
+        local recordServerId = serverId(record and record.guid or nil)
+        if recordServerId and recordServerId == myServerId
             and type(record.faction) == "string" and record.faction ~= ""
             and record.faction == myFaction
             and type(record.name) == "string" then
