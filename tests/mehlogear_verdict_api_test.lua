@@ -532,7 +532,8 @@ function tests.OnItemTooltipAddsTheAltLineAfterTheOwnLine(ns, assert_eq)
                 id = 9002, hyperlink = "[Cand]", lines = boeLines,
             })
             assert_eq(#calls, 4, "own line, own detail, alt line, alt detail")
-            assert_eq(calls[1].args[1], "Mehlo: not an upgrade (high confidence)",
+            assert_eq(calls[1].args[1],
+                "Mehlo: not an upgrade (" .. v.own.confidence .. " confidence)",
                 "the logged-in verdict line comes first, as today")
             assert_eq(calls[2].args[1], v.own.reason, "the own detail follows")
             assert_eq(calls[3].args[1], altLine.text, "the alt line follows the own verdict")

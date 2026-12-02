@@ -342,6 +342,14 @@ function Tooltip.Verdicts(link, lines)
         if Tooltip.IsUnboundBoE(lines) then
             alts = altEntries(api, item)
         end
+        -- An unknown own verdict answers nothing at all, and with
+        -- neither an own verdict nor any alt entry there is no answer.
+        if type(own) ~= "table" or own.verdict == "unknown" then
+            own = nil
+        end
+        if own == nil and #alts == 0 then
+            return nil
+        end
         return { own = own, alts = alts }
     end)
     if not ok then
