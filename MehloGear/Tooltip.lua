@@ -12,27 +12,38 @@ ns.Tooltip = Tooltip
 local GREEN = { r = 0, g = 0.8, b = 0 }
 local GREY = { r = 0.6, g = 0.6, b = 0.6 }
 
--- The line for one verdict: "Upgrade" in green, "Not an upgrade" in
--- grey, and nil when the judge could not answer. A verdict that came
--- from Pawn says so.
+-- The line for one verdict: "Mehlo: upgrade (medium confidence)" in green,
+-- "Mehlo: not an upgrade (high confidence)" in grey, with detail = reason
+-- when confidence is a valid word.
 function Tooltip.VerdictLine(verdict)
     if type(verdict) ~= "table" then
         return nil
     end
     local text, color
+    local conf = verdict.confidence
+    local hasConf = conf == "high" or conf == "medium" or conf == "low"
     if verdict.verdict == "upgrade" then
-        text = "Upgrade"
+        if hasConf then
+            text = "Mehlo: upgrade (" .. conf .. " confidence)"
+        else
+            text = "Mehlo: upgrade"
+        end
         color = GREEN
     elseif verdict.verdict == "not" then
-        text = "Not an upgrade"
+        if hasConf then
+            text = "Mehlo: not an upgrade (" .. conf .. " confidence)"
+        else
+            text = "Mehlo: not an upgrade"
+        end
         color = GREY
     else
         return nil
     end
-    if verdict.source == "pawn" then
-        text = text .. " (Pawn)"
+    local detail
+    if hasConf then
+        detail = verdict.reason
     end
-    return { text = text, r = color.r, g = color.g, b = color.b }
+    return { text = text, r = color.r, g = color.g, b = color.b, detail = detail }
 end
 
 -- Level and equip location of the hovered item, read the way the
@@ -42,11 +53,10 @@ local function itemFacts(itemID, link)
     local facts = {}
     local item = _G.C_Item or {}
     if type(item.GetItemInfo) == "function" then
-        local ok, _, itemLink, _, itemLevel, minLevel, _, _, _, equipLoc =
+        local ok, _, itemLink, _, _, minLevel, _, _, _, equipLoc =
             pcall(item.GetItemInfo, link or itemID)
         if ok then
             facts.link = type(itemLink) == "string" and itemLink or nil
-            facts.itemLevel = type(itemLevel) == "number" and itemLevel or nil
             facts.minLevel = type(minLevel) == "number" and minLevel or nil
             facts.equipLoc = type(equipLoc) == "string" and equipLoc or nil
         end
@@ -60,20 +70,69 @@ local function itemFacts(itemID, link)
             facts.subclassID = type(subclassID) == "number" and subclassID or nil
         end
     end
-    -- GetDetailedItemLevelInfo knows the real level when the plain one
-    -- is only a placeholder.
-    if type(item.GetDetailedItemLevelInfo) == "function" then
-        local ok, level = pcall(item.GetDetailedItemLevelInfo, facts.link or link or itemID)
-        if ok and type(level) == "number" then
-            facts.itemLevel = level
-        end
-    end
     return facts
 end
 
+-- Read tooltip lines from the client's C_TooltipInfo API.
+-- Returns nil when tipApi.GetHyperlink is not a function, link is not a
+-- string, the call errors, or the answer is not a table with a table
+-- `lines`.  Otherwise returns an array with one entry per line:
+-- { left = line.leftText (string or nil), right = line.rightText (string
+-- or nil), red = true when line.leftColor or line.rightColor is a table
+-- whose r >= 0.9 and g <= 0.2 and b <= 0.2, else false }.  Non-table
+-- entries are skipped.
+function Tooltip.ReadLines(tipApi, link)
+    if type(tipApi) ~= "table" then
+        return nil
+    end
+    if type(tipApi.GetHyperlink) ~= "function" then
+        return nil
+    end
+    if type(link) ~= "string" then
+        return nil
+    end
+    local ok, result = pcall(tipApi.GetHyperlink, link)
+    if not ok then
+        return nil
+    end
+    if type(result) ~= "table" then
+        return nil
+    end
+    local lines = result.lines
+    if type(lines) ~= "table" then
+        return nil
+    end
+    local function isRed(color)
+        if type(color) ~= "table" then
+            return false
+        end
+        if type(color.r) ~= "number" or type(color.g) ~= "number" or type(color.b) ~= "number" then
+            return false
+        end
+        return color.r >= 0.9 and color.g <= 0.2 and color.b <= 0.2
+    end
+
+    local out = {}
+    for i = 1, #lines do
+        local line = lines[i]
+        if type(line) == "table" then
+            local red = false
+            if isRed(line.leftColor) or isRed(line.rightColor) then
+                red = true
+            end
+            out[#out + 1] = {
+                left = type(line.leftText) == "string" and line.leftText or nil,
+                right = type(line.rightText) == "string" and line.rightText or nil,
+                red = red,
+            }
+        end
+    end
+    return out
+end
+
 -- The saved record of the character actually playing, nil otherwise:
--- only they get asked through Pawn, everybody else is judged by item
--- level inside Gear.Judge.
+-- only they get asked through the stats judge, everybody else is judged
+-- from whatever the record holds.
 local function currentRecord()
     if not ns.db then
         return nil
@@ -84,13 +143,23 @@ local function currentRecord()
     return type(record) == "table" and record or nil
 end
 
--- The same globals Scan.lua hands to Gear.Judge, read lazily.
+-- The same globals Gear.Judge uses, read lazily.
 local function judgeApi()
+    local C_Item = _G.C_Item or {}
+    local GetTooltipLines
+    local tipInfo = _G.C_TooltipInfo
+    if type(tipInfo) == "table" and type(tipInfo.GetHyperlink) == "function" then
+        GetTooltipLines = function(link)
+            return Tooltip.ReadLines(tipInfo, link)
+        end
+    end
     return {
         UnitGUID = _G.UnitGUID,
-        PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow,
-        PawnGetItemData = _G.PawnGetItemData,
-        PawnIsItemAnUpgrade = _G.PawnIsItemAnUpgrade,
+        GetItemStats = C_Item.GetItemStats or _G.GetItemStats,
+        GetItemInfo = C_Item.GetItemInfo or _G.GetItemInfo,
+        GetItemSpell = C_Item.GetItemSpell or _G.GetItemSpell,
+        GetTooltipLines = GetTooltipLines,
+        strings = _G,
     }
 end
 
@@ -120,7 +189,7 @@ local function onItemTooltip(tooltip, data)
     end
     local item = {
         itemID = data.id,
-        link = facts.link, itemLevel = facts.itemLevel, equipLoc = facts.equipLoc,
+        link = facts.link, equipLoc = facts.equipLoc,
         minLevel = facts.minLevel,
         classID = facts.classID, subclassID = facts.subclassID,
     }
@@ -129,6 +198,9 @@ local function onItemTooltip(tooltip, data)
         return
     end
     tooltip:AddLine(line.text, line.r, line.g, line.b)
+    if line.detail then
+        tooltip:AddLine(line.detail, 0.6, 0.6, 0.6)
+    end
 end
 
 -- AddTooltipPostCall is Blizzard's public registration API, not a hook.

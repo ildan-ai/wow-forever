@@ -161,6 +161,17 @@ local function sanitizeRecord(record)
     -- treated as the no it never was.
     record.usesAmmo = type(record.usesAmmo) == "boolean" and record.usesAmmo or false
     record.slots = sanitizeSlots(record.slots)
+    -- The judge picks a weights row from the saved spec. A malformed
+    -- value must fall back to the class default row, not produce a nil
+    -- row lookup or crash.
+    if type(record.spec) ~= "number" then
+        record.spec = nil
+    elseif record.spec ~= math.floor(record.spec) or record.spec < 1 or record.spec > 3 then
+        record.spec = nil
+    end
+    if type(record.specPoints) ~= "number" or record.specPoints < 0 then
+        record.specPoints = nil
+    end
     return record
 end
 

@@ -12,6 +12,9 @@ local ADDON_NAME = "MehloGear"
 -- item data present.
 local pending = {}
 
+-- The spec is the tree with the most points spent, read the way the
+-- client exposes trait groups. Tree names are never used.
+
 -- The actual item level of an equipped item, from the link when there
 -- is one and the id otherwise. An item that is not cached yet has no
 -- level; the load request fills it in later.
@@ -54,8 +57,9 @@ local function requestIfUncached(item, itemID)
     end
 end
 
--- One equipped slot: nil when empty, else the item id, link and item
--- level of what is worn there.
+-- One equipped slot: nil when empty, else the item id, link, item
+-- level and equip location of what is worn there. An item whose data
+-- is not cached yet is requested so the entry completes when it loads.
 function Scan.ReadSlot(api, slot)
     local link = api.GetInventoryItemLink("player", slot)
     local itemID = api.GetInventoryItemID("player", slot)
@@ -124,6 +128,140 @@ local function currentGuid(api)
         return nil
     end
     return api.UnitGUID("player")
+end
+
+-- Read the talent spec from the client. Never raises: returns
+-- { status = "ok" | "unsupported" | "unavailable", tree = 1..3 or nil,
+--   points = number or nil }.
+function Scan.ReadSpec(api)
+    -- Unsupported when any of the five trait functions is missing.
+    if type(api.GetActiveSpecGroup) ~= "function"
+        or type(api.GetCombatConfigIDForSpecGroup) ~= "function"
+        or type(api.GetConfigInfo) ~= "function"
+        or type(api.GetGroupDisplayInfoByTreeID) ~= "function"
+        or type(api.GetGroupCurrencyInfo) ~= "function" then
+        return { status = "unsupported", tree = nil, points = nil }
+    end
+    local ok, groupIndex, configID, configInfo, treeID, displays, groupIDs, currencies
+    ok, groupIndex = pcall(api.GetActiveSpecGroup)
+    if not ok or type(groupIndex) ~= "number" then
+        return { status = "unavailable", tree = nil, points = nil }
+    end
+    ok, configID = pcall(api.GetCombatConfigIDForSpecGroup, groupIndex)
+    if not ok or type(configID) ~= "number" then
+        return { status = "unavailable", tree = nil, points = nil }
+    end
+    ok, configInfo = pcall(api.GetConfigInfo, configID)
+    if not ok or type(configInfo) ~= "table" or type(configInfo.treeIDs) ~= "table" then
+        return { status = "unavailable", tree = nil, points = nil }
+    end
+    treeID = configInfo.treeIDs[1]
+    if type(treeID) ~= "number" then
+        return { status = "unavailable", tree = nil, points = nil }
+    end
+    ok, displays = pcall(api.GetGroupDisplayInfoByTreeID, treeID)
+    if not ok or type(displays) ~= "table" then
+        return { status = "unavailable", tree = nil, points = nil }
+    end
+    local groupIDs = {}
+    for i = 1, #displays do
+        local entry = displays[i]
+        if type(entry) ~= "table" or type(entry.groupID) ~= "number" then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        groupIDs[#groupIDs + 1] = entry.groupID
+    end
+    -- Exactly three groups are required.
+    if #groupIDs ~= 3 then
+        return { status = "unavailable", tree = nil, points = nil }
+    end
+    ok, currencies = pcall(api.GetGroupCurrencyInfo, configID, groupIDs)
+    if not ok or type(currencies) ~= "table" then
+        return { status = "unavailable", tree = nil, points = nil }
+    end
+    -- Build a lookup by traitNodeGroupID.  Groups with no entry have 0.
+    local spentByGroup = {}
+    for i = 1, #currencies do
+        local entry = currencies[i]
+        if type(entry) ~= "table" or type(entry.traitNodeGroupID) ~= "number" then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        local gid = entry.traitNodeGroupID
+        -- Must be one of the three display groupIDs.
+        local valid = false
+        for j = 1, #groupIDs do
+            if groupIDs[j] == gid then
+                valid = true
+                break
+            end
+        end
+        if not valid then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        -- No duplicate traitNodeGroupID.
+        if spentByGroup[gid] ~= nil then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        if type(entry.currencyInfos) ~= "table" then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        local firstInfo = entry.currencyInfos[1]
+        if type(firstInfo) ~= "table" or type(firstInfo.spent) ~= "number" then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        -- Points spent are a whole count; NaN, negative, fractional or
+        -- infinite values are not a talent read.
+        local spent = firstInfo.spent
+        if not (spent >= 0 and spent < math.huge and spent == math.floor(spent)) then
+            return { status = "unavailable", tree = nil, points = nil }
+        end
+        spentByGroup[gid] = spent
+    end
+    local spentValues = {}
+    for i = 1, #groupIDs do
+        spentValues[i] = spentByGroup[groupIDs[i]] or 0
+    end
+    local total = spentValues[1] + spentValues[2] + spentValues[3]
+    -- Tree is the index (1, 2 or 3, in display order) with the strictly
+    -- highest spent. When two or more tie for the highest, or the highest
+    -- is 0, tree is nil.
+    local highest = -1
+    local tree = nil
+    local unique = true
+    for i = 1, 3 do
+        if spentValues[i] > highest then
+            highest = spentValues[i]
+            tree = i
+            unique = true
+        elseif spentValues[i] == highest then
+            unique = false
+        end
+    end
+    if not unique or highest == 0 then
+        tree = nil
+    end
+    return { status = "ok", tree = tree, points = total }
+end
+
+-- Write the spec to the database record. Only status "ok" from ReadSpec
+-- writes ("unavailable" and "unsupported" leave the record untouched),
+-- unless clearOnFailure is true: a non-ok result clears spec and specPoints
+-- to nil so the judge falls back to the class default row.
+-- Returns the record, or nil when there is no record (no guid).
+function Scan.UpdateSpec(db, api, clearOnFailure)
+    local record = ensureRecord(db, currentGuid(api))
+    if not record then
+        return nil
+    end
+    local result = Scan.ReadSpec(api)
+    if result.status == "ok" then
+        record.spec = result.tree
+        record.specPoints = result.points
+    elseif clearOnFailure then
+        record.spec = nil
+        record.specPoints = nil
+    end
+    return record
 end
 
 -- Reads the character's identity and, when asked, every equipped slot.
@@ -197,6 +335,8 @@ end
 -- Globals are read lazily so loading this file never calls the client
 -- API, and so tests can run before any of these exist.
 local function buildApi()
+    local specInfo = _G.C_SpecializationInfo or {}
+    local traits = _G.C_Traits or {}
     return {
         GetInventoryItemLink = _G.GetInventoryItemLink,
         GetInventoryItemID = _G.GetInventoryItemID,
@@ -210,9 +350,11 @@ local function buildApi()
         INVSLOT_FIRST_EQUIPPED = _G.INVSLOT_FIRST_EQUIPPED,
         INVSLOT_LAST_EQUIPPED = _G.INVSLOT_LAST_EQUIPPED,
         INVSLOT_AMMO = _G.INVSLOT_AMMO,
-        PawnShouldItemLinkHaveUpgradeArrow = _G.PawnShouldItemLinkHaveUpgradeArrow,
-        PawnGetItemData = _G.PawnGetItemData,
-        PawnIsItemAnUpgrade = _G.PawnIsItemAnUpgrade,
+        GetActiveSpecGroup = specInfo.GetActiveSpecGroup,
+        GetCombatConfigIDForSpecGroup = specInfo.GetCombatConfigIDForSpecGroup,
+        GetConfigInfo = traits.GetConfigInfo,
+        GetGroupDisplayInfoByTreeID = traits.GetGroupDisplayInfoByTreeID,
+        GetGroupCurrencyInfo = traits.GetGroupCurrencyInfo,
     }
 end
 
@@ -229,7 +371,10 @@ end
 -- once when it does not.
 local function readSoon()
     local function run()
-        Scan.UpdateCharacter(currentDB(), buildApi(), { identity = true, slots = true })
+        local db = currentDB()
+        local api = buildApi()
+        Scan.UpdateCharacter(db, api, { identity = true, slots = true })
+        Scan.UpdateSpec(db, api)
     end
     local timer = _G.C_Timer
     if timer and timer.After then
@@ -244,6 +389,8 @@ local REGISTERED_EVENTS = {
     "PLAYER_ENTERING_WORLD",
     "PLAYER_EQUIPMENT_CHANGED",
     "ITEM_DATA_LOAD_RESULT",
+    "TRAIT_CONFIG_UPDATED",
+    "PLAYER_TALENT_UPDATE",
 }
 
 local function handleEvent(_, event, arg1)
@@ -268,14 +415,27 @@ local function handleEvent(_, event, arg1)
         end
         return
     end
+    -- Talent-change events: a failed read must not leave the old tree's
+    -- weights in use, so clearOnFailure is true.
+    if event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE" then
+        Scan.UpdateSpec(currentDB(), buildApi(), true)
+        return
+    end
 end
 
 -- The frame is the addon's own, never a Blizzard one; the guard keeps
 -- the file loadable where CreateFrame does not exist (the test runner).
+-- TRAIT_CONFIG_UPDATED and PLAYER_TALENT_UPDATE may not exist on older
+-- clients, so their registration is wrapped in pcall.
 if _G.CreateFrame then
     local frame = _G.CreateFrame("Frame")
     for index = 1, #REGISTERED_EVENTS do
-        frame:RegisterEvent(REGISTERED_EVENTS[index])
+        local name = REGISTERED_EVENTS[index]
+        if name == "TRAIT_CONFIG_UPDATED" or name == "PLAYER_TALENT_UPDATE" then
+            pcall(frame.RegisterEvent, frame, name)
+        else
+            frame:RegisterEvent(name)
+        end
     end
     frame:SetScript("OnEvent", handleEvent)
 end
