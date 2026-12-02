@@ -24,7 +24,8 @@ local F = loadfile("tests/mehlogear_fixture.lua")()
 F.load()
 
 local GLOBAL_NAMES = { "UnitGUID", "UnitName", "UnitClass", "UnitLevel", "time",
-    "GetInventoryItemID", "GetInventoryItemLink", "C_Item", "C_Timer" }
+    "GetInventoryItemID", "GetInventoryItemLink", "C_Item", "C_Timer",
+    "C_SpecializationInfo", "C_Traits" }
 
 local function withGlobals(globals, fn)
     local saved = {}
