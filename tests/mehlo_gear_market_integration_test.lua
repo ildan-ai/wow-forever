@@ -472,4 +472,57 @@ function tests.AltWithBlankFactionAddsNoAltLineAndKeepsMarketAdvice(ns, assert_e
     end)
 end
 
+-- (f) A future-level upgrade for the logged-in hunter: Market drops the
+--     advice line but keeps the price lines, just like (a). The spec uses
+--     minLevel 50 for a hunter at level 40.
+function tests.OwnFutureLevelUpgradeRemovesMarketAdviceButKeepsPriceLines(ns, assert_eq)
+    local spec = chestSpec({ minLevel = 50 })
+    withWorld(spec, function()
+        -- The golden must also use the minLevel 50 spec, because the
+        -- market tooltip reads C_Item.GetItemInfo for the item name and
+        -- the golden is built with buildGolden which calls hover with the
+        -- same spec.
+        local golden = buildGolden(chestSpec({ minLevel = 50 }))
+        F.withVerified(Gear, "HUNTER", function()
+            gearNs.db = gearDB(nil)
+            marketNs.db = pricedDB(100000)
+            _G.MehloGear_UpgradeVerdict = realUpgradeVerdict
+            local result = hover()
+            local adviceIdx = nil
+            for i = 1, #golden do
+                if string.sub(golden[i], 1, 7) == "Mehlo: " then
+                    adviceIdx = i
+                    break
+                end
+            end
+            assert(adviceIdx ~= nil,
+                "the golden must carry a Mehlo: advice line")
+            local removed = golden[adviceIdx]
+            assert_eq(string.sub(removed, 1, 14), "Mehlo: auction",
+                "the advice line starts with Mehlo: auction")
+            local expectedCount = #golden - 1
+            local expected = {}
+            local idx = 1
+            for i = 1, #golden do
+                if i ~= adviceIdx then
+                    expected[idx] = golden[i]
+                    idx = idx + 1
+                end
+            end
+            assert_eq(#result, expectedCount,
+                "length matches expected")
+            for i = 1, expectedCount do
+                assert_eq(result[i], expected[i],
+                    "element " .. i .. " matches the golden minus the advice line")
+            end
+            -- Verify the upgrade verdict for the future-level item.
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines),
+                "upgrade",
+                "a future-level own upgrade returns upgrade")
+            gearNs.db = nil
+            marketNs.db = nil
+        end)
+    end)
+end
+
 return tests

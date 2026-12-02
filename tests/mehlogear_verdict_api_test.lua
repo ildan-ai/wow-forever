@@ -901,4 +901,213 @@ function tests.VerdictsWhitespaceFactionMatchesNobody(ns, assert_eq)
     end)
 end
 
+-- The logged-in character gets an own upgrade verdict for an item whose
+-- minLevel is above the character's level, using the same
+-- shallow-copy-and-rejudge logic the altEntries path already uses.
+function tests.OwnFutureLevelUpgradeIsNamedWithItsLevel(ns, assert_eq)
+    local spec = chestSpec({ minLevel = 50 })
+    withWorld(spec, function()
+        F.withVerified(Gear, "HUNTER", function()
+            local me = record(ME_GUID, "HUNTER", 40, nil,
+                { name = "Main", faction = "Alliance" })
+            setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "a future-level upgrade gives a table")
+            assert_eq(type(v.own), "table", "own verdict is present")
+            assert_eq(v.own.verdict, "upgrade",
+                "future-level item is an upgrade")
+            assert_eq(v.own.atLevel, 50,
+                "own.atLevel is the item's minLevel")
+            local line = GearTooltip.VerdictLine(v.own)
+            assert_eq(type(line), "table",
+                "an own future-level VerdictLine is a table")
+            assert_eq(line.text, "Mehlo: upgrade at level 50",
+                "future-level line reads upgrade at level N")
+            assert_eq(line.r, 0, "upgrade line is green")
+            assert_eq(line.g, 0.8, "upgrade line is green")
+            assert_eq(line.b, 0, "upgrade line is green")
+            assert_eq(line.detail, nil,
+                "a future-level upgrade carries no detail line")
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines),
+                "upgrade",
+                "UpgradeVerdict returns upgrade for a future-level own gain")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.OwnFutureLevelWorseThanWornShowsNothing(ns, assert_eq)
+    local spec = chestSpec({ minLevel = 50 })
+    withWorld(spec, function()
+        F.withVerified(Gear, "HUNTER", function()
+            local me = record(ME_GUID, "HUNTER", 40,
+                { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                { name = "Main", faction = "Alliance" })
+            setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            -- The re-judge at level 50 sees the worn better chest and
+            -- returns nil, so own is nil and Verdicts returns nil.
+            local accepted = (v == nil)
+                or (type(v) == "table" and v.own == nil)
+            assert_eq(accepted, true,
+                "no own verdict for a future-level worse-than-worn item")
+            assert_eq(GearTooltip.VerdictLine(nil), nil,
+                "VerdictLine(nil) returns nil")
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), nil,
+                "UpgradeVerdict is nil for a future-level worse item")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.OwnFutureLevelUnusableClassShowsNothing(ns, assert_eq)
+    -- Mail chest (class 4, subclass 3) is unusable by MAGE (cloth only).
+    local spec = chestSpec({ minLevel = 50 })
+    withWorld(spec, function()
+        F.withVerified(Gear, "MAGE", function()
+            local me = record(ME_GUID, "MAGE", 40, nil,
+                { name = "Main", faction = "Alliance" })
+            setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            local accepted = (v == nil)
+                or (type(v) == "table" and v.own == nil)
+            assert_eq(accepted, true,
+                "no own verdict for a future-level item of an unusable class")
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), nil,
+                "no upgrade for a future-level item of an unusable class")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+function tests.OwnFutureLevelUnverifiedClassShowsNothing(ns, assert_eq)
+    local spec = chestSpec({ minLevel = 50 })
+    withWorld(spec, function()
+        -- No F.withVerified: HUNTER stays unverified.
+        local me = record(ME_GUID, "HUNTER", 40, nil,
+            { name = "Main", faction = "Alliance" })
+        setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+        local v = GearTooltip.Verdicts("[Cand]", boeLines)
+        local accepted = (v == nil)
+            or (type(v) == "table" and v.own == nil)
+        assert_eq(accepted, true,
+            "no own verdict for a future-level item with unverified class")
+        assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), nil,
+            "no upgrade for a future-level item with unverified class")
+        gearNs.db = nil
+    end)
+end
+
+-- Items at or below the character's level keep the existing behaviour:
+-- own.atLevel is nil, and VerdictLine carries the confidence word.
+function tests.OwnAtOrBelowLevelHasNoAtLevel(ns, assert_eq)
+    -- minLevel == level.
+    withWorld(chestSpec({ minLevel = 40 }), function()
+        F.withVerified(Gear, "HUNTER", function()
+            local me = record(ME_GUID, "HUNTER", 40, nil,
+                { name = "Main", faction = "Alliance" })
+            setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "at-level item gives a table")
+            assert_eq(v.own.verdict, "upgrade",
+                "at-level item is an upgrade")
+            assert_eq(v.own.atLevel, nil,
+                "at-level own verdict has no atLevel")
+            local line = GearTooltip.VerdictLine(v.own)
+            assert_eq(line.text, "Mehlo: upgrade (low confidence)",
+                "at-level line keeps its confidence word")
+            gearNs.db = nil
+        end)
+    end)
+
+    -- minLevel below level (default 30).
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            local me = record(ME_GUID, "HUNTER", 40, nil,
+                { name = "Main", faction = "Alliance" })
+            setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "below-level item gives a table")
+            assert_eq(v.own.verdict, "upgrade",
+                "below-level item is an upgrade")
+            assert_eq(v.own.atLevel, nil,
+                "below-level own verdict has no atLevel")
+            local line = GearTooltip.VerdictLine(v.own)
+            assert_eq(line.text, "Mehlo: upgrade (low confidence)",
+                "below-level line keeps its confidence word")
+            gearNs.db = nil
+        end)
+    end)
+end
+
+-- stale-spec scenario: like the alt path, a shallow copy with level =
+-- item.minLevel and specLevel left at the stale value means Gear.Judge
+-- sees no valid spec, so nil.  fresh-spec: specLevel is carried forward
+-- and a valid upgrade is found.  Both are checked against an identical
+-- ALT record on the same server+faction (empty chest) to confirm that
+-- the own-future outcome matches the alt entry presence, and that the
+-- saved record is never modified.
+function tests.OwnFutureLevelStaleSpecFallsBackLikeTheAltPath(ns, assert_eq)
+    local scenarios = {
+        { name = "stale",  spec = 1, specPoints = 10, specLevel = 30 },
+        { name = "fresh",  spec = 1, specPoints = 10, specLevel = 40 },
+    }
+    for _, sc in ipairs(scenarios) do
+        local spec = chestSpec({ minLevel = 50 })
+        withWorld(spec, function()
+            F.withVerified(Gear, "HUNTER", function()
+                local ownFields = {
+                    name = "Main", surname = "One", faction = "Alliance",
+                    spec = sc.spec, specPoints = sc.specPoints,
+                    specLevel = sc.specLevel,
+                }
+                local ownRec = record(ME_GUID, "HUNTER", 40, nil, ownFields)
+                local altFields = {
+                    name = "Aldo", surname = "Wren", faction = "Alliance",
+                    spec = sc.spec, specPoints = sc.specPoints,
+                    specLevel = sc.specLevel,
+                }
+                local altRec = record(ALT_GUID, "HUNTER", 40, nil, altFields)
+                setDB({
+                    version = 1,
+                    characters = { [ME_GUID] = ownRec, [ALT_GUID] = altRec },
+                    settings = {},
+                })
+
+                -- Capture the record fields before calling.
+                local savedLevel = ownRec.level
+                local savedSpecLevel = ownRec.specLevel
+                local savedSpecPoints = ownRec.specPoints
+                local savedSpec = ownRec.spec
+
+                local v = GearTooltip.Verdicts("[Cand]", boeLines)
+
+                -- Record is not modified.
+                assert_eq(ownRec.level, savedLevel,
+                    sc.name .. ": record.level unchanged")
+                assert_eq(ownRec.specLevel, savedSpecLevel,
+                    sc.name .. ": record.specLevel unchanged")
+                assert_eq(ownRec.specPoints, savedSpecPoints,
+                    sc.name .. ": record.specPoints unchanged")
+                assert_eq(ownRec.spec, savedSpec,
+                    sc.name .. ": record.spec unchanged")
+
+                -- own-future presence matches alt entry presence.
+                local ownPresent = type(v) == "table"
+                    and type(v.own) == "table"
+                local altCount = type(v) == "table" and #v.alts or 0
+                if ownPresent then
+                    assert_eq(altCount, 1,
+                        sc.name .. ": one alt entry when own-future present")
+                else
+                    assert_eq(altCount, 0,
+                        sc.name .. ": no alt entry when own-future absent")
+                end
+
+                gearNs.db = nil
+            end)
+        end)
+    end
+end
+
 return tests
