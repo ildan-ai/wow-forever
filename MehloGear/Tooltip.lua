@@ -267,13 +267,16 @@ local function altEntries(api, item)
     if type(myFaction) ~= "string" or myFaction == "" then
         return alts
     end
-    local myServerId = serverId(_G.UnitGUID and _G.UnitGUID("player") or nil)
+    local myGuid = _G.UnitGUID and _G.UnitGUID("player") or nil
+    local myServerId = serverId(myGuid)
     if not myServerId then
         return alts
     end
     for _, record in pairs(characters) do
         local recordServerId = serverId(record and record.guid or nil)
         if recordServerId and recordServerId == myServerId
+            and not (myGuid ~= nil and record.guid == myGuid)
+            and record ~= myRecord
             and type(record.faction) == "string" and record.faction ~= ""
             and record.faction == myFaction
             and type(record.name) == "string" then
