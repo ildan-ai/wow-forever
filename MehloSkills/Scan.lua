@@ -206,26 +206,41 @@ local function recipeBasicReagents(schematic, basicType)
             if reagentType == basicType then
                 -- Only slots with exactly one reagent entry are kept.
                 local reagents = slot.reagents
-                if type(reagents) ~= "table" or #reagents ~= 1 then
+                if type(reagents) ~= "table" then
+                    return nil
+                end
+                -- A sparse table with a hole fools the # operator;
+                -- count keys with pairs and require exactly one, and
+                -- that it is at index 1.
+                local count = 0
+                for _ in pairs(reagents) do
+                    count = count + 1
+                end
+                if count ~= 1 or reagents[1] == nil then
                     return nil
                 end
                 -- quantityRequired comes from the slot, must be a
-                -- positive integer.
+                -- positive finite integer.
                 local qty = slot.quantityRequired
                 if type(qty) ~= "number" or qty < 1
+                    or not (qty < math.huge)
                     or qty ~= math.floor(qty) then
                     return nil
                 end
                 local reagent = reagents[1]
                 if type(reagent) ~= "table"
-                    or type(reagent.itemID) ~= "number" or reagent.itemID < 1 then
+                    or type(reagent.itemID) ~= "number"
+                    or reagent.itemID < 1
+                    or not (reagent.itemID < math.huge)
+                    or reagent.itemID ~= math.floor(reagent.itemID) then
                     return nil
                 end
                 -- If the reagent carries its own quantityRequired it
                 -- must match the slot value; any mismatch is a conflict
-                -- that fails closed.
+                -- that fails closed. It must also be finite.
                 if reagent.quantityRequired ~= nil then
                     if type(reagent.quantityRequired) ~= "number"
+                        or not (reagent.quantityRequired < math.huge)
                         or reagent.quantityRequired ~= qty then
                         return nil
                     end

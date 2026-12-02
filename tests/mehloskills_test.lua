@@ -1432,4 +1432,74 @@ function tests.NonIntegerSlotQuantityDropsR(_, assert_eq)
     assert_eq(recipes[2].r, nil, "zero slot qty drops r")
 end
 
+function tests.InfiniteSlotQuantityGivesNoR(_, assert_eq)
+    -- math.huge as slot quantityRequired must fail (not finite).
+    local schematics = {
+        [9001] = {
+            outputItemID = 90001,
+            reagentSlotSchematics = {
+                { reagentType = 1, quantityRequired = math.huge, reagents = { { itemID = 501 } } },
+            },
+        },
+    }
+    local info = {
+        [9001] = { recipeID = 9001, name = "Infinite Qty Belt", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 9001 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(recipes[1].r, nil, "slot qty of math.huge gives no r")
+end
+
+function tests.InfiniteItemIDGivesNoR(_, assert_eq)
+    -- math.huge as reagent itemID must fail (not finite).
+    local schematics = {
+        [9002] = {
+            outputItemID = 90002,
+            reagentSlotSchematics = {
+                { reagentType = 1, quantityRequired = 1, reagents = { { itemID = math.huge } } },
+            },
+        },
+    }
+    local info = {
+        [9002] = { recipeID = 9002, name = "Infinite Item Belt", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 9002 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(recipes[1].r, nil, "itemID of math.huge gives no r")
+end
+
+function tests.SparseReagentTableGivesNoR(_, assert_eq)
+    -- A reagents table with keys [1] and [3] fools the # operator into
+    -- thinking there is only one entry; pairs must catch the extra key.
+    local schematics = {
+        [9003] = {
+            outputItemID = 90003,
+            reagentSlotSchematics = {
+                { reagentType = 1, quantityRequired = 1, reagents = {
+                    [1] = { itemID = 601 },
+                    [3] = { itemID = 602 },
+                } },
+            },
+        },
+    }
+    local info = {
+        [9003] = { recipeID = 9003, name = "Sparse Belt", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 9003 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(recipes[1].r, nil, "sparse reagent table gives no r")
+end
+
 return tests
