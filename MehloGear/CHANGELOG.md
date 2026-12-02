@@ -8,6 +8,7 @@
 - Mehlo Gear now saves each character's faction (a character must log in once to be matched); same server is read from the character's saved id.
 - Mehlo Gear exposes a read-only function so Mehlo Market can stay quiet on gear Mehlo Gear calls an upgrade.
 - Mehlo Gear now updates the saved character level the moment you level up, so verdicts use your new level and any new armor type right away instead of after the next loading screen.
+- A faction made only of spaces is treated as missing, so two characters with a blank faction are no longer matched as alts.
 
 ## 0.2.0
 

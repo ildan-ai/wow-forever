@@ -195,4 +195,65 @@ function tests.ScanThenLoadKeepsTheFaction(ns, assert_eq)
     assert_eq(record.faction, "Alliance", "the scanned faction survives the load")
 end
 
+function tests.ScanIgnoresWhitespaceFaction(ns, assert_eq)
+    -- Whitespace-only strings are not a faction either: the record
+    -- keeps whatever good value it had, or nothing at all.
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, identityApi({
+        faction = function() return "  ", "  " end,
+    }), { identity = true })
+    local record = db.characters["guid-me"]
+    assert_eq(record.faction, nil, "a two-space faction answer saves nothing")
+
+    -- A previously saved "Alliance" survives a later whitespace answer.
+    Scan.UpdateCharacter(db, identityApi({
+        faction = function() return "Alliance", "Alliance" end,
+    }), { identity = true })
+    assert_eq(record.faction, "Alliance", "the good faction is saved first")
+    Scan.UpdateCharacter(db, identityApi({
+        faction = function() return "  ", "  " end,
+    }), { identity = true })
+    assert_eq(record.faction, "Alliance",
+        "a two-space answer leaves the saved faction alone")
+
+    -- Also cover a tab character.
+    Scan.UpdateCharacter(db, identityApi({
+        faction = function() return "Alliance", "Alliance" end,
+    }), { identity = true })
+    assert_eq(record.faction, "Alliance", "the good faction is saved first")
+    Scan.UpdateCharacter(db, identityApi({
+        faction = function() return "\t", "\t" end,
+    }), { identity = true })
+    assert_eq(record.faction, "Alliance",
+        "a tab answer leaves the saved faction alone")
+end
+
+function tests.EnsureDBDropsWhitespaceFaction(ns, assert_eq)
+    -- A record whose faction is only whitespace must be dropped by the
+    -- sanitizer just like an empty string.
+    local db = {
+        characters = {
+            ["guid-me"] = {
+                guid = "guid-me", name = "Sila", class = "ROGUE",
+                level = 40, lastSeen = 1,
+                faction = "\t",
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-me"].faction, nil,
+        "a tab-only faction is dropped by the sanitizer")
+
+    db.characters["guid-me"].faction = " "
+    fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-me"].faction, nil,
+        "a single-space faction is dropped by the sanitizer")
+
+    -- A faction with surrounding whitespace is kept exactly as given.
+    db.characters["guid-me"].faction = " Alliance "
+    fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-me"].faction, " Alliance ",
+        "a faction with leading and trailing space is not trimmed")
+end
+
 return tests

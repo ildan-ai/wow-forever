@@ -313,11 +313,11 @@ function Scan.UpdateCharacter(db, api, parts)
             end
         end
         -- The faction comes from the client as a string; a missing or
-        -- odd answer leaves the saved value alone. An empty string is
-        -- not a faction, so it is skipped too.
+        -- odd answer leaves the saved value alone. An empty string or
+        -- one made only of whitespace is not a faction either.
         if type(api.UnitFactionGroup) == "function" then
             local faction = api.UnitFactionGroup("player")
-            if type(faction) == "string" and faction ~= "" then
+            if type(faction) == "string" and faction:match("%S") then
                 record.faction = faction
             end
         end
