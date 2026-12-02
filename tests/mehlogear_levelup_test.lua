@@ -42,9 +42,10 @@ local function withGlobals(globals, fn)
 end
 
 local function fire(globals, db, event, ...)
+    local args = { n = select("#", ...), ... }
     withGlobals(globals, function()
         gearNs.db = db
-        gearCalls.scripts.OnEvent(nil, event, ...)
+        gearCalls.scripts.OnEvent(nil, event, unpack(args, 1, args.n))
     end)
 end
 
@@ -129,7 +130,13 @@ end
 function tests.LevelUpWithNoRecordWritesNothing(ns, assert_eq)
     local db = { version = 1, characters = {} }
     local ok, err = pcall(function()
-        gearCalls.scripts.OnEvent(nil, "PLAYER_LEVEL_UP", 21)
+        withGlobals({
+            UnitGUID = function() return nil end,
+            time = function() return 500 end,
+        }, function()
+            gearNs.db = db
+            gearCalls.scripts.OnEvent(nil, "PLAYER_LEVEL_UP", 21)
+        end)
     end)
     assert_eq(ok, true, "no error when db.characters is empty and guid is nil")
     -- No record created
