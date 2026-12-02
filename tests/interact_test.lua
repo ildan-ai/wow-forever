@@ -51,13 +51,16 @@ end
 -- Load Interact.lua into a fresh table. Saves and restores _G.CreateFrame
 -- around the chunk, records the registered events and the OnEvent handler,
 -- and returns the fresh ns, the events, the handler and the recording list.
-local function load(withUI)
+local function load(withUI, failOn)
     local savedCreate = _G.CreateFrame
     local events = {}
     local handlers = {}
     _G.CreateFrame = function()
         return {
             RegisterEvent = function(_, event)
+                if failOn and failOn[event] then
+                    error("Attempt to register unknown event \"" .. event .. "\"")
+                end
                 events[#events + 1] = event
             end,
             SetScript = function(_, script, fn)
@@ -164,17 +167,18 @@ function tests.PlanIgnoresOtherEventsAndBadContext(ns, assert_eq)
         "non-table ctx must be nil")
 end
 
-function tests.EventsListsSixEvents(ns, assert_eq)
+function tests.EventsListsEightEvents(ns, assert_eq)
     local mine = load(false)
     local events = mine.Interact.Events()
-    assert_eq(#events, 6, "six events listed")
+    assert_eq(#events, 8, "eight events listed")
     local seen = {}
     for _, event in ipairs(events) do
         assert_eq(type(event), "string", "event name is a string")
         seen[event] = true
     end
     for _, event in ipairs({ "MAIL_SHOW", "MERCHANT_SHOW", "BANKFRAME_OPENED",
-                             "MAIL_CLOSED", "MERCHANT_CLOSED", "BANKFRAME_CLOSED" }) do
+                             "MAIL_CLOSED", "MERCHANT_CLOSED", "BANKFRAME_CLOSED",
+                             "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
         assert_eq(seen[event], true, event .. " listed")
     end
 end
@@ -430,6 +434,86 @@ function tests.NoTimerNoSchedule(ns, assert_eq)
     assert_eq(ok, true, "no error without C_Timer: " .. tostring(err))
     assert_eq(state.closeCalls, 0, "CloseAllBags never called")
     restoreBagGlobals(saved)
+end
+
+function tests.PlanOpensAtTheAuctionHouse(ns, assert_eq)
+    local mine = load(false)
+    local ctx = { replace = true, available = true, inCombat = false, shown = false }
+    local plan = mine.Interact.Plan("AUCTION_HOUSE_SHOW", ctx)
+    assert_eq(plan.action, "open", "auction action")
+    assert_eq(plan.reason, "auction", "auction reason")
+    assert_eq(plan.view, "Bags", "auction view")
+end
+
+function tests.PlanDoesNotOpenAtTheAuctionHouseWhenBlocked(ns, assert_eq)
+    local mine = load(false)
+    assert_eq(mine.Interact.Plan("AUCTION_HOUSE_SHOW",
+        { replace = false, available = true, inCombat = false, shown = false }),
+        nil, "replace false must not open")
+    assert_eq(mine.Interact.Plan("AUCTION_HOUSE_SHOW",
+        { replace = true, available = true, inCombat = true, shown = false }),
+        nil, "combat must not open")
+    assert_eq(mine.Interact.Plan("AUCTION_HOUSE_SHOW",
+        { replace = true, available = true, inCombat = false, shown = true }),
+        nil, "already shown must not open")
+    assert_eq(mine.Interact.Plan("AUCTION_HOUSE_SHOW",
+        { replace = true, available = false, inCombat = false, shown = false }),
+        nil, "unavailable must not open")
+end
+
+function tests.PlanClosesTheAuctionHouseOpenOnly(ns, assert_eq)
+    local mine = load(false)
+    local plan = mine.Interact.Plan("AUCTION_HOUSE_CLOSED",
+        { openedFor = "auction", inCombat = false })
+    assert_eq(plan.action, "close", "matching open closes")
+    assert_eq(plan.reason, "auction", "matching open reason")
+    assert_eq(mine.Interact.Plan("AUCTION_HOUSE_CLOSED",
+        { openedFor = "merchant", inCombat = false }), nil,
+        "another reason must not close")
+    assert_eq(mine.Interact.Plan("AUCTION_HOUSE_CLOSED",
+        { openedFor = nil, inCombat = false }), nil,
+        "no tracked open must not close")
+    plan = mine.Interact.Plan("AUCTION_HOUSE_CLOSED",
+        { openedFor = "auction", inCombat = true })
+    assert_eq(plan.action, "closeLater", "combat defers the close")
+    assert_eq(plan.reason, "auction", "deferred close reason")
+end
+
+function tests.HandlerOpensTheWindowAtTheAuctionHouse(ns, assert_eq)
+    stubCombat(false)
+    local mine, _, handler, recording = load(true)
+    mine.UI.shown = false
+    fire(handler, "AUCTION_HOUSE_SHOW")
+    assert_eq(#recording, 1, "exactly one call recorded")
+    assert_eq(recording[1][1], "OpenFor", "open call")
+    assert_eq(recording[1][2], "auction", "auction reason")
+    assert_eq(recording[1][3], "Bags", "bags view")
+    mine.UI.openedFor = "auction"
+    fire(handler, "AUCTION_HOUSE_CLOSED")
+    restoreCombat()
+    assert_eq(#recording, 2, "exactly two calls recorded")
+    assert_eq(recording[2][1], "CloseFor", "close call")
+    assert_eq(recording[2][2], "auction", "close reason")
+end
+
+function tests.AuctionEventRegistrationFailureIsContained(ns, assert_eq)
+    local mine, events = load(true, { AUCTION_HOUSE_CLOSED = true })
+    assert_eq(type(mine), "table", "loading did not raise")
+    local seen = {}
+    for _, event in ipairs(events) do
+        seen[event] = true
+    end
+    for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "MAIL_SHOW", "MERCHANT_SHOW",
+                             "BANKFRAME_OPENED", "MAIL_CLOSED", "MERCHANT_CLOSED",
+                             "BANKFRAME_CLOSED" }) do
+        assert_eq(seen[event], true, event .. " still registered")
+    end
+    assert_eq(seen["AUCTION_HOUSE_CLOSED"], nil, "failed event not registered")
+    -- Only the two auction events are wrapped: an unknown mail event raises.
+    local savedCreate = _G.CreateFrame
+    local ok = pcall(load, true, { MAIL_SHOW = true })
+    _G.CreateFrame = savedCreate
+    assert_eq(ok, false, "non-wrapped failure raises")
 end
 
 return tests
