@@ -841,15 +841,17 @@ function tests.VerdictsBoERobeNamesAnAltAtItsFutureLevel(ns, assert_eq)
             settings = {},
         })
 
-        local v = GearTooltip.Verdicts("[Robe]", boeLines)
-        assert_eq(type(v), "table", "a robe gives a verdicts table")
-        assert_eq(#v.alts, 1, "one alt gains with the robe")
-        assert_eq(v.alts[1].atLevel, 20,
-            "the mage alt needs level 20 for the cloth robe")
-        local line = GearTooltip.AltLine(v.alts)
-        assert_eq(line.text,
-            "Mehlo: upgrade for Mehl Os at level 20",
-            "the alt line reads the name, surname and future level")
+        local ok, err = pcall(function()
+            local v = GearTooltip.Verdicts("[Robe]", boeLines)
+            assert_eq(type(v), "table", "a robe gives a verdicts table")
+            assert_eq(#v.alts, 1, "one alt gains with the robe")
+            assert_eq(v.alts[1].atLevel, 20,
+                "the mage alt needs level 20 for the cloth robe")
+            local line = GearTooltip.AltLine(v.alts)
+            assert_eq(line.text,
+                "Mehlo: upgrade for Mehl Os at level 20",
+                "the alt line reads the name, surname and future level")
+        end)
 
         for token, value in pairs(saved) do
             local entry = Gear.Weights.CLASSES[token]
@@ -858,6 +860,9 @@ function tests.VerdictsBoERobeNamesAnAltAtItsFutureLevel(ns, assert_eq)
             end
         end
         gearNs.db = nil
+        if not ok then
+            error(err, 0)
+        end
     end)
 end
 

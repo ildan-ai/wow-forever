@@ -1,9 +1,9 @@
 local _ = ...
 
--- Tests for the upcoming G4 release: specLevel staleness replaces the
--- points-only rule, and the combined Equip healing-and-damage line.
--- These tests are written against the G3 code and will fail; that is
--- how the G4 changes are validated.
+-- A saved talent read carries the level it was taken at; stale means
+-- read at a lower level than the character now has (unspent points are
+-- a normal state). The combined healing-and-damage Equip line must
+-- explain both stats.
 
 local F = loadfile("tests/mehlogear_fixture.lua")()
 
@@ -34,8 +34,8 @@ end
 
 local tests = {}
 
--- 1. A level 27 Hunter with specLevel matching the character level uses
---    the spec row and returns a verdict.
+-- 1. A level 27 Hunter with specLevel equal to the character level
+--    (unspent points) uses the spec row and returns a verdict.
 function tests.G4UnspentTalentPointsStillJudge(_, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
@@ -231,7 +231,7 @@ function tests.G4RobeOfHealingGetsAMageVerdict(_, assert_eq)
             "G4: Mage combined line robe is an upgrade")
     end)
 
-    -- Hunter level 27, spec 1 leveling, empty waist slot (no worn items
+    -- Hunter level 27, spec 1 leveling, empty chest slot (no worn items
     -- for the chest slot so the robe is an empty-slot gain).
     local hunterRecord = F.record("HUNTER", 27, {},
         { spec = 1, specPoints = 17, specLevel = 27 })
