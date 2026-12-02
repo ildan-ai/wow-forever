@@ -366,7 +366,9 @@ function tests.VerdictsMalformedGuidNeverMatches(ns, assert_eq)
     withWorld(chestSpec(), function()
         F.withVerified(Gear, "HUNTER", function()
             local badGuids = { "garbage", "", "Player--0000000A",
-                "Creature-0-6925-1-1-1-1", nil, "6925" }
+                "Creature-0-6925-1-1-1-1", "6925",
+                "Player-6925-", "Player-6925-garbage",
+                "Player-6925-03EC2B3B-extra", "player-6925-03EC2B3B" }
             for _, bad in ipairs(badGuids) do
                 setDB(malformedDB(bad))
                 local v = GearTooltip.Verdicts("[Cand]", boeLines)
@@ -374,6 +376,29 @@ function tests.VerdictsMalformedGuidNeverMatches(ns, assert_eq)
                 assert_eq(#v.alts, 0,
                     "a malformed or missing alt guid matches nobody")
             end
+
+            -- A record with no guid field at all is its own case:
+            -- the key exists but carries no value to parse.
+            setDB(malformedDB(nil))
+            local noGuid = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(noGuid), "table", "a readable item gives a table")
+            assert_eq(#noGuid.alts, 0,
+                "a record with no guid matches nobody")
+
+            -- A live guid shaped like a prefix but not a whole guid
+            -- matches nobody, even against a real-shaped alt and a
+            -- logged-in record keyed by that live value.
+            _G.UnitGUID = function() return "Player-6925-garbage" end
+            local liveGuid = "Player-6925-garbage"
+            local db = malformedDB(ALT_GUID)
+            db.characters[liveGuid] = record(liveGuid, "HUNTER", 40,
+                { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                { name = "Main", surname = "One", faction = "Alliance" })
+            setDB(db)
+            local live = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(live), "table", "a readable item gives a table")
+            assert_eq(live == nil or #live.alts == 0, true,
+                "a prefix-shaped live guid matches nobody")
 
             -- A live guid that parses to nothing matches nobody either.
             _G.UnitGUID = function() return "garbage" end
