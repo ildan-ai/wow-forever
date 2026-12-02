@@ -348,6 +348,42 @@ function Scan.UpdateSlot(db, api, slot)
     return record
 end
 
+-- Raises the saved level after a level up. The event payload (the new
+-- level) wins when it is a number above the saved level, because
+-- UnitLevel can still answer the old level at event time on Classic-era
+-- clients. Otherwise UnitLevel is used. The saved level is never
+-- lowered, and specLevel and the spec fields are never touched (unspent
+-- talent points are handled by specLevel in the judge). Writes nothing
+-- without a current guid or an existing record (fail closed); it must
+-- not create a record.
+function Scan.UpdateLevel(db, api, eventLevel)
+    local guid = currentGuid(api)
+    if type(db) ~= "table" or type(db.characters) ~= "table" or type(guid) ~= "string" then
+        return nil
+    end
+    local record = db.characters[guid]
+    if type(record) ~= "table" then
+        return nil
+    end
+    local saved = record.level
+    if type(saved) ~= "number" then
+        saved = 0
+    end
+    local candidate
+    if type(eventLevel) == "number" and eventLevel > saved then
+        candidate = eventLevel
+    elseif type(api.UnitLevel) == "function" then
+        local ul = api.UnitLevel("player")
+        if type(ul) == "number" then
+            candidate = ul
+        end
+    end
+    if type(candidate) == "number" and candidate > saved then
+        record.level = candidate
+    end
+    return record
+end
+
 -- Globals are read lazily so loading this file never calls the client
 -- API, and so tests can run before any of these exist.
 local function buildApi()
@@ -408,6 +444,7 @@ local REGISTERED_EVENTS = {
     "ITEM_DATA_LOAD_RESULT",
     "TRAIT_CONFIG_UPDATED",
     "PLAYER_TALENT_UPDATE",
+    "PLAYER_LEVEL_UP",
 }
 
 local function handleEvent(_, event, arg1)
@@ -438,17 +475,21 @@ local function handleEvent(_, event, arg1)
         Scan.UpdateSpec(currentDB(), buildApi(), true)
         return
     end
+    if event == "PLAYER_LEVEL_UP" then
+        Scan.UpdateLevel(currentDB(), buildApi(), arg1)
+        return
+    end
 end
 
 -- The frame is the addon's own, never a Blizzard one; the guard keeps
 -- the file loadable where CreateFrame does not exist (the test runner).
--- TRAIT_CONFIG_UPDATED and PLAYER_TALENT_UPDATE may not exist on older
--- clients, so their registration is wrapped in pcall.
+-- TRAIT_CONFIG_UPDATED, PLAYER_TALENT_UPDATE and PLAYER_LEVEL_UP may
+-- not exist on older clients, so their registration is wrapped in pcall.
 if _G.CreateFrame then
     local frame = _G.CreateFrame("Frame")
     for index = 1, #REGISTERED_EVENTS do
         local name = REGISTERED_EVENTS[index]
-        if name == "TRAIT_CONFIG_UPDATED" or name == "PLAYER_TALENT_UPDATE" then
+        if name == "TRAIT_CONFIG_UPDATED" or name == "PLAYER_TALENT_UPDATE" or name == "PLAYER_LEVEL_UP" then
             pcall(frame.RegisterEvent, frame, name)
         else
             frame:RegisterEvent(name)
