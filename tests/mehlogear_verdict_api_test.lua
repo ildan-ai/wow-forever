@@ -343,6 +343,51 @@ function tests.VerdictsSkipsAltsOffRealmOrFaction(ns, assert_eq)
     end)
 end
 
+function tests.VerdictsEmptyRealmNeverMatches(ns, assert_eq)
+    -- An empty string is not a realm: records carrying one must never
+    -- be tied together, so the alt gets no entry even though it would
+    -- gain. Built like upgradeDB but with the identity fields empty.
+    local function emptyRealmDB(opts)
+        opts = opts or {}
+        local me = record("guid-me", "HUNTER", 40,
+            { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+            { name = "Main", surname = "One", realm = "Realm", faction = "Alliance" })
+        local alt = record("guid-alt", "HUNTER", 40, nil,
+            { name = "Aldo", surname = "Wren", realm = "Realm", faction = "Alliance" })
+        if opts.emptyFactionToo then
+            me.realm, me.faction = "", ""
+            alt.realm, alt.faction = "", ""
+        else
+            me.realm, alt.realm = "", ""
+        end
+        return {
+            version = 1,
+            characters = { ["guid-me"] = me, ["guid-alt"] = alt },
+            settings = {},
+        }
+    end
+
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            -- Both records carry empty realm and empty faction.
+            setDB(emptyRealmDB({ emptyFactionToo = true }))
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "a readable item gives a table")
+            assert_eq(#v.alts, 0,
+                "empty realm and faction on both records match nobody")
+
+            -- Only the realm is empty on both; the factions agree but
+            -- still say nothing without a realm.
+            setDB(emptyRealmDB())
+            v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(type(v), "table", "a readable item gives a table")
+            assert_eq(#v.alts, 0,
+                "an empty realm on both records matches nobody")
+            gearNs.db = nil
+        end)
+    end)
+end
+
 function tests.VerdictsMarksAFutureUpgradeAtLevel(ns, assert_eq)
     withWorld(chestSpec({ minLevel = 40 }), function()
         F.withVerified(Gear, "HUNTER", function()

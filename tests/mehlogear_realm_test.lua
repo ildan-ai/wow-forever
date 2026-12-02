@@ -107,6 +107,61 @@ function tests.ScanLeavesSavedRealmAndFactionOnBadAnswers(ns, assert_eq)
     assert_eq(record.faction, "Alliance", "a missing UnitFactionGroup leaves the faction alone")
 end
 
+function tests.ScanIgnoresEmptyRealmAndFaction(ns, assert_eq)
+    -- An empty string is not a realm or a faction: the record keeps
+    -- whatever good value it already had, or nothing at all.
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, identityApi({
+        realm = function() return "" end,
+        faction = function() return "", "" end,
+    }), { identity = true })
+    local record = db.characters["guid-me"]
+    assert_eq(record.realm, nil, "an empty realm answer saves nothing")
+    assert_eq(record.faction, nil, "an empty faction answer saves nothing")
+
+    -- A previously saved value survives an empty answer.
+    Scan.UpdateCharacter(db, identityApi({
+        realm = function() return "Moonrunner" end,
+        faction = function() return "Alliance", "Alliance" end,
+    }), { identity = true })
+    assert_eq(record.realm, "Moonrunner", "the good realm is saved first")
+    assert_eq(record.faction, "Alliance", "the good faction is saved first")
+    Scan.UpdateCharacter(db, identityApi({
+        realm = function() return "" end,
+        faction = function() return "", "" end,
+    }), { identity = true })
+    assert_eq(record.realm, "Moonrunner",
+        "an empty realm answer leaves the saved realm alone")
+    assert_eq(record.faction, "Alliance",
+        "an empty faction answer leaves the saved faction alone")
+end
+
+function tests.EnsureDBDropsEmptyRealmAndFaction(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-me"] = {
+                guid = "guid-me", name = "Sila", class = "ROGUE",
+                level = 40, lastSeen = 1,
+                realm = "", faction = "",
+            },
+            ["guid-alt"] = {
+                guid = "guid-alt", name = "Umo", class = "MAGE",
+                level = 20, lastSeen = 1,
+                realm = "", faction = "Horde",
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-me"].realm, nil,
+        "an empty realm is dropped by the sanitizer")
+    assert_eq(fixed.characters["guid-me"].faction, nil,
+        "an empty faction is dropped by the sanitizer")
+    assert_eq(fixed.characters["guid-alt"].realm, nil,
+        "an empty realm is dropped beside a good faction")
+    assert_eq(fixed.characters["guid-alt"].faction, "Horde",
+        "a string faction stays beside a dropped realm")
+end
+
 function tests.EnsureDBKeepsStringRealmAndFaction(ns, assert_eq)
     local db = {
         characters = {
