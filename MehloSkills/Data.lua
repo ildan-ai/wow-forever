@@ -87,18 +87,49 @@ local function sanitizeTrainer(source)
 end
 
 -- Recipe entries: the learned flag is stored as a real boolean so an
--- old or damaged flag cannot leak in as something truthy.
+-- old or damaged flag cannot leak in as something truthy. Learned
+-- recipes may carry the output item (out), relative difficulty (diff),
+-- and basic reagents (r). Each r entry must have a positive numeric id
+-- and a positive integer qty; any malformed entry drops the whole r.
 local function sanitizeRecipes(source)
     local recipes = {}
     if type(source) == "table" then
         for index = 1, #source do
             local entry = source[index]
             if type(entry) == "table" and type(entry.recipeID) == "number" then
-                recipes[#recipes + 1] = {
+                local clean = {
                     recipeID = entry.recipeID,
                     name = type(entry.name) == "string" and entry.name or nil,
                     learned = entry.learned == true,
                 }
+                if type(entry.out) == "number" and entry.out > 0 then
+                    clean.out = entry.out
+                end
+                local diff = entry.diff
+                if type(diff) == "number" and diff >= 0 and diff <= 3 and diff == math.floor(diff) then
+                    clean.diff = diff
+                end
+                local r = entry.r
+                if type(r) == "table" and #r > 0 then
+                    local cleanR = {}
+                    local valid = true
+                    for ri = 1, #r do
+                        local reagent = r[ri]
+                        if type(reagent) == "table"
+                            and type(reagent.id) == "number" and reagent.id > 0
+                            and type(reagent.qty) == "number" and reagent.qty > 0
+                            and reagent.qty == math.floor(reagent.qty) then
+                            cleanR[#cleanR + 1] = { id = reagent.id, qty = reagent.qty }
+                        else
+                            valid = false
+                            break
+                        end
+                    end
+                    if valid then
+                        clean.r = cleanR
+                    end
+                end
+                recipes[#recipes + 1] = clean
             end
         end
     end
@@ -114,6 +145,7 @@ local function sanitizeProfessions(source)
             if type(name) == "string" and type(profession) == "table" then
                 professions[name] = {
                     skill = type(profession.skill) == "number" and profession.skill or nil,
+                    skillAtScan = type(profession.skillAtScan) == "number" and profession.skillAtScan or nil,
                     max = type(profession.max) == "number" and profession.max or nil,
                     recipesSeen = type(profession.recipesSeen) == "number" and profession.recipesSeen or nil,
                     recipes = sanitizeRecipes(profession.recipes),
@@ -289,6 +321,9 @@ local function sanitizeRecord(record)
     end
     if type(record.level) ~= "number" then
         record.level = nil
+    end
+    if type(record.faction) ~= "string" then
+        record.faction = nil
     end
     if type(record.lastSeen) ~= "number" then
         record.lastSeen = 0

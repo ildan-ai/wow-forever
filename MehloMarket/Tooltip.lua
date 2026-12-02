@@ -34,6 +34,20 @@ local function line(text, color, left, right)
     return { text = text, r = color.r, g = color.g, b = color.b, left = left, right = right }
 end
 
+-- The verdict-to-line for a usable verdict. send and keep use the
+-- ADVICE_COLOR, maybe uses DOUBTFUL. Returns the line table.
+-- Comments say why, never who or when.
+local function verdictLine(verdict)
+    if verdict.kind == "send" then
+        return line("Mehlo: send it to " .. verdict.to .. " to make " .. verdict.make, ADVICE_COLOR)
+    elseif verdict.kind == "keep" then
+        return line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR)
+    elseif verdict.kind == "maybe" then
+        return line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL)
+    end
+    return nil
+end
+
 -- What the bind state allows. A bound item must never be advised to
 -- the auction house, so only evidence of a tradable item says
 -- "unbound": every other answer keeps both doors shut, including no
@@ -131,7 +145,36 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         return lines
     end
 
+    -- A verdict from Keep.Verdict: send, keep or maybe. When usable and
+    -- both keep and advice settings are on, it replaces or removes the
+    -- advice line. Read early so the early-return checks below can keep
+    -- a verdict line when no price line would show.
+    local verdict = nil
+    if type(opts) == "table" then
+        local v = opts.keep
+        if type(v) == "table" and type(v.kind) == "string" then
+            if shows.keep ~= false and shows.advice ~= false then
+                local ok = false
+                if v.kind == "send" then
+                    ok = type(v.to) == "string" and v.to ~= ""
+                        and type(v.make) == "string" and v.make ~= ""
+                elseif v.kind == "keep" then
+                    ok = type(v.make) == "string" and v.make ~= ""
+                elseif v.kind == "maybe" then
+                    ok = type(v.name) == "string" and v.name ~= ""
+                        and type(v.prof) == "string" and v.prof ~= ""
+                end
+                if ok then
+                    verdict = v
+                end
+            end
+        end
+    end
+
     if vendor == nil and not listed and marketValue == nil then
+        if verdict then
+            return { verdictLine(verdict) }
+        end
         return {}
     end
 
@@ -215,11 +258,21 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
     -- weighs the auction only while the bind state leaves it open.
     local gatedAuction = allow.auction and auction or nil
     if #lines == 0 and gatedAuction == nil and disenchant == nil then
+        if verdict then
+            lines[#lines + 1] = verdictLine(verdict)
+        end
         return lines
     end
-    local advice = Market.Advise(vendor, gatedAuction, disenchant, mine)
-    if advice and shows.advice ~= false then
-        lines[#lines + 1] = line(ADVICE_TEXT[advice], ADVICE_COLOR)
+    if verdict then
+        -- A maybe verdict removes the vendor, auction and disenchant
+        -- advice line that would have been added below; the price lines
+        -- stay. The grey line replaces the advice.
+        lines[#lines + 1] = verdictLine(verdict)
+    else
+        local advice = Market.Advise(vendor, gatedAuction, disenchant, mine)
+        if advice and shows.advice ~= false then
+            lines[#lines + 1] = line(ADVICE_TEXT[advice], ADVICE_COLOR)
+        end
     end
     return lines
 end
@@ -373,9 +426,27 @@ local function onItemTooltip(tooltip, data)
     if ok and type(answer) == "string" then
         bind = answer
     end
+    -- Resolve the item name from the client cache.  Returns nil when
+    -- C_Item.GetItemInfo is not available or the item is not yet cached;
+    -- a name that is not cached yet gives no send or keep verdict this
+    -- hover, and today's advice shows.
+    local function itemName(id)
+        local cItem = _G.C_Item
+        if type(cItem) ~= "table" or type(cItem.GetItemInfo) ~= "function" then
+            return nil
+        end
+        local ok, name = pcall(cItem.GetItemInfo, id)
+        if ok and type(name) == "string" then
+            return name
+        end
+        return nil
+    end
+    local keepVerdict = Tooltip.KeepVerdict(db, data.id, guid, bind,
+        _G.MehloSkillsDB, _G.MehloBagsDB, itemName)
     local loading = Market.SnapshotLoading(db, now)
     local lines = Tooltip.MarketLines(db, data.id, info, now, guid, moneyText,
-        stackCount(tooltip), { bind = bind, loading = loading, numberText = numberText })
+        stackCount(tooltip), { bind = bind, loading = loading, numberText = numberText,
+            keep = keepVerdict })
     if #lines == 0 then
         return
     end
@@ -390,6 +461,41 @@ local function onItemTooltip(tooltip, data)
             tooltip:AddLine(line.text, line.r, line.g, line.b)
         end
     end
+end
+
+-- Result of Keep.Verdict for an item, or nil when the keep setting is
+-- off, when ns.Keep or ns.Paths is missing, or on any error. Pure:
+-- depends only on its arguments and the globals it reads (ns.Keep,
+-- ns.Paths). ns.Keep and ns.Paths are looked up at call time because
+-- Keep.lua and Paths.lua load before Tooltip.lua in the .toc.
+function Tooltip.KeepVerdict(db, itemID, playerGUID, bind, skillsDB, bagsDB, itemName)
+    if type(db) ~= "table" or type(db.settings) ~= "table" then
+        return nil
+    end
+    if db.settings.keep == false then
+        return nil
+    end
+    local keepModule = ns.Keep
+    local paths = ns.Paths
+    if type(keepModule) ~= "table" or type(paths) ~= "table" then
+        return nil
+    end
+    local ok, result = pcall(function()
+        local snapshot = keepModule.Snapshot(skillsDB, bagsDB, { [itemID] = true })
+        if not snapshot then
+            return nil
+        end
+        return keepModule.Verdict(snapshot, itemID, {
+            paths = paths,
+            playerGUID = playerGUID,
+            bind = bind,
+            itemName = itemName,
+        })
+    end)
+    if ok then
+        return result
+    end
+    return nil
 end
 
 Tooltip.OnItemTooltip = onItemTooltip

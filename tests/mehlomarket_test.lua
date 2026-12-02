@@ -20,6 +20,8 @@ _G.Enum = nil
 local marketNs = {}
 for _, file in ipairs({
     "MehloMarket/Data.lua",
+    "MehloMarket/Keep.lua",
+    "MehloMarket/Paths.lua",
     "MehloMarket/Disenchant.lua",
     "MehloMarket/Scan.lua",
     "MehloMarket/Tooltip.lua",
@@ -365,8 +367,8 @@ function tests.SettingsPanelRegistersOneCheckboxPerLine(ns, assert_eq)
     local ok, err = pcall(Settings.RegisterCategory)
     _G.Settings = saved
     assert(ok, err)
-    assert_eq(#registered, 5, "five settings")
-    assert_eq(boxes, 5, "five checkboxes")
+    assert_eq(#registered, 6, "six settings")
+    assert_eq(boxes, 6, "six checkboxes")
     assert_eq(added, true, "the category is added")
     assert_eq(registered[2].key, "buyout", "bound by key")
     assert_eq(registered[2].tbl, marketNs.db.settings, "into the saved settings")
@@ -1835,7 +1837,7 @@ function tests.CompartmentEnterShowsTheTooltipAndLeaveHidesIt(ns, assert_eq)
     -- The handlers read the client globals directly: save them, stub
     -- them for one hover, and put everything back so the other tests
     -- see a clean world.
-    local names = { "GameTooltip", "time" }
+    local names = { "GameTooltip", "time", "MehloSkillsDB", "GetBuildInfo" }
     local saved = {}
     for _, name in ipairs(names) do
         saved[name] = _G[name]
@@ -1855,10 +1857,12 @@ function tests.CompartmentEnterShowsTheTooltipAndLeaveHidesIt(ns, assert_eq)
             Hide = function() note("Hide") end,
         }
         _G.time = function() return 100000 end
+        _G.MehloSkillsDB = nil
+        _G.GetBuildInfo = nil
         marketNs.db = Market.EnsureDB({ replicateDelivered = 100000 - 3600 })
 
         _G.MehloMarket_OnCompartmentEnter("MehloMarket", "button")
-        assert_eq(#calls, 4, "owner, title, status, show")
+        assert_eq(#calls, 5, "owner, title, status, note, show")
         assert_eq(calls[1].kind, "SetOwner", "the tooltip is owned first")
         assert_eq(calls[1].args[1], "button", "anchored to the compartment button")
         assert_eq(calls[1].args[2], "ANCHOR_LEFT", "to the left of it")
@@ -1867,7 +1871,10 @@ function tests.CompartmentEnterShowsTheTooltipAndLeaveHidesIt(ns, assert_eq)
         assert_eq(calls[3].kind, "AddLine", "the status is one added line")
         assert_eq(calls[3].args[1], "Prices from 1h ago", "an hours old delivery says its age")
         assert_eq(calls[3].args[2], 0.6, "the status reads grey")
-        assert_eq(calls[4].kind, "Show", "then the tooltip shows")
+        assert_eq(calls[4].kind, "AddLine", "the note is another added line")
+        assert_eq(calls[4].args[1], "Needs Mehlo Skills to know what your other characters can craft", "the note text")
+        assert_eq(calls[4].args[2], 0.6, "the note reads grey")
+        assert_eq(calls[5].kind, "Show", "then the tooltip shows")
 
         calls = {}
         _G.MehloMarket_OnCompartmentLeave()
@@ -1935,6 +1942,676 @@ function tests.CompartmentClickOpensTheSettingsPageOnlyOutOfCombat(ns, assert_eq
     end
     Settings.category = savedCategory
     assert(ok, err)
+end
+
+-- Keep tests: the verdict from Keep.Verdict can replace or remove the
+-- advice line. Every test keeps the function unique so the test runner
+-- can find it by name.
+
+local function keepPricedDB(now)
+    -- Minimal db with vendor price showing, so the advice line normally
+    -- appears.
+    local db = {
+        version = 1,
+        prices = {
+            [2589] = { unit = 200, seen = now - 7200, auctions = 3 },
+        },
+        enchanters = {},
+        settings = { vendor = true },
+    }
+    return db
+end
+
+local function noPricesDB()
+    return {
+        version = 1,
+        prices = {},
+        enchanters = {},
+        settings = { vendor = true },
+    }
+end
+
+function tests.LinesHasKeepAndDefaultsToTrue(ns, assert_eq)
+    -- The LINES list includes keep and LINE_DEFAULTS has keep = true.
+    local has = false
+    for _, key in ipairs(Market.LINES) do
+        if key == "keep" then has = true end
+    end
+    assert_eq(has, true, "keep is in Market.LINES")
+    assert_eq(Market.LINE_DEFAULTS.keep, true, "keep defaults to true")
+end
+
+function tests.KeepSanitizerDefaultsTrueAndPreservesSavedFalse(ns, assert_eq)
+    -- A save without keep gets true from the default.
+    local db = Market.EnsureDB({})
+    assert_eq(db.settings.keep, true, "missing keep defaults to true")
+    -- A save with keep = false stays false.
+    db = Market.EnsureDB({ settings = { keep = false } })
+    assert_eq(db.settings.keep, false, "saved false stays false")
+    -- A save with keep = true stays true.
+    db = Market.EnsureDB({ settings = { keep = true } })
+    assert_eq(db.settings.keep, true, "saved true stays true")
+    -- A junk value falls back to true.
+    db = Market.EnsureDB({ settings = { keep = "yes" } })
+    assert_eq(db.settings.keep, true, "a junk value falls back to true")
+end
+
+function tests.KeepSendReplacesTheAdviceLine(ns, assert_eq)
+    local now = 100000
+    local db = keepPricedDB(now)
+    local info = { vendor = 50 }
+    local verdict = { kind = "send", to = "AltChar", make = "Bolt of Linen Cloth" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    -- Last line should be the send verdict line.
+    local last = lines[#lines]
+    assert_eq(last.text, "Mehlo: send it to AltChar to make Bolt of Linen Cloth",
+        "send verdict replaces the advice line")
+    assert_eq(last.r, 1, "send verdict uses ADVICE red")
+    assert_eq(last.g, 0.82, "send verdict uses ADVICE green")
+    assert_eq(last.b, 0, "send verdict uses ADVICE blue")
+end
+
+function tests.KeepKeepWordingExact(ns, assert_eq)
+    local now = 100000
+    local db = keepPricedDB(now)
+    local info = { vendor = 50 }
+    local verdict = { kind = "keep", make = "Bolt of Linen Cloth" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    local last = lines[#lines]
+    assert_eq(last.text, "Mehlo: keep it to make Bolt of Linen Cloth",
+        "keep verdict uses the exact wording")
+    assert_eq(last.r, 1, "keep verdict uses ADVICE red")
+    assert_eq(last.g, 0.82, "keep verdict uses ADVICE green")
+    assert_eq(last.b, 0, "keep verdict uses ADVICE blue")
+end
+
+function tests.KeepMaybeRemovesAdviceAndAddsGreyLine(ns, assert_eq)
+    local now = 100 * DAY
+    local db = keepPricedDB(now)
+    db.settings.market = true
+    db.prices[2589] = { unit = 200, seen = now - 7200, auctions = 3, history = {
+        { day = 98, unit = 200 }, { day = 99, unit = 220 }, { day = 100, unit = 200 } } }
+    local info = { vendor = 50 }
+    local verdict = { kind = "maybe", name = "TailorChar", prof = "Tailoring" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    -- Price lines should still show.
+    local foundVendor = false
+    local foundBuyout = false
+    local foundMarket = false
+    local foundAdvice = false
+    local foundMaybe = false
+    for _, l in ipairs(lines) do
+        if string.find(l.text, "Vendor:", 1, true) then foundVendor = true end
+        if string.find(l.text, "Lowest buyout", 1, true) then foundBuyout = true end
+        if string.find(l.text, "Market value", 1, true) then foundMarket = true end
+        if string.find(l.text, "Mehlo:", 1, true) then
+            if string.find(l.text, "may need this", 1, true) then
+                foundMaybe = true
+            else
+                foundAdvice = true
+            end
+        end
+    end
+    assert_eq(foundVendor, true, "vendor price line stays with maybe")
+    assert_eq(foundBuyout, true, "buyout price line stays with maybe")
+    assert_eq(foundMarket, true, "market value line stays with maybe")
+    assert_eq(foundAdvice, false, "no ordinary advice line with maybe")
+    assert_eq(foundMaybe, true, "the maybe grey line replaces the advice")
+    -- The maybe line is grey.
+    local last = lines[#lines]
+    assert_eq(last.text, "Mehlo: TailorChar may need this for Tailoring. Open their profession window to check.",
+        "maybe line has the exact wording")
+    assert_eq(last.r, 0.6, "maybe line uses DOUBTFUL red")
+    assert_eq(last.g, 0.6, "maybe line uses DOUBTFUL green")
+    assert_eq(last.b, 0.6, "maybe line uses DOUBTFUL blue")
+end
+
+function tests.KeepSendNoPricesReturnsOneLine(ns, assert_eq)
+    local now = 100000
+    local db = noPricesDB()
+    local info = {}
+    -- No vendor, no listing, no market value, no disenchant at all.
+    local verdict = { kind = "send", to = "AltChar", make = "Bolt of Linen Cloth" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    assert_eq(#lines, 1, "send with no prices returns exactly one line")
+    assert_eq(lines[1].text, "Mehlo: send it to AltChar to make Bolt of Linen Cloth",
+        "the verdict line shows without any price lines")
+end
+
+function tests.KeepMaybeNoPricesReturnsGreyLine(ns, assert_eq)
+    local now = 100000
+    local db = noPricesDB()
+    local info = {}
+    local verdict = { kind = "maybe", name = "TailorChar", prof = "Tailoring" }
+    local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    assert_eq(#lines, 1, "maybe with no prices returns exactly one line")
+    assert_eq(lines[1].text, "Mehlo: TailorChar may need this for Tailoring. Open their profession window to check.",
+        "the maybe line shows without any price lines")
+    assert_eq(lines[1].r, 0.6, "maybe line uses grey")
+    assert_eq(lines[1].g, 0.6, "maybe line uses grey")
+    assert_eq(lines[1].b, 0.6, "maybe line uses grey")
+end
+
+function tests.KeepSettingOffReturnsSameLines(ns, assert_eq)
+    -- When shows.keep == false, the verdict is ignored and the output is
+    -- the same as a call without opts.keep.
+    local now = 100000
+    local db = keepPricedDB(now)
+    db.settings.keep = false
+    local info = { vendor = 50 }
+    local verdict = { kind = "send", to = "AltChar", make = "Bolt of Linen Cloth" }
+    local withKeepOff = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    local withoutKeep = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil, {})
+    assert_eq(#withKeepOff, #withoutKeep, "keep off returns the same line count as without keep")
+    for i = 1, #withKeepOff do
+        assert_eq(withKeepOff[i].text, withoutKeep[i].text,
+            "line " .. i .. " text matches when keep is off")
+    end
+end
+
+function tests.KeepAdviceSettingOffHidesVerdictLine(ns, assert_eq)
+    -- When shows.advice == false, the verdict is ignored. No verdict
+    -- line and no advice line show, but the vendor price line and the
+    -- lowest buyout line stay.
+    local function hasLineWith(lines, needle)
+        for _, l in ipairs(lines) do
+            if string.find(l.text, needle, 1, true) then return true end
+        end
+        return false
+    end
+    local now = 100000
+    local db = keepPricedDB(now)
+    db.settings.advice = false
+    local info = { vendor = 50 }
+    local verdict = { kind = "send", to = "AltChar", make = "Bolt of Linen Cloth" }
+    local withAdviceOff = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = verdict })
+    -- The vendor price line still shows; no verdict line and no advice line.
+    assert_eq(hasLineWith(withAdviceOff, "Vendor: 50c"), true,
+        "advice off: vendor line is present")
+    local function hasMehlo(lines)
+        for _, l in ipairs(lines) do
+            if string.find(l.text, "Mehlo:", 1, true) then return true end
+        end
+        return false
+    end
+    assert_eq(hasMehlo(withAdviceOff), false, "no verdict line and no advice line when advice is off")
+    -- Same as if keep were not passed.
+    local plain = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil, {})
+    assert_eq(#withAdviceOff, #plain, "advice off matches the same call without keep")
+end
+
+function tests.KeepMalformedVerdictIgnored(ns, assert_eq)
+    -- A malformed verdict (kind unknown, missing make, empty make) is
+    -- ignored, and today's advice shows. The fixture has vendor 50c and
+    -- auction 2s, so Market.Advise picks auction.
+    local now = 100000
+    local db = keepPricedDB(now)
+    local info = { vendor = 50 }
+    local todayAdvice = "Mehlo: auction it"
+
+    -- Unknown kind.
+    local lines1 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "unknown", to = "X", make = "Y" } })
+    local last1 = lines1[#lines1]
+    assert_eq(last1.text, todayAdvice, "unknown kind is ignored, today's advice shows")
+
+    -- Missing make field.
+    local lines2 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "keep" } })
+    local last2 = lines2[#lines2]
+    assert_eq(last2.text, todayAdvice, "missing make in keep is ignored")
+
+    -- Empty make string.
+    local lines3 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "keep", make = "" } })
+    local last3 = lines3[#lines3]
+    assert_eq(last3.text, todayAdvice, "empty make in keep is ignored")
+
+    -- Nil to for send kind.
+    local lines4 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "send", make = "Bolt" } })
+    local last4 = lines4[#lines4]
+    assert_eq(last4.text, todayAdvice, "missing to in send is ignored")
+
+    -- Empty to for send kind.
+    local lines5 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "send", to = "", make = "Bolt" } })
+    local last5 = lines5[#lines5]
+    assert_eq(last5.text, todayAdvice, "empty to in send is ignored")
+
+    -- Nil make for send kind.
+    local lines6 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "send", to = "X" } })
+    local last6 = lines6[#lines6]
+    assert_eq(last6.text, todayAdvice, "missing make in send is ignored")
+
+    -- Nil name for maybe kind.
+    local lines7 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "maybe", prof = "Tailoring" } })
+    local last7 = lines7[#lines7]
+    assert_eq(last7.text, todayAdvice, "missing name in maybe is ignored")
+
+    -- Empty name for maybe kind.
+    local lines8 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "maybe", name = "", prof = "Tailoring" } })
+    local last8 = lines8[#lines8]
+    assert_eq(last8.text, todayAdvice, "empty name in maybe is ignored")
+
+    -- Nil prof for maybe kind.
+    local lines9 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "maybe", name = "X" } })
+    local last9 = lines9[#lines9]
+    assert_eq(last9.text, todayAdvice, "missing prof in maybe is ignored")
+
+    -- Empty prof for maybe kind.
+    local lines10 = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
+        { keep = { kind = "maybe", name = "X", prof = "" } })
+    local last10 = lines10[#lines10]
+    assert_eq(last10.text, todayAdvice, "empty prof in maybe is ignored")
+end
+
+-- KeepVerdict tests: the gate that calls Keep.Verdict through pcall.
+
+-- A skills DB with two same-realm same-faction characters. The logged-in
+-- character (playerGUID prefix) is a leatherworker. The other character
+-- is a tailor who knows Bolt of Linen Cloth (out=2996, reagent 2589 x2,
+-- skill 10).
+local function keepVerdictSkillsDB()
+    return {
+        version = 1,
+        characters = {
+            ["Player-6925-AAAA0001"] = {
+                name = "Logger",
+                faction = "Alliance",
+                professions = {
+                    Leatherworking = {
+                        skill = 50,
+                        max = 300,
+                        recipes = {},
+                    },
+                },
+            },
+            ["Player-6925-AAAA0002"] = {
+                name = "Tailor",
+                faction = "Alliance",
+                professions = {
+                    Tailoring = {
+                        skill = 10,
+                        max = 300,
+                        recipes = {
+                            { out = 2996, learned = true, r = { { id = 2589, qty = 2 } }, diff = 0 },
+                        },
+                    },
+                },
+            },
+        },
+    }
+end
+
+-- The paths entry that matches the tailor's recipe: Tailoring,
+-- out=2996, from=1, to=43, reagent 2589 x2.
+local function keepVerdictPaths()
+    return {
+        entries = {
+            { prof = "Tailoring", out = 2996, from = 1, to = 43,
+                r = { { id = 2589, n = 2 } } },
+        },
+    }
+end
+
+-- Save and restore ns.Paths around a test that replaces it.
+local function withPaths(fn)
+    local saved = marketNs.Paths
+    marketNs.Paths = keepVerdictPaths()
+    local ok, err = pcall(fn)
+    marketNs.Paths = saved
+    assert(ok, err)
+end
+
+function tests.KeepVerdictReturnsNilWhenKeepSettingIsOff(_, assert_eq)
+    local db = Market.EnsureDB(nil)
+    db.settings.keep = false
+    local result = Tooltip.KeepVerdict(db, 2589, "guid", "unbound",
+        keepVerdictSkillsDB(), nil,
+        function(id) return "Bolt of Linen Cloth" end)
+    assert_eq(result, nil, "keep setting off returns nil")
+end
+
+function tests.KeepVerdictReturnsNilWhenSkillsDBIsNil(_, assert_eq)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local result = Tooltip.KeepVerdict(db, 2589, "guid", "unbound",
+            nil, nil,
+            function(id) return "Bolt of Linen Cloth" end)
+        assert_eq(result, nil, "nil skillsDB returns nil")
+    end)
+end
+
+function tests.KeepVerdictReturnsNilWhenItemNameReturnsNil(_, assert_eq)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local result = Tooltip.KeepVerdict(db, 2589, "Player-6925-AAAA0001", "unbound",
+            keepVerdictSkillsDB(), nil,
+            function() return nil end)
+        assert_eq(result, nil, "itemName returning nil returns nil")
+    end)
+end
+
+function tests.KeepVerdictReturnsSendVerdict(_, assert_eq)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local result = Tooltip.KeepVerdict(db, 2589, "Player-6925-AAAA0001", "unbound",
+            keepVerdictSkillsDB(), nil,
+            function(id)
+                if id == 2996 then return "Bolt of Linen Cloth" end
+                return nil
+            end)
+        assert_eq(type(result), "table", "result is a table")
+        assert_eq(result.kind, "send", "kind is send")
+        assert_eq(result.to, "Tailor", "sent to the tailor")
+        assert_eq(result.guid, "Player-6925-AAAA0002", "guid of the tailor")
+        assert_eq(result.make, "Bolt of Linen Cloth", "crafted item name")
+    end)
+end
+
+function tests.KeepVerdictDoesNotThrowWhenSkillsDBIsGarbage(_, assert_eq)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local ok, result = pcall(Tooltip.KeepVerdict, db, 2589, "guid", "unbound",
+            "junk string", nil,
+            function(id) return "Bolt of Linen Cloth" end)
+        assert_eq(ok, true, "string skillsDB does not throw")
+        assert_eq(result, nil, "string skillsDB returns nil")
+    end)
+    withPaths(function()
+        local db = Market.EnsureDB(nil)
+        local ok, result = pcall(Tooltip.KeepVerdict, db, 2589, "guid", "unbound",
+            42, nil,
+            function(id) return "Bolt of Linen Cloth" end)
+        assert_eq(ok, true, "number skillsDB does not throw")
+        assert_eq(result, nil, "number skillsDB returns nil")
+    end)
+end
+
+-- Keep.Audit tests: the new pure function for /mehlomarket paths.
+local Keep = marketNs.Keep
+
+function tests.KeepAuditFinePaths(_, assert_eq)
+    local paths = {
+        build = "test",
+        entries = {
+            { prof = "Alchemy", recipe = "Elixir of Minor Force", out = 247755,
+              from = 1, to = 11, r = { { id = 765, n = 1 }, { id = 3371, n = 1 } },
+              src = "WH EX WHDB" },
+        },
+    }
+    local problems = Keep.Audit(paths,
+        function(id) return id end,
+        function(id)
+            if id == 247755 then return "Elixir of Minor Force" end
+            return nil
+        end)
+    assert_eq(#problems, 0, "fine paths give no problems")
+end
+
+function tests.KeepAuditUnknownReagent(_, assert_eq)
+    local paths = {
+        build = "test",
+        entries = {
+            { prof = "Alchemy", recipe = "Bad Potion", out = 999,
+              from = 1, to = 11, r = { { id = 777, n = 1 } },
+              src = "WH WHDB" },
+        },
+    }
+    local problems = Keep.Audit(paths,
+        function(id)
+            if id == 999 then return 999 end
+            if id == 777 then return nil end
+            return nil
+        end,
+        function(id)
+            if id == 999 then return "Bad Potion" end
+            return nil
+        end)
+    assert_eq(#problems, 1, "unknown reagent reported")
+    assert_eq(string.find(problems[1], "777", 1, true) ~= nil, true,
+        "the unknown reagent id is in the message")
+end
+
+function tests.KeepAuditNameMismatch(_, assert_eq)
+    local paths = {
+        build = "test",
+        entries = {
+            { prof = "Alchemy", recipe = "Wrong Name", out = 100,
+              from = 1, to = 11, r = { { id = 10, n = 1 } },
+              src = "WH WHDB" },
+        },
+    }
+    local problems = Keep.Audit(paths,
+        function(id)
+            if id == 100 then return 100 end
+            if id == 10 then return 10 end
+            return nil
+        end,
+        function(id)
+            if id == 100 then return "Right Name" end
+            return nil
+        end)
+    assert_eq(#problems, 1, "name mismatch reported")
+    assert_eq(string.find(problems[1], "Right Name", 1, true) ~= nil, true,
+        "the actual name appears in the message")
+end
+
+function tests.KeepAuditGarbageInput(_, assert_eq)
+    local ok1, result1 = pcall(Keep.Audit, nil, function() end, function() end)
+    assert_eq(ok1, true, "nil paths does not error")
+    assert_eq(#result1, 0, "nil paths returns empty list")
+
+    local ok2, result2 = pcall(Keep.Audit, "junk", function() end, function() end)
+    assert_eq(ok2, true, "string paths does not error")
+    assert_eq(#result2, 0, "string paths returns empty list")
+
+    local ok3, result3 = pcall(Keep.Audit, { entries = "junk" }, function() end, function() end)
+    assert_eq(ok3, true, "table with non-table entries does not error")
+    assert_eq(#result3, 0, "table with non-table entries returns empty list")
+
+    local ok4, result4 = pcall(Keep.Audit, { entries = {} }, function() end, function() end)
+    assert_eq(ok4, true, "empty entries does not error")
+    assert_eq(#result4, 0, "empty entries returns empty list")
+end
+
+-- Settings.PanelNotes tests.
+function tests.PanelNotesNeedsSkills(_, assert_eq)
+    local lines = Settings.PanelNotes(nil, nil)
+    assert_eq(#lines, 1, "nil snapshot gives one line")
+    assert_eq(lines[1], "Needs Mehlo Skills to know what your other characters can craft",
+        "the Needs Mehlo Skills line")
+end
+
+function tests.PanelNotesKnowsTwoCharacters(_, assert_eq)
+    local snapshot = { known = 2 }
+    local lines = Settings.PanelNotes(snapshot, nil)
+    assert_eq(#lines, 1, "a snapshot with known=2 gives one line")
+    assert_eq(lines[1], "Knows 2 characters' professions",
+        "the two character line")
+end
+
+function tests.PanelNotesAddsBuildLine(_, assert_eq)
+    local savedBuild = marketNs.Paths.build
+    marketNs.Paths.build = "1.60.1"
+    local snapshot = { known = 1 }
+    local lines = Settings.PanelNotes(snapshot, "1.60.0")
+    assert_eq(#lines, 2, "differing versions add a build line")
+    assert_eq(lines[2], "Leveling data is for build 1.60.1",
+        "build mismatch line")
+    -- Same version: no build line.
+    lines = Settings.PanelNotes(snapshot, "1.60.1")
+    assert_eq(#lines, 1, "equal versions do not add a build line")
+    marketNs.Paths.build = savedBuild
+end
+
+function tests.PanelNotesEqualVersionNoBuildLine(_, assert_eq)
+    local savedBuild = marketNs.Paths.build
+    marketNs.Paths.build = "2.0.0"
+    local snapshot = { known = 5 }
+    local lines = Settings.PanelNotes(snapshot, "2.0.0")
+    assert_eq(#lines, 1, "equal versions: only the status line")
+    assert_eq(lines[1], "Knows 5 characters' professions",
+        "status line unchanged")
+    marketNs.Paths.build = savedBuild
+end
+
+-- Settings.CompartmentLines with notes.
+function tests.CompartmentLinesWithNotes(_, assert_eq)
+    local db = Market.EnsureDB(nil)
+    local notes = { "Note one", "Note two" }
+    local lines = Settings.CompartmentLines(db, 1000, notes)
+    assert_eq(#lines, 4, "appends two extra lines beyond the two defaults")
+    assert_eq(lines[1].text, "Mehlo Market", "first is the addon name")
+    assert_eq(lines[2].text, "Open the auction house once to load prices",
+        "second is the status")
+    assert_eq(lines[3].text, "Note one", "third is the first note")
+    assert_eq(lines[3].r, 0.6, "note reads grey")
+    assert_eq(lines[4].text, "Note two", "fourth is the second note")
+    assert_eq(lines[4].r, 0.6, "second note reads grey")
+end
+
+function tests.CompartmentLinesWithoutNotes(_, assert_eq)
+    local db = Market.EnsureDB(nil)
+    -- Without the third argument, the result is exactly what it was before.
+    local lines = Settings.CompartmentLines(db, 1000)
+    assert_eq(#lines, 2, "no notes: same two lines as before")
+    assert_eq(lines[1].text, "Mehlo Market", "first is the addon name")
+    assert_eq(lines[2].text, "Open the auction house once to load prices",
+        "second is the status")
+    -- With nil explicitly passed.
+    local linesNil = Settings.CompartmentLines(db, 1000, nil)
+    assert_eq(#linesNil, 2, "nil notes: same two lines")
+end
+
+-- Settings.RegisterCategory with layout second return.
+function tests.SettingsPanelWithNotesInitializers(_, assert_eq)
+    local saved = _G.Settings
+    local savedDB = marketNs.db
+    local savedSkillsDB = _G.MehloSkillsDB
+    local savedKeepSnapshot = marketNs.Keep.Snapshot
+    local initializers = {}
+    local category = { name = "Mehlo Market" }
+    local layout = {
+        AddInitializer = function(_, init)
+            initializers[#initializers + 1] = init
+        end,
+    }
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function(name)
+            return category, layout
+        end,
+        RegisterAddOnSetting = function() return {} end,
+        CreateCheckbox = function() end,
+        RegisterAddOnCategory = function() end,
+    }
+    _G.CreateSettingsListSectionHeaderInitializer = function(text)
+        return { header = text }
+    end
+    marketNs.db = Market.EnsureDB(nil)
+    -- The test computes notes from a fake snapshot so that RegisterCategory
+    -- reads them through computeNotes rather than a stale panelNotes field.
+    _G.MehloSkillsDB = nil
+    marketNs.Keep.Snapshot = function()
+        return { known = 2 }
+    end
+    local ok, err = pcall(Settings.RegisterCategory)
+    _G.Settings = saved
+    _G.CreateSettingsListSectionHeaderInitializer = nil
+    _G.MehloSkillsDB = savedSkillsDB
+    marketNs.Keep.Snapshot = savedKeepSnapshot
+    marketNs.db = savedDB
+    assert(ok, err)
+    assert_eq(#initializers, 1, "one initializer added (status line, no build data)")
+    assert_eq(initializers[1].header, "Knows 2 characters' professions",
+        "first note initializer")
+end
+
+-- RegisterCategory with nil MehloSkillsDB computes notes on its own
+-- without any prior OnCompartmentEnter call, and adds a header
+-- initializer with the Needs Mehlo Skills text.
+function tests.SettingsPanelNotesOnRegistrationWithoutSkills(_, assert_eq)
+    local saved = _G.Settings
+    local savedDB = marketNs.db
+    local savedSkillsDB = _G.MehloSkillsDB
+    local initializers = {}
+    local category = { name = "Mehlo Market" }
+    local layout = {
+        AddInitializer = function(_, init)
+            initializers[#initializers + 1] = init
+        end,
+    }
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function(name)
+            return category, layout
+        end,
+        RegisterAddOnSetting = function() return {} end,
+        CreateCheckbox = function() end,
+        RegisterAddOnCategory = function() end,
+    }
+    _G.CreateSettingsListSectionHeaderInitializer = function(text)
+        return { header = text }
+    end
+    _G.MehloSkillsDB = nil
+    marketNs.db = Market.EnsureDB(nil)
+    -- No prior OnCompartmentEnter call: computeNotes runs fresh.
+    local ok, err = pcall(Settings.RegisterCategory)
+    _G.Settings = saved
+    _G.CreateSettingsListSectionHeaderInitializer = nil
+    _G.MehloSkillsDB = savedSkillsDB
+    marketNs.db = savedDB
+    assert(ok, err)
+    assert_eq(#initializers, 1, "one initializer for the Needs Mehlo Skills note")
+    assert_eq(initializers[1].header,
+        "Needs Mehlo Skills to know what your other characters can craft",
+        "nil MehloSkillsDB produces the Needs Mehlo Skills line")
+end
+
+function tests.SettingsPanelNoLayoutStillWorks(_, assert_eq)
+    local saved = _G.Settings
+    local savedDB = marketNs.db
+    local savedSkillsDB = _G.MehloSkillsDB
+    local savedKeepSnapshot = marketNs.Keep.Snapshot
+    local registered = {}
+    local boxes = 0
+    local added = false
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function(name)
+            return { name = name }
+        end,
+        RegisterAddOnSetting = function(...)
+            registered[#registered + 1] = { ... }
+            return {}
+        end,
+        CreateCheckbox = function() boxes = boxes + 1 end,
+        RegisterAddOnCategory = function() added = true end,
+    }
+    marketNs.db = Market.EnsureDB(nil)
+    _G.MehloSkillsDB = nil
+    marketNs.Keep.Snapshot = function()
+        return nil
+    end
+    local ok, err = pcall(Settings.RegisterCategory)
+    _G.Settings = saved
+    _G.MehloSkillsDB = savedSkillsDB
+    marketNs.Keep.Snapshot = savedKeepSnapshot
+    marketNs.db = savedDB
+    assert(ok, err)
+    -- The existing checkbox test counts checkboxes; do not break it.
+    assert_eq(boxes, 6, "six checkboxes even without layout")
+    assert_eq(added, true, "the category is added")
 end
 
 return tests
