@@ -223,7 +223,7 @@ function tests.VerdictsAnswersNilForJunkOrUnequippable(ns, assert_eq)
             assert_eq(GearTooltip.Verdicts("[Cand]", boeLines), nil,
                 "no saved characters, no verdicts")
             -- A client API that raises must never break the tooltip.
-            spec.badStats = true
+            _G.C_Item.GetItemStats = function() error("boom") end
             setDB(upgradeDB())
             local ok, answer = pcall(function()
                 return GearTooltip.Verdicts("[Cand]", boeLines)
