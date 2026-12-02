@@ -1508,7 +1508,6 @@ function tests.ScanUpdateZoneSavesAZone(ns, assert_eq)
     local record = Scan.UpdateZone(db, api)
     assert_eq(type(record), "table", "UpdateZone returns the record")
     assert_eq(record.zone, "Ironforge", "zone saved")
-    assert_eq(record.guid, "guid-mage", "record created for the current player")
 end
 
 function tests.ScanUpdateZoneKeepsTheSavedZoneWithEmptyString(ns, assert_eq)

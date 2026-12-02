@@ -496,11 +496,8 @@ local function isFinite(value)
         and value ~= math.huge and value ~= -math.huge
 end
 
--- A sidebar row as two strings: nameText is the display name (name, plus
--- " " plus surname when there is one) in its class color, or grey when the
--- character has no data; suffixText is the level in " (level)" form and,
--- on the current character, a " (you)" marker, so the name can be clipped
--- without ever cutting the suffix.
+-- The hover line with the zone a character was last in; nil when none is
+-- saved, so the tooltip never shows a placeholder.
 function UI.RowZoneLine(record)
     if type(record) == "table" and type(record.zone) == "string" and record.zone ~= "" then
         return "Zone: " .. record.zone
@@ -508,6 +505,11 @@ function UI.RowZoneLine(record)
     return nil
 end
 
+-- A sidebar row as two strings: nameText is the display name (name, plus
+-- " " plus surname when there is one) in its class color, or grey when the
+-- character has no data; suffixText is the level in " (level)" form and,
+-- on the current character, a " (you)" marker, so the name can be clipped
+-- without ever cutting the suffix.
 function UI.SidebarRowLine(record, isCurrent, unrecorded, wrapClass, wrapGray)
     local name, surname = UI.SidebarRowText(record)
     local nameText = surname and name .. " " .. surname or name

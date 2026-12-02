@@ -1024,6 +1024,8 @@ function UI.BagBarNotice(record, name)
     return "Not recorded yet. Log in on " .. name .. "."
 end
 
+-- The hover line with the zone a character was last in; nil when none is
+-- saved, so the tooltip never shows a placeholder.
 function UI.RowZoneLine(record)
     if type(record) == "table" and type(record.zone) == "string" and record.zone ~= "" then
         return "Zone: " .. record.zone

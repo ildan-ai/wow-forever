@@ -276,6 +276,17 @@ end
 -- saved ones: readable slots update, slots that returned no item id
 -- keep their saved data. Zero filled slots means the client is still
 -- loading, and nothing is touched.
+
+-- Only a non-blank string answer replaces the saved zone.
+local function saveZone(record, api)
+    if type(api.GetRealZoneText) == "function" then
+        local zone = api.GetRealZoneText()
+        if type(zone) == "string" and zone:match("%S") then
+            record.zone = zone
+        end
+    end
+end
+
 function Scan.UpdateCharacter(db, api, parts)
     parts = parts or {}
     local record = ensureRecord(db, currentGuid(api))
@@ -333,15 +344,6 @@ function Scan.UpdateCharacter(db, api, parts)
         end
     end
     return record
-end
-
-local function saveZone(record, api)
-    if type(api.GetRealZoneText) == "function" then
-        local zone = api.GetRealZoneText()
-        if type(zone) == "string" and zone:match("%S") then
-            record.zone = zone
-        end
-    end
 end
 
 -- Read the current zone and save it on the character's record. A missing
