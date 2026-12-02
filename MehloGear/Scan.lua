@@ -306,16 +306,17 @@ function Scan.UpdateCharacter(db, api, parts)
             end
         end
         -- The realm and faction come from the client as strings; a
-        -- missing or odd answer leaves the saved value alone.
+        -- missing or odd answer leaves the saved value alone. An empty
+        -- string is not a realm or a faction, so it is skipped too.
         if type(api.GetRealmName) == "function" then
             local realm = api.GetRealmName()
-            if type(realm) == "string" then
+            if type(realm) == "string" and realm ~= "" then
                 record.realm = realm
             end
         end
         if type(api.UnitFactionGroup) == "function" then
             local faction = api.UnitFactionGroup("player")
-            if type(faction) == "string" then
+            if type(faction) == "string" and faction ~= "" then
                 record.faction = faction
             end
         end

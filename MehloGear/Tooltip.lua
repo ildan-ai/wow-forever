@@ -250,17 +250,21 @@ local function altEntries(api, item)
         return alts
     end
     -- Realm and faction tie the characters together; without mine on
-    -- either side no other record can be judged a neighbour.
+    -- either side no other record can be judged a neighbour. An empty
+    -- string is not a realm or a faction, so it matches nobody either.
     local myRealm = myRecord.realm
     local myFaction = myRecord.faction
-    if type(myRealm) ~= "string" or type(myFaction) ~= "string" then
+    if type(myRealm) ~= "string" or myRealm == ""
+        or type(myFaction) ~= "string" or myFaction == "" then
         return alts
     end
     local myGuid = _G.UnitGUID and _G.UnitGUID("player") or nil
     for guid, record in pairs(characters) do
         if guid ~= myGuid and type(record) == "table"
-            and type(record.realm) == "string" and record.realm == myRealm
-            and type(record.faction) == "string" and record.faction == myFaction
+            and type(record.realm) == "string" and record.realm ~= ""
+            and record.realm == myRealm
+            and type(record.faction) == "string" and record.faction ~= ""
+            and record.faction == myFaction
             and type(record.name) == "string" then
             local verdict = Gear.Judge(api, record, item)
             local atLevel
