@@ -327,7 +327,33 @@ function tests.WeightsEquipFormatsAreClosed(ns, assert_eq)
     end
 end
 
--- 10: Margins are correct.
+-- 10: Equip pair formats are closed.
+function tests.WeightsEquipPairFormatsAreClosed(ns, assert_eq)
+    for i = 1, #Weights.EQUIP_PAIR_FORMATS do
+        local epf = Weights.EQUIP_PAIR_FORMATS[i]
+        local count = select(2, epf.format:gsub("%%d", ""))
+        assert_eq(count, 2,
+            "EQUIP_PAIR_FORMATS[" .. i .. "] has exactly two %d, got " .. count)
+        assert_eq(epf.format:sub(-1), ".",
+            "EQUIP_PAIR_FORMATS[" .. i .. "] ends with '.'")
+        local keys = epf.keys
+        assert_eq(type(keys), "table",
+            "EQUIP_PAIR_FORMATS[" .. i .. "] keys is a table")
+        assert_eq(#keys, 2,
+            "EQUIP_PAIR_FORMATS[" .. i .. "] has exactly two keys")
+        for ki = 1, 2 do
+            local key = keys[ki]
+            assert_eq(key:sub(1, 9), "ITEM_MOD_",
+                "EQUIP_PAIR_FORMATS[" .. i .. "] key " .. ki .. " starts with ITEM_MOD_")
+            assert_eq(key:sub(-6), "_SHORT",
+                "EQUIP_PAIR_FORMATS[" .. i .. "] key " .. ki .. " ends with _SHORT")
+        end
+        assert_eq(keys[1] ~= keys[2], true,
+            "EQUIP_PAIR_FORMATS[" .. i .. "] keys are distinct")
+    end
+end
+
+-- 11: Margins are correct.
 function tests.WeightsMargins(ns, assert_eq)
     assert_eq(near(Weights.MARGIN.armor, 0.05), true,
         "MARGIN.armor == 0.05, got " .. tostring(Weights.MARGIN.armor))

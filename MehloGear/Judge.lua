@@ -422,6 +422,34 @@ local function effectsAndStatsOk(api, class, link, stats, lines)
                             end
                         end
                     end
+                    if not equipMatch and type(W.EQUIP_PAIR_FORMATS) == "table" then
+                        for ei = 1, #W.EQUIP_PAIR_FORMATS do
+                            local epf = W.EQUIP_PAIR_FORMATS[ei]
+                            local pat = formatPatternCache[epf.format]
+                            if pat == nil then
+                                pat = formatPattern(epf.format)
+                                formatPatternCache[epf.format] = pat
+                            end
+                            if pat then
+                                local n1s, n2s = rest:match(pat)
+                                if n1s and n2s then
+                                    local n1 = tonumber(n1s)
+                                    local n2 = tonumber(n2s)
+                                    if n1 and n2 then
+                                        if stats[epf.keys[1]] ~= n1
+                                            or stats[epf.keys[2]] ~= n2 then
+                                            return false, {}
+                                        end
+                                        matched[epf.keys[1]] = true
+                                        matched[epf.keys[2]] = true
+                                        explained = true
+                                        equipMatch = true
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
                     if not equipMatch then
                         hasUnknownEquip = true
                     end
@@ -642,6 +670,10 @@ end
 
 -- Return the tree index to use: record.spec when valid (integer 1-3,
 -- specPoints is a number and not stale), otherwise nil for the default.
+-- A talent read is stale when it was taken at a lower level (unspent
+-- points are a normal state, not stale).  When specLevel is absent (a
+-- record saved by an earlier build), the old points-based rule applies:
+-- points < level - STALE_LEVEL_OFFSET is stale.
 local function specFor(record, W)
     local spec = record.spec
     if type(spec) ~= "number" then
@@ -657,9 +689,16 @@ local function specFor(record, W)
     if type(points) ~= "number" then
         return nil
     end
-    local level = type(record.level) == "number" and record.level or 0
-    if points < level - W.STALE_LEVEL_OFFSET then
-        return nil
+    if type(record.specLevel) == "number" then
+        local level = type(record.level) == "number" and record.level or 0
+        if record.specLevel < level then
+            return nil
+        end
+    else
+        local level = type(record.level) == "number" and record.level or 0
+        if points < level - W.STALE_LEVEL_OFFSET then
+            return nil
+        end
     end
     return spec
 end

@@ -293,6 +293,12 @@ local function altEntries(api, item)
                     copy[key] = value
                 end
                 copy.level = item.minLevel
+                -- When the spec was fresh, carry it forward so the
+                -- future-level judgment uses the same tree.
+                if type(record.specLevel) == "number"
+                    and record.specLevel >= record.level then
+                    copy.specLevel = item.minLevel
+                end
                 verdict = Gear.Judge(api, copy, item)
                 atLevel = item.minLevel
             end

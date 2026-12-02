@@ -178,6 +178,14 @@ local function sanitizeRecord(record)
     if type(record.specPoints) ~= "number" or record.specPoints < 0 then
         record.specPoints = nil
     end
+    -- The level at which the talent read was taken; a finite non-negative
+    -- number is valid. NaN and infinity are dropped like any wrong type.
+    if type(record.specLevel) ~= "number"
+        or record.specLevel ~= record.specLevel
+        or record.specLevel < 0
+        or record.specLevel >= math.huge then
+        record.specLevel = nil
+    end
     return record
 end
 

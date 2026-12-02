@@ -247,6 +247,9 @@ end
 -- writes ("unavailable" and "unsupported" leave the record untouched),
 -- unless clearOnFailure is true: a non-ok result clears spec and specPoints
 -- to nil so the judge falls back to the class default row.
+-- When ReadSpec returns "ok", specLevel is set to the character's current
+-- level so the judge can tell a stale read (taken at a lower level) from
+-- a fresh one with unspent points.
 -- Returns the record, or nil when there is no record (no guid).
 function Scan.UpdateSpec(db, api, clearOnFailure)
     local record = ensureRecord(db, currentGuid(api))
@@ -257,9 +260,13 @@ function Scan.UpdateSpec(db, api, clearOnFailure)
     if result.status == "ok" then
         record.spec = result.tree
         record.specPoints = result.points
+        if type(record.level) == "number" then
+            record.specLevel = record.level
+        end
     elseif clearOnFailure then
         record.spec = nil
         record.specPoints = nil
+        record.specLevel = nil
     end
     return record
 end
