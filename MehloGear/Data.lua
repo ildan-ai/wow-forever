@@ -148,6 +148,12 @@ local function sanitizeRecord(record)
     if type(record.surname) ~= "string" then
         record.surname = nil
     end
+    -- The client's realm answers are empty here, so a realm saved by an
+    -- earlier build is dead data and is dropped.
+    record.realm = nil
+    if type(record.faction) ~= "string" or record.faction == "" then
+        record.faction = nil
+    end
     if type(record.class) ~= "string" then
         record.class = "UNKNOWN"
     end

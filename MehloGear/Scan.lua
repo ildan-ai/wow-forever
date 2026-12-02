@@ -305,6 +305,15 @@ function Scan.UpdateCharacter(db, api, parts)
                 record.usesAmmo = usesAmmo
             end
         end
+        -- The faction comes from the client as a string; a missing or
+        -- odd answer leaves the saved value alone. An empty string is
+        -- not a faction, so it is skipped too.
+        if type(api.UnitFactionGroup) == "function" then
+            local faction = api.UnitFactionGroup("player")
+            if type(faction) == "string" and faction ~= "" then
+                record.faction = faction
+            end
+        end
         record.lastSeen = api.time()
     end
     if parts.slots then
@@ -346,6 +355,7 @@ local function buildApi()
         UnitClass = _G.UnitClass,
         UnitLevel = _G.UnitLevel,
         UnitUsesAmmo = _G.UnitUsesAmmo,
+        UnitFactionGroup = _G.UnitFactionGroup,
         time = _G.time,
         INVSLOT_FIRST_EQUIPPED = _G.INVSLOT_FIRST_EQUIPPED,
         INVSLOT_LAST_EQUIPPED = _G.INVSLOT_LAST_EQUIPPED,

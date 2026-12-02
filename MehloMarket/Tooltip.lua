@@ -1,5 +1,10 @@
 local _, ns = ...
 
+-- Market calls the Mehlo Gear function MehloGear_UpgradeVerdict only
+-- when it exists, inside pcall, so the two addons stay separate and one
+-- tooltip never carries two contradicting Mehlo lines; a result other
+-- than "upgrade" changes nothing.
+
 local Market = ns.Market
 local Disenchant = ns.Disenchant
 
@@ -269,7 +274,11 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         -- stay. The grey line replaces the advice.
         lines[#lines + 1] = verdictLine(verdict)
     else
-        local advice = Market.Advise(vendor, gatedAuction, disenchant, mine)
+        -- On gear Mehlo Gear calls an upgrade the advice line steps
+        -- aside, so the tooltip does not contradict itself; the price
+        -- lines stay. Only the exact boolean true counts.
+        local upgradeWins = type(opts) == "table" and opts.gearUpgrade == true
+        local advice = not upgradeWins and Market.Advise(vendor, gatedAuction, disenchant, mine) or nil
         if advice and shows.advice ~= false then
             lines[#lines + 1] = line(ADVICE_TEXT[advice], ADVICE_COLOR)
         end
@@ -391,6 +400,26 @@ local function numberText(n)
     return tostring(n)
 end
 
+-- Pick the link that carries the full stats of the tooltip item:
+-- prefer a guid-resolved link (which includes enchant and suffix data
+-- the API resolves), then the hyperlink the event gave us, else nil.
+-- Modeled on Blizzard's TooltipUtil.GetDisplayedItem.
+local function displayedLink(data)
+    if type(data) == "table" and type(data.guid) == "string" then
+        local C_Item = _G.C_Item
+        if type(C_Item) == "table" and type(C_Item.GetItemLinkByGUID) == "function" then
+            local ok, link = pcall(C_Item.GetItemLinkByGUID, data.guid)
+            if ok and type(link) == "string" and link ~= "" then
+                return link
+            end
+        end
+    end
+    if type(data) == "table" and type(data.hyperlink) == "string" and data.hyperlink ~= "" then
+        return data.hyperlink
+    end
+    return nil
+end
+
 local function onItemTooltip(tooltip, data)
     if tooltip ~= _G.GameTooltip and tooltip ~= _G.ItemRefTooltip then
         return
@@ -444,9 +473,23 @@ local function onItemTooltip(tooltip, data)
     local keepVerdict = Tooltip.KeepVerdict(db, data.id, guid, bind,
         _G.MehloSkillsDB, _G.MehloBagsDB, itemName)
     local loading = Market.SnapshotLoading(db, now)
+    -- Only gear the Mehlo Gear function exists for gets asked, and only
+    -- on a slot an upgrade could fill: an absent function, an error, or
+    -- any answer other than the exact string "upgrade" changes nothing.
+    local gearUpgrade = false
+    if type(info.equipLoc) == "string" and info.equipLoc ~= ""
+        and type(_G.MehloGear_UpgradeVerdict) == "function" then
+        local link = displayedLink(data)
+        if type(link) == "string" and link ~= "" then
+            local verdictOk, verdict = pcall(_G.MehloGear_UpgradeVerdict, link, data.lines)
+            if verdictOk and verdict == "upgrade" then
+                gearUpgrade = true
+            end
+        end
+    end
     local lines = Tooltip.MarketLines(db, data.id, info, now, guid, moneyText,
         stackCount(tooltip), { bind = bind, loading = loading, numberText = numberText,
-            keep = keepVerdict })
+            keep = keepVerdict, gearUpgrade = gearUpgrade })
     if #lines == 0 then
         return
     end
