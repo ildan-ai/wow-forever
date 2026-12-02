@@ -187,6 +187,11 @@ end
 --          { id = itemID, qty = quantityRequired }, built only when
 --          every basic slot is well formed; a throw or any malformed
 --          slot leaves no r.
+-- The real client schematic shape for a basic slot is:
+--   { reagentType = 1, quantityRequired = <number>, reagents = { { itemID = <number> } } }
+-- quantityRequired lives on the SLOT, not on the reagent.  A reagent-level
+-- quantityRequired is not expected; if present it must match the slot value,
+-- otherwise the slot is malformed (fails closed).
 -- A schematic that throws does not make the read incomplete.
 local function recipeBasicReagents(schematic, basicType)
     local r = {}
@@ -204,15 +209,28 @@ local function recipeBasicReagents(schematic, basicType)
                 if type(reagents) ~= "table" or #reagents ~= 1 then
                     return nil
                 end
-                local reagent = reagents[1]
-                if type(reagent) ~= "table"
-                    or type(reagent.itemID) ~= "number" or reagent.itemID < 1
-                    or type(reagent.quantityRequired) ~= "number"
-                    or reagent.quantityRequired < 1
-                    or reagent.quantityRequired ~= math.floor(reagent.quantityRequired) then
+                -- quantityRequired comes from the slot, must be a
+                -- positive integer.
+                local qty = slot.quantityRequired
+                if type(qty) ~= "number" or qty < 1
+                    or qty ~= math.floor(qty) then
                     return nil
                 end
-                r[#r + 1] = { id = reagent.itemID, qty = reagent.quantityRequired }
+                local reagent = reagents[1]
+                if type(reagent) ~= "table"
+                    or type(reagent.itemID) ~= "number" or reagent.itemID < 1 then
+                    return nil
+                end
+                -- If the reagent carries its own quantityRequired it
+                -- must match the slot value; any mismatch is a conflict
+                -- that fails closed.
+                if reagent.quantityRequired ~= nil then
+                    if type(reagent.quantityRequired) ~= "number"
+                        or reagent.quantityRequired ~= qty then
+                        return nil
+                    end
+                end
+                r[#r + 1] = { id = reagent.itemID, qty = qty }
             end
         end
     end

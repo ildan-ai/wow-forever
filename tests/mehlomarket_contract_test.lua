@@ -62,7 +62,7 @@ local SCHEMATIC_SLOTS = {
     [3001] = {
         outputItemID = 2996,
         reagentSlotSchematics = {
-            { reagentType = 1, reagents = { { itemID = 2589, quantityRequired = 2 } } },
+            { reagentType = 1, quantityRequired = 2, reagents = { { itemID = 2589 } } },
         },
     },
 }

@@ -763,19 +763,20 @@ end
 -- uses two basic reagents and one modifying type; 3002 (Bolt of Linen Cloth,
 -- unlearned) is not scanned for schematic data; 3003 (Simple Kilt, learned)
 -- has a single basic reagent.
+-- The real client shape: quantityRequired lives on the slot, not the reagent.
 local SCHEMATIC_SLOTS = {
     [3001] = {
         outputItemID = 10001,
         reagentSlotSchematics = {
-            { reagentType = 1, reagents = { { itemID = 101, quantityRequired = 2 } } },
+            { reagentType = 1, quantityRequired = 2, reagents = { { itemID = 101 } } },
             { reagentType = 2, reagents = { { itemID = 999, quantityRequired = 1 } } },
-            { reagentType = 1, reagents = { { itemID = 102, quantityRequired = 1 } } },
+            { reagentType = 1, quantityRequired = 1, reagents = { { itemID = 102 } } },
         },
     },
     [3003] = {
         outputItemID = 10003,
         reagentSlotSchematics = {
-            { reagentType = 1, reagents = { { itemID = 103, quantityRequired = 3 } } },
+            { reagentType = 1, quantityRequired = 3, reagents = { { itemID = 103 } } },
         },
     },
 }
@@ -1108,16 +1109,16 @@ function tests.BasicSlotWithTwoReagentsDropsRForThatRecipeOnly(_, assert_eq)
         [6001] = {
             outputItemID = 60001,
             reagentSlotSchematics = {
-                { reagentType = 1, reagents = {
-                    { itemID = 201, quantityRequired = 1 },
-                    { itemID = 202, quantityRequired = 1 },
+                { reagentType = 1, quantityRequired = 1, reagents = {
+                    { itemID = 201 },
+                    { itemID = 202 },
                 } },
             },
         },
         [6002] = {
             outputItemID = 60002,
             reagentSlotSchematics = {
-                { reagentType = 1, reagents = { { itemID = 203, quantityRequired = 2 } } },
+                { reagentType = 1, quantityRequired = 2, reagents = { { itemID = 203 } } },
             },
         },
     }
@@ -1144,7 +1145,7 @@ function tests.ModifyingTypeSlotsAreSkipped(_, assert_eq)
         [7001] = {
             outputItemID = 70001,
             reagentSlotSchematics = {
-                { reagentType = 1, reagents = { { itemID = 301, quantityRequired = 5 } } },
+                { reagentType = 1, quantityRequired = 5, reagents = { { itemID = 301 } } },
                 { reagentType = 2, reagents = { { itemID = 302, quantityRequired = 1 } } },
             },
         },
@@ -1298,6 +1299,137 @@ function tests.GarbageInRecipeFieldsDroppedByEnsureDB(_, assert_eq)
     assert_eq(r3.r, nil, "empty r becomes nil")
     assert_eq(tailoring.skillAtScan, nil, "string skillAtScan dropped")
     assert_eq(db.characters["guid-mage"].faction, nil, "non-string faction dropped")
+end
+
+function tests.RealSchematicShapeParsesCorrectly(_, assert_eq)
+    -- Proven real client shape: slot.quantityRequired, reagent has only itemID.
+    local schematics = {
+        [2963] = {
+            outputItemID = 2996,
+            reagentSlotSchematics = {
+                { reagentType = 1, quantityRequired = 2, reagents = { { itemID = 2589 } } },
+            },
+        },
+    }
+    local info = {
+        [2963] = { recipeID = 2963, name = "Bolt of Linen Cloth", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 2963 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(#recipes, 1, "one recipe stored")
+    assert_eq(recipes[1].out, 2996, "outputItemID stored")
+    assert_eq(type(recipes[1].r), "table", "r is a table")
+    assert_eq(#recipes[1].r, 1, "one reagent pair")
+    assert_eq(recipes[1].r[1].id, 2589, "reagent id")
+    assert_eq(recipes[1].r[1].qty, 2, "reagent quantity from slot")
+end
+
+function tests.ReagentLevelQuantityMatchingSlotIsAccepted(_, assert_eq)
+    -- When the reagent carries quantityRequired equal to the slot value,
+    -- the slot is still accepted.
+    local schematics = {
+        [8001] = {
+            outputItemID = 80001,
+            reagentSlotSchematics = {
+                { reagentType = 1, quantityRequired = 3,
+                  reagents = { { itemID = 401, quantityRequired = 3 } } },
+            },
+        },
+    }
+    local info = {
+        [8001] = { recipeID = 8001, name = "Matching Qty", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 8001 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(type(recipes[1].r), "table", "matching reagent qty is accepted")
+    assert_eq(recipes[1].r[1].qty, 3, "quantity from slot")
+end
+
+function tests.ReagentLevelQuantityMismatchDropsR(_, assert_eq)
+    -- A reagent-level quantityRequired that differs from the slot value
+    -- is a conflict: no r for the whole recipe.
+    local schematics = {
+        [8002] = {
+            outputItemID = 80002,
+            reagentSlotSchematics = {
+                { reagentType = 1, quantityRequired = 2,
+                  reagents = { { itemID = 402, quantityRequired = 3 } } },
+            },
+        },
+    }
+    local info = {
+        [8002] = { recipeID = 8002, name = "Mismatch Belt", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 8002 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(recipes[1].r, nil, "conflicting reagent qty drops r")
+end
+
+function tests.SlotWithoutQuantityRequiredDropsR(_, assert_eq)
+    -- A basic slot with no quantityRequired gives no r, even if the
+    -- reagent carries one.
+    local schematics = {
+        [8003] = {
+            outputItemID = 80003,
+            reagentSlotSchematics = {
+                { reagentType = 1, reagents = { { itemID = 403, quantityRequired = 1 } } },
+            },
+        },
+    }
+    local info = {
+        [8003] = { recipeID = 8003, name = "Missing Slot Qty", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 8003 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(recipes[1].r, nil, "no slot qty drops r")
+end
+
+function tests.NonIntegerSlotQuantityDropsR(_, assert_eq)
+    -- A non-integer or zero slot quantity gives no r.
+    local schematics = {
+        [8004] = {
+            outputItemID = 80004,
+            reagentSlotSchematics = {
+                { reagentType = 1, quantityRequired = 1.5,
+                  reagents = { { itemID = 404 } } },
+            },
+        },
+        [8005] = {
+            outputItemID = 80005,
+            reagentSlotSchematics = {
+                { reagentType = 1, quantityRequired = 0,
+                  reagents = { { itemID = 405 } } },
+            },
+        },
+    }
+    local info = {
+        [8004] = { recipeID = 8004, name = "Fraction Belt", learned = true },
+        [8005] = { recipeID = 8005, name = "Zero Belt", learned = true },
+    }
+    local api = recipeApiWithSchematic({
+        GetAllRecipeIDs = function() return { 8004, 8005 } end,
+        GetRecipeInfo = function(recipeID) return info[recipeID] end,
+        GetRecipeSchematic = function(recipeID) return schematics[recipeID] end,
+    })
+    local recipes = Scan.ReadRecipes(api)
+    assert_eq(recipes[1].r, nil, "fractional slot qty drops r")
+    assert_eq(recipes[2].r, nil, "zero slot qty drops r")
 end
 
 return tests
