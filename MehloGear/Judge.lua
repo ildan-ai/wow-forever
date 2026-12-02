@@ -642,6 +642,10 @@ end
 
 -- Return the tree index to use: record.spec when valid (integer 1-3,
 -- specPoints is a number and not stale), otherwise nil for the default.
+-- A talent read is stale when it was taken at a lower level (unspent
+-- points are a normal state, not stale).  When specLevel is absent (a
+-- record saved by an earlier build), the old points-based rule applies:
+-- points < level - STALE_LEVEL_OFFSET is stale.
 local function specFor(record, W)
     local spec = record.spec
     if type(spec) ~= "number" then
@@ -657,9 +661,16 @@ local function specFor(record, W)
     if type(points) ~= "number" then
         return nil
     end
-    local level = type(record.level) == "number" and record.level or 0
-    if points < level - W.STALE_LEVEL_OFFSET then
-        return nil
+    if type(record.specLevel) == "number" then
+        local level = type(record.level) == "number" and record.level or 0
+        if record.specLevel < level then
+            return nil
+        end
+    else
+        local level = type(record.level) == "number" and record.level or 0
+        if points < level - W.STALE_LEVEL_OFFSET then
+            return nil
+        end
     end
     return spec
 end

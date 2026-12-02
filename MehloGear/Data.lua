@@ -178,6 +178,11 @@ local function sanitizeRecord(record)
     if type(record.specPoints) ~= "number" or record.specPoints < 0 then
         record.specPoints = nil
     end
+    -- The level at which the talent read was taken; a non-negative number is
+    -- valid, anything else (string, negative, nil from older saves) is not.
+    if type(record.specLevel) ~= "number" or record.specLevel < 0 then
+        record.specLevel = nil
+    end
     return record
 end
 
