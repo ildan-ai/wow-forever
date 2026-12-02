@@ -184,27 +184,56 @@ function tests.SampleStepLists(_, assert_eq)
 end
 
 function tests.NoConsensusTreesAreEmpty(_, assert_eq)
-    local function lowestFrom(build)
-        local lowest = nil
-        for _, band in ipairs(build.bands) do
-            if lowest == nil or band.from < lowest then
-                lowest = band.from
-            end
-        end
-        return lowest
-    end
-    assert_eq(type(findBuild("PRIEST", "holy")), "table", "PRIEST holy build exists")
-    assert_eq(lowestFrom(findBuild("PRIEST", "holy")), 40,
-        "PRIEST holy bands all start at 40 or later")
-    assert_eq(type(findBuild("SHAMAN", "restoration")), "table",
-        "SHAMAN restoration build exists")
-    assert_eq(lowestFrom(findBuild("SHAMAN", "restoration")), 40,
-        "SHAMAN restoration bands all start at 40 or later")
-    assert_eq(type(findBuild("PALADIN", "holy")), "table", "PALADIN holy build exists")
-    assert_eq(lowestFrom(findBuild("PALADIN", "holy")), 40,
-        "PALADIN holy bands all start at 40 or later")
-    assert_eq(findBand(findBuild("WARLOCK", "demonology"), 25), nil,
-        "WARLOCK demonology has no band from 25")
+    -- PRIEST holy (group 2), level 25: no holy band at 25 (bands start at 40).
+    local priest = Skills.RotationFor({
+        class = "PRIEST", level = 25,
+        spells = { spell("Smite"), spell("Shadow Word: Pain"), spell("Power Word: Shield") },
+        talents = { status = "ok", groups = { [101] = 0, [102] = 30, [103] = 0 },
+            order = { 101, 102, 103 }, at = 1 },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(priest, nil, "PRIEST holy at level 25 with no band returns nil")
+
+    -- PALADIN holy (group 1), level 25: no holy band at 25 (bands start at 40).
+    local paladin = Skills.RotationFor({
+        class = "PALADIN", level = 25,
+        spells = { spell("Judgement"), spell("Holy Strike"), spell("Seal of Righteousness") },
+        talents = { status = "ok", groups = { [201] = 30, [202] = 0, [203] = 0 },
+            order = { 201, 202, 203 }, at = 1 },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(paladin, nil, "PALADIN holy at level 25 with no band returns nil")
+
+    -- SHAMAN restoration (group 3), level 25: no restoration band at 25 (bands start at 40).
+    local shaman = Skills.RotationFor({
+        class = "SHAMAN", level = 25,
+        spells = { spell("Lightning Bolt"), spell("Earth Shock"), spell("Rockbiter Weapon"),
+            spell("Healing Wave") },
+        talents = { status = "ok", groups = { [301] = 0, [302] = 0, [303] = 30 },
+            order = { 301, 302, 303 }, at = 1 },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(shaman, nil, "SHAMAN restoration at level 25 with no band returns nil")
+
+    -- WARLOCK demonology (group 2), level 30: demonology bands are 10-24 and 40-60,
+    -- so level 30 has no band.
+    local warlock = Skills.RotationFor({
+        class = "WARLOCK", level = 30,
+        spells = { spell("Immolate"), spell("Corruption"), spell("Bane of Agony"),
+            spell("Shadow Bolt") },
+        talents = { status = "ok", groups = { [401] = 0, [402] = 30, [403] = 0 },
+            order = { 401, 402, 403 }, at = 1 },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(warlock, nil, "WARLOCK demonology at level 30 with no band returns nil")
+
+    -- WARRIOR arms (group 1), level 10: arms bands start at 12, so level 10 has no band.
+    local warrior = Skills.RotationFor({
+        class = "WARRIOR", level = 10,
+        spells = { spell("Heroic Strike"), spell("Rend"), spell("Charge"),
+            spell("Battle Shout") },
+        talents = { status = "ok", groups = { [501] = 30, [502] = 0, [503] = 0 },
+            order = { 501, 502, 503 }, at = 1 },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(warrior, nil, "WARRIOR arms at level 10 with no band returns nil")
+
+    -- DRUID has no restoration build at all.
     assert_eq(findBuild("DRUID", "restoration"), nil,
         "DRUID has no restoration build")
 end
@@ -324,6 +353,83 @@ function tests.AlwaysStepShows(_, assert_eq)
                 "start list does not show the assigned curse step")
         end
     end
+end
+
+function tests.StartListOnlyInsideItsRange(_, assert_eq)
+    -- Start build with unsupported talents (selects the start build).
+    -- PRIEST level 9 is inside the start band (1..9): returns a table.
+    local priest9 = Skills.RotationFor({
+        class = "PRIEST", level = 9,
+        spells = { spell("Smite"), spell("Shadow Word: Pain"), spell("Power Word: Shield") },
+        talents = { status = "unsupported" },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(type(priest9), "table", "PRIEST level 9 returns a table")
+    assert_eq(priest9.basics, true, "PRIEST level 9 basics is true")
+    assert_eq(priest9.single[1].text, "Power Word: Shield",
+        "PRIEST level 9 first step is Power Word: Shield")
+
+    -- PRIEST level 10 is outside the start band (1..9): returns nil.
+    local priest10 = Skills.RotationFor({
+        class = "PRIEST", level = 10,
+        spells = { spell("Smite"), spell("Shadow Word: Pain"), spell("Power Word: Shield") },
+        talents = { status = "unsupported" },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(priest10, nil, "PRIEST level 10 returns nil")
+
+    -- WARRIOR level 11 is inside the start band (1..11): returns a table.
+    local warrior11 = Skills.RotationFor({
+        class = "WARRIOR", level = 11,
+        spells = { spell("Heroic Strike"), spell("Rend"), spell("Charge"),
+            spell("Battle Shout") },
+        talents = { status = "unsupported" },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(type(warrior11), "table", "WARRIOR level 11 returns a table")
+    assert_eq(warrior11.basics, true, "WARRIOR level 11 basics is true")
+
+    -- WARRIOR level 12 is outside the start band (1..11): returns nil.
+    local warrior12 = Skills.RotationFor({
+        class = "WARRIOR", level = 12,
+        spells = { spell("Heroic Strike"), spell("Rend"), spell("Charge"),
+            spell("Battle Shout") },
+        talents = { status = "unsupported" },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(warrior12, nil, "WARRIOR level 12 returns nil")
+
+    -- Verify the start band from/to values for every class.
+    local nonMage = { WARRIOR = 11, ROGUE = 9, HUNTER = 9, DRUID = 9,
+        PRIEST = 9, WARLOCK = 9, PALADIN = 9, SHAMAN = 9 }
+    for token, expectedTo in pairs(nonMage) do
+        local classData = rotations.classes[token]
+        assert_eq(type(classData), "table", token .. " has class data")
+        local start = classData.start
+        assert_eq(type(start), "table", token .. " has a start build")
+        local band = start.bands[1]
+        assert_eq(type(band), "table", token .. " start has a first band")
+        assert_eq(band.from, 1, token .. " start band from is 1")
+        assert_eq(band.to, expectedTo, token .. " start band to is " .. expectedTo)
+    end
+end
+
+function tests.MageStartUnchanged(_, assert_eq)
+    -- MAGE start band stays 1-60.
+    local classData = rotations.classes["MAGE"]
+    assert_eq(type(classData), "table", "MAGE has class data")
+    local start = classData.start
+    assert_eq(type(start), "table", "MAGE has a start build")
+    local band = start.bands[1]
+    assert_eq(type(band), "table", "MAGE start has a first band")
+    assert_eq(band.from, 1, "MAGE start band from is 1")
+    assert_eq(band.to, 60, "MAGE start band to is 60")
+
+    -- MAGE level 55 with unsupported talents returns a table.
+    local mage = Skills.RotationFor({
+        class = "MAGE", level = 55,
+        spells = { spell("Frostbolt") },
+        talents = { status = "unsupported" },
+    }, { rotations = ns.Rotations, locale = "enUS" })
+    assert_eq(type(mage), "table", "MAGE level 55 returns a table")
+    assert_eq(mage.basics, true, "MAGE level 55 basics is true")
+    assert_eq(mage.single[1].text, "Frostbolt", "MAGE level 55 first step is Frostbolt")
 end
 
 return tests
