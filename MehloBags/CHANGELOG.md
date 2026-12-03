@@ -3,6 +3,7 @@
 ## Unreleased
 
 - With "Open instead of default bags" on, Mehlo Bags now also opens at the auction house in place of Blizzard's bags, and closes when you leave it.
+- With "Open instead of default bags" on, the banker now opens Mehlo Bags on the Bags tab, like the other stops. The Bank tab is one click away.
 
 ## 0.1.0
 
