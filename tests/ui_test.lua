@@ -1573,6 +1573,8 @@ function tests.UIBagsViewBlanksLeftoverTitlesAfterAllView(ns, assert_eq)
         calls = {}
         local allOk, allErr = pcall(ns.UI.SelectView, "all")
         assert(allOk, allErr)
+        -- The precondition: the All view really drew a Bank title.
+        assert(sawText(calls, "Bank"), "All view drew a Bank section title")
         calls = nil
         -- Now draw the Bags view with showKeyring false, so only the
         -- bags and reagent groups draw titles (2 of them, not 3).
@@ -1592,7 +1594,10 @@ function tests.UIBagsViewBlanksLeftoverTitlesAfterAllView(ns, assert_eq)
                 run = 0
             end
         end
+        -- And nothing in the Bags draw writes a Bank title back.
+        local bankAgain = sawText(calls, "Bank")
         calls = nil
+        assert(not bankAgain, "Bags view sets no Bank title")
         assert(longest >= 2 * ns.UI.MaxSections(),
             "Bags view blanks every pooled title and empty line after the All view (longest blank run "
             .. longest .. ", expected at least " .. (2 * ns.UI.MaxSections()) .. ")")
