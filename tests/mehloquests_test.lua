@@ -2288,6 +2288,265 @@ end
 
 -- Describe: GetNextWaypoint nil but quest on current map -> zone is
 -- the GetMapInfo name of 1413 and zoneIsNextStep is true.
+local function makeTextApi(overrides)
+    local api = {
+        GetContainerItemQuestInfo = function() return { isQuestItem = false, questID = nil, isActive = false } end,
+        GetItemNameByID = function(itemID)
+            if itemID == 2320 then return "Linen Cloth" end
+            if itemID == 4321 then return "Broken Samophlange" end
+            if itemID == 4322 then return "Digging Claw" end
+            if itemID == 4323 then return "Silithid Egg" end
+            if itemID == 4324 then return "Egg" end
+            if itemID == 4325 then return "Claw" end
+            if itemID == 4326 then return "Dried Seeds" end
+            if itemID == 4327 then return "Clawhammer" end
+            if itemID == 4328 then return "Silithid Eggshell" end
+            return nil
+        end,
+        GetItemInfoInstant = function() return nil, nil, nil, nil, nil, 12 end,
+        GetNumQuestLogEntries = function()
+            return 4
+        end,
+        GetInfo = function(index)
+            local entries = {
+                { questID = 3921, title = "Broken Part", isHeader = false },
+                -- quest 264: a pendant quest, no relevant items
+                { questID = 868, title = "Egg Hunt", isHeader = false },
+                { questID = 999, title = "Irrelevant", isHeader = false },
+            }
+            return entries[index]
+        end,
+        GetQuestObjectives = function(questID)
+            if questID == 3921 then
+                return { { text = "Bring the Broken Samophlange to Wenikee Boltbucket.", type = "log", finished = false } }
+            end
+            if questID == 868 then
+                return {
+                    { text = "0/12 Silithid Egg", type = "item", finished = false },
+                }
+            end
+            if questID == 999 then
+                return {
+                    { text = "Collect a Silithid Eggshell", type = "log", finished = false },
+                    { text = "Bring the Clawhammer", type = "log", finished = false },
+                }
+            end
+            return {}
+        end,
+        GetQuestLogQuestText = function(entryIndex)
+            local summaries = {
+                [2] = "Bring 12 Silithid Eggs and the Digging Claw to Korran at the Crossroads.",
+            }
+            local summary = summaries[entryIndex]
+            if summary then
+                return "", summary
+            end
+            return "", ""
+        end,
+        GetTitleForQuestID = function(questID)
+            local titles = {
+                [3921] = "Broken Part",
+                [868] = "Egg Hunt",
+                [999] = "Irrelevant",
+            }
+            return titles[questID]
+        end,
+        GetLogIndexForQuestID = function(questID)
+            local order = { [3921] = 1, [868] = 2, [999] = 3 }
+            return order[questID]
+        end,
+    }
+    if overrides then
+        for name, value in pairs(overrides) do
+            api[name] = value
+        end
+    end
+    return api
+end
+
+local function testBuildIndexRecordsTextEntries(ns, assert_eq)
+    local api = makeTextApi()
+    local index = Quests.BuildIndex(api)
+    local textEntries = index[Quests.TEXT_KEY]
+    assert_eq(type(textEntries), "table", "TEXT_KEY exists in the index")
+    -- quest 3921: 1 log objective
+    -- quest 868: 1 summary from GetQuestLogQuestText
+    -- quest 999: 2 log objectives
+    -- Total: 4 text entries
+    assert_eq(#textEntries, 4, "four text entries across all non-header quests")
+    -- Check specific entries.
+    local foundLog = false
+    local foundSummary = false
+    for _, entry in ipairs(textEntries) do
+        if entry.questID == 3921 and entry.text == "Bring the Broken Samophlange to Wenikee Boltbucket." then
+            foundLog = true
+            assert_eq(entry.finished, false, "log objective is unfinished")
+        end
+        if entry.questID == 868 and entry.text == "Bring 12 Silithid Eggs and the Digging Claw to Korran at the Crossroads." then
+            foundSummary = true
+            assert_eq(entry.finished, false, "summary is marked unfinished")
+        end
+    end
+    assert_eq(foundLog, true, "quest 3921 log objective is recorded")
+    assert_eq(foundSummary, true, "quest 868 summary is recorded")
+end
+
+local function testFindQuestsFromLogObjective(ns, assert_eq)
+    -- Broken Samophlange is named only in a log objective of quest 3921.
+    local api = makeTextApi()
+    local quests = Quests.FindQuests(api, 4321)
+    assert_eq(#quests, 1, "log objective names the broken samophlange")
+    assert_eq(quests[1], 3921, "the quest with the log objective")
+end
+
+local function testFindQuestsFromSummary(ns, assert_eq)
+    -- Digging Claw is named only in the summary of quest 868 (from
+    -- GetQuestLogQuestText, not from an objective).
+    local api = makeTextApi()
+    local quests = Quests.FindQuests(api, 4322)
+    assert_eq(#quests, 1, "digging claw is named in the summary of quest 868")
+    assert_eq(quests[1], 868, "the egg hunt quest")
+end
+
+local function testFindQuestsItemObjectiveWinsOverText(ns, assert_eq)
+    -- Silithid Egg (4323) has an item objective in quest 868. When
+    -- item-objective hits exist, text entries are NOT consulted even if
+    -- another quest's text names the item. Override quest 999's log
+    -- objectives to also mention "Silithid Eggs".
+    local api = makeTextApi()
+    -- Override quest 999 to mention "Silithid Eggs" too.
+    api.GetQuestObjectives = function(questID)
+        if questID == 3921 then
+            return { { text = "Bring the Broken Samophlange to Wenikee Boltbucket.", type = "log", finished = false } }
+        end
+        if questID == 868 then
+            return {
+                { text = "0/12 Silithid Egg", type = "item", finished = false },
+            }
+        end
+        if questID == 999 then
+            return {
+                { text = "Bring 12 Silithid Eggs and the Digging Claw to Korran at the Crossroads.", type = "log", finished = false },
+                { text = "Bring the Clawhammer", type = "log", finished = false },
+            }
+        end
+        return {}
+    end
+    local quests = Quests.FindQuests(api, 4323)
+    assert_eq(#quests, 1, "item objective wins, only quest 868, not 999")
+    assert_eq(quests[1], 868, "the egg hunt quest with the item objective")
+end
+
+local function testFindQuestsWithBoundaries(ns, assert_eq)
+    -- Build a dedicated API for boundary testing: quest 111 has only
+    -- "Collect a Silithid Eggshell" and "Bring the Clawhammer" as log
+    -- objectives, with no standalone "Egg", "Eggs" or "Claw" words.
+    local boundaryEntries = {
+        { questID = 111, title = "Boundary Test", isHeader = false },
+    }
+    local boundaryObjectives = {
+        [111] = {
+            { text = "Collect a Silithid Eggshell", type = "log", finished = false },
+            { text = "Bring the Clawhammer", type = "log", finished = false },
+        },
+    }
+    local function makeBoundaryApi(overrides)
+        local api = {
+            GetContainerItemQuestInfo = function() return { isQuestItem = false, questID = nil, isActive = false } end,
+            GetItemNameByID = function(itemID)
+                if itemID == 4324 then return "Egg" end
+                if itemID == 4328 then return "Silithid Egg" end
+                if itemID == 4325 then return "Claw" end
+                if itemID == 4327 then return "Clawhammer" end
+                return nil
+            end,
+            GetItemInfoInstant = function() return nil, nil, nil, nil, nil, 12 end,
+            GetNumQuestLogEntries = function() return #boundaryEntries end,
+            GetInfo = function(index) return boundaryEntries[index] end,
+            GetQuestObjectives = function(questID) return boundaryObjectives[questID] end,
+            GetTitleForQuestID = function(questID)
+                for _, e in ipairs(boundaryEntries) do
+                    if e.questID == questID then return e.title end
+                end
+                return nil
+            end,
+            GetLogIndexForQuestID = function(questID)
+                for i, e in ipairs(boundaryEntries) do
+                    if e.questID == questID then return i end
+                end
+                return nil
+            end,
+        }
+        if overrides then
+            for name, value in pairs(overrides) do
+                api[name] = value
+            end
+        end
+        return api
+    end
+
+    -- "Egg" must NOT match "Collect a Silithid Eggshell" (word boundary:
+    -- "Egg" followed by "shell" means "Egg" is not a standalone word).
+    local api = makeBoundaryApi()
+    local quests = Quests.FindQuests(api, 4324)
+    assert_eq(#quests, 0, "'Egg' does not match 'Eggshell'")
+
+    -- "Silithid Egg" also does NOT match "Eggshell" (even though
+    -- "Egg" appears in "Eggshell", the full name "Silithid Egg" does not).
+    local quests2 = Quests.FindQuests(api, 4328)
+    assert_eq(#quests2, 0, "'Silithid Egg' does not match 'Eggshell'")
+
+    -- "Claw" does NOT match "Bring the Clawhammer" (word boundary:
+    -- after "Claw" comes "hammer" which is alphanumeric).
+    local quests3 = Quests.FindQuests(api, 4325)
+    assert_eq(#quests3, 0, "'Claw' does not match 'Clawhammer'")
+
+    -- "Clawhammer" DOES match "Bring the Clawhammer".
+    local quests4 = Quests.FindQuests(api, 4327)
+    assert_eq(#quests4, 1, "'Clawhammer' matches 'Clawhammer'")
+    assert_eq(quests4[1], 111, "the boundary test quest")
+end
+
+local function testFindQuestsNoTextMatch(ns, assert_eq)
+    -- Dried Seeds (4326) is mentioned in no text at all.
+    local api = makeTextApi()
+    local quests = Quests.FindQuests(api, 4326)
+    assert_eq(#quests, 0, "Dried Seeds appears in no text")
+end
+
+local function testObjectiveForTextEntry(ns, assert_eq)
+    local api = makeTextApi()
+    local index = Quests.BuildIndex(api)
+    -- Broken Samophlange (quest 3921): first text entry that names it.
+    local text, finished = Quests.ObjectiveFor(api, index, 4321, 3921)
+    assert_eq(text, "Bring the Broken Samophlange to Wenikee Boltbucket.",
+        "log objective text for the broken samophlange")
+    assert_eq(finished, false, "its objective is unfinished")
+    -- Digging Claw (quest 868): found through the summary.
+    local dwText, dwFinished = Quests.ObjectiveFor(api, index, 4322, 868)
+    assert_eq(dwText, "Bring 12 Silithid Eggs and the Digging Claw to Korran at the Crossroads.",
+        "Digging Claw gets text from the summary")
+    assert_eq(dwFinished, false, "its summary is marked unfinished")
+end
+
+local function testGetQuestLogQuestTextMissing(ns, assert_eq)
+    -- When GetQuestLogQuestText is missing, log objectives still work.
+    local api = makeTextApi()
+    api.GetQuestLogQuestText = nil
+    local ok, index = pcall(Quests.BuildIndex, api)
+    assert_eq(ok, true, "BuildIndex does not error when GetQuestLogQuestText is missing")
+    assert_eq(type(index[Quests.TEXT_KEY]), "table", "text entries still recorded from log objectives")
+    -- Broken Samophlange still found through log objectives. Digging Claw
+    -- (only in summary) is not found without GetQuestLogQuestText.
+    local quests = Quests.FindQuests(api, 4321)
+    assert_eq(#quests, 1, "log objective still works without GetQuestLogQuestText")
+    assert_eq(quests[1], 3921, "the quest with the log objective")
+    -- Without GetQuestLogQuestText, the Digging Claw summary is missing,
+    -- so quest 868's Digging Claw is not found.
+    local missing = Quests.FindQuests(api, 4322)
+    assert_eq(#missing, 0, "no summary means Digging Claw is not found")
+end
+
 local function testDescribeZoneFromCurrentMap(ns, assert_eq)
     local api = makeApi({
         GetNextWaypoint = function()
@@ -2396,4 +2655,12 @@ return {
     MapPointForEdgeCases = testMapPointForEdgeCases,
     SendWaypointFromCurrentMap = testSendWaypointFromCurrentMap,
     DescribeZoneFromCurrentMap = testDescribeZoneFromCurrentMap,
+    BuildIndexRecordsTextEntries = testBuildIndexRecordsTextEntries,
+    FindQuestsFromLogObjective = testFindQuestsFromLogObjective,
+    FindQuestsFromSummary = testFindQuestsFromSummary,
+    FindQuestsItemObjectiveWinsOverText = testFindQuestsItemObjectiveWinsOverText,
+    FindQuestsWithBoundaries = testFindQuestsWithBoundaries,
+    FindQuestsNoTextMatch = testFindQuestsNoTextMatch,
+    ObjectiveForTextEntry = testObjectiveForTextEntry,
+    GetQuestLogQuestTextMissing = testGetQuestLogQuestTextMissing,
 }
