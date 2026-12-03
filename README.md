@@ -40,7 +40,7 @@ Open with `/mgear` or the addon menu by the minimap. Settings (Options, AddOns, 
 
 ### Mehlo Market
 
-Tooltip lines only. Prices come from your own auction house visits; the market value needs a few visits on different days before it is confident. Settings turn each line on or off: "Show vendor price", "Show lowest buyout", "Show market value", "Show disenchant estimate", "Show advice line". Read-only: it never buys, bids, posts or cancels.
+Tooltip lines, with a Scan prices button beside the auction house tabs to read the prices when the player clicks it, showing progress with a Cancel and a busy animation while waiting for the list. Prices come from the player's own scans; the market value needs a few visits on different days before it is confident. Settings turn each line on or off: "Show vendor price", "Show lowest buyout", "Show market value", "Show disenchant estimate", "Show advice line". Read-only: it never buys, bids, posts or cancels.
 
 ![Item tooltip with Mehlo Market's lowest buyout, market value and advice](docs/screenshots/mehlo-bags-market-tooltip.png)
 

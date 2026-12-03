@@ -17,7 +17,8 @@ ns.Market = Market
 --                  each tooltip line shows },
 --     enchanters = { [characterKey] = enchanting skill, 0 without },
 --     replicateRequested = epoch seconds of the last ReplicateItems call,
---     replicateDelivered = epoch seconds of the last snapshot that counted as delivered }
+--     replicateDelivered = epoch seconds of the last snapshot that counted as delivered,
+--     replicateCancelled = epoch seconds of the last scan the player cancelled or closed the window on }
 -- Prices are read only: this addon never buys, bids, posts or cancels.
 
 -- A price older than this no longer advises anything; the market moves
@@ -35,7 +36,7 @@ local SECONDS_PER_DAY = 24 * 60 * 60
 Market.LINES = { "vendor", "buyout", "market", "disenchant", "advice", "keep" }
 
 -- Asking Blizzard for a full snapshot is only worth so often: a second
--- auction house visit inside this window reuses the last request.
+-- scan inside this window is refused by the button.
 Market.REPLICATE_COOLDOWN = 15 * 60
 
 -- A delivery only counts as arrived once at least this share of the
@@ -178,6 +179,7 @@ function Market.EnsureDB(db)
     db.settings = sanitizeSettings(db.settings)
     db.replicateRequested = sanitizeReplicateTime(db.replicateRequested)
     db.replicateDelivered = sanitizeReplicateTime(db.replicateDelivered)
+    db.replicateCancelled = sanitizeReplicateTime(db.replicateCancelled)
     if type(db.version) ~= "number" then
         db.version = 1
     end
@@ -361,6 +363,10 @@ function Market.SnapshotLoading(db, now)
     if type(db.replicateRequested) ~= "number" then
         return false
     end
+    -- A cancelled request is not loading.
+    if type(db.replicateCancelled) == "number" and db.replicateCancelled >= db.replicateRequested then
+        return false
+    end
     local age = now - db.replicateRequested
     if age < 0 or age >= Market.REPLICATE_COOLDOWN then
         return false
@@ -384,7 +390,7 @@ function Market.StatusText(db, now)
             return "Prices from " .. age
         end
     end
-    return "Open the auction house once to load prices"
+    return "Click Scan prices at the auction house to load prices"
 end
 
 -- The enchanting skill stored under one character's UnitGUID, or nil
