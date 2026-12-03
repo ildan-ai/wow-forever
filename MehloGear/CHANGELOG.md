@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Restoration Druids at level 60 now get upgrade verdicts. Balance and Feral Druids still have no agreed weights, so Gear stays quiet for them.
 - Rogues at level 60 now get upgrade verdicts, weighted Hit, then Agility, then Crit. The guides don't agree on Rogue stats, so this order is our call; Gear stays quiet for Rogues below 60.
