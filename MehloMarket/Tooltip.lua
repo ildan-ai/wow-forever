@@ -17,6 +17,11 @@ local ADVICE_COLOR = { r = 1, g = 0.82, b = 0 }
 local PLAIN = { r = 1, g = 1, b = 1 }
 local DOUBTFUL = { r = 0.6, g = 0.6, b = 0.6 }
 
+-- Return true when v is a finite (non-NaN, non-infinite) number.
+local function finite(v)
+    return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+end
+
 local ADVICE_TEXT = {
     vendor = "Mehlo: sell to vendor",
     auction = "Mehlo: auction it",
@@ -49,6 +54,10 @@ local function verdictLine(verdict)
         return line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR)
     elseif verdict.kind == "maybe" then
         return line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL)
+    elseif verdict.kind == "learnkeep" then
+        return line("Mehlo: keep it to learn at " .. verdict.prof .. " " .. string.format("%d", verdict.skill), ADVICE_COLOR)
+    elseif verdict.kind == "learnsend" then
+        return line("Mehlo: send it to " .. verdict.to .. " to learn at " .. verdict.prof .. " " .. string.format("%d", verdict.skill), ADVICE_COLOR)
     end
     return nil
 end
@@ -168,6 +177,13 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
                 elseif v.kind == "maybe" then
                     ok = type(v.name) == "string" and v.name ~= ""
                         and type(v.prof) == "string" and v.prof ~= ""
+                elseif v.kind == "learnkeep" then
+                    ok = type(v.prof) == "string" and v.prof ~= ""
+                        and finite(v.skill)
+                elseif v.kind == "learnsend" then
+                    ok = type(v.to) == "string" and v.to ~= ""
+                        and type(v.prof) == "string" and v.prof ~= ""
+                        and finite(v.skill)
                 end
                 if ok then
                     verdict = v
@@ -284,6 +300,84 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         end
     end
     return lines
+end
+
+-- Parse a recipe requirement line from the tooltip.
+-- Reads _G.ITEM_MIN_SKILL and _G.ITEM_SPELL_KNOWN.
+-- Returns (requirement, known) where requirement is { prof = string, skill = number }
+-- or nil, known is a boolean.
+-- A format string without exactly one %s then one %d, or a missing
+-- global, returns nil, false.
+function Tooltip.RecipeRequirement(lines)
+    local raw = _G.ITEM_MIN_SKILL
+    if type(raw) ~= "string" then
+        return nil, false
+    end
+    local knownText = _G.ITEM_SPELL_KNOWN
+    -- Find the %s and %d positions with plain find.
+    local sStart, sEnd = raw:find("%s", 1, true)
+    local dStart, dEnd = raw:find("%d", 1, true)
+    if not sStart or not dStart or sStart > dStart then
+        return nil, false
+    end
+    -- Escape Lua magic characters in each literal piece.
+    local function esc(s)
+        return s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+    end
+    local lead = esc(raw:sub(1, sStart - 1))
+    local mid = esc(raw:sub(sEnd + 1, dStart - 1))
+    local tail = esc(raw:sub(dEnd + 1))
+    local pattern = "^" .. lead .. "(.+)" .. mid .. "(%d+)" .. tail .. "$"
+    -- Strip |cRRGGBBAA (8 hex digits) and |r from a string.
+    local function stripColor(s)
+        if type(s) ~= "string" then
+            return s
+        end
+        s = s:gsub("|c[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]" ..
+            "[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]", "")
+        s = s:gsub("|r", "")
+        return s
+    end
+    local known = false
+    local result = nil
+    for _, line in ipairs(type(lines) == "table" and lines or {}) do
+        if type(line) == "table" and type(line.leftText) == "string" then
+            local cleaned = stripColor(line.leftText)
+            if type(knownText) == "string" and knownText ~= "" and cleaned == knownText then
+                known = true
+            end
+            if not result then
+                local profName, skillStr = cleaned:match(pattern)
+                if profName and skillStr then
+                    local skill = tonumber(skillStr)
+                    if finite(skill) then
+                        result = { prof = profName, skill = skill }
+                    end
+                end
+            end
+        end
+    end
+    if result then
+        return result, known
+    end
+    return nil, known
+end
+
+-- The taught name of a recipe item: the crafted result's name after the
+-- first colon.  The item spell is the generic learn spell for every
+-- recipe, so the item name is the only text that carries the crafted
+-- result's name; a colon-less name yields no taught name, so no
+-- character is judged as already knowing it, which keeps today's
+-- permissive advice.
+function Tooltip.TaughtName(itemName)
+    if type(itemName) ~= "string" then
+        return nil
+    end
+    local taught = itemName:match("^[^:]*:%s*(.-)%s*$")
+    if type(taught) == "string" and taught ~= "" then
+        return taught
+    end
+    return nil
 end
 
 local function currentDB()
@@ -472,6 +566,19 @@ local function onItemTooltip(tooltip, data)
     end
     local keepVerdict = Tooltip.KeepVerdict(db, data.id, guid, bind,
         _G.MehloSkillsDB, _G.MehloBagsDB, itemName)
+    if keepVerdict == nil then
+        -- No existing Keep verdict: try a recipe verdict.  An existing
+        -- Keep verdict wins over a recipe verdict.
+        local ok, _, _, _, _, _, classID = pcall(_G.C_Item.GetItemInfoInstant, data.id)
+        if ok and type(classID) == "number" then
+            local facts = { classID = classID, itemName = itemName(data.id) }
+            local recipeVerdict = Tooltip.RecipeVerdict(db, data.id, guid, bind,
+                _G.MehloSkillsDB, data.lines, facts)
+            if recipeVerdict then
+                keepVerdict = recipeVerdict
+            end
+        end
+    end
     local loading = Market.SnapshotLoading(db, now)
     -- Only gear the Mehlo Gear function exists for gets asked, and only
     -- on a slot an upgrade could fill: an absent function, an error, or
@@ -533,6 +640,50 @@ function Tooltip.KeepVerdict(db, itemID, playerGUID, bind, skillsDB, bagsDB, ite
             playerGUID = playerGUID,
             bind = bind,
             itemName = itemName,
+        })
+    end)
+    if ok then
+        return result
+    end
+    return nil
+end
+
+-- Result of Keep.RecipeVerdict for a recipe item, or nil when the item
+-- is not a recipe, when the keep or advice setting is off, when no
+-- requirement is found, when the recipe is already known, or on any
+-- error.  Pure: depends only on its arguments and the globals it reads
+-- (ns.Keep).
+function Tooltip.RecipeVerdict(db, itemID, playerGUID, bind, skillsDB, lines, facts)
+    if type(db) ~= "table" or type(db.settings) ~= "table" then
+        return nil
+    end
+    local recipeClass = (_G.Enum and _G.Enum.ItemClass and _G.Enum.ItemClass.Recipe) or 9
+    if type(facts) ~= "table" or facts.classID ~= recipeClass then
+        return nil
+    end
+    if db.settings.keep == false then
+        return nil
+    end
+    local req, known = Tooltip.RecipeRequirement(lines)
+    if not req then
+        return nil
+    end
+    if known then
+        return nil
+    end
+    local keepModule = ns.Keep
+    if type(keepModule) ~= "table" then
+        return nil
+    end
+    local ok, result = pcall(function()
+        local snapshot = keepModule.Snapshot(skillsDB)
+        if not snapshot then
+            return nil
+        end
+        return keepModule.RecipeVerdict(snapshot, req, {
+            playerGUID = playerGUID,
+            bind = bind,
+            taughtName = Tooltip.TaughtName(facts.itemName),
         })
     end)
     if ok then

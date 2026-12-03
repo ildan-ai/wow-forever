@@ -104,6 +104,8 @@ local function copyCharacter(guid, charEntry)
                             out = finite(recipe.out) and recipe.out or nil,
                             r = copyReagents(recipe.r),
                             diff = finite(recipe.diff) and recipe.diff or nil,
+                            recipeID = type(recipe.recipeID) == "number" and recipe.recipeID or nil,
+                            name = type(recipe.name) == "string" and recipe.name or nil,
                         }
                         count = count + 1
                     end
@@ -668,6 +670,130 @@ function Keep.Audit(paths, instantFn, nameFn)
         end
     end
     return problems
+end
+
+-- Decide whether a recipe item should be kept by the logged-in character
+-- to learn, or sent to an alt to learn.  The snapshot must have been
+-- produced by Keep.Snapshot; req.prof is the profession name; req.skill
+-- is the required skill level; ctx carries playerGUID, bind and
+-- taughtName.
+-- A character has learned the recipe when a recipe entry in that
+-- profession has name matching ctx.taughtName (exact equality, only
+-- when taughtName is a non-empty string).
+-- Returns nil when inputs are invalid, when no character has the
+-- profession, or when every character with the profession has already
+-- learned the recipe.
+-- Rank among alts: highest professions[req.prof].skill, then name
+-- ascending, then guid ascending.  An alt whose skill is not a finite
+-- number is skipped.
+function Keep.RecipeVerdict(snapshot, req, ctx)
+    if type(snapshot) ~= "table" or type(snapshot.characters) ~= "table" then
+        return nil
+    end
+    if type(req) ~= "table" or type(req.prof) ~= "string" or req.prof == "" then
+        return nil
+    end
+    if not finite(req.skill) then
+        return nil
+    end
+    if type(ctx) ~= "table" then
+        return nil
+    end
+    local bind = ctx.bind
+    if bind ~= nil and type(bind) ~= "string" then
+        return nil
+    end
+    local playerGUID = ctx.playerGUID
+    if type(playerGUID) ~= "string" then
+        return nil
+    end
+    local taughtName = ctx.taughtName
+
+    local function hasLearned(c)
+        if type(c.recipes) ~= "table" then
+            return false
+        end
+        if type(taughtName) ~= "string" or taughtName == "" then
+            return false
+        end
+        for _, recipe in ipairs(c.recipes) do
+            if type(recipe) == "table" and recipe.name == taughtName then
+                return true
+            end
+        end
+        return false
+    end
+
+    local playerProf = nil
+    local alts = {}
+
+    for guid, c in pairs(snapshot.characters) do
+        if type(c) == "table" then
+            local prof = c.professions[req.prof]
+            if type(prof) == "table" then
+                if not hasLearned(prof) then
+                    local skill = prof.skill
+                    if finite(skill) then
+                        if guid == playerGUID then
+                            playerProf = prof
+                        else
+                            alts[#alts + 1] = {
+                                guid = guid,
+                                name = c.name,
+                                skill = skill,
+                                prof = prof,
+                            }
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if playerProf then
+        -- The logged-in character has the profession and has not learned
+        -- the recipe: keep it.
+        return {
+            kind = "learnkeep",
+            prof = req.prof,
+            skill = req.skill,
+        }
+    end
+
+    if #alts == 0 then
+        return nil
+    end
+
+    -- Filter alts that can receive mail.
+    local qualifying = {}
+    for _, alt in ipairs(alts) do
+        if canMailTo(alt, playerGUID, snapshot, bind) then
+            qualifying[#qualifying + 1] = alt
+        end
+    end
+
+    if #qualifying == 0 then
+        return nil
+    end
+
+    -- Sort: highest skill (descending), then name ascending, then guid ascending.
+    table.sort(qualifying, function(a, b)
+        if a.skill ~= b.skill then
+            return a.skill > b.skill
+        end
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.guid < b.guid
+    end)
+
+    return {
+        kind = "learnsend",
+        prof = req.prof,
+        skill = req.skill,
+        to = qualifying[1].name,
+        guid = qualifying[1].guid,
+    }
 end
 
 function Keep.Status(snapshot)
