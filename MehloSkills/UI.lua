@@ -2137,7 +2137,7 @@ local function drawEntries(entries)
                 -- rank. Spell rows have no level text: rank takes the row
                 -- edge so the name column gains the freed width.
                 row.levelText:ClearAllPoints()
-                if entry.level ~= "" then
+                if (entry.level or "") ~= "" then
                     row.levelText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
                     row.rankText:ClearAllPoints()
                     row.rankText:SetPoint("RIGHT", row.levelText, "LEFT", -2, 0)
