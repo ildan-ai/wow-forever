@@ -2,6 +2,8 @@
 
 Mellow addons for World of Warcraft: Forever, by Mehl.
 
+- Download on CurseForge: [Mehlo Bags](https://www.curseforge.com/wow/addons/mehlo-bags), [Mehlo Gear](https://www.curseforge.com/wow/addons/mehlo-gear), [Mehlo Market](https://www.curseforge.com/wow/addons/mehlo-market), [Mehlo Quests](https://www.curseforge.com/wow/addons/mehlo-quests), [Mehlo Skills](https://www.curseforge.com/wow/addons/mehlo-skills)
+- Discord: https://discord.gg/UnXAyBVdT9
 - Source: https://github.com/ildan-ai/wow-forever
 - Report a problem: https://github.com/ildan-ai/wow-forever/issues
 - Changelogs: [Mehlo Bags](https://github.com/ildan-ai/wow-forever/blob/main/MehloBags/CHANGELOG.md), [Mehlo Gear](https://github.com/ildan-ai/wow-forever/blob/main/MehloGear/CHANGELOG.md), [Mehlo Market](https://github.com/ildan-ai/wow-forever/blob/main/MehloMarket/CHANGELOG.md), [Mehlo Quests](https://github.com/ildan-ai/wow-forever/blob/main/MehloQuests/CHANGELOG.md), [Mehlo Skills](https://github.com/ildan-ai/wow-forever/blob/main/MehloSkills/CHANGELOG.md)
@@ -24,7 +26,7 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 
 ### Mehlo Bags
 
-Open with `/mbags`, the key binding "Toggle Mehlo Bags" (Options, Keybindings, AddOns), or the addon menu by the minimap. Pick a character on the left; tabs show All, Bags, Bank and Mail. Hover an item anywhere to see which characters hold it. Search box (try "linen"). Auto-Sort sorts the bags, or the bank when it is open. Drag the bottom right corner to resize; right-click it to fit the window to its contents. Settings (Options, AddOns, Mehlo Bags): "Open instead of default bags" (the bag keys, and opening a mailbox, vendor or bank, show Mehlo Bags for the character you are playing) and "Show empty slots". A character's bags, bank and mail are recorded when you play that character and visit the bank or mailbox.
+Open with `/mbags`, the key binding "Toggle Mehlo Bags" (Options, Keybindings, AddOns), or the addon menu by the minimap. Pick a character on the left; tabs show All, Bags, Bank and Mail. Hover an item anywhere to see which characters hold it. Search box (try "linen"). Auto-Sort sorts the bags, or the bank when it is open. Drag the bottom right corner to resize; right-click it to fit the window to its contents. Settings (Options, AddOns, Mehlo Bags): "Open instead of default bags" (the bag keys, and opening a mailbox, vendor or bank, show Mehlo Bags for the character you are playing), "Show empty slots" and "Show keyring" (the keyring section in the Bags and All tabs). A character's bags, bank and mail are recorded when you play that character and visit the bank or mailbox.
 
 ![Mehlo Bags window with the character list, bags, reagent bag and keyring](docs/screenshots/mehlo-bags-window.png)
 
@@ -56,11 +58,11 @@ Open with `/mskills` or the addon menu by the minimap. Spells with ranks, the tr
 
 ## Support
 
-Open an issue at https://github.com/ildan-ai/wow-forever/issues. Say which addon and its version (shown in the game's AddOns list), what you did, and what you saw. If the game says an addon was blocked, type `/console taintLog 1`, repeat what you did, log out, and attach `Logs/taint.log` from the game folder. The Mehlo Discord #support forum is coming at launch; posts there become GitHub issues automatically (see [docs/support-bot.md](docs/support-bot.md)).
+Open an issue at https://github.com/ildan-ai/wow-forever/issues. Say which addon and its version (shown in the game's AddOns list), what you did, and what you saw. If the game says an addon was blocked, type `/console taintLog 1`, repeat what you did, log out, and attach `Logs/taint.log` from the game folder. Or post in the #support forum on the Mehlo Discord (https://discord.gg/UnXAyBVdT9); posts there become GitHub issues automatically (see [docs/support-bot.md](docs/support-bot.md)).
 
 ## Install
 
-Each addon is its own download. Install from its CurseForge page, or copy its folder (for example `MehloBags`) into the `Interface/AddOns` folder of your World of Warcraft: Forever client, then restart the game or reload the UI. The addons do not depend on each other.
+Each addon is its own download. Install from its CurseForge page (links at the top), or copy its folder (for example `MehloBags`) into the `Interface/AddOns` folder of your World of Warcraft: Forever client, then restart the game or reload the UI. The addons do not depend on each other.
 
 ## Contributing
 
