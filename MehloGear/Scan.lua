@@ -276,6 +276,17 @@ end
 -- saved ones: readable slots update, slots that returned no item id
 -- keep their saved data. Zero filled slots means the client is still
 -- loading, and nothing is touched.
+
+-- Only a non-blank string answer replaces the saved zone.
+local function saveZone(record, api)
+    if type(api.GetRealZoneText) == "function" then
+        local zone = api.GetRealZoneText()
+        if type(zone) == "string" and zone:match("%S") then
+            record.zone = zone
+        end
+    end
+end
+
 function Scan.UpdateCharacter(db, api, parts)
     parts = parts or {}
     local record = ensureRecord(db, currentGuid(api))
@@ -321,6 +332,7 @@ function Scan.UpdateCharacter(db, api, parts)
                 record.faction = faction
             end
         end
+        saveZone(record, api)
         record.lastSeen = api.time()
     end
     if parts.slots then
@@ -331,6 +343,18 @@ function Scan.UpdateCharacter(db, api, parts)
             end
         end
     end
+    return record
+end
+
+-- Read the current zone and save it on the character's record. A missing
+-- GetRealZoneText function or a non-string answer leaves the saved zone
+-- alone. Returns the record, or nil when there is no current guid.
+function Scan.UpdateZone(db, api)
+    local record = ensureRecord(db, currentGuid(api))
+    if not record then
+        return nil
+    end
+    saveZone(record, api)
     return record
 end
 
@@ -399,6 +423,7 @@ local function buildApi()
         UnitLevel = _G.UnitLevel,
         UnitUsesAmmo = _G.UnitUsesAmmo,
         UnitFactionGroup = _G.UnitFactionGroup,
+        GetRealZoneText = _G.GetRealZoneText,
         time = _G.time,
         INVSLOT_FIRST_EQUIPPED = _G.INVSLOT_FIRST_EQUIPPED,
         INVSLOT_LAST_EQUIPPED = _G.INVSLOT_LAST_EQUIPPED,
@@ -445,6 +470,7 @@ local REGISTERED_EVENTS = {
     "TRAIT_CONFIG_UPDATED",
     "PLAYER_TALENT_UPDATE",
     "PLAYER_LEVEL_UP",
+    "ZONE_CHANGED_NEW_AREA",
 }
 
 local function handleEvent(_, event, arg1)
@@ -481,6 +507,13 @@ local function handleEvent(_, event, arg1)
         if Scan.UpdateLevel(db, api, arg1) then
             -- The tree does not change on a ding. A good read stamps specLevel with the new level so the judge keeps the tree; a failed read leaves the saved spec, and the judge then falls back to the default row. Only when a saved record exists, because UpdateSpec would create one.
             Scan.UpdateSpec(db, api, false)
+        end
+        return
+    end
+    if event == "ZONE_CHANGED_NEW_AREA" then
+        Scan.UpdateZone(currentDB(), buildApi())
+        if ns.UI and ns.UI.Refresh then
+            ns.UI.Refresh()
         end
         return
     end

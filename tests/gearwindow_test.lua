@@ -302,4 +302,25 @@ function tests.ModelRectSitsBetweenTheColumnsAndAboveTheBottomRow(_, assert_eq)
         "the model ends inside the sheet")
 end
 
+function tests.RowZoneLineReturnsZoneString(_, assert_eq)
+    assert_eq(UI.RowZoneLine({ zone = "Elwynn Forest" }), "Zone: Elwynn Forest",
+        "a zone string returns the formatted text")
+end
+
+function tests.RowZoneLineReturnsNilForNoZone(_, assert_eq)
+    assert_eq(UI.RowZoneLine({ name = "A" }), nil, "no zone returns nil")
+end
+
+function tests.RowZoneLineReturnsNilForEmptyZone(_, assert_eq)
+    assert_eq(UI.RowZoneLine({ zone = "" }), nil, "empty string zone returns nil")
+end
+
+function tests.RowZoneLineReturnsNilForNumberZone(_, assert_eq)
+    assert_eq(UI.RowZoneLine({ zone = 5 }), nil, "number zone returns nil")
+end
+
+function tests.RowZoneLineReturnsNilForNilRecord(_, assert_eq)
+    assert_eq(UI.RowZoneLine(nil), nil, "nil record returns nil")
+end
+
 return tests

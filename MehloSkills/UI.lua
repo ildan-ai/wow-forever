@@ -1446,6 +1446,15 @@ function UI.NotRecordedTooltip(record)
         "Log in on " .. UI.DisplayName(record) .. " to record skills."
 end
 
+-- The hover line with the zone a character was last in; nil when none is
+-- saved, so the tooltip never shows a placeholder.
+function UI.RowZoneLine(record)
+    if type(record) == "table" and type(record.zone) == "string" and record.zone ~= "" then
+        return "Zone: " .. record.zone
+    end
+    return nil
+end
+
 -- The hover lines under a character row's name: the not-recorded
 -- placeholder lines for a row with no save, otherwise the last seen
 -- stamp and, when one waits, the to-train count.
@@ -1697,6 +1706,12 @@ local function rowOnEnter(row)
     tooltip:AddLine(name)
     local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
     local lines = UI.RowTooltipLines(record, rowRecorded[row.index], isCurrent, date)
+    if rowRecorded[row.index] then
+        local zoneLine = UI.RowZoneLine(record)
+        if zoneLine then
+            table.insert(lines, 2, zoneLine)
+        end
+    end
     for lineIndex = 1, #lines do
         tooltip:AddLine(lines[lineIndex])
     end

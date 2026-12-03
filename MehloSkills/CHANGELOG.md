@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mehlo Skills now saves the zone each character was last in and shows it when you hover that character in the side column.
+
 ## 0.2.0
 
 - Records each learned recipe's output item, reagents and difficulty and each character's faction (so Mehlo Market can say which character can use a reagent).

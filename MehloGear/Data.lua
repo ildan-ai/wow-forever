@@ -154,6 +154,9 @@ local function sanitizeRecord(record)
     if type(record.faction) ~= "string" or not record.faction:match("%S") then
         record.faction = nil
     end
+    if type(record.zone) ~= "string" or record.zone == "" then
+        record.zone = nil
+    end
     if type(record.class) ~= "string" then
         record.class = "UNKNOWN"
     end

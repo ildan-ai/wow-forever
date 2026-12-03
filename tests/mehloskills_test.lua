@@ -1502,4 +1502,154 @@ function tests.SparseReagentTableGivesNoR(_, assert_eq)
     assert_eq(recipes[1].r, nil, "sparse reagent table gives no r")
 end
 
+function tests.ScanUpdateZoneSavesAZone(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = identityApi({ GetRealZoneText = function() return "Ironforge" end })
+    local record = Scan.UpdateZone(db, api)
+    assert_eq(type(record), "table", "UpdateZone returns the record")
+    assert_eq(record.zone, "Ironforge", "zone saved")
+end
+
+function tests.ScanUpdateZoneKeepsTheSavedZoneWithEmptyString(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = identityApi({ GetRealZoneText = function() return "Ironforge" end })
+    Scan.UpdateZone(db, api)
+    local record = db.characters["guid-mage"]
+    assert_eq(record.zone, "Ironforge", "zone saved in setup")
+    local api2 = identityApi({ GetRealZoneText = function() return "" end })
+    Scan.UpdateZone(db, api2)
+    assert_eq(record.zone, "Ironforge", "empty string leaves the saved zone unchanged")
+end
+
+function tests.ScanUpdateZoneKeepsTheSavedZoneWithNilApiAnswer(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = identityApi({ GetRealZoneText = function() return "Ironforge" end })
+    Scan.UpdateZone(db, api)
+    local api2 = identityApi({ GetRealZoneText = function() return nil end })
+    Scan.UpdateZone(db, api2)
+    assert_eq(db.characters["guid-mage"].zone, "Ironforge", "nil answer leaves the saved zone unchanged")
+end
+
+function tests.ScanUpdateZoneKeepsTheSavedZoneWithNumberAnswer(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = identityApi({ GetRealZoneText = function() return "Ironforge" end })
+    Scan.UpdateZone(db, api)
+    local api2 = identityApi({ GetRealZoneText = function() return 5 end })
+    Scan.UpdateZone(db, api2)
+    assert_eq(db.characters["guid-mage"].zone, "Ironforge", "a number answer leaves the saved zone unchanged")
+end
+
+function tests.ScanUpdateZoneWithoutGetRealZoneTextDoesNotError(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = identityApi({ GetRealZoneText = function() return "Ironforge" end })
+    Scan.UpdateZone(db, api)
+    local record = db.characters["guid-mage"]
+    assert_eq(record.zone, "Ironforge", "zone saved in setup")
+    local api2 = identityApi({})
+    api2.GetRealZoneText = nil
+    local result = Scan.UpdateZone(db, api2)
+    assert_eq(result.zone, "Ironforge", "missing GetRealZoneText keeps the saved zone")
+end
+
+function tests.ScanUpdateZoneWithNoGetRealZoneTextReturnsRecord(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = identityApi({})
+    api.GetRealZoneText = nil
+    local result = Scan.UpdateZone(db, api)
+    assert_eq(type(result), "table", "returns the record even without GetRealZoneText")
+end
+
+function tests.ScanUpdateSpellsSavesZone(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = spellApi({ GetRealZoneText = function() return "Ironforge" end })
+    Scan.UpdateSpells(db, api)
+    local record = db.characters["guid-mage"]
+    assert_eq(record.zone, "Ironforge", "UpdateSpells saves the zone")
+    assert_eq(#record.spells, 3, "spells saved too")
+end
+
+function tests.ScanUpdateSpellsKeepsZoneOnEmptyString(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = spellApi({ GetRealZoneText = function() return "Ironforge" end })
+    Scan.UpdateSpells(db, api)
+    local record = db.characters["guid-mage"]
+    assert_eq(record.zone, "Ironforge", "zone saved in setup")
+    local api2 = spellApi({ GetRealZoneText = function() return "" end })
+    Scan.UpdateSpells(db, api2)
+    assert_eq(record.zone, "Ironforge", "empty string leaves the saved zone unchanged")
+end
+
+function tests.ScanRegistrationIncludesZoneChangedNewArea(ns, assert_eq)
+    local registered = {}
+    for _, event in ipairs(frameCalls.events) do
+        registered[event] = true
+    end
+    assert_eq(registered.ZONE_CHANGED_NEW_AREA, true, "ZONE_CHANGED_NEW_AREA registered")
+end
+
+function tests.EnsureDBKeepsStringZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-mage"] = {
+                name = "Mehl",
+                zone = "Ironforge",
+            },
+        },
+    }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].zone, "Ironforge", "string zone kept")
+end
+
+function tests.EnsureDBDropsNumberZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-mage"] = {
+                name = "Mehl",
+                zone = 5,
+            },
+        },
+    }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].zone, nil, "number zone dropped")
+end
+
+function tests.EnsureDBDropsEmptyStringZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-mage"] = {
+                name = "Mehl",
+                zone = "",
+            },
+        },
+    }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].zone, nil, "empty string zone dropped")
+end
+
+function tests.EnsureDBDropsBooleanZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-mage"] = {
+                name = "Mehl",
+                zone = true,
+            },
+        },
+    }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].zone, nil, "boolean zone dropped")
+end
+
+function tests.EnsureDBDropsTableZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-mage"] = {
+                name = "Mehl",
+                zone = {},
+            },
+        },
+    }
+    Skills.EnsureDB(db)
+    assert_eq(db.characters["guid-mage"].zone, nil, "table zone dropped")
+end
+
 return tests

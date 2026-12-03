@@ -1024,6 +1024,15 @@ function UI.BagBarNotice(record, name)
     return "Not recorded yet. Log in on " .. name .. "."
 end
 
+-- The hover line with the zone a character was last in; nil when none is
+-- saved, so the tooltip never shows a placeholder.
+function UI.RowZoneLine(record)
+    if type(record) == "table" and type(record.zone) == "string" and record.zone ~= "" then
+        return "Zone: " .. record.zone
+    end
+    return nil
+end
+
 -- A sidebar row as two strings: nameText is the display name (name, plus
 -- " " plus surname when there is one) in its class color, or grey when the
 -- character has no data; suffixText is the level in " (level)" form and,
@@ -1748,6 +1757,10 @@ local function rowOnEnter(row)
     tooltip:AddLine(name)
     local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
     tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    local zoneLine = UI.RowZoneLine(record)
+    if zoneLine then
+        tooltip:AddLine(zoneLine)
+    end
     tooltip:Show()
 end
 

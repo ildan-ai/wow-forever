@@ -1357,4 +1357,25 @@ function tests.WindowCombatStartStopsAMoveAndTheGrip(ns, assert_eq)
     end)
 end
 
+function tests.RowZoneLineReturnsZoneString(ns, assert_eq)
+    assert_eq(ns.UI.RowZoneLine({ zone = "Elwynn Forest" }), "Zone: Elwynn Forest",
+        "a zone string returns the formatted text")
+end
+
+function tests.RowZoneLineReturnsNilForNoZone(ns, assert_eq)
+    assert_eq(ns.UI.RowZoneLine({ name = "A" }), nil, "no zone returns nil")
+end
+
+function tests.RowZoneLineReturnsNilForEmptyZone(ns, assert_eq)
+    assert_eq(ns.UI.RowZoneLine({ zone = "" }), nil, "empty string zone returns nil")
+end
+
+function tests.RowZoneLineReturnsNilForNumberZone(ns, assert_eq)
+    assert_eq(ns.UI.RowZoneLine({ zone = 5 }), nil, "number zone returns nil")
+end
+
+function tests.RowZoneLineReturnsNilForNilRecord(ns, assert_eq)
+    assert_eq(ns.UI.RowZoneLine(nil), nil, "nil record returns nil")
+end
+
 return tests

@@ -1943,4 +1943,25 @@ function tests.EntryTopOutOfRange(_, assert_eq)
     assert_eq(SkillsUI.EntryTop({ { name = "A" } }, 0), 0, "index 0 returns 0")
 end
 
+function tests.RowZoneLineReturnsZoneString(ns, assert_eq)
+    assert_eq(SkillsUI.RowZoneLine({ zone = "Elwynn Forest" }), "Zone: Elwynn Forest",
+        "a zone string returns the formatted text")
+end
+
+function tests.RowZoneLineReturnsNilForNoZone(ns, assert_eq)
+    assert_eq(SkillsUI.RowZoneLine({ name = "A" }), nil, "no zone returns nil")
+end
+
+function tests.RowZoneLineReturnsNilForEmptyZone(ns, assert_eq)
+    assert_eq(SkillsUI.RowZoneLine({ zone = "" }), nil, "empty string zone returns nil")
+end
+
+function tests.RowZoneLineReturnsNilForNumberZone(ns, assert_eq)
+    assert_eq(SkillsUI.RowZoneLine({ zone = 5 }), nil, "number zone returns nil")
+end
+
+function tests.RowZoneLineReturnsNilForNilRecord(ns, assert_eq)
+    assert_eq(SkillsUI.RowZoneLine(nil), nil, "nil record returns nil")
+end
+
 return tests

@@ -15,7 +15,7 @@ ns.Interact = Interact
 local OPEN = {
     MAIL_SHOW = { reason = "mail", view = "Bags" },
     MERCHANT_SHOW = { reason = "merchant", view = "Bags" },
-    BANKFRAME_OPENED = { reason = "bank", view = "Bank" },
+    BANKFRAME_OPENED = { reason = "bank", view = "Bags" },
     AUCTION_HOUSE_SHOW = { reason = "auction", view = "Bags" },
 }
 

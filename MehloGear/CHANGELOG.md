@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mehlo Gear now saves the zone each character was last in and shows it when you hover that character in the side column.
 - Healing gear that adds both healing and damage (for example "Increases healing done by up to 20 and damage done by up to 7 for all magical spells and effects") is now judged instead of silenced.
 - Mehlo Gear now judges when you have unspent talent points; a talent read only counts as old when it was taken at a lower level than your character has now.
 - Unbound Bind on Equip items: when the item would be an upgrade now, or at a higher level, for another of your characters on the same server and faction, the tooltip adds one line naming up to two of them.

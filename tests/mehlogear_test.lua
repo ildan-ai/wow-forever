@@ -1069,4 +1069,167 @@ function tests.ScanTalentEventFailedReadClearsTheSpec(ns, assert_eq)
     end)
 end
 
+function tests.ScanUpdateZoneSavesAZone(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeGlobals({})
+    api.GetRealZoneText = function() return "Stormwind City" end
+    local record = Scan.UpdateZone(db, api)
+    assert_eq(type(record), "table", "UpdateZone returns the record")
+    assert_eq(record.zone, "Stormwind City", "zone saved")
+    assert_eq(record.guid, "guid-rogue", "record created for the current player")
+end
+
+function tests.ScanUpdateZoneKeepsTheSavedZoneWithEmptyString(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeGlobals({})
+    api.GetRealZoneText = function() return "Stormwind City" end
+    Scan.UpdateZone(db, api)
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.zone, "Stormwind City", "zone saved in setup")
+    api.GetRealZoneText = function() return "" end
+    local result = Scan.UpdateZone(db, api)
+    assert_eq(result.zone, "Stormwind City", "empty string leaves the saved zone unchanged")
+end
+
+function tests.ScanUpdateZoneKeepsTheSavedZoneWithNilApiAnswer(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeGlobals({})
+    api.GetRealZoneText = function() return "Stormwind City" end
+    Scan.UpdateZone(db, api)
+    api.GetRealZoneText = function() return nil end
+    Scan.UpdateZone(db, api)
+    assert_eq(db.characters["guid-rogue"].zone, "Stormwind City", "nil answer leaves the saved zone unchanged")
+end
+
+function tests.ScanUpdateZoneKeepsTheSavedZoneWithNumberAnswer(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeGlobals({})
+    api.GetRealZoneText = function() return "Stormwind City" end
+    Scan.UpdateZone(db, api)
+    api.GetRealZoneText = function() return 5 end
+    Scan.UpdateZone(db, api)
+    assert_eq(db.characters["guid-rogue"].zone, "Stormwind City", "a number answer leaves the saved zone unchanged")
+end
+
+function tests.ScanUpdateZoneWithoutGetRealZoneTextDoesNotError(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeGlobals({})
+    api.GetRealZoneText = function() return "Stormwind City" end
+    Scan.UpdateZone(db, api)
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.zone, "Stormwind City", "zone saved in setup")
+    local api2 = fakeGlobals({})
+    api2.GetRealZoneText = nil
+    local result = Scan.UpdateZone(db, api2)
+    assert_eq(result.zone, "Stormwind City", "missing GetRealZoneText keeps the saved zone")
+end
+
+function tests.ScanUpdateZoneWithNoGetRealZoneTextReturnsRecord(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeGlobals({})
+    api.GetRealZoneText = nil
+    local result = Scan.UpdateZone(db, api)
+    assert_eq(type(result), "table", "returns the record even without GetRealZoneText")
+end
+
+function tests.ScanUpdateCharacterWithIdentitySavesZone(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeGlobals({})
+    api.GetRealZoneText = function() return "Stormwind City" end
+    Scan.UpdateCharacter(db, api, { identity = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.zone, "Stormwind City", "UpdateCharacter with identity saves the zone")
+    assert_eq(record.name, "Sila", "identity saved too")
+end
+
+function tests.ScanUpdateCharacterWithIdentityKeepsZoneOnEmptyString(ns, assert_eq)
+    local db = { version = 1, characters = {} }
+    local api = fakeGlobals({})
+    api.GetRealZoneText = function() return "Stormwind City" end
+    Scan.UpdateCharacter(db, api, { identity = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.zone, "Stormwind City", "zone saved in setup")
+    api.GetRealZoneText = function() return "" end
+    Scan.UpdateCharacter(db, api, { identity = true })
+    assert_eq(record.zone, "Stormwind City", "empty string leaves the saved zone unchanged")
+end
+
+function tests.ScanRegistrationIncludesZoneChangedNewArea(ns, assert_eq)
+    local registered = {}
+    for _, event in ipairs(gearCalls.events) do
+        registered[event] = true
+    end
+    assert_eq(registered.ZONE_CHANGED_NEW_AREA, true, "ZONE_CHANGED_NEW_AREA registered")
+end
+
+function tests.EnsureDBKeepsStringZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                zone = "Stormwind City",
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-rogue"].zone, "Stormwind City", "string zone kept")
+end
+
+function tests.EnsureDBDropsNumberZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                zone = 5,
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-rogue"].zone, nil, "number zone dropped")
+end
+
+function tests.EnsureDBDropsEmptyStringZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                zone = "",
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-rogue"].zone, nil, "empty string zone dropped")
+end
+
+function tests.EnsureDBDropsBooleanZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                zone = true,
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-rogue"].zone, nil, "boolean zone dropped")
+end
+
+function tests.EnsureDBDropsTableZone(ns, assert_eq)
+    local db = {
+        characters = {
+            ["guid-rogue"] = {
+                guid = "guid-rogue",
+                name = "Sila", class = "ROGUE", level = 40, lastSeen = 1,
+                zone = {},
+            },
+        },
+    }
+    local fixed = Gear.EnsureDB(db)
+    assert_eq(fixed.characters["guid-rogue"].zone, nil, "table zone dropped")
+end
+
 return tests
