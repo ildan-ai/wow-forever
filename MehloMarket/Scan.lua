@@ -132,9 +132,12 @@ function Scan.ResetSession()
 end
 
 -- Seconds left on the cooldown, or nil when the cooldown does not hold.
--- The cooldown holds while the last request's snapshot arrived and is
--- fresher than Market.REPLICATE_COOLDOWN, and a request time later than
--- now or a request that never delivered does not hold it.
+-- The client limits ReplicateItems requests to one per
+-- REPLICATE_COOLDOWN seconds regardless of whether the snapshot
+-- delivered, so the cooldown holds from replicateRequested whether or
+-- not delivery happened (a cancelled or closed scan still waits).
+-- A request time in the future or an age at or past the cooldown
+-- returns nil.
 function Scan.CooldownLeft(db, now)
     if type(db) ~= "table" or type(now) ~= "number" then
         return nil
@@ -145,12 +148,6 @@ function Scan.CooldownLeft(db, now)
     end
     local age = now - requested
     if age < 0 or age >= Market.REPLICATE_COOLDOWN then
-        return nil
-    end
-    if type(db.replicateDelivered) ~= "number" then
-        return nil
-    end
-    if db.replicateDelivered < requested then
         return nil
     end
     return Market.REPLICATE_COOLDOWN - age

@@ -867,12 +867,12 @@ function tests.ReplicateItemsWaitsOutTheCooldown(ns, assert_eq)
     end)
 end
 
-function tests.LostSnapshotAsksAgainOnTheNextVisit(ns, assert_eq)
+function tests.LostSnapshotWaitsOutCooldown(ns, assert_eq)
     withClient(function()
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
-        -- The snapshot asked for at the first click never arrives: the
-        -- next click must ask again rather than wait out the cooldown
-        -- on a snapshot that never landed.
+        -- The client allows one ReplicateItems request per cooldown
+        -- window regardless of delivery, so a lost snapshot does not
+        -- trigger a new request until the cooldown expires.
         local now = { 500 }
         _G.time = function() return now[1] end
         replicateCalls = 0
@@ -883,18 +883,21 @@ function tests.LostSnapshotAsksAgainOnTheNextVisit(ns, assert_eq)
         now[1] = 600
         frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
         Scan.Click()
-        assert_eq(replicateCalls, 2, "a lost snapshot asks again on the next click")
-        assert_eq(_G.MehloMarketDB.replicateRequested, 600, "the new request time is remembered")
+        -- Inside the cooldown (only 100s since the request): no new call.
+        assert_eq(replicateCalls, 1, "a click inside the cooldown does not ask again")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 500, "the request time stays unchanged")
 
-        -- The snapshot finally lands; the cooldown then holds again.
+        -- The snapshot lands late, after the auction house closed and the
+        -- refused click started no scan: nothing is listening, so it
+        -- records no delivery.
         now[1] = 610
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
         drain()
-        assert_eq(_G.MehloMarketDB.replicateDelivered, 610, "the late snapshot is remembered")
+        assert_eq(_G.MehloMarketDB.replicateDelivered, nil, "a list with no scan running is not recorded")
 
         now[1] = 700
         Scan.Click()
-        assert_eq(replicateCalls, 2, "a click 90s after the delivery asks for nothing")
+        assert_eq(replicateCalls, 1, "a click inside the cooldown asks for nothing")
     end)
 end
 
@@ -909,7 +912,7 @@ function tests.EmptyDeliveryIsNotADelivery(ns, assert_eq)
         assert_eq(replicateCalls, 1, "the click asked for a snapshot")
 
         -- An answer with no rows and no completeness is not a snapshot:
-        -- it records no delivery, so the next click asks again.
+        -- it records no delivery.
         _G.C_AuctionHouse.GetNumReplicateItems = function() return 0 end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
         drain()
@@ -918,7 +921,9 @@ function tests.EmptyDeliveryIsNotADelivery(ns, assert_eq)
         now[1] = 600
         frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
         Scan.Click()
-        assert_eq(replicateCalls, 2, "the next click asks again after an empty answer")
+        -- Inside the cooldown (100s since the request): no new call,
+        -- even though no delivery was recorded.
+        assert_eq(replicateCalls, 1, "a click inside the cooldown does not ask again")
     end)
 end
 
@@ -952,11 +957,14 @@ function tests.ThinFirstWaveDoesNotStartTheWait(ns, assert_eq)
         now[1] = 600
         frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
         Scan.Click()
-        assert_eq(replicateCalls, 2, "a thin first wave asks again on the next click")
-        assert_eq(_G.MehloMarketDB.replicateRequested, 600, "the new request time is remembered")
+        -- Inside the cooldown (100s since the request): no new call,
+        -- even though the thin wave was no delivery.
+        assert_eq(replicateCalls, 1, "a click inside the cooldown does not ask again")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 500, "the request time stays unchanged")
 
-        -- The rest of the snapshot lands with every row readable: now
-        -- it counts as a delivery.
+        -- The rest of the snapshot lands with every row readable, but the
+        -- auction house closed and the refused click started no scan, so
+        -- nothing reads it.
         now[1] = 610
         _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
             if index == 0 then
@@ -971,11 +979,11 @@ function tests.ThinFirstWaveDoesNotStartTheWait(ns, assert_eq)
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
         drain()
-        assert_eq(_G.MehloMarketDB.replicateDelivered, 610, "the full snapshot is remembered")
+        assert_eq(_G.MehloMarketDB.replicateDelivered, nil, "a list with no scan running is not recorded")
 
         now[1] = 700
         Scan.Click()
-        assert_eq(replicateCalls, 2, "a click after the delivery asks for nothing")
+        assert_eq(replicateCalls, 1, "a click inside the cooldown asks for nothing")
     end)
 end
 
@@ -1075,13 +1083,15 @@ end
 function tests.OldSaveWithoutDeliveryAsksOnFirstVisit(ns, assert_eq)
     withClient(function()
         -- A save from before deliveries were counted keeps a request
-        -- time but no delivery time: the first click must ask again.
-        _G.MehloMarketDB = { version = 1, replicateRequested = 450 }
+        -- time but no delivery time.  The cooldown holds from
+        -- replicateRequested whether or not a snapshot delivered, so
+        -- the old request must be >= 900s old for a new click to ask.
+        _G.MehloMarketDB = { version = 1, replicateRequested = 500 - Market.REPLICATE_COOLDOWN }
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
         replicateCalls = 0
 
         Scan.Click()
-        assert_eq(replicateCalls, 1, "a request without a delivery does not block the click")
+        assert_eq(replicateCalls, 1, "an expired request without a delivery does not block the click")
         assert_eq(_G.MehloMarketDB.replicateRequested, 500, "the click stores the current time")
     end)
 end

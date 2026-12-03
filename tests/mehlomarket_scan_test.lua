@@ -204,7 +204,7 @@ function tests.ReadsRowsAcrossFramesAndMergesAtTheEnd(_, assert_eq)
         "ROWS_PER_FRAME is less than 6000 for the test to work")
 
     local db = freshDB()
-    db.replicateRequested = 500
+    -- No pre-seeding: a fresh db lets Start run (the cooldown is nil).
     local session = freshSession()
 
     -- Start scan
@@ -320,7 +320,10 @@ function tests.CancelMidPassMergesPartialAndDoesNotPrune(_, assert_eq)
     assert_eq(view.text, "Stopped. No prices read.",
         "cancel while waiting shows no prices read")
 
-    -- New scan, cancel mid-pass after 2 steps
+    -- New scan, cancel mid-pass after 2 steps.
+    -- The first scan set db.replicateRequested = 500, so clear it so
+    -- Start at 600 is not blocked by the cooldown.
+    db.replicateRequested = nil
     local session2 = freshSession()
     Scan.Start(session2, db, api, 600)
 
@@ -367,7 +370,8 @@ function tests.CancelMidPassMergesPartialAndDoesNotPrune(_, assert_eq)
         "cancel view text shows item count")
 end
 
--- test 5: Wave after cancel changes nothing
+-- test 5: Wave after cancel changes nothing, and cooldown holds from the
+-- original request whether or not the snapshot delivered.
 function tests.WaveAfterCancelChangesNothing(_, assert_eq)
     local infoCalls = 0
     local api = {
@@ -399,10 +403,26 @@ function tests.WaveAfterCancelChangesNothing(_, assert_eq)
     Scan.Step(session, db, api, 520)
     assert_eq(infoCalls, 0, "no GetReplicateItemInfo calls after cancel wave")
 
-    -- New Start works
+    -- New Start is blocked by cooldown: the cancelled request was made at
+    -- 500, and 520 is only 20 seconds later — the cooldown still holds.
     infoCalls = 0
     local ok = Scan.Start(session, db, api, 520)
-    assert_eq(ok, true, "start after cancel works")
+    assert_eq(ok, false, "start after cancel blocked by cooldown")
+    assert_eq(session.phase, "stopped", "phase stays stopped after blocked start")
+
+    -- Once the cooldown expires, a start works again
+    local apiLate = {
+        ReplicateItems = function() infoCalls = infoCalls + 1 end,
+        GetNumReplicateItems = function() return 100 end,
+        GetReplicateItemInfo = function(index)
+            return "Item", "tex", 1, 0, false, 5, 0, 100, 1, 100,
+                nil, nil, nil, "owner", "owner", 0, 1000 + index, true
+        end,
+        time = function() return 500 + Market.REPLICATE_COOLDOWN end,
+    }
+    infoCalls = 0
+    ok = Scan.Start(session, db, apiLate, 500 + Market.REPLICATE_COOLDOWN)
+    assert_eq(ok, true, "start after cooldown expires works")
     assert_eq(session.phase, "waiting", "new start phase waiting")
     assert_eq(session.requestOpen, true, "new start request open")
 end
@@ -450,11 +470,14 @@ function tests.CloseMidPassBehavesLikeCancel(_, assert_eq)
     assert_eq(session2.phase, "idle", "close while idle stays idle")
     assert_eq(session2.requestOpen, false, "close while idle sets requestOpen false")
 
-    -- AUCTION_HOUSE_CLOSED through captured OnEvent stops reader
+    -- AUCTION_HOUSE_CLOSED through captured OnEvent stops reader.
+    -- The earlier Start set db.replicateRequested = 500, so nil it so
+    -- this Start at 800 is not blocked by the cooldown.
     local savedMehloDB = _G.MehloMarketDB
     local savedScanDb = scanNs.db
     local ok, err = pcall(function()
         Scan.ResetSession()
+        db.replicateRequested = nil
         Scan.Start(Scan.session, db, api, 800)
         Scan.OnWave(Scan.session, api, 800)
         assert_eq(Scan.session.phase, "reading")
@@ -674,7 +697,7 @@ function tests.ThinFirstWaveReturnsToWaiting(_, assert_eq)
 
     local db = freshDB()
     local session = freshSession()
-    db.replicateRequested = 500
+    -- No pre-seeding: a fresh db lets Start run.
     Scan.Start(session, db, api, 500)
     Scan.OnWave(session, api, 500)
 
@@ -906,10 +929,17 @@ function tests.ClickAndTickWrappers(_, assert_eq)
         assert_eq(clickCalls, 1, "Click while waiting cancels, no new call")
         assert_eq(Scan.session.phase, "stopped", "Click cancels waiting")
 
-        -- Click after cancel starts again
+        -- Click after cancel tries to start again, but the request at 500
+        -- is still inside the 900s cooldown, so nothing happens.
         Scan.Click()
-        assert_eq(clickCalls, 2, "Click after cancel starts again")
-        assert_eq(Scan.session.phase, "waiting", "Click after cancel phase waiting")
+        assert_eq(clickCalls, 1, "Click inside cooldown does nothing")
+        assert_eq(Scan.session.phase, "stopped", "Click inside cooldown stays stopped")
+
+        -- Once the cooldown expires, click starts again.
+        _G.time = function() return 500 + Market.REPLICATE_COOLDOWN end
+        Scan.Click()
+        assert_eq(clickCalls, 2, "Click after cooldown expires starts again")
+        assert_eq(Scan.session.phase, "waiting", "Click after cooldown phase waiting")
 
         -- Tick returns a view table
         local view = Scan.Tick()
@@ -924,6 +954,74 @@ function tests.ClickAndTickWrappers(_, assert_eq)
     _G.MehloMarketDB = savedMehloDB
     scanNs.db = savedScanDb
     if not ok then error(err, 0) end
+end
+
+-- test 14: CooldownLeft after a cancelled request that never delivered
+function tests.CooldownLeftHoldsWithNoDelivery(_, assert_eq)
+    local db = freshDB()
+    local COOLDOWN = Market.REPLICATE_COOLDOWN
+
+    -- Request 100s ago, no delivery: cooldown left is COOLDOWN - 100
+    db.replicateRequested = 100
+    local left = Scan.CooldownLeft(db, 200)
+    assert_eq(left, COOLDOWN - 100,
+        "a request 100s ago with no delivery gives " .. (COOLDOWN - 100) .. "s left")
+
+    -- Request 100s ago, delivery is older than the request: still holds
+    db.replicateDelivered = 50
+    left = Scan.CooldownLeft(db, 200)
+    assert_eq(left, COOLDOWN - 100,
+        "a request 100s ago with an older delivery gives " .. (COOLDOWN - 100) .. "s left")
+
+    -- Request 100s ago, delivery after the request: still holds
+    db.replicateDelivered = 150
+    left = Scan.CooldownLeft(db, 200)
+    assert_eq(left, COOLDOWN - 100,
+        "a request 100s ago with a delivery after gives " .. (COOLDOWN - 100) .. "s left")
+
+    -- Request 900s (or more) ago: cooldown expired, returns nil
+    db.replicateRequested = 100
+    db.replicateDelivered = nil
+    left = Scan.CooldownLeft(db, 100 + COOLDOWN)
+    assert_eq(left, nil,
+        "a request " .. COOLDOWN .. "s or more ago gives nil (no delivery)")
+    -- With delivery too
+    db.replicateDelivered = 150
+    left = Scan.CooldownLeft(db, 100 + COOLDOWN)
+    assert_eq(left, nil,
+        "a request " .. COOLDOWN .. "s or more ago gives nil (with delivery)")
+end
+
+-- test 15: Scan.View after Cancel on a waiting session that never
+-- delivered shows cooldown state, button disabled, and "Next scan in
+-- N min" text
+function tests.ViewAfterCancelShowsCooldownWithoutDelivery(_, assert_eq)
+    local db = freshDB()
+    local session = freshSession()
+    local COOLDOWN = Market.REPLICATE_COOLDOWN
+
+    -- Request at 500, cancel at 560 (60 seconds later), no delivery
+    db.replicateRequested = 500
+    session.phase = "stopped"
+    session.endedAt = 560
+
+    local view = Scan.View(session, db, 560)
+    -- The stopped message shows for MESSAGE_SECONDS (10), so at 560 the
+    -- message is visible (endedAt=560, now=560, age=0 < 10)
+    assert_eq(view.state, "stopped",
+        "view state is stopped during the message window")
+
+    -- After the message expires, the CooldownLeft path runs.
+    -- Now = 560 + 11 = 571, which is 10+1 seconds after stopped.
+    local view2 = Scan.View(session, db, 571)
+    assert_eq(view2.state, "cooldown",
+        "after message expiry, view shows cooldown state")
+    assert_eq(view2.buttonEnabled, false,
+        "cooldown button is disabled")
+    -- age = 571 - 500 = 71 seconds. Cooldown left = 900 - 71 = 829s.
+    -- ceil(829/60) = 14 minutes
+    assert_eq(view2.text, "Next scan in 14 min.",
+        "cooldown text says 'Next scan in 14 min.' when no delivery exists")
 end
 
 return tests
