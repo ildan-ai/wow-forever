@@ -2529,6 +2529,205 @@ local function testObjectiveForTextEntry(ns, assert_eq)
     assert_eq(dwFinished, false, "its summary is marked unfinished")
 end
 
+local function testSummaryIsComplete(ns, assert_eq)
+    -- Summary entry finished state uses IsComplete. Quest 868's summary
+    -- (IsComplete == true for quest 868) names "Digging Claw". Override
+    -- quest 3921's log objectives to also name "Digging Claw" (unfinished)
+    -- so we get both an unfinished text entry and a finished summary entry
+    -- for the same item, and FindQuests sorts unfinished before finished.
+    local api = makeTextApi()
+    api.IsComplete = function(questID)
+        return questID == 868
+    end
+    -- Give quest 3921 a log objective that also names "Digging Claw".
+    local savedObjectives = api.GetQuestObjectives
+    api.GetQuestObjectives = function(questID)
+        if questID == 3921 then
+            return {
+                { text = "Bring the Digging Claw and the Broken Samophlange to Wenikee.", type = "log", finished = false },
+            }
+        end
+        return savedObjectives(questID)
+    end
+    local index = Quests.BuildIndex(api)
+    -- ObjectiveFor: Digging Claw for quest 868 reports finished true.
+    local text, finished = Quests.ObjectiveFor(api, index, 4322, 868)
+    assert_eq(text, "Bring 12 Silithid Eggs and the Digging Claw to Korran at the Crossroads.",
+        "Digging Claw gets text from the summary")
+    assert_eq(finished, true, "summary is marked finished when IsComplete returns true")
+    -- FindQuests: sort unfinished (3921's log objective) before finished (868's summary).
+    local quests = Quests.FindQuests(api, 4322)
+    assert_eq(#quests, 2, "both the log objective quest and the summary quest")
+    assert_eq(quests[1], 3921, "the unfinished log objective quest comes first")
+    assert_eq(quests[2], 868, "the finished summary quest comes second")
+end
+
+local function testFindQuestsTextFallbackForQuestItemOnly(ns, assert_eq)
+    -- Build a dedicated API: an item named "Salty Sample" appears only in a log
+    -- objective of quest 1001. With class 12 (quest item), text fallback finds it.
+    -- With class 7 (trade goods), text fallback does not find it.
+    local classEntries = {
+        { questID = 1001, title = "Salty Sample Quest", isHeader = false },
+    }
+    local classObjectives = {
+        [1001] = {
+            { text = "Turn in the Salty Sample at the camp.", type = "log", finished = false },
+        },
+    }
+    local function makeClassApi(itemClass)
+        local api = {
+            GetContainerItemQuestInfo = function() return { isQuestItem = false, questID = nil, isActive = false } end,
+            GetItemNameByID = function(itemID)
+                if itemID == 8001 then return "Salty Sample" end
+                if itemID == 8002 then return "Dusty Relic" end
+                return nil
+            end,
+            GetItemInfoInstant = function() return nil, nil, nil, nil, nil, itemClass end,
+            GetNumQuestLogEntries = function() return #classEntries end,
+            GetInfo = function(index) return classEntries[index] end,
+            GetQuestObjectives = function(questID) return classObjectives[questID] end,
+            GetTitleForQuestID = function(questID)
+                for _, e in ipairs(classEntries) do
+                    if e.questID == questID then return e.title end
+                end
+                return nil
+            end,
+            GetLogIndexForQuestID = function(questID)
+                for i, e in ipairs(classEntries) do
+                    if e.questID == questID then return i end
+                end
+                return nil
+            end,
+        }
+        return api
+    end
+    -- Class 12 (quest item): found through text fallback.
+    local api12 = makeClassApi(12)
+    local quests12 = Quests.FindQuests(api12, 8001)
+    assert_eq(#quests12, 1, "class 12 item found through text fallback")
+    assert_eq(quests12[1], 1001, "the salty sample quest")
+    -- Class 7 (trade goods): NOT found through text fallback.
+    local api7 = makeClassApi(7)
+    local quests7 = Quests.FindQuests(api7, 8001)
+    assert_eq(#quests7, 0, "class 7 item not found through text fallback")
+    -- ObjectiveFor also returns nil for class 7.
+    local index7 = Quests.BuildIndex(api7)
+    local text7, finished7 = Quests.ObjectiveFor(api7, index7, 8001, 1001)
+    assert_eq(text7, nil, "class 7 item gets nil from ObjectiveFor text fallback")
+    assert_eq(finished7, nil, "class 7 item gets nil from ObjectiveFor text fallback")
+end
+
+local function testFindQuestsMissingGetItemInfoInstant(ns, assert_eq)
+    -- When GetItemInfoInstant is missing, text fallback is skipped without error.
+    -- Use an API where a log objective names "Salty Sample" (item 8001).
+    local noInstantEntries = {
+        { questID = 1001, title = "Salty Sample Quest", isHeader = false },
+    }
+    local noInstantObjectives = {
+        [1001] = {
+            { text = "Turn in the Salty Sample at the camp.", type = "log", finished = false },
+        },
+    }
+    local api = {
+        GetContainerItemQuestInfo = function() return { isQuestItem = false, questID = nil, isActive = false } end,
+        GetItemNameByID = function(itemID)
+            if itemID == 8001 then return "Salty Sample" end
+            return nil
+        end,
+        -- GetItemInfoInstant is intentionally omitted
+        GetNumQuestLogEntries = function() return #noInstantEntries end,
+        GetInfo = function(index) return noInstantEntries[index] end,
+        GetQuestObjectives = function(questID) return noInstantObjectives[questID] end,
+        GetTitleForQuestID = function(questID)
+            for _, e in ipairs(noInstantEntries) do
+                if e.questID == questID then return e.title end
+            end
+            return nil
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for i, e in ipairs(noInstantEntries) do
+                if e.questID == questID then return i end
+            end
+            return nil
+        end,
+    }
+    -- isQuestItem returns false when GetItemInfoInstant is missing, so text
+    -- fallback is skipped but no error occurs.
+    local ok, result = pcall(Quests.FindQuests, api, 8001)
+    assert_eq(ok, true, "FindQuests does not error when GetItemInfoInstant is missing")
+    assert_eq(#result, 0, "no text fallback when GetItemInfoInstant is missing")
+    -- ObjectiveFor also returns nil without error.
+    local index = Quests.BuildIndex(api)
+    local ok2 = pcall(Quests.ObjectiveFor, api, index, 8001, 1001)
+    assert_eq(ok2, true, "ObjectiveFor does not error when GetItemInfoInstant is missing")
+end
+
+local function testFindQuestsEscaping(ns, assert_eq)
+    -- Build a dedicated API for escaping test: an item "Gnomish Lever (Broken)"
+    -- (class 12) found in a log objective "Bring the Gnomish Lever (Broken) to Wenikee."
+    -- and item "Lever." (with a literal dot) not found in "Bring the Lever and the Gear."
+    local escapeEntries = {
+        { questID = 500, title = "Escaping Test", isHeader = false },
+        { questID = 501, title = "Lever Test", isHeader = false },
+    }
+    local escapeObjectives = {
+        [500] = {
+            { text = "Bring the Gnomish Lever (Broken) to Wenikee.", type = "log", finished = false },
+        },
+        [501] = {
+            { text = "Bring the Lever and the Gear.", type = "log", finished = false },
+        },
+    }
+    local function makeEscapeApi(overrides)
+        local api = {
+            GetContainerItemQuestInfo = function() return { isQuestItem = false, questID = nil, isActive = false } end,
+            GetItemNameByID = function(itemID)
+                if itemID == 9001 then return "Gnomish Lever (Broken)" end
+                if itemID == 9002 then return "Lever." end
+                if itemID == 9003 then return "Lever" end
+                return nil
+            end,
+            GetItemInfoInstant = function() return nil, nil, nil, nil, nil, 12 end,
+            GetNumQuestLogEntries = function() return #escapeEntries end,
+            GetInfo = function(index) return escapeEntries[index] end,
+            GetQuestObjectives = function(questID) return escapeObjectives[questID] end,
+            GetTitleForQuestID = function(questID)
+                for _, e in ipairs(escapeEntries) do
+                    if e.questID == questID then return e.title end
+                end
+                return nil
+            end,
+            GetLogIndexForQuestID = function(questID)
+                for i, e in ipairs(escapeEntries) do
+                    if e.questID == questID then return i end
+                end
+                return nil
+            end,
+        }
+        if overrides then
+            for name, value in pairs(overrides) do
+                api[name] = value
+            end
+        end
+        return api
+    end
+    -- "Gnomish Lever (Broken)" matches "Bring the Gnomish Lever (Broken) to Wenikee."
+    local api = makeEscapeApi()
+    local quests = Quests.FindQuests(api, 9001)
+    assert_eq(#quests, 1, "Gnomish Lever (Broken) found in its log objective")
+    assert_eq(quests[1], 500, "the escaping test quest")
+    -- "Lever." (with literal dot) must NOT match "Bring the Lever and the Gear." because
+    -- "Lever." is not a substring of "Lever" (the dot is literal).
+    local quests2 = Quests.FindQuests(api, 9002)
+    assert_eq(#quests2, 0, "'Lever.' does not match 'Lever' due to literal dot")
+    -- "Lever" (no dot) is a whole word in both objectives: quest 500's
+    -- "Gnomish Lever (Broken)" and quest 501's "the Lever and the Gear".
+    local quests3 = Quests.FindQuests(api, 9003)
+    assert_eq(#quests3, 2, "'Lever' matches both log objectives")
+    assert_eq(quests3[1], 500, "log order: the gnomish lever quest first")
+    assert_eq(quests3[2], 501, "then the lever test quest")
+end
+
 local function testGetQuestLogQuestTextMissing(ns, assert_eq)
     -- When GetQuestLogQuestText is missing, log objectives still work.
     local api = makeTextApi()
@@ -2663,4 +2862,8 @@ return {
     FindQuestsNoTextMatch = testFindQuestsNoTextMatch,
     ObjectiveForTextEntry = testObjectiveForTextEntry,
     GetQuestLogQuestTextMissing = testGetQuestLogQuestTextMissing,
+    SummaryIsComplete = testSummaryIsComplete,
+    TextFallbackForQuestItemOnly = testFindQuestsTextFallbackForQuestItemOnly,
+    MissingGetItemInfoInstant = testFindQuestsMissingGetItemInfoInstant,
+    Escaping = testFindQuestsEscaping,
 }

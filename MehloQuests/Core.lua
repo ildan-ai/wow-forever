@@ -21,6 +21,15 @@ end
 local TEXT_KEY = {}
 Quests.TEXT_KEY = TEXT_KEY
 
+-- True when GetItemInfoInstant answers class 12 for the item.
+local function isQuestItem(api, itemID)
+    if type(api.GetItemInfoInstant) ~= "function" then
+        return false
+    end
+    local _, _, _, _, _, itemClass = api.GetItemInfoInstant(itemID)
+    return itemClass == 12
+end
+
 -- Objective text names the item with its count, either count first
 -- ("6/12 Raptor Head", as this client writes it) or count last
 -- ("Raptor Head: 6/12"). Returns just the item name.
@@ -42,13 +51,24 @@ local function namesItem(lowerText, lowerName)
     if type(lowerText) ~= "string" or type(lowerName) ~= "string" or lowerName == "" then
         return false
     end
-    -- Escape every magic character in lowerName so it is literal.
-    local escaped = string.gsub(lowerName, "[%^%$%(%)%%%.%[%]%*%+%-%?]", function(c)
-        return "%" .. c
-    end)
-    -- The name, optionally followed by an "s", at a word boundary.
-    local pattern = "%f[%w]" .. escaped .. "s?%f[%W]"
-    return string.find(lowerText, pattern) ~= nil
+    -- A plain find, then the neighbours are checked by hand, so a name
+    -- that starts or ends with punctuation still matches.
+    local start = 1
+    while true do
+        local first, last = string.find(lowerText, lowerName, start, true)
+        if not first then
+            return false
+        end
+        local after = last + 1
+        if string.sub(lowerText, after, after) == "s" then
+            after = after + 1
+        end
+        local before = string.sub(lowerText, first - 1, first - 1)
+        if not string.find(before, "%w") and not string.find(string.sub(lowerText, after, after), "%w") then
+            return true
+        end
+        start = first + 1
+    end
 end
 
 -- One pass over the quest log: every item objective's name (the text
@@ -124,10 +144,11 @@ function Quests.BuildIndex(api)
             if type(api.GetQuestLogQuestText) == "function" then
                 local _, summary = api.GetQuestLogQuestText(entryIndex)
                 if type(summary) == "string" and summary ~= "" then
+                    local summaryFinished = type(api.IsComplete) == "function" and api.IsComplete(entry.questID) == true
                     index[TEXT_KEY][#index[TEXT_KEY] + 1] = {
                         questID = entry.questID,
                         text = summary,
-                        finished = false,
+                        finished = summaryFinished,
                     }
                 end
             end
@@ -146,7 +167,7 @@ end
 -- the same-named item both show up instead of collapsing into the
 -- first.
 -- When no item-objective hit exists, text entries (log objectives and
--- summaries that name the item) are used as a fallback.
+-- summaries that name the item) are used as a fallback for quest items only.
 function Quests.FindQuests(api, itemID, bagID, slot, index)
     if type(bagID) == "number" and type(slot) == "number" and api.GetContainerItemQuestInfo then
         local info = api.GetContainerItemQuestInfo(bagID, slot)
@@ -179,7 +200,10 @@ function Quests.FindQuests(api, itemID, bagID, slot, index)
         end
         return questIDs
     end
-    -- No item-objective hit: fall back to text entries.
+    -- No item-objective hit: fall back to text entries for quest items only.
+    if not isQuestItem(api, itemID) then
+        return {}
+    end
     local textEntries = index[TEXT_KEY]
     if type(textEntries) ~= "table" then
         return {}
@@ -217,7 +241,8 @@ end
 -- under the item's plain name. The index is built here when none is
 -- passed, so a lone lookup costs one log scan and nothing more.
 -- When no item-objective hit exists for that quest, the first text
--- entry (log objective or summary) that names the item is returned.
+-- entry (log objective or summary) that names the item is returned
+-- for quest items only.
 function Quests.ObjectiveFor(api, index, itemID, questID)
     if not api.GetItemNameByID then
         return nil
@@ -237,12 +262,14 @@ function Quests.ObjectiveFor(api, index, itemID, questID)
             end
         end
     end
-    -- No item-objective hit for this quest: search text entries.
-    local textEntries = index[TEXT_KEY]
-    if type(textEntries) == "table" then
-        for _, entry in ipairs(textEntries) do
-            if entry.questID == questID and namesItem(plainLower(entry.text), wanted) then
-                return entry.text, entry.finished
+    -- No item-objective hit for this quest: search text entries for quest items only.
+    if isQuestItem(api, itemID) then
+        local textEntries = index[TEXT_KEY]
+        if type(textEntries) == "table" then
+            for _, entry in ipairs(textEntries) do
+                if entry.questID == questID and namesItem(plainLower(entry.text), wanted) then
+                    return entry.text, entry.finished
+                end
             end
         end
     end
@@ -562,6 +589,7 @@ local function buildApi()
     return {
         GetContainerItemQuestInfo = container.GetContainerItemQuestInfo,
         GetItemNameByID = item.GetItemNameByID,
+        GetItemInfoInstant = item.GetItemInfoInstant,
         GetNumQuestLogEntries = questLog.GetNumQuestLogEntries,
         GetInfo = questLog.GetInfo,
         GetTitleForQuestID = questLog.GetTitleForQuestID,
@@ -569,6 +597,7 @@ local function buildApi()
         GetQuestDifficultyColor = _G.GetQuestDifficultyColor,
         GetQuestObjectives = questLog.GetQuestObjectives,
         GetQuestLogQuestText = _G.GetQuestLogQuestText,
+        IsComplete = questLog.IsComplete,
         GetNextWaypoint = questLog.GetNextWaypoint,
         GetBestMapForUnit = map.GetBestMapForUnit,
         GetQuestsOnMap = questLog.GetQuestsOnMap,
