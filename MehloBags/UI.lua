@@ -572,6 +572,17 @@ function UI.MaxSections()
     return MAX_SECTIONS
 end
 
+-- Whether the keyring is hidden by the show keyring setting: the
+-- default is on (keyring shown), so only an explicit false hides it.
+-- Returns true when the setting table or the db are missing, meaning
+-- the keyring stays shown; only a deliberate off hides it.
+function UI.KeyringHidden()
+    if type(ns.db) ~= "table" or type(ns.db.settings) ~= "table" then
+        return false
+    end
+    return ns.db.settings.showKeyring == false
+end
+
 -- The All view's sections for a character record: one Bags section per
 -- bag group with usable slot space in the record, then Bank and Mail.
 -- A record with no usable groups (not a table, bagSlots missing or
@@ -581,11 +592,14 @@ function UI.AllSections(record)
     local bagSlots = type(record) == "table" and record.bagSlots or nil
     for index = 1, #BAGS_GROUPS do
         local name = BAGS_GROUPS[index]
-        local slots = type(bagSlots) == "table" and bagSlots[name] or nil
-        if type(slots) == "number" and slots > 0 then
-            sections[#sections + 1] = {
-                view = "Bags", group = name, label = BAGS_LABELS[name],
-            }
+        local hidden = name == "keyring" and UI.KeyringHidden()
+        if not hidden then
+            local slots = type(bagSlots) == "table" and bagSlots[name] or nil
+            if type(slots) == "number" and slots > 0 then
+                sections[#sections + 1] = {
+                    view = "Bags", group = name, label = BAGS_LABELS[name],
+                }
+            end
         end
     end
     if #sections == 0 then
@@ -594,6 +608,26 @@ function UI.AllSections(record)
     sections[#sections + 1] = { view = "Bank", group = nil, label = "Bank" }
     sections[#sections + 1] = { view = "Mail", group = nil, label = "Mail" }
     return sections
+end
+
+-- The bag group names the Bags view draws, in display order, each
+-- with usable slot space in the record. An empty list when the record
+-- has no bagSlots table. The keyring is skipped when the setting hides it.
+function UI.BagsViewGroups(record)
+    local bagSlots = type(record) == "table" and record.bagSlots or nil
+    if type(bagSlots) ~= "table" then
+        return {}
+    end
+    local groups = {}
+    for index = 1, #BAGS_GROUPS do
+        local name = BAGS_GROUPS[index]
+        if name == "keyring" and UI.KeyringHidden() then
+            -- The keyring group drops out of the draw order.
+        elseif type(bagSlots[name]) == "number" and bagSlots[name] > 0 then
+            groups[#groups + 1] = name
+        end
+    end
+    return groups
 end
 
 -- The sort acts on the logged-in character's real bags, never on a saved
@@ -1477,34 +1511,31 @@ local function showBagsSections(record)
         showItemButtons(collectViewItems(record, "Bags"))
         return
     end
-    local groups = {}
+    local groups = UI.BagsViewGroups(record)
     local counts = {}
     local items = {}
     local emptyCounts = {}
     local showEmpty = type(ns.db) == "table" and ns.db.settings and ns.db.settings.showEmpty
-    for _, name in ipairs(BAGS_GROUPS) do
+    for _, name in ipairs(groups) do
         local slots = bagSlots[name]
-        if type(slots) == "number" and slots > 0 then
-            local groupItems = collectViewItems(record, "Bags", name)
-            groups[#groups + 1] = name
-            items[#items + 1] = groupItems
-            if showEmpty and UI.IsBagSpace(name) then
-                local occupied = 0
-                local bagItems = record.bagItems or {}
-                for i = 1, #bagItems do
-                    if bagItems[i].group == name then
-                        occupied = occupied + 1
-                    end
+        local groupItems = collectViewItems(record, "Bags", name)
+        items[#items + 1] = groupItems
+        if showEmpty and UI.IsBagSpace(name) then
+            local occupied = 0
+            local bagItems = record.bagItems or {}
+            for i = 1, #bagItems do
+                if bagItems[i].group == name then
+                    occupied = occupied + 1
                 end
-                local empty = UI.EmptySlotCount(slots, occupied)
-                emptyCounts[#emptyCounts + 1] = empty
-                -- Include empty buttons in the section's item count so the
-                -- grid layout has room for them.
-                counts[#counts + 1] = #groupItems + empty
-            else
-                emptyCounts[#emptyCounts + 1] = 0
-                counts[#counts + 1] = #groupItems
             end
+            local empty = UI.EmptySlotCount(slots, occupied)
+            emptyCounts[#emptyCounts + 1] = empty
+            -- Include empty buttons in the section's item count so the
+            -- grid layout has room for them.
+            counts[#counts + 1] = #groupItems + empty
+        else
+            emptyCounts[#emptyCounts + 1] = 0
+            counts[#counts + 1] = #groupItems
         end
     end
     local columns, stride = gridColumns()
@@ -1850,8 +1881,9 @@ function UI.LiveGroups(view, slotsFn, showKeyring)
         names[1] = "bags"
         names[2] = "reagent"
         -- Strict == true because the caller's value can be any type and
-        -- only a deliberate show must reveal the keyring.
-        if showKeyring == true then
+        -- only a deliberate show must reveal the keyring. The display
+        -- only setting hides it when the player chose to turn it off.
+        if showKeyring == true and not UI.KeyringHidden() then
             names[3] = "keyring"
         end
     elseif view == "Bank" then

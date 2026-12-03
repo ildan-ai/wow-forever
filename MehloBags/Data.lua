@@ -250,6 +250,11 @@ function Data.EnsureDB(db)
     if db.settings.showEmpty ~= false then
         db.settings.showEmpty = true
     end
+    -- Show keyring on by default; an explicit false must survive
+    -- and corrupted saves go to the on default.
+    if type(db.settings.showKeyring) ~= "boolean" then
+        db.settings.showKeyring = true
+    end
     if db.settings.replaceBags ~= true then
         db.settings.replaceBags = false
     end

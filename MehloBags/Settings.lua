@@ -112,6 +112,20 @@ function Settings.RegisterCategory()
         end)
     end
 
+    -- "Show keyring" checkbox.
+    local keyringSetting = _G.Settings.RegisterAddOnSetting(settingsCategory,
+        "MEHLOBAGS_SHOW_KEYRING", "showKeyring", db.settings,
+        VAR_TYPE_BOOLEAN, "Show keyring", true)
+    if keyringSetting then
+        _G.Settings.CreateCheckbox(settingsCategory, keyringSetting,
+            "Show the keyring section in the Bags and All tabs. Keys still count in tooltips.")
+        keyringSetting:SetValueChangedCallback(function()
+            if ns.UI and ns.UI.RefreshIfShown then
+                ns.UI.RefreshIfShown()
+            end
+        end)
+    end
+
     _G.Settings.RegisterAddOnCategory(settingsCategory)
 end
 
