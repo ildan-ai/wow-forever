@@ -31,11 +31,15 @@ assert(type(rotations) == "table", "Rotations.lua did not define ns.Rotations")
 -- can be captured.
 local fakeFrame
 local capturedTexts = {}
+local capturedPoints = {}
 fakeFrame = setmetatable({
     SetText = function(_, text)
         if type(text) == "string" and text ~= "" then
             capturedTexts[#capturedTexts + 1] = text
         end
+    end,
+    SetPoint = function(_, ...)
+        capturedPoints[#capturedPoints + 1] = { ... }
     end,
 }, {
     __index = function() return fakeFrame end,
@@ -218,8 +222,8 @@ function tests.ViewEntriesGroupTheTrainer(ns, assert_eq)
     assert_eq(rowNames(entries),
         "Can learn now (1)  ·  42s | Power Word: Fortitude | Later (1)  ·  91s | Flash Heal",
         "groups with rows, empty groups left out")
-    assert_eq(entries[2].rank, "1", "rank column short")
-    assert_eq(entries[2].level, "12", "level column short")
+    assert_eq(entries[2].rank, "Rank 1", "the rank column is labeled")
+    assert_eq(entries[2].level, "Level 12", "the level column is labeled")
     assert_eq(entries[2].right, "", "cost moved to detail pane")
     assert_eq(entries[2].ready, true, "ready now marked")
     assert_eq(entries[2].key, "service:Power Word: Fortitude:1", "trainer row has a key")
@@ -238,7 +242,9 @@ function tests.ViewEntriesListSpellsByLevel(ns, assert_eq)
     assert_eq(summary, "2 spells", "summary line")
 end
 
-function tests.SpellRowsShowShortLevel(ns, assert_eq)
+-- The level column is dropped from spell rows; the level moved to the
+-- detail pane, which keeps its LevelText.
+function tests.SpellRowsDropTheLevelColumn(ns, assert_eq)
     local record = {
         level = 20,
         spellLines = { { name = "General" } },
@@ -247,12 +253,44 @@ function tests.SpellRowsShowShortLevel(ns, assert_eq)
         },
     }
     local entries, summary = SkillsUI.ViewEntries(record, "Spells", { group = "none" })
-    assert_eq(entries[1].level, "1", "short level column for passive at level 1")
+    assert_eq(entries[1].level, "", "the level column is empty, the level moved to the detail pane")
     assert_eq(entries[1].rank, "", "no rank")
     assert_eq(entries[1].key, "spell:Shoot", "spell row has a key")
     assert_eq(entries[1].spellID, 1, "spell id for the tooltip")
     assert_eq(entries[1].detail.kind, "spell", "detail references the spell row")
     assert_eq(summary, "1 spell", "summary line")
+end
+
+-- Spell rows label the rank column: RankLabel(row.rank, row.maxRank).
+-- The maxRank comes from the trainer's listed ranks on top of the known
+-- one, as derived in Skills.SpellRows.
+function tests.SpellRowsLabelTheRank(ns, assert_eq)
+    local record = {
+        level = 20,
+        spellLines = { { name = "General" } },
+        spells = {
+            { spellID = 11, name = "Frostbolt", rank = "Rank 2", icon = 1, level = 8 },
+            { spellID = 12, name = "Fireball", rank = "Rank 3", icon = 2, level = 14 },
+            { spellID = 13, name = "Smite", rank = "Rank 2", icon = 3, level = 10 },
+            { spellID = 14, name = "Blink", icon = 4, level = 20 },
+        },
+        trainer = {
+            seen = 1000,
+            services = {
+                { name = "Frostbolt", subText = "Rank 3", category = "unavailable", level = 26, cost = 9100 },
+            },
+        },
+    }
+    local entries = SkillsUI.ViewEntries(record, "Spells", { group = "none" })
+    local byName = {}
+    for _, entry in ipairs(entries) do
+        byName[entry.name] = entry
+        assert_eq(entry.level, "", "every spell entry drops the level column")
+    end
+    assert_eq(byName.Frostbolt.rank, "Rank 2 of 3", "rank 2 with a max of 3")
+    assert_eq(byName.Fireball.rank, "Rank 3", "the known rank is the max")
+    assert_eq(byName.Smite.rank, "Rank 2", "no max known")
+    assert_eq(byName.Blink.rank, "", "no rank")
 end
 
 -- A mage whose spell book has two tabs, saved after tabs were recorded.
@@ -323,7 +361,7 @@ end
 function tests.ViewEntriesListProfessions(ns, assert_eq)
     local entries = SkillsUI.ViewEntries(SAVED_RECORD, "Professions", {})
     assert_eq(entries[1].name, "First Aid", "profession name")
-    assert_eq(entries[1].skillText, "150/225", "skill text")
+    assert_eq(entries[1].skillText, "Skill 150 of 225", "skill text")
     assert_eq(entries[1].fraction, 150 / 225, "skill fraction")
     assert_eq(entries[1].tall, true, "profession rows are tall")
     assert_eq(entries[1].key, "profession:First Aid", "profession row has a key")
@@ -342,19 +380,44 @@ function tests.ViewEntriesListUnrecordedProfessions(ns, assert_eq)
     local entries = SkillsUI.ViewEntries(record, "Professions", {})
     assert_eq(#entries, 4, "three professions plus the how line for unrecorded")
     assert_eq(entries[1].name, "Cooking", "name order")
-    assert_eq(entries[1].skillText, "10/75", "skill text for cooking")
+    assert_eq(entries[1].skillText, "Skill 10 of 75", "skill text for cooking")
     assert_eq(entries[1].detail.kind, "profession", "detail kind")
     assert_eq(entries[1].key, "profession:Cooking", "profession key")
     assert_eq(entries[2].name, "First Aid", "second by name")
-    assert_eq(entries[2].skillText, "150/225", "skill text for first aid")
+    assert_eq(entries[2].skillText, "Skill 150 of 225", "skill text for first aid")
     assert_eq(entries[2].fraction, 150 / 225, "fraction for first aid")
     assert_eq(entries[3].name, "Mining", "third by name")
-    assert_eq(entries[3].skillText, "5/75", "skill text for mining")
+    assert_eq(entries[3].skillText, "Skill 5 of 75", "skill text for mining")
     assert_eq(entries[3].fraction, 5 / 75, "fraction for mining")
     assert_eq(entries[4].message, "Open each profession window on Rook.", "how to fill it")
     assert_eq(entries[4].grey, true, "the how line is grey")
     local filtered = SkillsUI.ViewEntries(record, "Professions", { query = "cook" })
     assert_eq(#filtered, 1, "only the recorded one shows, no how line")
+end
+
+-- Trainer rows label their rank and level columns.
+function tests.TrainerRowsLabelRankAndLevel(ns, assert_eq)
+    local record = {
+        name = "Rook", surname = "Ash", level = 20,
+        trainer = {
+            seen = 900,
+            services = {
+                { name = "Alpha", subText = "Rank 4", category = "available", level = 20, cost = 90 },
+                { name = "Beta", category = "available", level = 20, cost = 90 },
+            },
+        },
+    }
+    local entries = SkillsUI.ViewEntries(record, "Trainer", {})
+    local byName = {}
+    for _, entry in ipairs(entries) do
+        if entry.name then
+            byName[entry.name] = entry
+        end
+    end
+    assert_eq(byName.Alpha.rank, "Rank 4", "a ranked service is labeled")
+    assert_eq(byName.Alpha.level, "Level 20", "the level is labeled")
+    assert_eq(byName.Beta.rank, "", "no rank, no label")
+    assert_eq(byName.Beta.level, "Level 20", "the level is labeled without a rank")
 end
 
 function tests.ViewEntriesSayEmptyNotBlank(ns, assert_eq)
@@ -744,13 +807,33 @@ function tests.UIDrawsTheEmptyMessages(ns, assert_eq)
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
-function tests.UIDrawsTheTrainerRankShort(ns, assert_eq)
+function tests.UIDrawsTheTrainerRankLabel(ns, assert_eq)
     ns2.db = savedDB()
     capturedTexts = {}
     local ok, err = pcall(SkillsUI.SelectView, "Trainer")
     assert(ok, err)
     SkillsUI.SelectView("Spells")
-    assert_eq(contains(capturedTexts, "1"), true, "trainer short rank drawn")
+    assert_eq(contains(capturedTexts, "Rank 1"), true, "trainer rank column is labeled")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsTheProfessionSkillTextAnchored(ns, assert_eq)
+    ns2.db = savedDB()
+    capturedPoints = {}
+    capturedTexts = {}
+    local ok, err = pcall(SkillsUI.SelectView, "Professions")
+    assert(ok, err)
+    SkillsUI.SelectView("Spells")
+    assert_eq(contains(capturedTexts, "Skill 150 of 225"), true, "profession skill text drawn")
+    -- The fake frame cannot tell which font string got the point, so the
+    -- vertical offset 6 pairs with the right edge anchor only for skillText.
+    local anchored = false
+    for _, point in ipairs(capturedPoints) do
+        if point[1] == "RIGHT" and point[3] == "RIGHT" and point[4] == -4 and point[5] == 6 then
+            anchored = true
+        end
+    end
+    assert_eq(anchored, true, "the skill text is anchored to the row's right edge")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.
@@ -810,8 +893,8 @@ function tests.UISearchKeepsTheSelectedView(ns, assert_eq)
     SkillsUI.SelectView("Spells")
 end
 
--- New helpers: Geometry, LevelShort, RankShort, TitleMarkup, NextSelectable,
--- TrainerBar, TrainerNextText, SkillBarFraction, DetailFor.
+-- New helpers: Geometry, LevelLabel, RankLabel, SkillLabel, TitleMarkup,
+-- NextSelectable, TrainerBar, TrainerNextText, SkillBarFraction, DetailFor.
 
 function tests.GeometryAtMinimum(ns, assert_eq)
     local g = SkillsUI.Geometry(780)
@@ -841,19 +924,26 @@ function tests.GeometryNonNumberInput(ns, assert_eq)
     assert_eq(g.frame, 870, "string gives default width")
 end
 
-function tests.LevelShort(ns, assert_eq)
-    assert_eq(SkillsUI.LevelShort(20), "20", "positive level")
-    assert_eq(SkillsUI.LevelShort(1), "1", "level 1")
-    assert_eq(SkillsUI.LevelShort(0), "", "zero level empty")
-    assert_eq(SkillsUI.LevelShort(nil), "", "nil level empty")
-    assert_eq(SkillsUI.LevelShort(-1), "", "negative level empty")
+function tests.LevelLabel(ns, assert_eq)
+    assert_eq(SkillsUI.LevelLabel(20), "Level 20", "positive level")
+    assert_eq(SkillsUI.LevelLabel(1), "Level 1", "level 1")
+    assert_eq(SkillsUI.LevelLabel(0), "", "zero level empty")
+    assert_eq(SkillsUI.LevelLabel(nil), "", "nil level empty")
+    assert_eq(SkillsUI.LevelLabel(-1), "", "negative level empty")
 end
 
-function tests.RankShort(ns, assert_eq)
-    assert_eq(SkillsUI.RankShort(3, 5), "3/5", "rank with max")
-    assert_eq(SkillsUI.RankShort(5, 5), "5", "rank equals max")
-    assert_eq(SkillsUI.RankShort(3, nil), "3", "rank without max")
-    assert_eq(SkillsUI.RankShort(nil, 4), "", "no rank")
+function tests.RankLabel(ns, assert_eq)
+    assert_eq(SkillsUI.RankLabel(2, 3), "Rank 2 of 3", "rank below the max")
+    assert_eq(SkillsUI.RankLabel(3, 3), "Rank 3", "rank equals the max")
+    assert_eq(SkillsUI.RankLabel(2, nil), "Rank 2", "max not known")
+    assert_eq(SkillsUI.RankLabel(nil, 4), "", "no rank")
+    assert_eq(SkillsUI.RankLabel(10, 12), "Rank 10 of 12", "another rank with a max")
+end
+
+function tests.SkillLabel(ns, assert_eq)
+    assert_eq(SkillsUI.SkillLabel(150, 225), "Skill 150 of 225", "both numbers")
+    assert_eq(SkillsUI.SkillLabel(nil, 225), "", "no skill")
+    assert_eq(SkillsUI.SkillLabel(150, nil), "", "no max")
 end
 
 function tests.TitleMarkup(ns, assert_eq)

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Mehlo Skills now saves the zone each character was last in and shows it when you hover that character in the side column.
+- Spell rows label the rank ("Rank 2 of 3"), trainer rows label rank and level, and profession rows label the skill ("Skill 150 of 225"), so no list row shows a bare number. The level moved to the detail pane for spell rows.
 
 ## 0.2.0
 
