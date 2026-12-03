@@ -1190,6 +1190,43 @@ function tests.OwnFutureLevelOtherRedLineShowsNothing(ns, assert_eq)
     assert(ok, err)
 end
 
+-- A future-level item whose only red line states a level requirement
+-- higher than the character's future level (e.g. requires 60 but the
+-- item is usable at 50) is still blocked: the parsed N (60) is above
+-- record.level (50), so usable() returns false, and own stays nil.
+function tests.OwnFutureLevelRedMinLevelLineAboveTheItemLevelShowsNothing(ns, assert_eq)
+    local savedItems = items
+    local ok, err = pcall(function()
+        items = {}
+        for key, value in pairs(savedItems) do
+            items[key] = value
+        end
+        items["[CandRedHigher]"] = {
+            stats = { [S.AGI] = 50, [S.STA] = 20, [S.ARMOR] = 300 },
+            red = { string.format(F.strings.ITEM_MIN_LEVEL, 60) },
+        }
+        local spec = chestSpec({ minLevel = 50, link = "[CandRedHigher]" })
+        withWorld(spec, function()
+            F.withVerified(Gear, "HUNTER", function()
+                local me = record(ME_GUID, "HUNTER", 40, nil,
+                    { name = "Main", faction = "Alliance" })
+                setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+                local v = GearTooltip.Verdicts("[CandRedHigher]", boeLines)
+                local accepted = (v == nil)
+                    or (type(v) == "table" and v.own == nil)
+                assert_eq(accepted, true,
+                    "no own verdict when the parsed level 60 is above the future level 50")
+                assert_eq(GearTooltip.UpgradeVerdict("[CandRedHigher]", boeLines),
+                    nil,
+                    "UpgradeVerdict is nil when the parsed level 60 is above the future level")
+                gearNs.db = nil
+            end)
+        end)
+    end)
+    items = savedItems
+    assert(ok, err)
+end
+
 -- Item at or below the character's level with a red line that is not the
 -- min-level requirement still makes the item unusable: the existing
 -- behaviour is unchanged for other red lines.
