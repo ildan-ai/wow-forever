@@ -81,6 +81,10 @@ end
 
 -- Stub client globals, run fn, restore. Pattern like withHandlerWorld in
 -- mehlomarket_gear_wins_test.lua, extended for recipe globals.
+-- The handler uses itemName from C_Item.GetItemInfo (first return) and
+-- no longer calls GetItemSpell for recipe decisions. GetItemSpell stub
+-- always returns "Learning", 402265 so the old spell-based path is
+-- proven not to do the work.
 local function withHandler(specFn, skillDB)
     local names = { "GameTooltip", "C_Item", "time", "UnitGUID",
         "ITEM_SOULBOUND", "ITEM_BIND_ON_EQUIP", "BreakUpLargeNumbers",
@@ -88,15 +92,21 @@ local function withHandler(specFn, skillDB)
     local saved = {}
     for _, n in ipairs(names) do saved[n] = _G[n] end
     local ok, err = pcall(function()
-        local state = { classID = 9, spellID = 3173, spellName = "Minor Magic Resistance Potion" }
+        local state = { classID = 9, itemName = "Recipe: Minor Magic Resistance Potion" }
         local calls = {}
         local function note(kind, ...) calls[#calls + 1] = { kind = kind, args = { ... } } end
         _G.GameTooltip = { AddLine = function(_, ...) note("AddLine", ...) end,
             AddDoubleLine = function(_, ...) note("AddDoubleLine", ...) end,
             GetOwner = function() return nil end }
-        _G.C_Item = { GetItemInfo = function() return nil, nil, 2, 25, nil, nil, nil, nil, "INVTYPE_CHEST", nil, 50 end,
+        -- C_Item.GetItemInfo returns itemName as first value, then nil,
+        -- then quality at pos 3, itemLevel at pos 4, equipLoc at pos 9,
+        -- sellPrice at pos 11 -- same positions as before.
+        _G.C_Item = { GetItemInfo = function()
+                return state.itemName, nil, 2, 25, nil, nil, nil, nil, "INVTYPE_CHEST", nil, 50 end,
             GetItemInfoInstant = function() return 3830, "Recipe", "Alchemy", nil, nil, state.classID, 0 end,
-            GetItemSpell = function() return state.spellName, state.spellID end,
+            -- GetItemSpell always returns the generic learn spell, proving
+            -- the old spell-matching path is not doing the work.
+            GetItemSpell = function() return "Learning", 402265 end,
             GetItemLinkByGUID = function() return nil end }
         _G.time = function() return 100000 end
         _G.UnitGUID = function() return ME end
@@ -246,28 +256,51 @@ function tests.RecipeLearnNobodyHasProfession(ns, assert_eq)
     end)
 end
 
--- Case 8: Char with learned recipe (by ID, by name) is skipped.
-function tests.RecipeLearnSkipsAltWithLearnedRecipeId(ns, assert_eq)
+-- Case 8: Char with learned recipe (by name, not by spell id) is skipped.
+-- A saved entry with recipeID different from 402265 and matching name
+-- counts as learned.
+function tests.RecipeLearnSkipsAltWithLearnedRecipeByName(ns, assert_eq)
     withHandler(function(run)
         local calls = run({ id = 3830, lines = recipeLines() })
         local list = texts(calls)
         assert_eq(has(list, "send it to Alan to learn at Alchemy 110"), true)
     end, function()
         local db = baseDB()
-        db.characters[A1].professions.Alchemy.recipes = { { learned = true, recipeID = 3173, name = "Minor Magic Resistance Potion" } }
+        db.characters[A1].professions.Alchemy.recipes = {
+            { learned = true, recipeID = 9999, name = "Minor Magic Resistance Potion" } }
         db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
         return db
     end)
 end
 
-function tests.RecipeLearnSkipsAltWithLearnedRecipeName(ns, assert_eq)
+-- A saved entry with the same name but different recipeID still counts
+-- as learned (name matching, not id matching).
+function tests.RecipeLearnSkipsAltWithLearnedRecipeSameNameDifferentId(ns, assert_eq)
     withHandler(function(run)
         local calls = run({ id = 3830, lines = recipeLines() })
         local list = texts(calls)
         assert_eq(has(list, "send it to Alan to learn at Alchemy 110"), true)
     end, function()
         local db = baseDB()
-        db.characters[A1].professions.Alchemy.recipes = { { learned = true, name = "Minor Magic Resistance Potion" } }
+        db.characters[A1].professions.Alchemy.recipes = {
+            { learned = true, recipeID = 1234, name = "Minor Magic Resistance Potion" } }
+        db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        return db
+    end)
+end
+
+-- A saved entry with recipeID = 402265 (the generic learn spell id) and
+-- a different name does NOT count as learned. The alt is then sent the
+-- item.
+function tests.RecipeLearnDoesNotSkipAltWithWrongNameAndGenericSpellId(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Bobby to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB()
+        db.characters[A1].professions.Alchemy.recipes = {
+            { learned = true, recipeID = 402265, name = "Wrong Potion" } }
         db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
         return db
     end)
@@ -280,7 +313,8 @@ function tests.RecipeLearnSkipsLoggedInWithLearnedRecipe(ns, assert_eq)
         assert_eq(has(list, "send it to Bobby to learn at Alchemy 110"), true)
     end, function()
         local db = baseDB()
-        db.characters[ME].professions.Alchemy.recipes = { { learned = true, recipeID = 3173, name = "Minor Magic Resistance Potion" } }
+        db.characters[ME].professions.Alchemy.recipes = {
+            { learned = true, recipeID = 9999, name = "Minor Magic Resistance Potion" } }
         return db
     end)
 end
@@ -291,7 +325,7 @@ function tests.RecipeLearnKeepSettingOffReturnsNil(ns, assert_eq)
     _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local db = pricedDB(NOW); db.settings.keep = false
     local result = Tooltip.RecipeVerdict(db, 3830, ME, "unbound", baseDB(), recipeLines(),
-        { classID = 9, spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+        { classID = 9, itemName = "Recipe: Minor Magic Resistance Potion" })
     _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(result, nil)
 end
@@ -391,7 +425,7 @@ function tests.RecipeLearnExistingKeepVerdictWorks(ns, assert_eq)
     marketNs.Paths = savedPaths
     assert_eq(type(result), "table"); assert_eq(result.kind, "send"); assert_eq(result.to, "Tailor")
     local recipeVerdict = Tooltip.RecipeVerdict(pricedDB(NOW), 2589, "Player-6925-AAAA0001", "unbound", skillsDB, {},
-        { classID = 7, spellID = 3173, spellName = "X" })
+        { classID = 7, itemName = "Recipe: X" })
     assert_eq(recipeVerdict, nil)
 end
 
@@ -418,7 +452,7 @@ function tests.TooltipRecipeVerdictRequiresClassNine(ns, assert_eq)
     local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
     _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(), recipeLines(),
-        { classID = 9, spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+        { classID = 9, itemName = "Recipe: Minor Magic Resistance Potion" })
     _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(type(result), "table"); assert_eq(result.kind, "learnkeep"); assert_eq(result.prof, "Alchemy"); assert_eq(result.skill, 110)
 end
@@ -427,7 +461,7 @@ function tests.TooltipRecipeVerdictClassSevenReturnsNil(ns, assert_eq)
     local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
     _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(), recipeLines(),
-        { classID = 7, spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+        { classID = 7, itemName = "Recipe: Minor Magic Resistance Potion" })
     _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(result, nil)
 end
@@ -445,7 +479,7 @@ function tests.TooltipRecipeVerdictNoRecipeRequirementReturnsNil(ns, assert_eq)
     _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local result = Tooltip.RecipeVerdict(pricedDB(NOW), 3830, ME, "unbound", baseDB(),
         { { leftText = "Recipe: Foo" }, { leftText = "Requires Level 12" } },
-        { classID = 9, spellID = 3173, spellName = "X" })
+        { classID = 9, itemName = "Recipe: Foo" })
     _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(result, nil)
 end
@@ -454,7 +488,7 @@ function tests.TooltipRecipeVerdictGarbageSkillsDBDoesNotThrow(ns, assert_eq)
     local s1, s2 = _G.ITEM_MIN_SKILL, _G.ITEM_SPELL_KNOWN
     _G.ITEM_MIN_SKILL = "Requires %s (%d)"; _G.ITEM_SPELL_KNOWN = "Already known"
     local ok, result = pcall(Tooltip.RecipeVerdict, pricedDB(NOW), 3830, ME, "unbound",
-        "garbage", recipeLines(), { classID = 9, spellID = 3173, spellName = "X" })
+        "garbage", recipeLines(), { classID = 9, itemName = "Recipe: X" })
     _G.ITEM_MIN_SKILL = s1; _G.ITEM_SPELL_KNOWN = s2
     assert_eq(ok, true); assert_eq(result, nil)
 end
@@ -477,16 +511,17 @@ function tests.MarketLinesLearnSendRendersCorrectly(ns, assert_eq)
 end
 
 -- Keep.RecipeVerdict pure function tests.
+-- ctx uses taughtName (replaces spellID and spellName).
 function tests.KeepRecipeVerdictLoggedInKeep(ns, assert_eq)
     local snapshot = Keep.Snapshot(baseDB())
     local result = Keep.RecipeVerdict(snapshot, { prof = "Alchemy", skill = 110 },
-        { playerGUID = ME, bind = "unbound", spellID = 3173, spellName = "Minor Magic Resistance Potion" })
+        { playerGUID = ME, bind = "unbound", taughtName = "Minor Magic Resistance Potion" })
     assert_eq(type(result), "table"); assert_eq(result.kind, "learnkeep"); assert_eq(result.prof, "Alchemy"); assert_eq(result.skill, 110)
 end
 
 function tests.KeepRecipeVerdictNilSnapshotReturnsNil(ns, assert_eq)
     local result = Keep.RecipeVerdict(nil, { prof = "Alchemy", skill = 110 },
-        { playerGUID = ME, bind = "unbound", spellID = 3173, spellName = "X" })
+        { playerGUID = ME, bind = "unbound", taughtName = "Minor Magic Resistance Potion" })
     assert_eq(result, nil)
 end
 
@@ -505,6 +540,139 @@ function tests.RecipeRequirementReturnsNilForNoMatch(ns, assert_eq)
     local req, known = Tooltip.RecipeRequirement({ { leftText = "Random" }, { leftText = "Foo" } })
     _G.ITEM_MIN_SKILL = s1
     assert_eq(req, nil); assert_eq(known, false)
+end
+
+-- TaughtName tests.
+-- Returns text after the first colon, trimming trailing spaces.
+function tests.TaughtNameReturnsTextAfterColon(ns, assert_eq)
+    local result = Tooltip.TaughtName("Recipe: Minor Magic Resistance Potion")
+    assert_eq(result, "Minor Magic Resistance Potion")
+end
+
+-- "Plans: Foo: Bar" gives "Foo: Bar" (only first colon splits).
+function tests.TaughtNameOnlyFirstColon(ns, assert_eq)
+    local result = Tooltip.TaughtName("Plans: Foo: Bar")
+    assert_eq(result, "Foo: Bar")
+end
+
+-- No colon returns nil.
+function tests.TaughtNameNoColonReturnsNil(ns, assert_eq)
+    local result = Tooltip.TaughtName("Minor Magic Resistance Potion")
+    assert_eq(result, nil)
+end
+
+-- "Recipe:" with nothing after returns nil.
+function tests.TaughtNameColonOnlyReturnsNil(ns, assert_eq)
+    local result = Tooltip.TaughtName("Recipe:")
+    assert_eq(result, nil)
+end
+
+-- "Recipe:   " with only spaces after colon returns nil.
+function tests.TaughtNameSpacesOnlyAfterColonReturnsNil(ns, assert_eq)
+    local result = Tooltip.TaughtName("Recipe:   ")
+    assert_eq(result, nil)
+end
+
+-- Non-string argument returns nil.
+function tests.TaughtNameNonStringReturnsNil(ns, assert_eq)
+    local result = Tooltip.TaughtName(123)
+    assert_eq(result, nil)
+end
+
+-- Nil argument returns nil.
+function tests.TaughtNameNilReturnsNil(ns, assert_eq)
+    local result = Tooltip.TaughtName(nil)
+    assert_eq(result, nil)
+end
+
+-- "#showtooltip\n" (tooltip-style) prefix is just the item name case: no colon.
+function tests.TaughtNameNoColonInShowtooltip(ns, assert_eq)
+    local result = Tooltip.TaughtName("Minor Magic Resistance Potion Formula")
+    assert_eq(result, nil)
+end
+
+-- New handler test: alt (only alt, logged-in char has Tailoring) with a
+-- learned saved recipe named "Minor Magic Resistance Potion": the
+-- handler shows NO "send it to" line and the advice is "auction it".
+function tests.RecipeLearnAltWithLearnedRecipeShowsAuction(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to"), false)
+        assert_eq(has(list, "auction it"), true)
+    end, function()
+        local db = baseDB()
+        db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        db.characters[A1].professions.Alchemy.recipes = {
+            { learned = true, recipeID = 9999, name = "Minor Magic Resistance Potion" } }
+        return db
+    end)
+end
+
+-- The same alt without it learned: send line shows.
+function tests.RecipeLearnAltWithoutLearnedSendsToAlt(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Bobby to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB()
+        db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        return db
+    end)
+end
+
+-- Item name with no colon (not a recipe name pattern) and an alt who has
+-- learned it: same as today's permissive rule, a send line shows.
+-- When taughtName is nil (no colon parsed), no character is judged as
+-- having learned it, so the send-to-alt path still applies.
+function tests.RecipeLearnNoColonNameAltLearnedSendsToAlt(ns, assert_eq)
+    withHandler(function(run, state)
+        state.itemName = "Minor Magic Resistance Potion Formula"
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Bobby to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB()
+        db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        db.characters[A1].professions.Alchemy.recipes = {
+            { learned = true, recipeID = 9999, name = "Minor Magic Resistance Potion Formula" } }
+        return db
+    end)
+end
+
+-- The logged-in character has it learned in Skills data by name: skipped
+-- (existing test adapted).
+-- The logged-in char has Alchemy and matches by name -> skip, send to
+-- next alt.
+function tests.RecipeLearnLoggedInHasItLearnedByNameSkipsToAlt(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Bobby to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB()
+        db.characters[ME].professions.Alchemy.recipes = {
+            { learned = true, recipeID = 1234, name = "Minor Magic Resistance Potion" } }
+        return db
+    end)
+end
+
+-- Two alts, the higher-skill one has learned it by name: the lower-skill
+-- one is chosen.
+function tests.RecipeLearnTwoAltsHigherSkillLearnedLowerSkillChosen(ns, assert_eq)
+    withHandler(function(run)
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Alan to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB()
+        db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        -- Bobby (Alchemy 150) has learned it; Alan (Alchemy 50) has not.
+        db.characters[A1].professions.Alchemy.recipes = {
+            { learned = true, recipeID = 9999, name = "Minor Magic Resistance Potion" } }
+        return db
+    end)
 end
 
 return tests
