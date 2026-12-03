@@ -41,8 +41,8 @@ local LIST_WELL_CHROME = 26
 local ROW_HEIGHT = 24
 local ROW_ICON_SIZE = 20
 local COLUMN_NAME_LEFT = ROW_ICON_SIZE + 6
-local COLUMN_RANK_WIDTH = 46
-local COLUMN_LEVEL_WIDTH = 30
+local COLUMN_RANK_WIDTH = 76
+local COLUMN_LEVEL_WIDTH = 48
 -- Section titles take a little more room than a row so groups read apart;
 -- each starts with its open or closed mark.
 local TITLE_HEIGHT = 22
@@ -436,23 +436,32 @@ function UI.ChooseWidth(measured, fallback)
     return fallback
 end
 
--- Short level text: "20" for a positive number, else "".
-function UI.LevelShort(level)
+-- Level column text: "Level 20" for a positive number, else "".
+function UI.LevelLabel(level)
     if type(level) == "number" and level > 0 then
-        return tostring(level)
+        return "Level " .. level
     end
     return ""
 end
 
--- Short rank text without the word "Rank": "3", "3/5", "".
-function UI.RankShort(rank, maxRank)
+-- Rank column text: "Rank 3 of 5" when a max is known, else "Rank 3".
+function UI.RankLabel(rank, maxRank)
     if type(rank) ~= "number" then
         return ""
     end
     if type(maxRank) == "number" and maxRank > rank then
-        return rank .. "/" .. maxRank
+        return "Rank " .. rank .. " of " .. maxRank
     end
-    return tostring(rank)
+    return "Rank " .. rank
+end
+
+-- Profession skill column text: "Skill 150 of 225" when both are
+-- numbers, else "".
+function UI.SkillLabel(skill, max)
+    if type(skill) == "number" and type(max) == "number" then
+        return "Skill " .. skill .. " of " .. max
+    end
+    return ""
 end
 
 -- A group title such as "Arcane (7)" returns the name part unchanged and
@@ -1118,8 +1127,8 @@ local function trainerEntries(record, options)
                     key = "service:" .. service.name .. ":" .. tostring(service.rank or 0),
                     icon = service.icon,
                     name = service.name,
-                    rank = UI.RankShort(service.rank),
-                    level = UI.LevelShort(service.level),
+                    rank = UI.RankLabel(service.rank),
+                    level = UI.LevelLabel(service.level),
                     right = "",
                     ready = group.key == "now",
                     dim = service.superseded or nil,
@@ -1142,8 +1151,9 @@ local function spellEntry(row)
         icon = row.icon,
         name = row.name,
         spellID = row.spellID,
-        rank = UI.RankShort(row.rank, row.maxRank),
-        level = UI.LevelShort(row.level),
+        rank = UI.RankLabel(row.rank, row.maxRank),
+        -- No level column in spell rows; the level stays in the detail pane.
+        level = "",
         right = "",
         ready = nextRank and nextRank.ready or nil,
         dim = nil,
@@ -1236,7 +1246,7 @@ local function professionEntries(record, options)
             local skillText = ""
             local fraction = 0
             if type(profession.skill) == "number" and type(profession.max) == "number" then
-                skillText = profession.skill .. "/" .. profession.max
+                skillText = UI.SkillLabel(profession.skill, profession.max)
                 fraction = UI.SkillBarFraction(profession.skill, profession.max)
             end
             -- A profession without recipes seen counts as unrecorded.
@@ -1964,7 +1974,7 @@ local function ensureRow(index)
     local skill = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     skill:SetJustifyH("RIGHT")
     skill:SetWordWrap(false)
-    skill:SetWidth(70)
+    skill:SetWidth(96)
     row.skillText = skill
     -- Skill bar: dark background, 6 px tall.
     local barBg = row:CreateTexture(nil, "ARTWORK")
@@ -2123,11 +2133,18 @@ local function drawEntries(entries)
                 row.nameText:SetTextColor(unpack(DETAIL_COLOR))
                 row.rankText:SetText(entry.rank or "")
                 row.levelText:SetText(entry.level or "")
-                -- Anchor level right, rank left of level, name left of rank.
+                -- Anchor level right, rank left of level, name left of
+                -- rank. Spell rows have no level text: rank takes the row
+                -- edge so the name column gains the freed width.
                 row.levelText:ClearAllPoints()
-                row.levelText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-                row.rankText:ClearAllPoints()
-                row.rankText:SetPoint("RIGHT", row.levelText, "LEFT", -2, 0)
+                if entry.level ~= "" then
+                    row.levelText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+                    row.rankText:ClearAllPoints()
+                    row.rankText:SetPoint("RIGHT", row.levelText, "LEFT", -2, 0)
+                else
+                    row.rankText:ClearAllPoints()
+                    row.rankText:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+                end
                 row.nameText:ClearAllPoints()
                 row.nameText:SetPoint("LEFT", row, "LEFT", COLUMN_NAME_LEFT, 0)
                 row.nameText:SetPoint("RIGHT", row.rankText, "LEFT", -4, 0)

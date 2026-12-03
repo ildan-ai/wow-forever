@@ -5,6 +5,7 @@
 - Records each learned recipe's output item, reagents and difficulty and each character's faction (so Mehlo Market can say which character can use a reagent).
 - Refreshes profession skill when it changes.
 - Shows a "what to press" priority list for every class, by talent tree and level, taken only from steps that three or more WoW Forever guide publishers agree on. A tree or level with no agreement shows nothing. Feral Druids see the cat list in Cat Form and the bear list in Bear Form.
+- Spell rows label the rank ("Rank 2 of 3"), trainer rows label rank and level, and profession rows label the skill ("Skill 150 of 225"), so no list row shows a bare number. The level moved to the detail pane for spell rows.
 
 ## 0.1.0
 
