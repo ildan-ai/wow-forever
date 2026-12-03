@@ -1534,4 +1534,74 @@ function tests.RowZoneLineReturnsNilForNilRecord(ns, assert_eq)
     assert_eq(ns.UI.RowZoneLine(nil), nil, "nil record returns nil")
 end
 
+-- Named UI... so it runs after the Toggle test builds the frame.
+-- The Bags view must not carry over leftover section titles from the All
+-- view, especially "Bank" titles that the bug left visible when the keyring
+-- was hidden. Draw the All view first, then the Bags view with showKeyring
+-- off, and verify that blank SetText calls cover every pooled slot.
+function tests.UIBagsViewBlanksLeftoverTitlesAfterAllView(ns, assert_eq)
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    local names = { "C_Item", "UnitGUID", "SetItemButtonTexture", "SetItemButtonCount", "MoneyFrame_Update", "C_ClassColor" }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function() end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showKeyring = false }, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = { [2581] = 33 }, bank = { [2592] = 7 }, mail = {},
+        equipped = {},
+        bagItems = { { itemID = 2581, count = 10, group = "bags" }, { itemID = 3371, count = 20, group = "reagent" } },
+        bagSlots = { bags = 4, reagent = 2, keyring = 4 },
+        bankItems = { { itemID = 2592, count = 7, link = "[Copper Ore]" } },
+        bankTabs = { [6] = { slots = 48, items = { { itemID = 2592, count = 7 } } } },
+        mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } } }
+    local ok, err = pcall(function()
+        -- Draw the All view first: it sets every pooled section title
+        -- (bags section, bank section, mail section).
+        calls = {}
+        local allOk, allErr = pcall(ns.UI.SelectView, "all")
+        assert(allOk, allErr)
+        calls = nil
+        -- Now draw the Bags view with showKeyring false, so only the
+        -- bags and reagent groups draw titles (2 of them, not 3).
+        calls = {}
+        local bagsOk, bagsErr = pcall(ns.UI.SelectView, "Bags")
+        assert(bagsOk, bagsErr)
+        -- Every pooled title and empty line is the same fake here, so a
+        -- plain count of blank texts cannot tell the cases apart. The
+        -- clear pass blanks the whole pool back to back, so look for a run
+        -- of blank text calls with nothing in between that covers it.
+        local run, longest = 0, 0
+        for _, call in ipairs(calls) do
+            if #call == 2 and call[1] == fakeFrame and call[2] == "" then
+                run = run + 1
+                if run > longest then longest = run end
+            else
+                run = 0
+            end
+        end
+        calls = nil
+        assert(longest >= 2 * ns.UI.MaxSections(),
+            "Bags view blanks every pooled title and empty line after the All view (longest blank run "
+            .. longest .. ", expected at least " .. (2 * ns.UI.MaxSections()) .. ")")
+    end)
+    pcall(ns.UI.SelectView, "Bags")
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    ns.db = savedDb
+    calls = nil
+    assert(ok, err)
+end
+
 return tests

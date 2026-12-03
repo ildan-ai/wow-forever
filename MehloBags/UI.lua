@@ -1511,6 +1511,10 @@ local function showBagsSections(record)
         showItemButtons(collectViewItems(record, "Bags"))
         return
     end
+    -- Blank every pooled title and empty line first: switching from the All
+    -- view leaves titles such as "Bank  12/48" in the pool, and the Bags
+    -- view must not display leftover titles for sections it never draws.
+    clearSections()
     local groups = UI.BagsViewGroups(record)
     local counts = {}
     local items = {}
