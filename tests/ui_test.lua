@@ -700,7 +700,7 @@ function tests.BagsViewGroupsDropsUnusableAndHonorsMissingSetting(ns, assert_eq)
     local groups
     local ok, err = pcall(function()
         groups = ns.UI.BagsViewGroups({
-            bagSlots = { bags = 16, reagent = 0, keyring = "yes" },
+            bagSlots = { bags = 16, reagent = 0, keyring = 4 },
         })
     end)
     ns.db = savedDb
@@ -708,6 +708,18 @@ function tests.BagsViewGroupsDropsUnusableAndHonorsMissingSetting(ns, assert_eq)
     assert_eq(#groups, 2, "zero and junk slots drop out")
     assert_eq(groups[1], "bags", "the bags group")
     assert_eq(groups[2], "keyring", "the keyring group without a saved off")
+
+    ns.db = { version = 1, settings = {} }
+    ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups({
+            bagSlots = { bags = 16, reagent = "x", keyring = 4 },
+        })
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 2, "non-number reagent slot dropped")
+    assert_eq(groups[1], "bags", "the bags group")
+    assert_eq(groups[2], "keyring", "the keyring group")
 
     ns.db = { version = 1, settings = { showKeyring = true } }
     ok, err = pcall(function()
