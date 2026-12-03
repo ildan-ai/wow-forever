@@ -57,7 +57,7 @@ function tests.JudgeUnverifiedClassIsSilent(_, assert_eq)
         classID = 4,
         subclassID = 2,
     }
-    -- Shipped data: ROGUE is not verified, so nil.
+    -- ROGUE is switched off for this test, so nil.
     F.withUnverified(Gear, "ROGUE", function()
         assert_eq(Gear.Judge(api, record, item), nil,
             "unverified ROGUE returns nil")

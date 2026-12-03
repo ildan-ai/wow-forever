@@ -374,7 +374,7 @@ function tests.ClassThatCannotEquipKeepsMarketAdvice(ns, assert_eq)
     assert(ok, err)
 end
 
--- (c) No class is marked verified: Gear gives no verdict, so Market
+-- (c) A class switched off inside the test: Gear gives no verdict, so Market
 --     keeps its advice line.  HUNTER is switched off inside the test.
 function tests.UnverifiedClassKeepsMarketAdvice(ns, assert_eq)
     F.withUnverified(Gear, "HUNTER", function()
