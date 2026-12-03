@@ -1110,4 +1110,120 @@ function tests.OwnFutureLevelStaleSpecFallsBackLikeTheAltPath(ns, assert_eq)
     end
 end
 
+-- A future-level item whose only red line is the "Requires Level N"
+-- requirement is usable despite the red line: the fix in Judge.lua
+-- usable() skips the min-level requirement line when
+-- record.level >= item.minLevel (true for the re-judge at the item's
+-- level).  With an empty chest slot the item beats worn and upgrades.
+function tests.OwnFutureLevelRedMinLevelLineStillUpgrades(ns, assert_eq)
+    local savedItems = items
+    local ok, err = pcall(function()
+        items = {}
+        for key, value in pairs(savedItems) do
+            items[key] = value
+        end
+        items["[CandRedLevel]"] = {
+            stats = { [S.AGI] = 50, [S.STA] = 20, [S.ARMOR] = 300 },
+            red = { string.format(F.strings.ITEM_MIN_LEVEL, 50) },
+        }
+        local spec = chestSpec({ minLevel = 50, link = "[CandRedLevel]" })
+        withWorld(spec, function()
+            F.withVerified(Gear, "HUNTER", function()
+                local me = record(ME_GUID, "HUNTER", 40, nil,
+                    { name = "Main", faction = "Alliance" })
+                setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+                local v = GearTooltip.Verdicts("[CandRedLevel]", boeLines)
+                assert_eq(type(v), "table",
+                    "future-level item with only min-level red gives a table")
+                assert_eq(type(v.own), "table", "own verdict is present")
+                assert_eq(v.own.verdict, "upgrade",
+                    "min-level red line does not block the upgrade")
+                assert_eq(v.own.atLevel, 50,
+                    "own.atLevel is the item's minLevel")
+                assert_eq(GearTooltip.UpgradeVerdict("[CandRedLevel]", boeLines),
+                    "upgrade",
+                    "UpgradeVerdict returns upgrade for min-level red only")
+                gearNs.db = nil
+            end)
+        end)
+    end)
+    items = savedItems
+    assert(ok, err)
+end
+
+-- A future-level item with a red line that is not the min-level
+-- requirement (e.g. "Requires Blacksmithing (300)") is still unusable
+-- even at the re-judged level, so own stays nil and no upgrade.
+function tests.OwnFutureLevelOtherRedLineShowsNothing(ns, assert_eq)
+    local savedItems = items
+    local ok, err = pcall(function()
+        items = {}
+        for key, value in pairs(savedItems) do
+            items[key] = value
+        end
+        items["[CandRedOther]"] = {
+            stats = { [S.AGI] = 50, [S.STA] = 20, [S.ARMOR] = 300 },
+            red = {
+                string.format(F.strings.ITEM_MIN_LEVEL, 50),
+                "Requires Blacksmithing (300)",
+            },
+        }
+        local spec = chestSpec({ minLevel = 50, link = "[CandRedOther]" })
+        withWorld(spec, function()
+            F.withVerified(Gear, "HUNTER", function()
+                local me = record(ME_GUID, "HUNTER", 40, nil,
+                    { name = "Main", faction = "Alliance" })
+                setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+                local v = GearTooltip.Verdicts("[CandRedOther]", boeLines)
+                local accepted = (v == nil)
+                    or (type(v) == "table" and v.own == nil)
+                assert_eq(accepted, true,
+                    "no own verdict when a non-min-level red line blocks")
+                assert_eq(GearTooltip.UpgradeVerdict("[CandRedOther]", boeLines),
+                    nil,
+                    "UpgradeVerdict is nil when a non-min-level red line blocks")
+                gearNs.db = nil
+            end)
+        end)
+    end)
+    items = savedItems
+    assert(ok, err)
+end
+
+-- Item at or below the character's level with a red line that is not the
+-- min-level requirement still makes the item unusable: the existing
+-- behaviour is unchanged for other red lines.
+function tests.OwnCurrentLevelRedLineStaysUnusable(ns, assert_eq)
+    local savedItems = items
+    local ok, err = pcall(function()
+        items = {}
+        for key, value in pairs(savedItems) do
+            items[key] = value
+        end
+        items["[CandRedOther]"] = {
+            stats = { [S.AGI] = 50, [S.STA] = 20, [S.ARMOR] = 300 },
+            red = { "Requires Blacksmithing (300)" },
+        }
+        local spec = chestSpec({ link = "[CandRedOther]" })
+        withWorld(spec, function()
+            F.withVerified(Gear, "HUNTER", function()
+                local me = record(ME_GUID, "HUNTER", 40, nil,
+                    { name = "Main", faction = "Alliance" })
+                setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+                local v = GearTooltip.Verdicts("[CandRedOther]", boeLines)
+                assert_eq(type(v), "table",
+                    "a current-level item with a red line gives a table")
+                assert_eq(type(v.own), "table", "own verdict is present")
+                assert_eq(v.own.verdict, "not",
+                    "a non-min-level red line still blocks at current level")
+                assert_eq(v.own.reason, "You cannot use this item",
+                    "the reason is the unusable message from the red line")
+                gearNs.db = nil
+            end)
+        end)
+    end)
+    items = savedItems
+    assert(ok, err)
+end
+
 return tests
