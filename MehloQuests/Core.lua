@@ -16,6 +16,20 @@ local function plainLower(text)
     return string.lower(text)
 end
 
+-- The index key for text entries (log objectives and summaries): a
+-- table, so it can never collide with an item name's string key.
+local TEXT_KEY = {}
+Quests.TEXT_KEY = TEXT_KEY
+
+-- True when GetItemInfoInstant answers class 12 for the item.
+local function isQuestItem(api, itemID)
+    if type(api.GetItemInfoInstant) ~= "function" then
+        return false
+    end
+    local _, _, _, _, _, itemClass = api.GetItemInfoInstant(itemID)
+    return itemClass == 12
+end
+
 -- Objective text names the item with its count, either count first
 -- ("6/12 Raptor Head", as this client writes it) or count last
 -- ("Raptor Head: 6/12"). Returns just the item name.
@@ -27,12 +41,47 @@ function Quests.ObjectiveItemName(text)
     return name
 end
 
+-- True when lowerName appears in lowerText as a whole word: the character
+-- before the match must be absent or non-alphanumeric, and the character
+-- after must be absent or non-alphanumeric, with a single trailing "s"
+-- also accepted before that boundary (so "silithid egg" matches both
+-- "silithid egg" and "silithid eggs"). Both arguments must already be
+-- lower-cased plain text.
+local function namesItem(lowerText, lowerName)
+    if type(lowerText) ~= "string" or type(lowerName) ~= "string" or lowerName == "" then
+        return false
+    end
+    -- A plain find, then the neighbours are checked by hand, so a name
+    -- that starts or ends with punctuation still matches.
+    local start = 1
+    while true do
+        local first, last = string.find(lowerText, lowerName, start, true)
+        if not first then
+            return false
+        end
+        local after = last + 1
+        if string.sub(lowerText, after, after) == "s" then
+            after = after + 1
+        end
+        local before = string.sub(lowerText, first - 1, first - 1)
+        -- Bytes 128-255 are parts of UTF-8 letters, so they count as
+        -- word characters too.
+        if not string.find(before, "[%w\128-\255]")
+            and not string.find(string.sub(lowerText, after, after), "[%w\128-\255]") then
+            return true
+        end
+        start = first + 1
+    end
+end
+
 -- One pass over the quest log: every item objective's name (the text
 -- before the colon) maps to the quests listing it, in log order, so a
 -- lookup is a table read instead of a rescan. Headers carry no
 -- objectives but are skipped anyway. The finished flag says whether
 -- every matching objective of that quest is done, and text keeps the
 -- objective's own wording, the unfinished one when they differ.
+-- Text entries (log objectives and summaries) are recorded under a
+-- sentinel key and used as a fallback when no item-objective match exists.
 function Quests.BuildIndex(api)
     local index = {}
     if type(api.GetNumQuestLogEntries) ~= "function"
@@ -40,6 +89,7 @@ function Quests.BuildIndex(api)
         or type(api.GetQuestObjectives) ~= "function" then
         return index
     end
+    index[TEXT_KEY] = {}
     local numEntries = api.GetNumQuestLogEntries() or 0
     for entryIndex = 1, numEntries do
         local entry = api.GetInfo(entryIndex)
@@ -81,6 +131,28 @@ function Quests.BuildIndex(api)
                             end
                         end
                     end
+                    -- Log objectives (delivery items, tools, etc.) have
+                    -- type "log" and a text describing what to bring or do.
+                    if objective.type == "log" and type(objective.text) == "string" then
+                        index[TEXT_KEY][#index[TEXT_KEY] + 1] = {
+                            questID = entry.questID,
+                            text = objective.text,
+                            finished = objective.finished == true,
+                        }
+                    end
+                end
+            end
+            -- Summary text from GetQuestLogQuestText: the second return
+            -- is the objective summary, which often names delivery items.
+            if type(api.GetQuestLogQuestText) == "function" then
+                local _, summary = api.GetQuestLogQuestText(entryIndex)
+                if type(summary) == "string" and summary ~= "" then
+                    local summaryFinished = type(api.IsComplete) == "function" and api.IsComplete(entry.questID) == true
+                    index[TEXT_KEY][#index[TEXT_KEY] + 1] = {
+                        questID = entry.questID,
+                        text = summary,
+                        finished = summaryFinished,
+                    }
                 end
             end
         end
@@ -97,6 +169,8 @@ end
 -- then the finished ones, each in log order, so two quests wanting
 -- the same-named item both show up instead of collapsing into the
 -- first.
+-- When no item-objective hit exists, text entries (log objectives and
+-- summaries that name the item) are used as a fallback for quest items only.
 function Quests.FindQuests(api, itemID, bagID, slot, index)
     if type(bagID) == "number" and type(slot) == "number" and api.GetContainerItemQuestInfo then
         local info = api.GetContainerItemQuestInfo(bagID, slot)
@@ -115,18 +189,51 @@ function Quests.FindQuests(api, itemID, bagID, slot, index)
         index = Quests.BuildIndex(api)
     end
     local hits = index[wanted]
-    if type(hits) ~= "table" then
+    if type(hits) == "table" then
+        local questIDs = {}
+        for _, hit in ipairs(hits) do
+            if hit.finished ~= true then
+                questIDs[#questIDs + 1] = hit.questID
+            end
+        end
+        for _, hit in ipairs(hits) do
+            if hit.finished == true then
+                questIDs[#questIDs + 1] = hit.questID
+            end
+        end
+        return questIDs
+    end
+    -- No item-objective hit: fall back to text entries for quest items only.
+    if not isQuestItem(api, itemID) then
         return {}
     end
-    local questIDs = {}
-    for _, hit in ipairs(hits) do
-        if hit.finished ~= true then
-            questIDs[#questIDs + 1] = hit.questID
+    local textEntries = index[TEXT_KEY]
+    if type(textEntries) ~= "table" then
+        return {}
+    end
+    -- One row per quest in log order; a quest is finished only when
+    -- every entry naming the item is, as for item objectives.
+    local order = {}
+    local done = {}
+    for _, entry in ipairs(textEntries) do
+        if namesItem(plainLower(entry.text), wanted) then
+            if done[entry.questID] == nil then
+                order[#order + 1] = entry.questID
+                done[entry.questID] = entry.finished == true
+            else
+                done[entry.questID] = done[entry.questID] and entry.finished == true
+            end
         end
     end
-    for _, hit in ipairs(hits) do
-        if hit.finished == true then
-            questIDs[#questIDs + 1] = hit.questID
+    local questIDs = {}
+    for _, questID in ipairs(order) do
+        if not done[questID] then
+            questIDs[#questIDs + 1] = questID
+        end
+    end
+    for _, questID in ipairs(order) do
+        if done[questID] then
+            questIDs[#questIDs + 1] = questID
         end
     end
     return questIDs
@@ -141,6 +248,9 @@ end
 -- The objective text for one quest of one item: the hit of that quest
 -- under the item's plain name. The index is built here when none is
 -- passed, so a lone lookup costs one log scan and nothing more.
+-- When no item-objective hit exists for that quest, the first text
+-- entry (log objective or summary) that names the item is returned
+-- for quest items only.
 function Quests.ObjectiveFor(api, index, itemID, questID)
     if not api.GetItemNameByID then
         return nil
@@ -153,12 +263,30 @@ function Quests.ObjectiveFor(api, index, itemID, questID)
         index = Quests.BuildIndex(api)
     end
     local hits = index[wanted]
-    if type(hits) ~= "table" then
-        return nil
+    if type(hits) == "table" then
+        for _, hit in ipairs(hits) do
+            if hit.questID == questID then
+                return hit.text, hit.finished
+            end
+        end
     end
-    for _, hit in ipairs(hits) do
-        if hit.questID == questID then
-            return hit.text, hit.finished
+    -- No item-objective hit for this quest: search text entries for quest items only.
+    if isQuestItem(api, itemID) then
+        local textEntries = index[TEXT_KEY]
+        if type(textEntries) == "table" then
+            -- The first unfinished entry wins, then the first finished one.
+            local finishedText = nil
+            for _, entry in ipairs(textEntries) do
+                if entry.questID == questID and namesItem(plainLower(entry.text), wanted) then
+                    if entry.finished ~= true then
+                        return entry.text, false
+                    end
+                    finishedText = finishedText or entry.text
+                end
+            end
+            if finishedText then
+                return finishedText, true
+            end
         end
     end
     return nil
@@ -477,12 +605,15 @@ local function buildApi()
     return {
         GetContainerItemQuestInfo = container.GetContainerItemQuestInfo,
         GetItemNameByID = item.GetItemNameByID,
+        GetItemInfoInstant = item.GetItemInfoInstant,
         GetNumQuestLogEntries = questLog.GetNumQuestLogEntries,
         GetInfo = questLog.GetInfo,
         GetTitleForQuestID = questLog.GetTitleForQuestID,
         GetLogIndexForQuestID = questLog.GetLogIndexForQuestID,
         GetQuestDifficultyColor = _G.GetQuestDifficultyColor,
         GetQuestObjectives = questLog.GetQuestObjectives,
+        GetQuestLogQuestText = _G.GetQuestLogQuestText,
+        IsComplete = questLog.IsComplete,
         GetNextWaypoint = questLog.GetNextWaypoint,
         GetBestMapForUnit = map.GetBestMapForUnit,
         GetQuestsOnMap = questLog.GetQuestsOnMap,
