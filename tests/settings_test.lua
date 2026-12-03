@@ -351,6 +351,7 @@ function tests.ShowKeyringSettingRegistersFieldsAndRefreshes(ns, assert_eq)
         GetBindingKey = _G.GetBindingKey,
     }
     local savedDb = ns.db
+    local savedUI = ns.UI
     local savedRefreshIfShown = ns.UI and ns.UI.RefreshIfShown or nil
     local callbacks = {}
     local registered = {}
@@ -389,11 +390,19 @@ function tests.ShowKeyringSettingRegistersFieldsAndRefreshes(ns, assert_eq)
         settings = { replaceBags = false, showEmpty = true },
     }
     usedSettings = ns.db.settings
-    ns.UI.RefreshIfShown = function() refreshCalls = refreshCalls + 1 end
+    if ns.UI then
+        ns.UI.RefreshIfShown = function() refreshCalls = refreshCalls + 1 end
+    else
+        ns.UI = { RefreshIfShown = function() refreshCalls = refreshCalls + 1 end }
+    end
 
     local ok, err = pcall(ns.settingsWiring.scripts.OnEvent, nil, "PLAYER_LOGIN")
 
-    ns.UI.RefreshIfShown = savedRefreshIfShown
+    if savedUI then
+        ns.UI.RefreshIfShown = savedRefreshIfShown
+    else
+        ns.UI = nil
+    end
     ns.db = savedDb
     for name, value in pairs(savedGlobals) do _G[name] = value end
     assert(ok, err)
