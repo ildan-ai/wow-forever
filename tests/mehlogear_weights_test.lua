@@ -1,6 +1,6 @@
 local _ = ...
 
--- Weights data checks and the archetype known-answer fixtures: every class ships unverified, rows are non-negative, usable tables, the closed Equip format list, and one set of verdicts per role.
+-- Weights data checks and the archetype known-answer fixtures: every class ships verified, rows are non-negative, usable tables, the closed Equip format list, and one set of verdicts per role.
 
 local F = loadfile("tests/mehlogear_fixture.lua")()
 local gearNs = F.load()
@@ -18,14 +18,14 @@ local ALL_NINE = {
 
 local tests = {}
 
--- 1: All nine classes ship unverified.
-function tests.WeightsAllNineClassesShipUnverified(ns, assert_eq)
+-- 1: All nine classes ship verified.
+function tests.WeightsAllNineClassesShipVerified(ns, assert_eq)
     for i = 1, #ALL_NINE do
         local token = ALL_NINE[i]
         assert_eq(type(Weights.CLASSES[token]), "table",
             token .. " exists in CLASSES")
-        assert_eq(Weights.IsVerified(token), false,
-            token .. " is not verified")
+        assert_eq(Weights.IsVerified(token), true,
+            token .. " is verified")
     end
     assert_eq(Weights.IsVerified("NOPE"), false,
         "unknown class not verified")

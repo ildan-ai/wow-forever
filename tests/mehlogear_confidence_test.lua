@@ -482,9 +482,10 @@ function tests.SilenceUnverifiedClass(_, assert_eq)
         ["[Cand]"] = itemSpec({ [S.SP] = 40 }),
     })
 
-    -- Do NOT call withVerifiedDirect - leave PRIEST unverified.
-    local v = Gear.Judge(api, record, chest(1))
-    assert_eq(v, nil, "unverified class returns nil")
+    F.withUnverified(Gear, "PRIEST", function()
+        local v = Gear.Judge(api, record, chest(1))
+        assert_eq(v, nil, "unverified class returns nil")
+    end)
 end
 
 function tests.SilenceNoLines(_, assert_eq)

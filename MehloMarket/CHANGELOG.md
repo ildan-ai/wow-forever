@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - On gear that Mehlo Gear calls an upgrade (for you, or for another of your characters when the item is unbound Bind on Equip), the sell or auction line is dropped so the tooltip does not contradict itself. Nothing changes when Mehlo Gear is not loaded or says nothing.
 

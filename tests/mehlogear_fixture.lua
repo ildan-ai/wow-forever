@@ -429,6 +429,38 @@ function F.slot(itemID, link, equipLoc)
     }
 end
 
+-- Runs fn inside pcall with verified set to false for the given class(es).
+-- Shipped classes are all switched on, so a test of the silent path
+-- switches one off for its own duration.
+-- Does not touch Gear.Weights.Row.
+function F.withUnverified(Gear, classes, fn)
+    if type(classes) == "string" then
+        classes = { classes }
+    end
+    local saved = {}
+    for i = 1, #classes do
+        local token = classes[i]
+        local entry = Gear.Weights.CLASSES[token]
+        if entry then
+            saved[token] = entry.verified
+            entry.verified = false
+        end
+    end
+    local results = { pcall(fn) }
+    local ok = results[1]
+    for i = 1, #classes do
+        local token = classes[i]
+        local entry = Gear.Weights.CLASSES[token]
+        if entry and saved[token] ~= nil then
+            entry.verified = saved[token]
+        end
+    end
+    if not ok then
+        error(results[2], 2)
+    end
+    return results[2]
+end
+
 -- Runs fn inside pcall with verified set to true for the given class(es)
 -- and Gear.Weights.Row pointing at F.LEGACY, then restores the previous
 -- values.

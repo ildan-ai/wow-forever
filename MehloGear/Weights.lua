@@ -5,9 +5,9 @@ local Weights = {}
 Gear.Weights = Weights
 
 -- Weights are our own numbers from stat priorities per role, non-negative,
--- in "attack power equivalent" units.  A class ships with verified = false
--- until its tree order and weights pass the in-game checks, and an
--- unverified class gets no verdict at all.
+-- in "attack power equivalent" units.  Every class is switched on; the
+-- verified flag stays only so a class can be switched off.  A tree or level
+-- band with no weight row still gives no verdict.
 
 Weights.ARMOR_KEY = "RESISTANCE0_NAME"
 Weights.DPS_KEY = "ITEM_MOD_DAMAGE_PER_SECOND_SHORT"
@@ -330,19 +330,17 @@ local ELEMENTAL_SHAMAN_LEVELING_ROW = defaultRow(ELEMENTAL_SHAMAN_LEVELING)
 
 -- A tree and level band with no row here has no verdict: a row ships only
 -- where three or more independent publishers agree on the top two stats.
--- Every class stays unverified until its tree order and weights are checked
--- in game; the armor and weapon tables are checked against the client
--- rules in the same step.
+-- Every class is switched on; a class with no rows here (none yet for two of them) stays quiet.
 Weights.CLASSES = {
     WARRIOR = {
-        verified = false,
+        verified = true,
         dualWield = true,
         trees = {
             [3] = { endgame = WARRIOR_PROTECTION_ENDGAME_ROW },
         },
     },
     PALADIN = {
-        verified = false,
+        verified = true,
         dualWield = false,
         trees = {
             [2] = { endgame = PROTECTION_PALADIN_ENDGAME_ROW },
@@ -350,19 +348,19 @@ Weights.CLASSES = {
         },
     },
     HUNTER = {
-        verified = false,
+        verified = true,
         dualWield = true,
         trees = {
             [1] = { leveling = BEAST_MASTERY_LEVELING_ROW },
         },
     },
     ROGUE = {
-        verified = false,
+        verified = true,
         dualWield = true,
         trees = {},
     },
     PRIEST = {
-        verified = false,
+        verified = true,
         dualWield = false,
         trees = {
             [1] = { endgame = PRIEST_DISCIPLINE_ENDGAME_ROW },
@@ -372,7 +370,7 @@ Weights.CLASSES = {
     },
     -- Shamans cannot dual wield on Forever.
     SHAMAN = {
-        verified = false,
+        verified = true,
         dualWield = false,
         trees = {
             [1] = { endgame = ELEMENTAL_SHAMAN_ENDGAME_ROW, leveling = ELEMENTAL_SHAMAN_LEVELING_ROW },
@@ -380,7 +378,7 @@ Weights.CLASSES = {
         },
     },
     MAGE = {
-        verified = false,
+        verified = true,
         dualWield = false,
         trees = {
             [1] = { leveling = MAGE_LEVELING_ARCANE_ROW },
@@ -389,7 +387,7 @@ Weights.CLASSES = {
         },
     },
     WARLOCK = {
-        verified = false,
+        verified = true,
         dualWield = false,
         trees = {
             [1] = { leveling = WARLOCK_LEVELING_ROW },
@@ -398,7 +396,7 @@ Weights.CLASSES = {
         },
     },
     DRUID = {
-        verified = false,
+        verified = true,
         dualWield = false,
         trees = {},
     },
