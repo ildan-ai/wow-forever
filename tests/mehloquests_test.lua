@@ -367,6 +367,226 @@ local function testDescribeNotInLog(ns, assert_eq)
     assert_eq(info.levelColor, nil, "no level color outside the log")
 end
 
+local function testDescribeZoneFromNextWaypoint(ns, assert_eq)
+    -- GetNextWaypoint gives a map id, GetMapInfo gives a name: the
+    -- zone is the next step.
+    local api = makeApi({
+        GetNextWaypoint = function(questID)
+            if questID == 202 then
+                return 1413, 0.5, 0.5
+            end
+            return nil
+        end,
+        GetMapInfo = function(mapID)
+            if mapID == 1413 then
+                return { name = "The Barrens" }
+            end
+            return nil
+        end,
+    })
+    local info = Quests.Describe(api, 202)
+    assert_eq(info.zone, "The Barrens", "zone comes from the waypoint map name")
+    assert_eq(info.zoneIsNextStep, true, "flags it as the next step")
+    local lines = Quests.TooltipLines(
+        { title = "Berry Picking", level = 9, levelColor = { r = 0.5, g = 0.5, b = 0.5 },
+          inLog = true, zone = info.zone, zoneIsNextStep = info.zoneIsNextStep },
+        nil, nil
+    )
+    assert_eq(#lines, 3, "title, level and next-step zone")
+    assert_eq(lines[3].text, "Next step: The Barrens", "the zone line says next step")
+    assert_eq(lines[3].r, 0.8, "light grey red")
+    assert_eq(lines[3].g, 0.8, "light grey green")
+    assert_eq(lines[3].b, 0.8, "light grey blue")
+end
+
+local function testDescribeZoneFromLogHeading(ns, assert_eq)
+    -- GetNextWaypoint returns nil, the nearest header above the quest
+    -- in the log provides the heading.  Two headers and a quest sit
+    -- above the target, proving the nearest one wins.
+    local entries = {
+        { questID = 301, title = "Tirisfal Glades", isHeader = true },
+        { questID = 101, title = "Orc Quest", isHeader = false, level = 10 },
+        { questID = 302, title = "Silverpine Forest", isHeader = true },
+        { questID = 202, title = "Berry Picking", isHeader = false, level = 9 },
+    }
+    local api = makeApi({
+        GetNumQuestLogEntries = function()
+            return #entries
+        end,
+        GetInfo = function(index)
+            return entries[index]
+        end,
+        GetTitleForQuestID = function(questID)
+            for _, e in ipairs(entries) do
+                if e.questID == questID then
+                    return e.title
+                end
+            end
+            return nil
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for i, e in ipairs(entries) do
+                if e.questID == questID then
+                    return i
+                end
+            end
+            return nil
+        end,
+        GetNextWaypoint = function()
+            return nil
+        end,
+    })
+    local info = Quests.Describe(api, 202)
+    assert_eq(info.zone, "Silverpine Forest", "the nearest header above the quest wins")
+    assert_eq(info.zoneIsNextStep, false, "not the next step, it is the log heading")
+    local lines = Quests.TooltipLines(
+        { title = "Berry Picking", level = 9, levelColor = { r = 0.5, g = 0.5, b = 0.5 },
+          inLog = true, zone = info.zone, zoneIsNextStep = info.zoneIsNextStep },
+        nil, nil
+    )
+    assert_eq(lines[3].text, "Quest log: Silverpine Forest", "the heading line says quest log")
+end
+
+local function testDescribeZoneMissingMapAndNoHeader(ns, assert_eq)
+    -- GetNextWaypoint returns a mapID, GetMapInfo returns nil, and no
+    -- header is above the quest: no zone line.
+    local entries = {
+        { questID = 101, title = "Cloth Quota", isHeader = false, level = 12 },
+    }
+    local noMapNoHeader = makeApi({
+        GetNumQuestLogEntries = function()
+            return #entries
+        end,
+        GetInfo = function(index)
+            return entries[index]
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for i, e in ipairs(entries) do
+                if e.questID == questID then
+                    return i
+                end
+            end
+            return nil
+        end,
+        GetNextWaypoint = function(questID)
+            if questID == 101 then
+                return 1413, 0.5, 0.5
+            end
+            return nil
+        end,
+        GetMapInfo = function(mapID)
+            if mapID == 1413 then
+                return nil
+            end
+            return nil
+        end,
+    })
+    local info = Quests.Describe(noMapNoHeader, 101)
+    assert_eq(info.zone, nil, "no map name and no heading means no zone")
+    local lines = Quests.TooltipLines(
+        { title = "Cloth Quota", level = 12, inLog = true, zone = info.zone, zoneIsNextStep = false },
+        nil, nil
+    )
+    assert_eq(#lines, 2, "title and level only, no zone line")
+
+    -- GetMapInfo returns { name = "" }, a header "Durotar" is above:
+    -- the heading line shows "Quest log: Durotar".
+    local entriesWithHeader = {
+        { questID = 303, title = "Durotar", isHeader = true },
+        { questID = 101, title = "Cloth Quota", isHeader = false, level = 12 },
+    }
+    local mapEmptyName = makeApi({
+        GetNumQuestLogEntries = function()
+            return #entriesWithHeader
+        end,
+        GetInfo = function(index)
+            return entriesWithHeader[index]
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for i, e in ipairs(entriesWithHeader) do
+                if e.questID == questID then
+                    return i
+                end
+            end
+            return nil
+        end,
+        GetNextWaypoint = function(questID)
+            if questID == 101 then
+                return 1413, 0.5, 0.5
+            end
+            return nil
+        end,
+        GetMapInfo = function(mapID)
+            if mapID == 1413 then
+                return { name = "" }
+            end
+            return nil
+        end,
+    })
+    local info2 = Quests.Describe(mapEmptyName, 101)
+    assert_eq(info2.zone, "Durotar", "empty map name falls through to the log heading")
+    assert_eq(info2.zoneIsNextStep, false, "it is the log heading, not the next step")
+end
+
+local function testDescribeZoneNonStringHeaderTitle(ns, assert_eq)
+    -- The nearest heading has a non-string title (42) while an earlier
+    -- heading is "Silverpine Forest": the non-string title is ignored
+    -- and the walk stops at it, so no zone line is emitted.
+    local entries = {
+        { questID = 301, title = "Silverpine Forest", isHeader = true },
+        { questID = 101, title = "Orc Quest", isHeader = false, level = 10 },
+        { questID = 302, title = 42, isHeader = true },
+        { questID = 202, title = "Berry Picking", isHeader = false, level = 9 },
+    }
+    local api = makeApi({
+        GetNumQuestLogEntries = function()
+            return #entries
+        end,
+        GetInfo = function(index)
+            return entries[index]
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for i, e in ipairs(entries) do
+                if e.questID == questID and not e.isHeader then
+                    return i
+                end
+            end
+            return nil
+        end,
+        GetNextWaypoint = function()
+            return nil
+        end,
+    })
+    local info = Quests.Describe(api, 202)
+    assert_eq(info.zone, nil, "non-string header title yields no heading")
+    assert_eq(info.zoneIsNextStep, false, "still not the next step")
+end
+
+local function testDescribeZoneMissingGetNextWaypoint(ns, assert_eq)
+    -- GetNextWaypoint is missing from the api entirely: falls back
+    -- to the nearest log header.
+    local api = makeApi({
+        GetNextWaypoint = nil,
+    })
+    local info = Quests.Describe(api, 202)
+    assert_eq(info.zone, "A Header", "falls back to the log heading when GetNextWaypoint is absent")
+    assert_eq(info.zoneIsNextStep, false, "fallback is never the next step")
+end
+
+local function testDescribeZoneNotInLog(ns, assert_eq)
+    -- A quest outside the log has no zone line regardless of what
+    -- the api says.
+    local api = makeApi()
+    local info = Quests.Describe(api, 404)
+    assert_eq(info.inLog, false, "quest not in the log")
+    assert_eq(info.zone, nil, "no zone for a quest outside the log")
+    local lines = Quests.TooltipLines(
+        { title = "Old Task", inLog = false, zone = nil, zoneIsNextStep = false },
+        nil, nil
+    )
+    assert_eq(#lines, 2, "title and not-in-log note only")
+end
+
 local function testTooltipLinesProgressAndLevel(ns, assert_eq)
     local lines = Quests.TooltipLines(
         { title = "Berry Picking", level = 9, levelColor = { r = 0.5, g = 0.5, b = 0.5 }, inLog = true },
@@ -429,25 +649,32 @@ end
 
 local function testTooltipLinesForSeveralQuests(ns, assert_eq)
     -- Quest 101 names linen cloth so its progress shows, quest 202
-    -- does not, and the key hint comes once, at the very end.
+    -- does not, and the key hint comes once, at the very end.  Both
+    -- quests sit under the log header "A Header" (entry 1) so the
+    -- zone line shows the fallback heading for each.
     local api = makeApi()
     local index = Quests.BuildIndex(api)
     local lines = Quests.TooltipLinesFor(api, { 101, 202 }, "V", index, 2320)
-    assert_eq(#lines, 6, "two quest blocks plus a single key hint")
+    assert_eq(#lines, 8, "two quest blocks (title/progress/level/zone each) plus a single key hint")
     assert_eq(lines[1].text, "Quest: Cloth Quota", "first quest's title")
     assert_eq(lines[2].text, "Linen Cloth: 3/10", "first quest's progress")
     assert_eq(lines[3].text, "Level 12", "first quest's level")
-    assert_eq(lines[4].text, "Quest: Berry Picking", "second quest's title")
-    assert_eq(lines[5].text, "Level 9", "second quest's level, no progress without a linen hit")
-    assert_eq(lines[6].text, "Ctrl-click or press V: set waypoint", "one key hint, at the end")
-    assert_eq(lines[6].r, 0.6, "grey hint")
-    assert_eq(lines[6].g, 0.6, "grey hint green")
-    assert_eq(lines[6].b, 0.6, "grey hint blue")
+    assert_eq(lines[4].text, "Quest log: A Header", "first quest's heading from the log")
+    assert_eq(lines[4].r, 0.8, "heading line grey-light red")
+    assert_eq(lines[4].g, 0.8, "heading line grey-light green")
+    assert_eq(lines[4].b, 0.8, "heading line grey-light blue")
+    assert_eq(lines[5].text, "Quest: Berry Picking", "second quest's title")
+    assert_eq(lines[6].text, "Level 9", "second quest's level, no progress without a linen hit")
+    assert_eq(lines[7].text, "Quest log: A Header", "second quest's heading from the log too")
+    assert_eq(lines[8].text, "Ctrl-click or press V: set waypoint", "one key hint, at the end")
+    assert_eq(lines[8].r, 0.6, "grey hint")
+    assert_eq(lines[8].g, 0.6, "grey hint green")
+    assert_eq(lines[8].b, 0.6, "grey hint blue")
 
     local unbound = Quests.TooltipLinesFor(api, { 202 }, nil, index, 2320)
-    assert_eq(#unbound, 3, "title, level and the unbound hint")
-    assert_eq(unbound[3].text, "Ctrl-click: set waypoint", "hint without a binding")
-    assert_eq(unbound[3].g, 0.6, "grey unbound hint")
+    assert_eq(#unbound, 4, "title, level, zone and the unbound hint")
+    assert_eq(unbound[4].text, "Ctrl-click: set waypoint", "hint without a binding")
+    assert_eq(unbound[4].g, 0.6, "grey unbound hint")
 
     assert_eq(#Quests.TooltipLinesFor(api, {}, "V", index, 2320), 0, "no quest ids, no lines")
     assert_eq(#Quests.TooltipLinesFor(api, nil, "V", index, 2320), 0, "nil quest ids, no lines either")
@@ -467,13 +694,15 @@ local function testTooltipLinesForCountFirstObjective(ns, assert_eq)
     })
     local index = Quests.BuildIndex(api)
     local lines = Quests.TooltipLinesFor(api, { 101 }, nil, index, 4000)
-    assert_eq(#lines, 4, "title, progress, level and the unbound hint")
+    assert_eq(#lines, 5, "title, progress, level, zone and the unbound hint")
     assert_eq(lines[2].text, "6/12 Raptor Head", "count-first progress text")
     assert_eq(lines[2].r, 1, "white red")
     assert_eq(lines[2].g, 1, "white green")
     assert_eq(lines[2].b, 1, "white blue")
     assert_eq(lines[3].text, "Level 12", "level line after the progress")
-    assert_eq(lines[4].text, "Ctrl-click: set waypoint", "hint without a binding")
+    assert_eq(lines[4].text, "Quest log: A Header", "heading line after the level")
+    assert_eq(lines[4].r, 0.8, "heading line grey-light red")
+    assert_eq(lines[5].text, "Ctrl-click: set waypoint", "hint without a binding")
     -- A nil index is rebuilt inside the call and answers the same.
     local again = Quests.TooltipLinesFor(api, { 101 }, nil, nil, 4000)
     assert_eq(again[2].text, "6/12 Raptor Head", "the rebuilt index finds the same progress")
@@ -1396,7 +1625,7 @@ local function withTooltipGlobals(fn)
         end,
         GetInfo = function(i)
             return ({
-                { questID = 303, title = "A Header", isHeader = true },
+                { questID = 303, title = "Mage", isHeader = true },
                 { questID = 101, title = "Cloth Quota", isHeader = false, level = 12 },
             })[i]
         end,
@@ -1438,7 +1667,9 @@ local function testItemTooltipAddsQuestBlock(ns, assert_eq)
         _G.GameTooltip = tooltip
         _G.MehloQuestsDB = { settings = { tooltip = true } }
         Quests.OnItemTooltip(tooltip, { id = 2320 })
-        assert_eq(#lines, 5, "spacer, title, progress, level and hint")
+        -- Zone comes from the quest log header "Mage" (entry 1)
+        -- above quest 101 (entry 2).
+        assert_eq(#lines, 6, "spacer, title, progress, level, heading and hint")
         assert_eq(lines[1].text, " ", "a blank spacer first")
         assert_eq(lines[2].text, "Quest: Cloth Quota", "the quest's title")
         assert_eq(lines[2].r, 1, "gold title red")
@@ -1452,7 +1683,11 @@ local function testItemTooltipAddsQuestBlock(ns, assert_eq)
         assert_eq(lines[4].r, 1, "difficulty red")
         assert_eq(lines[4].g, 0.5, "difficulty green")
         assert_eq(lines[4].b, 0.25, "difficulty blue")
-        assert_eq(lines[5].text, "Ctrl-click: set waypoint", "the unbound hint")
+        assert_eq(lines[5].text, "Quest log: Mage", "heading from the quest log (class name)")
+        assert_eq(lines[5].r, 0.8, "heading line grey-light red")
+        assert_eq(lines[5].g, 0.8, "heading line grey-light green")
+        assert_eq(lines[5].b, 0.8, "heading line grey-light blue")
+        assert_eq(lines[6].text, "Ctrl-click: set waypoint", "the unbound hint")
         local questID, title = Quests.LastHovered()
         assert_eq(questID, 101, "the hovered quest id is remembered")
         assert_eq(title, "Cloth Quota", "the hovered title is remembered")
@@ -1505,7 +1740,7 @@ local function testItemTooltipRepairsACorruptedSave(ns, assert_eq)
         _G.MehloQuestsDB = "junk"
         local ok = pcall(Quests.OnItemTooltip, tooltip, { id = 2320 })
         assert_eq(ok, true, "a corrupted save does not break the callback")
-        assert_eq(#lines, 5, "the default-on block still shows")
+        assert_eq(#lines, 6, "the default-on block still shows (title, progress, level, zone, hint)")
         local db = _G.MehloQuestsDB
         assert_eq(type(db), "table", "the save was repaired in place")
         assert_eq(db.settings.tooltip, true, "the repaired tooltip defaults to on")
@@ -1881,13 +2116,13 @@ local function testCtrlClickStaleTooltipNoIsMouseOver(ns, assert_eq)
 end
 
 local function testHintLineNoBinding(ns, assert_eq)
-    assert_eq(Quests.TooltipLinesFor(makeApi(), { 202 }, nil, nil, 2320)[3].text,
-        "Ctrl-click: set waypoint", "unbound hint line")
+    assert_eq(Quests.TooltipLinesFor(makeApi(), { 202 }, nil, nil, 2320)[4].text,
+        "Ctrl-click: set waypoint", "unbound hint line (after zone)")
 end
 
 local function testHintLineWithBinding(ns, assert_eq)
-    assert_eq(Quests.TooltipLinesFor(makeApi(), { 202 }, "K", nil, 2320)[3].text,
-        "Ctrl-click or press K: set waypoint", "bound hint line")
+    assert_eq(Quests.TooltipLinesFor(makeApi(), { 202 }, "K", nil, 2320)[4].text,
+        "Ctrl-click or press K: set waypoint", "bound hint line (after zone)")
 end
 
 return {
@@ -1907,6 +2142,12 @@ return {
     DescribeLevel = testDescribeLevel,
     DescribeWithoutColor = testDescribeWithoutColor,
     DescribeNotInLog = testDescribeNotInLog,
+    DescribeZoneNextWaypoint = testDescribeZoneFromNextWaypoint,
+    DescribeZoneLogHeading = testDescribeZoneFromLogHeading,
+    DescribeZoneMissingMap = testDescribeZoneMissingMapAndNoHeader,
+    DescribeZoneNonStringHeader = testDescribeZoneNonStringHeaderTitle,
+    DescribeZoneMissingNextWaypoint = testDescribeZoneMissingGetNextWaypoint,
+    DescribeZoneNotInLog = testDescribeZoneNotInLog,
     LinesProgressLevel = testTooltipLinesProgressAndLevel,
     LinesFinishedGreen = testTooltipLinesFinishedProgressIsGreen,
     LinesNoProgressNoColor = testTooltipLinesWithoutProgressOrColor,
