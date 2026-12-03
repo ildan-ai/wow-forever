@@ -2772,6 +2772,52 @@ local function testDescribeZoneFromCurrentMap(ns, assert_eq)
     assert_eq(info.zoneIsNextStep, true, "flags it as the next step")
 end
 
+local function testTextEntriesUnfinishedWins(ns, assert_eq)
+    -- Quest 700 names the item in a finished log objective and in an
+    -- unfinished summary; quest 701 names it only in a finished log
+    -- objective. 700 still needs the item, so it sorts first and its
+    -- objective line is the unfinished one.
+    local api = makeTextApi({
+        GetItemNameByID = function() return "Broken Samophlange" end,
+        GetNumQuestLogEntries = function() return 2 end,
+        GetInfo = function(index)
+            return ({ { questID = 701, title = "Done", isHeader = false },
+                      { questID = 700, title = "Open", isHeader = false } })[index]
+        end,
+        GetQuestObjectives = function(questID)
+            return { { text = "Find the Broken Samophlange.", type = "log", finished = true } }
+        end,
+        GetQuestLogQuestText = function(entryIndex)
+            if entryIndex == 2 then
+                return "", "Bring the Broken Samophlange to Wenikee."
+            end
+            return "", ""
+        end,
+        IsComplete = function() return false end,
+    })
+    local quests = Quests.FindQuests(api, 4321)
+    assert_eq(#quests, 2, "both quests name the item")
+    assert_eq(quests[1], 700, "the quest with an unfinished entry comes first")
+    assert_eq(quests[2], 701, "the fully finished quest comes last")
+    local text, finished = Quests.ObjectiveFor(api, nil, 4321, 700)
+    assert_eq(text, "Bring the Broken Samophlange to Wenikee.", "the unfinished entry's text")
+    assert_eq(finished, false, "reported unfinished")
+end
+
+local function testTextMatchUtf8Boundary(ns, assert_eq)
+    -- A UTF-8 letter next to the name is part of the word, not a boundary.
+    local api = makeTextApi({
+        GetItemNameByID = function() return "Egg" end,
+        GetNumQuestLogEntries = function() return 1 end,
+        GetInfo = function() return { questID = 800, title = "Utf", isHeader = false } end,
+        GetQuestObjectives = function()
+            return { { text = "Bring the egg\195\169 home.", type = "log", finished = false } }
+        end,
+        GetQuestLogQuestText = function() return "", "" end,
+    })
+    assert_eq(#Quests.FindQuests(api, 4324), 0, "egg does not match inside egg + e-acute")
+end
+
 return {
     ObjectiveNameForms = testObjectiveItemNameForms,
     CountFirstObjective = testFindQuestsCountFirstObjective,
@@ -2866,4 +2912,6 @@ return {
     TextFallbackForQuestItemOnly = testFindQuestsTextFallbackForQuestItemOnly,
     MissingGetItemInfoInstant = testFindQuestsMissingGetItemInfoInstant,
     Escaping = testFindQuestsEscaping,
+    TextEntriesUnfinishedWins = testTextEntriesUnfinishedWins,
+    TextMatchUtf8Boundary = testTextMatchUtf8Boundary,
 }

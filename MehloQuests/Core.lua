@@ -64,7 +64,10 @@ local function namesItem(lowerText, lowerName)
             after = after + 1
         end
         local before = string.sub(lowerText, first - 1, first - 1)
-        if not string.find(before, "%w") and not string.find(string.sub(lowerText, after, after), "%w") then
+        -- Bytes 128-255 are parts of UTF-8 letters, so they count as
+        -- word characters too.
+        if not string.find(before, "[%w\128-\255]")
+            and not string.find(string.sub(lowerText, after, after), "[%w\128-\255]") then
             return true
         end
         start = first + 1
@@ -208,25 +211,30 @@ function Quests.FindQuests(api, itemID, bagID, slot, index)
     if type(textEntries) ~= "table" then
         return {}
     end
-    local seen = {}
-    local unfinished = {}
-    local finished = {}
+    -- One row per quest in log order; a quest is finished only when
+    -- every entry naming the item is, as for item objectives.
+    local order = {}
+    local done = {}
     for _, entry in ipairs(textEntries) do
-        if not seen[entry.questID] and namesItem(plainLower(entry.text), wanted) then
-            seen[entry.questID] = true
-            if entry.finished ~= true then
-                unfinished[#unfinished + 1] = entry.questID
+        if namesItem(plainLower(entry.text), wanted) then
+            if done[entry.questID] == nil then
+                order[#order + 1] = entry.questID
+                done[entry.questID] = entry.finished == true
             else
-                finished[#finished + 1] = entry.questID
+                done[entry.questID] = done[entry.questID] and entry.finished == true
             end
         end
     end
     local questIDs = {}
-    for _, qid in ipairs(unfinished) do
-        questIDs[#questIDs + 1] = qid
+    for _, questID in ipairs(order) do
+        if not done[questID] then
+            questIDs[#questIDs + 1] = questID
+        end
     end
-    for _, qid in ipairs(finished) do
-        questIDs[#questIDs + 1] = qid
+    for _, questID in ipairs(order) do
+        if done[questID] then
+            questIDs[#questIDs + 1] = questID
+        end
     end
     return questIDs
 end
@@ -266,10 +274,18 @@ function Quests.ObjectiveFor(api, index, itemID, questID)
     if isQuestItem(api, itemID) then
         local textEntries = index[TEXT_KEY]
         if type(textEntries) == "table" then
+            -- The first unfinished entry wins, then the first finished one.
+            local finishedText = nil
             for _, entry in ipairs(textEntries) do
                 if entry.questID == questID and namesItem(plainLower(entry.text), wanted) then
-                    return entry.text, entry.finished
+                    if entry.finished ~= true then
+                        return entry.text, false
+                    end
+                    finishedText = finishedText or entry.text
                 end
+            end
+            if finishedText then
+                return finishedText, true
             end
         end
     end
