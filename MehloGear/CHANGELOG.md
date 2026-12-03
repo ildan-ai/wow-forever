@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Restoration Druids at level 60 now get upgrade verdicts. Balance and Feral Druids and all Rogues still have no agreed weights, so Gear stays quiet for them.
+
 ## 0.3.0
 
 - Mehlo Gear now gives verdicts for every class it has stat weights for. Rogue and Druid have none yet, so Gear stays quiet for them, as it does for any talent tree or level range without agreed weights.

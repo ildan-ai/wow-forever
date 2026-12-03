@@ -35,6 +35,13 @@ local ALL_NINE = {
 local BAND_LEVEL = { leveling = 59, endgame = 60 }
 
 local PINNED = {
+    ["DRUID:3:endgame"] = {
+        tiers = { { S.SPH, S.SP }, { S.INT }, { S.SPI } },
+        depth = 3,
+        top = { S.SPH, S.INT, S.SPI },
+        zeros = { [S.HIT] = true, [S.SPD] = true },
+        publishers = { "Method", "Conquest Capped", "Icy Veins/wow.gg" },
+    },
     ["PRIEST:3:endgame"] = {
         tiers = { { S.HIT }, { S.SP, S.SPD }, { S.CRIT } },
         depth = 3,
@@ -335,6 +342,16 @@ function tests.ConsensusBandSwitchesAtSixty(_, assert_eq)
         "PRIEST 2 has no leveling row at 59")
     assert_eq(type(Weights.Row("PRIEST", 2, 60)), "table",
         "PRIEST 2 has an endgame row at 60")
+
+    -- DRUID 3 has an endgame row at 60, none at 59; DRUID 1 and 2 have none.
+    assert_eq(Weights.Row("DRUID", 3, 59), nil,
+        "DRUID 3 has no leveling row at 59")
+    assert_eq(type(Weights.Row("DRUID", 3, 60)), "table",
+        "DRUID 3 has an endgame row at 60")
+    assert_eq(Weights.Row("DRUID", 1, 60), nil,
+        "DRUID 1 has no endgame row at 60")
+    assert_eq(Weights.Row("DRUID", 2, 60), nil,
+        "DRUID 2 has no endgame row at 60")
 end
 
 -- 4: ConsensusBadInputsGiveNoRow
@@ -458,6 +475,30 @@ function tests.ConsensusJudgeSilentWhereNoRow(_, assert_eq)
         assert_eq(type(Gear.Judge(api, record, chest(2))), "table",
             "SHAMAN spec 1 level 59 now has a row, gets a verdict")
     end)
+
+    -- DRUID spec 1 level 60 has no row, no verdict.
+    withVerifiedDirect(Gear, "DRUID", function()
+        local record = F.record("DRUID", 60, {}, { spec = 1, specPoints = 60 })
+        local api = F.api({ ["[Cand]"] = { stats = clothStats } })
+        assert_eq(Gear.Judge(api, record, chest(2)), nil,
+            "DRUID spec 1 level 60 has no row, no verdict")
+    end)
+
+    -- DRUID spec 2 level 60 has no row, no verdict.
+    withVerifiedDirect(Gear, "DRUID", function()
+        local record = F.record("DRUID", 60, {}, { spec = 2, specPoints = 60 })
+        local api = F.api({ ["[Cand]"] = { stats = clothStats } })
+        assert_eq(Gear.Judge(api, record, chest(2)), nil,
+            "DRUID spec 2 level 60 has no row, no verdict")
+    end)
+
+    -- DRUID spec 3 level 59 has no row, no verdict.
+    withVerifiedDirect(Gear, "DRUID", function()
+        local record = F.record("DRUID", 59, {}, { spec = 3, specPoints = 59 })
+        local api = F.api({ ["[Cand]"] = { stats = clothStats } })
+        assert_eq(Gear.Judge(api, record, chest(2)), nil,
+            "DRUID spec 3 level 59 has no row, no verdict")
+    end)
 end
 
 -- 8: ConsensusJudgeSpeaksWhereRowExists
@@ -485,6 +526,25 @@ function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
             "SHAMAN spec 3 level 60 gets a verdict")
         assert_eq(v.verdict, "upgrade",
             "SHAMAN spec 3 level 60 sees an upgrade")
+    end)
+
+    -- DRUID spec 3 level 60, leather chest with Healing Power and Int, empty slot.
+    withVerifiedDirect(Gear, "DRUID", function()
+        local record = F.record("DRUID", 60, {}, { spec = 3, specPoints = 60 })
+        local api = F.api({ ["[Cand]"] = { stats = { [S.SPH] = 40, [S.INT] = 15 } } })
+        local v = Gear.Judge(api, record, chest(2))
+        assert_eq(type(v), "table",
+            "DRUID spec 3 level 60 gets a verdict")
+        assert_eq(v.verdict, "upgrade",
+            "DRUID spec 3 level 60 sees an upgrade")
+    end)
+
+    -- DRUID spec 2 level 60, leather chest with stats, should have no row, no verdict.
+    withVerifiedDirect(Gear, "DRUID", function()
+        local record = F.record("DRUID", 60, {}, { spec = 2, specPoints = 60 })
+        local api = F.api({ ["[Cand]"] = { stats = { [S.AGI] = 25, [S.STA] = 5 } } })
+        assert_eq(Gear.Judge(api, record, chest(2)), nil,
+            "DRUID spec 2 level 60 has no row, no verdict")
     end)
 
     -- HUNTER spec 1 level 59, leather chest with Agility and Stamina, empty slot.
