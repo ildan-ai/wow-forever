@@ -737,10 +737,13 @@ function tests.ViewTextsMatchAllStates(_, assert_eq)
     session4b.phase = "done"
     session4b.endedAt = 1000 - 20
     assert_eq(Scan.MESSAGE_SECONDS, 10, "MESSAGE_SECONDS is 10")
-    -- 20 > 10, so message expired
+    -- An expired message gives way to the cooldown or idle view
+    view = Scan.View(session4b, dbDone, 1000)
+    assert_eq(view.state, "idle", "done expired falls to idle with fresh db")
     view = Scan.View(session4b, db, 1000)
-    -- Without cooldown state: should fall to idle
-    assert_eq(view.state, "idle", "done expired falls to idle")
+    assert_eq(view.state, "cooldown", "done expired falls to cooldown when cooldown active")
+    assert_eq(view.text, "Prices from 4m ago. Next scan in 11 min.",
+        "done expired cooldown text")
 
     -- Stopped within MESSAGE_SECONDS
     local session5 = freshSession()
@@ -758,12 +761,17 @@ function tests.ViewTextsMatchAllStates(_, assert_eq)
     view = Scan.View(session5, dbDone, 1000)
     assert_eq(view.text, "Stopped. No prices read.", "stopped no prices text")
 
-    -- Stopped expired
+    -- Stopped expired, falls to cooldown or idle
     local session5b = freshSession()
     session5b.phase = "stopped"
     session5b.endedAt = 1000 - 20
+    -- An expired message gives way to the cooldown or idle view
+    view = Scan.View(session5b, dbDone, 1000)
+    assert_eq(view.state, "idle", "stopped expired falls to idle with fresh db")
     view = Scan.View(session5b, db, 1000)
-    assert_eq(view.state, "idle", "stopped expired falls to idle")
+    assert_eq(view.state, "cooldown", "stopped expired falls to cooldown when cooldown active")
+    assert_eq(view.text, "Prices from 4m ago. Next scan in 11 min.",
+        "stopped expired cooldown text")
 end
 
 -- test 10: Market-level: EnsureDB keeps finite replicateCancelled
