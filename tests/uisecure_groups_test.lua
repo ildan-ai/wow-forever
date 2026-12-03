@@ -102,6 +102,58 @@ function tests.LiveGroupsKeyringOnlyWhenShown(ns, assert_eq)
     })
 end
 
+-- The saved setting hides the keyring group for the Bags view even when
+-- the caller asks for it, because the player's off beats the live probe.
+-- ns.db is set before and restored after so the sibling tests are untouched.
+function tests.LiveGroupsKeyringHiddenBySetting(ns, assert_eq)
+    local slotsFn = slotsFnOf({ [0] = 16, [1] = 0, [2] = 10, [5] = 4, [-1] = 2 })
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showKeyring = false } }
+    local groups
+    local ok, err = pcall(function()
+        -- Only true would show the keyring, yet the setting hides it.
+        groups = ns.UI.LiveGroups("Bags", slotsFn, true)
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assertGroups(ns, assert_eq, groups, {
+        { group = "bags", bags = { { bag = 0, slots = 16 }, { bag = 2, slots = 10 } }, total = 26 },
+        { group = "reagent", bags = { { bag = 5, slots = 4 } }, total = 4 },
+    })
+end
+
+-- Without a saved off, today's rule stands: the keyring appears only
+-- when the third argument is exactly true, whatever the db says.
+function tests.LiveGroupsKeyringFollowsTheArgumentWithoutTheSetting(ns, assert_eq)
+    local slotsFn = slotsFnOf({ [0] = 16, [-1] = 2 })
+    local savedDb = ns.db
+
+    ns.db = { version = 1, settings = { showKeyring = true } }
+    local shown = ns.UI.LiveGroups("Bags", slotsFn, true)
+    local hidden = ns.UI.LiveGroups("Bags", slotsFn, "yes")
+    ns.db = savedDb
+    assertGroups(ns, assert_eq, shown, {
+        { group = "bags", bags = { { bag = 0, slots = 16 } }, total = 16 },
+        { group = "keyring", bags = { { bag = -1, slots = 2 } }, total = 2 },
+    })
+    assert_eq(#hidden, 1, "a truthy string still hides the keyring")
+    assert_eq(hidden[1].group, "bags", "only the bags group remains")
+
+    ns.db = nil
+    shown = ns.UI.LiveGroups("Bags", slotsFn, true)
+    hidden = ns.UI.LiveGroups("Bags", slotsFn, false)
+    ns.db = savedDb
+    assert_eq(#shown, 2, "no db: the keyring shows when the argument is true")
+    assert_eq(shown[2].group, "keyring", "the keyring group")
+    assert_eq(#hidden, 1, "no db: the argument false hides the keyring")
+
+    ns.db = { version = 1, settings = {} }
+    shown = ns.UI.LiveGroups("Bags", slotsFn, true)
+    ns.db = savedDb
+    assert_eq(#shown, 2, "a settings table without the field keeps today's behavior")
+    assert_eq(shown[2].group, "keyring", "the keyring group")
+end
+
 function tests.LiveGroupsBankIsOneGroup(ns, assert_eq)
     local slotsFn = slotsFnOf({ [6] = 98, [7] = 0, [8] = 98 })
     local groups = ns.UI.LiveGroups("Bank", slotsFn, false)

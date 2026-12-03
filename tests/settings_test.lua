@@ -283,8 +283,8 @@ function tests.NoOverrideWhenNotInCombatAndReplaceFalse(ns, assert_eq)
     assert_eq(overridden, 0, "no overrides when replaceBags is false")
 end
 
--- Both visible settings are registered, replace first, and the saved
--- replaceBags field is left untouched.
+-- All three visible settings are registered, replace first, and the
+-- saved replaceBags field is left untouched.
 function tests.PlayerLoginRegistersOnlyTheVisibleSettings(ns, assert_eq)
     local registeredSettings = {}
     local createdCheckboxes = {}
@@ -318,7 +318,7 @@ function tests.PlayerLoginRegistersOnlyTheVisibleSettings(ns, assert_eq)
         settings = { replaceBags = true, showEmpty = true },
     }
     ns.settingsWiring.scripts.OnEvent(nil, "PLAYER_LOGIN")
-    assert_eq(#registeredSettings, 2, "both visible settings are registered")
+    assert_eq(#registeredSettings, 3, "all visible settings are registered")
     local replace = registeredSettings[1]
     assert_eq(replace.variable, "MEHLOBAGS_REPLACE_BAGS", "replace-bags variable")
     assert_eq(replace.key, "replaceBags", "replace-bags key")
@@ -336,6 +336,88 @@ function tests.PlayerLoginRegistersOnlyTheVisibleSettings(ns, assert_eq)
             "created checkbox has a tooltip")
     end
     assert_eq(ns.db.settings.replaceBags, true, "the saved field is kept")
+end
+
+-- The show keyring checkbox carries the same fields as the others, and
+-- flipping it must redraw the window: the saved callback is stored by
+-- the fake and fired by the test, and RefreshIfShown is stubbed to
+-- record the call.
+function tests.ShowKeyringSettingRegistersFieldsAndRefreshes(ns, assert_eq)
+    local savedGlobals = {
+        Settings = _G.Settings,
+        InCombatLockdown = _G.InCombatLockdown,
+        ClearOverrideBindings = _G.ClearOverrideBindings,
+        SetOverrideBinding = _G.SetOverrideBinding,
+        GetBindingKey = _G.GetBindingKey,
+    }
+    local savedDb = ns.db
+    local savedRefreshIfShown = ns.UI and ns.UI.RefreshIfShown or nil
+    local callbacks = {}
+    local registered = {}
+    local tooltips = {}
+    local usedSettings = nil
+    local refreshCalls = 0
+    _G.Settings = {
+        RegisterVerticalLayoutCategory = function() return { AddSetting = function() end } end,
+        RegisterAddOnSetting = function(_, variable, key, tbl, varType, label, default)
+            local setting
+            setting = {
+                SetValueChangedCallback = function(_, cb)
+                    callbacks[key] = cb
+                end,
+            }
+            setting.key = key
+            registered[#registered + 1] = {
+                setting = setting,
+                variable = variable, key = key, tbl = tbl,
+                varType = varType, label = label, default = default,
+            }
+            return setting
+        end,
+        CreateCheckbox = function(_, setting, tooltip)
+            tooltips[setting.key] = tooltip
+        end,
+        RegisterAddOnCategory = function() end,
+    }
+    _G.InCombatLockdown = function() return false end
+    _G.ClearOverrideBindings = function() end
+    _G.SetOverrideBinding = function() end
+    _G.GetBindingKey = function() return nil end
+    ns.db = {
+        version = 1,
+        characters = {},
+        settings = { replaceBags = false, showEmpty = true },
+    }
+    usedSettings = ns.db.settings
+    ns.UI.RefreshIfShown = function() refreshCalls = refreshCalls + 1 end
+
+    local ok, err = pcall(ns.settingsWiring.scripts.OnEvent, nil, "PLAYER_LOGIN")
+
+    ns.UI.RefreshIfShown = savedRefreshIfShown
+    ns.db = savedDb
+    for name, value in pairs(savedGlobals) do _G[name] = value end
+    assert(ok, err)
+
+    local fields
+    for _, entry in ipairs(registered) do
+        if entry.key == "showKeyring" then fields = entry end
+    end
+    assert(fields ~= nil, "the show keyring setting was registered")
+    assert_eq(fields.variable, "MEHLOBAGS_SHOW_KEYRING", "show keyring variable")
+    assert_eq(fields.tbl, usedSettings, "show keyring reads the saved settings")
+    assert_eq(fields.varType, "boolean", "show keyring type")
+    assert_eq(fields.label, "Show keyring", "show keyring label")
+    assert_eq(#fields.label <= 28, true, "the label fits the panel")
+    assert_eq(fields.default, true, "show keyring default is on")
+
+    assert_eq(type(tooltips.showKeyring) == "string" and #tooltips.showKeyring > 0, true,
+        "the show keyring checkbox has a tooltip")
+
+    assert_eq(type(callbacks.showKeyring), "function",
+        "the setting stores a value changed callback")
+    local calls = refreshCalls
+    callbacks.showKeyring()
+    assert_eq(refreshCalls, calls + 1, "the callback refreshes the window")
 end
 
 -- Without the container item button template the replace-bags window

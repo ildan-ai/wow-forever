@@ -580,6 +580,150 @@ function tests.BagsViewDrawsSectionsWhenBagSlotsPresent(ns, assert_eq)
     assert_eq(type(ns.UI.EmptySlotCount), "function", "EmptySlotCount exists")
 end
 
+-- Runs the body with the saved showKeyring value in place and restores
+-- the previous ns.db afterwards, even when the body fails.
+local function withShowKeyring(value, fn)
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showKeyring = value } }
+    local ok, err = pcall(fn)
+    ns.db = savedDb
+    assert(ok, err)
+end
+
+-- Compares a section list element by element: the bag group names in
+-- order, then the fixed Bank and Mail sections.
+local function assertSections(ns, assert_eq, sections, bagGroups)
+    assert_eq(#sections, #bagGroups + 2, "bag sections plus Bank and Mail")
+    for i = 1, #bagGroups do
+        assert_eq(sections[i].view, "Bags", "bag section " .. i .. " view")
+        assert_eq(sections[i].group, bagGroups[i], "bag section " .. i .. " group")
+    end
+    assert_eq(sections[#sections - 1].view, "Bank", "bank section view")
+    assert_eq(sections[#sections - 1].group, nil, "bank section group")
+    assert_eq(sections[#sections].view, "Mail", "mail section view")
+    assert_eq(sections[#sections].group, nil, "mail section group")
+end
+
+-- The All view's bag sections follow the show keyring setting: with it
+-- off the keyring section vanishes even though the record has one, with
+-- it on or missing the old list comes back unchanged.
+function tests.AllSectionsFollowsShowKeyring(ns, assert_eq)
+    local record = {
+        bagSlots = { bags = 16, reagent = 4, keyring = 12 },
+        bagItems = {},
+    }
+
+    withShowKeyring(false, function()
+        assertSections(ns, assert_eq, ns.UI.AllSections(record), { "bags", "reagent" })
+    end)
+    withShowKeyring(true, function()
+        assertSections(ns, assert_eq, ns.UI.AllSections(record),
+            { "bags", "reagent", "keyring" })
+    end)
+    -- A settings table without the field keeps the keyring section.
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = {} }
+    local ok, err = pcall(function()
+        assertSections(ns, assert_eq, ns.UI.AllSections(record),
+            { "bags", "reagent", "keyring" })
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+end
+
+-- AllSections must not drift for the views the setting does not touch:
+-- the fallback single Bags section and the reagent only list stay as
+-- they are whether the keyring shows or not.
+function tests.AllSectionsKeepsBankMailAndUnaffectedRecords(ns, assert_eq)
+    local function assertFallback(sections)
+        assert_eq(#sections, 3, "the fallback Bags section plus Bank and Mail")
+        assert_eq(sections[1].view, "Bags", "fallback view")
+        assert_eq(sections[1].group, nil, "fallback covers the whole bags view")
+        assert_eq(sections[1].label, "Bags", "fallback label")
+        assert_eq(sections[2].view, "Bank", "bank section view")
+        assert_eq(sections[3].view, "Mail", "mail section view")
+    end
+    local function assertReagentOnly(sections)
+        assert_eq(#sections, 3, "one bag section plus Bank and Mail")
+        assert_eq(sections[1].group, "reagent", "the reagent section")
+        assert_eq(sections[2].view, "Bank", "bank section view")
+        assert_eq(sections[3].view, "Mail", "mail section view")
+    end
+    withShowKeyring(false, function()
+        assertFallback(ns.UI.AllSections({}))
+        assertReagentOnly(ns.UI.AllSections({ bagSlots = { reagent = 4 } }))
+    end)
+    withShowKeyring(true, function()
+        assertFallback(ns.UI.AllSections({}))
+        assertReagentOnly(ns.UI.AllSections({ bagSlots = { reagent = 4 } }))
+    end)
+end
+
+-- Pure list of the bag group names the Bags view draws for a record,
+-- in draw order, each only with usable slot space, and the keyring
+-- dropped when the setting hides it.
+function tests.BagsViewGroupsListsUsableGroupsInOrder(ns, assert_eq)
+    local record = {
+        bagSlots = { keyring = 12, bags = 16, reagent = 4 },
+        bagItems = {},
+    }
+
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showKeyring = true } }
+    local groups
+    local ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups(record)
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 3, "every group with slot space is listed")
+    assert_eq(groups[1], "bags", "bags first")
+    assert_eq(groups[2], "reagent", "reagent second")
+    assert_eq(groups[3], "keyring", "keyring last")
+
+    ns.db = { version = 1, settings = { showKeyring = false } }
+    ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups(record)
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 2, "the hidden keyring is not listed")
+    assert_eq(groups[1], "bags", "bags first")
+    assert_eq(groups[2], "reagent", "reagent second")
+end
+
+-- Zero and non-numeric slot counts are no usable space, a record with
+-- no bagSlots lists nothing, and a missing setting keeps the keyring.
+function tests.BagsViewGroupsDropsUnusableAndHonorsMissingSetting(ns, assert_eq)
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = {} }
+    local groups
+    local ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups({
+            bagSlots = { bags = 16, reagent = 0, keyring = "yes" },
+        })
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 2, "zero and junk slots drop out")
+    assert_eq(groups[1], "bags", "the bags group")
+    assert_eq(groups[2], "keyring", "the keyring group without a saved off")
+
+    ns.db = { version = 1, settings = { showKeyring = true } }
+    ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups({})
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 0, "no bagSlots, no groups")
+
+    ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups({ bagSlots = { bags = 0 } })
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 0, "zero slots alone still lists nothing")
+end
 
 function tests.EmptyMessageSaysEmptyForARecordedEmptyBank(ns, assert_eq)
     local seen = { bankSeen = true, mailSeen = true }
