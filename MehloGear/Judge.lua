@@ -528,6 +528,33 @@ local function itemInModel(api, class, link, stats)
     return true, ignored
 end
 
+-- Check whether a tooltip line is the min-level requirement line:
+-- it starts with the prefix of api.strings.ITEM_MIN_LEVEL before "%d"
+-- and the rest is digits (with optional trailing whitespace).
+-- Returns true when the line is a level requirement, false otherwise.
+-- If api.strings or ITEM_MIN_LEVEL is missing, returns false (fail closed).
+-- A client colors the requirement red while the character is below the
+-- level, and the future-level re-judge raises the record's level to that
+-- requirement, so this red line should not block usability.
+local function isMinLevelLine(api, text)
+    if type(api.strings) ~= "table" then
+        return false
+    end
+    local minLevelPrefix = api.strings.ITEM_MIN_LEVEL
+    if type(minLevelPrefix) ~= "string" then
+        return false
+    end
+    local prefix = minLevelPrefix:match("^(.-)%%d")
+    if prefix == nil then
+        return false
+    end
+    if text:sub(1, #prefix) ~= prefix then
+        return false
+    end
+    local rest = text:sub(#prefix + 1)
+    return rest:match("^%d+%s*$") ~= nil
+end
+
 -- Determine usability: returns true, false or nil.  When false, also returns
 -- a reason string for the "not" verdict.
 local function usable(api, record, item, isCurrent, lines)
@@ -578,7 +605,16 @@ local function usable(api, record, item, isCurrent, lines)
         if lines ~= nil then
             for i = 1, #lines do
                 if lines[i].red == true then
-                    return false, "You cannot use this item"
+                    -- Skip the min-level requirement line when the record's
+                    -- level already meets item.minLevel (future-level re-judge).
+                    if type(record.level) == "number" and type(item.minLevel) == "number"
+                        and record.level >= item.minLevel
+                        and isMinLevelLine(api, stripColors(lines[i].left or "")) then
+                        -- This red line is the "Requires Level N" line and
+                        -- we have judged at the item's level; do not block.
+                    else
+                        return false, "You cannot use this item"
+                    end
                 end
             end
             if tableAnswer == false then
