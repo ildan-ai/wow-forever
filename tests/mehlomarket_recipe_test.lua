@@ -585,7 +585,7 @@ function tests.TaughtNameNilReturnsNil(ns, assert_eq)
     assert_eq(result, nil)
 end
 
--- "#showtooltip\n" (tooltip-style) prefix is just the item name case: no colon.
+-- an item name without a colon has no taught name
 function tests.TaughtNameNoColonInShowtooltip(ns, assert_eq)
     local result = Tooltip.TaughtName("Minor Magic Resistance Potion Formula")
     assert_eq(result, nil)

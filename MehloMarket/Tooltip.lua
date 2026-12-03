@@ -363,6 +363,23 @@ function Tooltip.RecipeRequirement(lines)
     return nil, known
 end
 
+-- The taught name of a recipe item: the crafted result's name after the
+-- first colon.  The item spell is the generic learn spell for every
+-- recipe, so the item name is the only text that carries the crafted
+-- result's name; a colon-less name yields no taught name, so no
+-- character is judged as already knowing it, which keeps today's
+-- permissive advice.
+function Tooltip.TaughtName(itemName)
+    if type(itemName) ~= "string" then
+        return nil
+    end
+    local taught = itemName:match("^[^:]*:%s*(.-)%s*$")
+    if type(taught) == "string" and taught ~= "" then
+        return taught
+    end
+    return nil
+end
+
 local function currentDB()
     if not ns.db then
         ns.db = Market.EnsureDB(_G.MehloMarketDB)
@@ -554,24 +571,7 @@ local function onItemTooltip(tooltip, data)
         -- Keep verdict wins over a recipe verdict.
         local ok, _, _, _, _, _, classID = pcall(_G.C_Item.GetItemInfoInstant, data.id)
         if ok and type(classID) == "number" then
-            local C = _G.C_Item
-            local spellFn = (type(C) == "table" and type(C.GetItemSpell) == "function" and C.GetItemSpell)
-                or _G.GetItemSpell
-            local spellName, spellID
-            if type(spellFn) == "function" then
-                local spellOk, s1, s2 = pcall(spellFn, data.id)
-                if spellOk then
-                    spellName = s1
-                    spellID = s2
-                end
-            end
-            local facts = { classID = classID }
-            if type(spellName) == "string" then
-                facts.spellName = spellName
-            end
-            if type(spellID) == "number" then
-                facts.spellID = spellID
-            end
+            local facts = { classID = classID, itemName = itemName(data.id) }
             local recipeVerdict = Tooltip.RecipeVerdict(db, data.id, guid, bind,
                 _G.MehloSkillsDB, data.lines, facts)
             if recipeVerdict then
@@ -683,8 +683,7 @@ function Tooltip.RecipeVerdict(db, itemID, playerGUID, bind, skillsDB, lines, fa
         return keepModule.RecipeVerdict(snapshot, req, {
             playerGUID = playerGUID,
             bind = bind,
-            spellID = facts.spellID,
-            spellName = facts.spellName,
+            taughtName = Tooltip.TaughtName(facts.itemName),
         })
     end)
     if ok then

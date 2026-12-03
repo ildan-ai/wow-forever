@@ -675,12 +675,11 @@ end
 -- Decide whether a recipe item should be kept by the logged-in character
 -- to learn, or sent to an alt to learn.  The snapshot must have been
 -- produced by Keep.Snapshot; req.prof is the profession name; req.skill
--- is the required skill level; ctx carries playerGUID, bind, spellID
--- and spellName.
+-- is the required skill level; ctx carries playerGUID, bind and
+-- taughtName.
 -- A character has learned the recipe when a recipe entry in that
--- profession has recipeID matching ctx.spellID (when ctx.spellID is a
--- number) or name matching ctx.spellName (when ctx.spellName is a
--- non-empty string).
+-- profession has name matching ctx.taughtName (exact equality, only
+-- when taughtName is a non-empty string).
 -- Returns nil when inputs are invalid, when no character has the
 -- profession, or when every character with the profession has already
 -- learned the recipe.
@@ -708,21 +707,18 @@ function Keep.RecipeVerdict(snapshot, req, ctx)
     if type(playerGUID) ~= "string" then
         return nil
     end
-    local spellID = ctx.spellID
-    local spellName = ctx.spellName
+    local taughtName = ctx.taughtName
 
     local function hasLearned(c)
         if type(c.recipes) ~= "table" then
             return false
         end
+        if type(taughtName) ~= "string" or taughtName == "" then
+            return false
+        end
         for _, recipe in ipairs(c.recipes) do
-            if type(recipe) == "table" then
-                if type(spellID) == "number" and recipe.recipeID == spellID then
-                    return true
-                end
-                if type(spellName) == "string" and spellName ~= "" and recipe.name == spellName then
-                    return true
-                end
+            if type(recipe) == "table" and recipe.name == taughtName then
+                return true
             end
         end
         return false
