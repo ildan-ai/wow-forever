@@ -455,7 +455,7 @@ function tests.TooltipHandlerAddsTheUpgradeLine(_, assert_eq)
     assert_eq(#added, 4, "two verdict items each add two lines")
 end
 
-function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
+function tests.TooltipNamesTheLevelForItemsAboveTheCharacterLevel(_, assert_eq)
     local handler = postCalls[1].handler
     local added = {}
     local tooltip = {
@@ -500,26 +500,31 @@ function tests.TooltipSaysNothingForItemsAboveTheCharacterLevel(_, assert_eq)
         _G.C_TooltipInfo = tooltipInfoFor(items)
 
         withVerified("ROGUE", function()
-            -- minLevel 41 > level 40: no line.
+            -- minLevel 41 > level 40: the line names the level.
             _G.C_Item = fakeClient(items)
             handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
-            assert_eq(#added, 0, "an item above the character level adds no line")
+            assert_eq(#added, 1, "an item above the character level adds one line")
+            assert_eq(added[1].text, "Mehlo: upgrade at level 41",
+                "the line names the level")
+            assert_eq(added[1].r, 0, "the line is green (red channel is 0)")
+            assert_eq(added[1].g, 0.8, "the line's green channel is 0.8")
+            assert_eq(added[1].b, 0, "the line is green (blue channel is 0)")
 
             -- minLevel 40, same as character level: line appears.
             items[7001].info.minLevel = 40
             handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
-            local found1 = string.find(added[1].text or "", "Mehlo: upgrade", 1, true)
+            local found1 = string.find(added[2].text or "", "Mehlo: upgrade", 1, true)
             assert_eq(found1 ~= nil, true,
                 "an item at the character level starts with Mehlo: upgrade, got "
-                .. tostring(added[1].text))
+                .. tostring(added[2].text))
 
             -- nil minLevel: line appears.
             items[7001].info.minLevel = nil
             handler(tooltip, { id = 7001, hyperlink = "[Bright Helm]" })
-            local found2 = string.find(added[3].text or "", "Mehlo: upgrade", 1, true)
+            local found2 = string.find(added[4].text or "", "Mehlo: upgrade", 1, true)
             assert_eq(found2 ~= nil, true,
                 "an item with no required level starts with Mehlo: upgrade, got "
-                .. tostring(added[3].text))
+                .. tostring(added[4].text))
         end)
     end)
     ns.db = nil

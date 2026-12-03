@@ -528,6 +528,37 @@ local function itemInModel(api, class, link, stats)
     return true, ignored
 end
 
+-- Parse the min-level number from a tooltip line:
+-- returns the number N when the line matches the prefix of
+-- api.strings.ITEM_MIN_LEVEL before "%d" and the rest is digits
+-- (with optional trailing whitespace), or nil otherwise.
+-- If api.strings or ITEM_MIN_LEVEL is missing, returns nil (fail closed).
+-- A client colors the requirement red while the character is below the
+-- level, so the red-line skip in usable() compares the parsed N against
+-- the record's level rather than the item's minLevel.
+local function minLevelOf(api, text)
+    if type(api.strings) ~= "table" then
+        return nil
+    end
+    local minLevelPrefix = api.strings.ITEM_MIN_LEVEL
+    if type(minLevelPrefix) ~= "string" then
+        return nil
+    end
+    local prefix = minLevelPrefix:match("^(.-)%%d")
+    if prefix == nil then
+        return nil
+    end
+    if text:sub(1, #prefix) ~= prefix then
+        return nil
+    end
+    local rest = text:sub(#prefix + 1)
+    local digits = rest:match("^(%d+)%s*$")
+    if digits == nil then
+        return nil
+    end
+    return tonumber(digits)
+end
+
 -- Determine usability: returns true, false or nil.  When false, also returns
 -- a reason string for the "not" verdict.
 local function usable(api, record, item, isCurrent, lines)
@@ -578,7 +609,18 @@ local function usable(api, record, item, isCurrent, lines)
         if lines ~= nil then
             for i = 1, #lines do
                 if lines[i].red == true then
-                    return false, "You cannot use this item"
+                    -- Skip the min-level requirement line when the record's
+                    -- level already meets the number N stated on the line
+                    -- (future-level re-judge copies the future level into
+                    -- record.level, so compare against that).
+                    local n = minLevelOf(api, stripColors(lines[i].left or ""))
+                    if type(n) == "number" and type(record.level) == "number"
+                        and n <= record.level then
+                        -- This red line is the "Requires Level N" line and
+                        -- the record's level meets N; do not block.
+                    else
+                        return false, "You cannot use this item"
+                    end
                 end
             end
             if tableAnswer == false then

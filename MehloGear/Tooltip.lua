@@ -29,6 +29,13 @@ function Tooltip.VerdictLine(verdict)
     local conf = verdict.confidence
     local hasConf = conf == "high" or conf == "medium" or conf == "low"
     if verdict.verdict == "upgrade" then
+        if type(verdict.atLevel) == "number" then
+            text = "Mehlo: upgrade at level " .. tostring(verdict.atLevel)
+            color = GREEN
+            -- A future-level upgrade carries no confidence word or
+            -- detail line; detail is explicitly nil.
+            return { text = text, r = color.r, g = color.g, b = color.b, detail = nil }
+        end
         if hasConf then
             text = "Mehlo: upgrade (" .. conf .. " confidence)"
         else
@@ -247,6 +254,31 @@ local function serverId(guid)
     return guid:match("^Player%-(%d+)%-%x+$")
 end
 
+-- The verdict for one record at the level the item asks for it, same as
+-- the block that was inlined in altEntries. Returns verdict, atLevel.
+-- atLevel is nil when the record can wear the item now.
+local function judgeAtOrAhead(api, record, item)
+    local verdict = Gear.Judge(api, record, item)
+    local atLevel
+    if verdict == nil
+        and type(item.minLevel) == "number"
+        and type(record.level) == "number"
+        and item.minLevel > record.level then
+        local copy = {}
+        for key, value in pairs(record) do
+            copy[key] = value
+        end
+        copy.level = item.minLevel
+        if type(record.specLevel) == "number"
+            and record.specLevel >= record.level then
+            copy.specLevel = item.minLevel
+        end
+        verdict = Gear.Judge(api, copy, item)
+        atLevel = item.minLevel
+    end
+    return verdict, atLevel
+end
+
 -- The alt entries for an unbound BoE: one per same server, same faction
 -- record whose judged answer is an upgrade now, or at the level the item
 -- asks for. The record is never written to; the future-level judgement
@@ -282,26 +314,7 @@ local function altEntries(api, item)
             and type(record.faction) == "string" and record.faction:match("%S")
             and record.faction == myFaction
             and type(record.name) == "string" then
-            local verdict = Gear.Judge(api, record, item)
-            local atLevel
-            if verdict == nil
-                and type(item.minLevel) == "number"
-                and type(record.level) == "number"
-                and item.minLevel > record.level then
-                local copy = {}
-                for key, value in pairs(record) do
-                    copy[key] = value
-                end
-                copy.level = item.minLevel
-                -- When the spec was fresh, carry it forward so the
-                -- future-level judgment uses the same tree.
-                if type(record.specLevel) == "number"
-                    and record.specLevel >= record.level then
-                    copy.specLevel = item.minLevel
-                end
-                verdict = Gear.Judge(api, copy, item)
-                atLevel = item.minLevel
-            end
+            local verdict, atLevel = judgeAtOrAhead(api, record, item)
             if type(verdict) == "table" and verdict.verdict == "upgrade" then
                 local name = record.name
                 if type(record.surname) == "string" then
@@ -363,15 +376,33 @@ function Tooltip.Verdicts(link, lines)
             classID = facts.classID, subclassID = facts.subclassID,
         }
         local api = judgeApi()
-        local own = Gear.Judge(api, currentRecord(), item)
+        local rec = currentRecord()
+        local own, atLevel
+        if rec then
+            own, atLevel = judgeAtOrAhead(api, rec, item)
+        end
         local alts = {}
         if Tooltip.IsUnboundBoE(lines) then
             alts = altEntries(api, item)
         end
-        -- An unknown own verdict answers nothing at all, and with
-        -- neither an own verdict nor any alt entry there is no answer.
+        -- A non-table or unknown own verdict answers nothing.
         if type(own) ~= "table" or own.verdict == "unknown" then
             own = nil
+        elseif atLevel ~= nil then
+            -- A verdict at a future level that is not an upgrade says
+            -- nothing: the item is unusable now and not an upgrade later.
+            if own.verdict ~= "upgrade" then
+                own = nil
+            else
+                -- Build a shallow copy so the shared verdict table from
+                -- Gear.Judge is never mutated.
+                local copy = {}
+                for key, value in pairs(own) do
+                    copy[key] = value
+                end
+                copy.atLevel = atLevel
+                own = copy
+            end
         end
         if own == nil and #alts == 0 then
             return nil

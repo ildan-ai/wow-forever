@@ -10,6 +10,7 @@
 - Mehlo Gear exposes a read-only function so Mehlo Market can stay quiet on gear Mehlo Gear calls an upgrade.
 - Mehlo Gear now updates the saved character level the moment you level up, so verdicts use your new level and any new armor type right away instead of after the next loading screen.
 - A faction made only of spaces is treated as missing, so two characters with a blank faction are no longer matched as alts.
+- Mehlo Gear now calls out gear your character cannot wear yet but will want at the level it needs: the line reads "Mehlo: upgrade at level N", and Mehlo Market stays quiet on it.
 
 ## 0.2.0
 
