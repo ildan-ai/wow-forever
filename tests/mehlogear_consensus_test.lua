@@ -34,6 +34,14 @@ local ALL_NINE = {
 -- it the endgame row.
 local BAND_LEVEL = { leveling = 59, endgame = 60 }
 
+-- The one owner exception to the three-publisher bar, and the rows it covers.
+local ROGUE_EXCEPTION = "Owner ruling: Hit > Agility > Crit with weapon damage and Expertise set aside; no three-publisher agreement"
+local OWNER_EXCEPTION_ROWS = {
+    ["ROGUE:1:endgame"] = true,
+    ["ROGUE:2:endgame"] = true,
+    ["ROGUE:3:endgame"] = true,
+}
+
 local PINNED = {
     ["DRUID:3:endgame"] = {
         tiers = { { S.SPH, S.SP }, { S.INT }, { S.SPI } },
@@ -151,7 +159,7 @@ local PINNED = {
         top = { S.HIT, S.AGI, S.CRIT },
         zeros = {},
         publishers = { "Ranked Boost" },
-        exception = "Owner ruling: Hit > Agility > Crit with weapon damage and Expertise set aside; no three-publisher agreement",
+        exception = ROGUE_EXCEPTION,
         positive = { S.AGI },
     },
     ["ROGUE:2:endgame"] = {
@@ -160,7 +168,7 @@ local PINNED = {
         top = { S.HIT, S.AGI, S.CRIT },
         zeros = {},
         publishers = { "Ranked Boost" },
-        exception = "Owner ruling: Hit > Agility > Crit with weapon damage and Expertise set aside; no three-publisher agreement",
+        exception = ROGUE_EXCEPTION,
         positive = { S.AGI },
     },
     ["ROGUE:3:endgame"] = {
@@ -169,7 +177,7 @@ local PINNED = {
         top = { S.HIT, S.AGI, S.CRIT },
         zeros = {},
         publishers = { "Ranked Boost" },
-        exception = "Owner ruling: Hit > Agility > Crit with weapon damage and Expertise set aside; no three-publisher agreement",
+        exception = ROGUE_EXCEPTION,
         positive = { S.AGI },
     },
 }
@@ -714,11 +722,13 @@ function tests.ConsensusEveryRowRestsOnThreePublishers(_, assert_eq)
         assert_eq(type(publishers), "table",
             key .. " records a publishers list")
         local exception = type(pinned.exception) == "string" and pinned.exception ~= ""
-        -- The owner ruled an exception for Rogue only; any other row
-        -- naming one fails here.
+        -- The owner ruled one exception, for the three Rogue rows at 60;
+        -- any other row, or any other reason text, fails here.
         if exception then
-            assert_eq(string.sub(key, 1, 6) == "ROGUE:", true,
-                key .. " names an owner exception, which only Rogue rows may")
+            assert_eq(OWNER_EXCEPTION_ROWS[key] == true, true,
+                key .. " names an owner exception, which only the Rogue level 60 rows may")
+            assert_eq(pinned.exception, ROGUE_EXCEPTION,
+                key .. " names the approved Rogue exception")
         end
         assert_eq(#publishers >= 3 or exception, true,
             key .. " rests on at least three publishers or an owner exception (has "
