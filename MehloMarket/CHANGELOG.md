@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mehlo Market no longer scans the auction house by itself. Click Scan prices on the auction house to update prices; a bar shows the progress and Cancel stops it, keeping the prices already read.
+
 ## 0.3.0
 
 - On gear that Mehlo Gear calls an upgrade (for you, or for another of your characters when the item is unbound Bind on Equip), the sell or auction line is dropped so the tooltip does not contradict itself. Nothing changes when Mehlo Gear is not loaded or says nothing.
