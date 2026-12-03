@@ -202,7 +202,9 @@ local RETRIBUTION_PALADIN_ENDGAME = {
 -- Capped and Method lead with weapon damage and group Hit with Expertise;
 -- wow.gg leads with Expertise).  Expertise has
 -- no stat key yet.  Below 60 there is no row: leveling guides say Hit does
--- not matter.
+-- not matter.  Weapon DPS is weighted per point of DPS as in the
+-- Retribution row; only weapons carry it, and Conquest Capped and Method
+-- rank weapon damage first.
 local ROGUE_ENDGAME = {
     ["ITEM_MOD_HIT_RATING_SHORT"] = 2.4,
     ["ITEM_MOD_AGILITY_SHORT"] = 1.8,

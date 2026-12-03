@@ -714,6 +714,12 @@ function tests.ConsensusEveryRowRestsOnThreePublishers(_, assert_eq)
         assert_eq(type(publishers), "table",
             key .. " records a publishers list")
         local exception = type(pinned.exception) == "string" and pinned.exception ~= ""
+        -- The owner ruled an exception for Rogue only; any other row
+        -- naming one fails here.
+        if exception then
+            assert_eq(string.sub(key, 1, 6) == "ROGUE:", true,
+                key .. " names an owner exception, which only Rogue rows may")
+        end
         assert_eq(#publishers >= 3 or exception, true,
             key .. " rests on at least three publishers or an owner exception (has "
                 .. #publishers .. ")")
