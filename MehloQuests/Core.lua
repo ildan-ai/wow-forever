@@ -164,12 +164,40 @@ function Quests.ObjectiveFor(api, index, itemID, questID)
     return nil
 end
 
+-- The best point for a quest: the next waypoint when it answers,
+-- otherwise the quest's marker on the current map when that map
+-- carries one.
+function Quests.MapPointFor(api, questID)
+    if type(api.GetNextWaypoint) == "function" then
+        local mapID, x, y = api.GetNextWaypoint(questID)
+        if type(mapID) == "number" and type(x) == "number" and type(y) == "number" then
+            return mapID, x, y
+        end
+    end
+    if type(api.GetBestMapForUnit) == "function" then
+        local mapID = api.GetBestMapForUnit("player")
+        if type(mapID) == "number" and type(api.GetQuestsOnMap) == "function" then
+            local quests = api.GetQuestsOnMap(mapID)
+            if type(quests) == "table" then
+                for _, entry in ipairs(quests) do
+                    if type(entry) == "table" and entry.questID == questID
+                        and type(entry.x) == "number" and type(entry.y) == "number" then
+                        return mapID, entry.x, entry.y
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
 -- One row of facts about a quest: its title, the level from its log
 -- entry with the difficulty color that level gets, and whether it is
 -- in the log at all.  zone is a string or nil: zoneIsNextStep is true
--- when it comes from the quest's next waypoint map name, false when it
--- is the quest log heading text (which may be a zone, a class or a
--- category).
+-- when it comes from the quest's map point (next waypoint or, for a
+-- step in the current zone, the quest's marker on the current map),
+-- false when it is the quest log heading text (which may be a zone, a
+-- class or a category).
 function Quests.Describe(api, questID)
     local info = { title = nil, level = nil, levelColor = nil, inLog = false, zone = nil, zoneIsNextStep = false }
     local logIndex = nil
@@ -197,17 +225,17 @@ function Quests.Describe(api, questID)
             end
         end
     end
-    -- Zone info: try the quest's next waypoint map name first, then
-    -- the nearest quest log heading above this quest.
+    -- Zone info: the quest's map point (next waypoint or, for a step
+    -- in the current zone, the quest's marker on the current map)
+    -- gives the mapID for the zone name; the quest log heading above
+    -- the quest is the fallback.
     if info.inLog then
-        if type(api.GetNextWaypoint) == "function" then
-            local mapID = api.GetNextWaypoint(questID)
-            if type(mapID) == "number" and type(api.GetMapInfo) == "function" then
-                local mapInfo = api.GetMapInfo(mapID)
-                if type(mapInfo) == "table" and type(mapInfo.name) == "string" and mapInfo.name ~= "" then
-                    info.zone = mapInfo.name
-                    info.zoneIsNextStep = true
-                end
+        local mapID = Quests.MapPointFor(api, questID)
+        if type(mapID) == "number" and type(api.GetMapInfo) == "function" then
+            local mapInfo = api.GetMapInfo(mapID)
+            if type(mapInfo) == "table" and type(mapInfo.name) == "string" and mapInfo.name ~= "" then
+                info.zone = mapInfo.name
+                info.zoneIsNextStep = true
             end
         end
         if not info.zone and logIndex then
@@ -316,18 +344,16 @@ function Quests.CompartmentLines(lastTitle, bindingKey)
     return lines
 end
 
--- Send the quest's next point to a waypoint: to TomTom when that
--- addon is loaded, otherwise to Blizzard's map pin. No frame is
--- opened, and persistent stays false so nothing of TomTom's saved
--- data is written. In combat nothing is touched at all.
+-- Send the quest's map point (next waypoint or, for a step in the
+-- current zone, the quest's marker on the current map) to a waypoint:
+-- to TomTom when that addon is loaded, otherwise to Blizzard's map
+-- pin. No frame is opened, and persistent stays false so nothing of
+-- TomTom's saved data is written. In combat nothing is touched at all.
 function Quests.SendWaypoint(api, questID)
     if api.InCombatLockdown and api.InCombatLockdown() then
         return "combat"
     end
-    if type(api.GetNextWaypoint) ~= "function" then
-        return "nowaypoint"
-    end
-    local mapID, x, y = api.GetNextWaypoint(questID)
+    local mapID, x, y = Quests.MapPointFor(api, questID)
     if type(mapID) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then
         return "nowaypoint"
     end
@@ -458,6 +484,8 @@ local function buildApi()
         GetQuestDifficultyColor = _G.GetQuestDifficultyColor,
         GetQuestObjectives = questLog.GetQuestObjectives,
         GetNextWaypoint = questLog.GetNextWaypoint,
+        GetBestMapForUnit = map.GetBestMapForUnit,
+        GetQuestsOnMap = questLog.GetQuestsOnMap,
         GetMapInfo = map.GetMapInfo,
         IsAddOnLoaded = _G.C_AddOns and _G.C_AddOns.IsAddOnLoaded,
         TomTom = _G.TomTom,

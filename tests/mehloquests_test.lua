@@ -2125,6 +2125,195 @@ local function testHintLineWithBinding(ns, assert_eq)
         "Ctrl-click or press K: set waypoint", "bound hint line (after zone)")
 end
 
+-- MapPointFor: GetNextWaypoint answer wins over the map marker.
+local function testMapPointForNextWaypointWins(ns, assert_eq)
+    local api = makeApi({
+        GetNextWaypoint = function(questID)
+            if questID == 202 then
+                return 84, 0.5, 0.6
+            end
+            return nil
+        end,
+        GetBestMapForUnit = function()
+            return 1413
+        end,
+        GetQuestsOnMap = function(mapID)
+            if mapID == 1413 then
+                return { { questID = 202, x = 0.1, y = 0.2 } }
+            end
+            return {}
+        end,
+    })
+    local mapID, x, y = Quests.MapPointFor(api, 202)
+    assert_eq(mapID, 84, "GetNextWaypoint mapID wins")
+    assert_eq(x, 0.5, "GetNextWaypoint x wins")
+    assert_eq(y, 0.6, "GetNextWaypoint y wins")
+end
+
+-- MapPointFor: GetNextWaypoint nil, quest on current map -> mapID from
+-- GetBestMapForUnit and the entry's x, y.
+local function testMapPointForFallbackToCurrentMap(ns, assert_eq)
+    local api = makeApi({
+        GetNextWaypoint = function()
+            return nil
+        end,
+        GetBestMapForUnit = function()
+            return 1413
+        end,
+        GetQuestsOnMap = function(mapID)
+            if mapID == 1413 then
+                return { { questID = 903, x = 0.5898, y = 0.3787 } }
+            end
+            return {}
+        end,
+    })
+    local mapID, x, y = Quests.MapPointFor(api, 903)
+    assert_eq(mapID, 1413, "mapID from GetBestMapForUnit")
+    assert_eq(x, 0.5898, "x from the map marker")
+    assert_eq(y, 0.3787, "y from the map marker")
+end
+
+-- MapPointFor: quest not on the current map -> nil; GetBestMapForUnit
+-- nil -> nil; GetQuestsOnMap missing -> nil; an entry with a nil x ->
+-- skipped.
+local function testMapPointForEdgeCases(ns, assert_eq)
+    -- Quest not on the current map.
+    local noQuest = makeApi({
+        GetNextWaypoint = function()
+            return nil
+        end,
+        GetBestMapForUnit = function()
+            return 1413
+        end,
+        GetQuestsOnMap = function(mapID)
+            if mapID == 1413 then
+                return { { questID = 999, x = 0.5, y = 0.5 } }
+            end
+            return {}
+        end,
+    })
+    assert_eq(Quests.MapPointFor(noQuest, 903), nil, "quest not on current map -> nil")
+
+    -- GetBestMapForUnit returns nil.
+    local noBestMap = makeApi({
+        GetNextWaypoint = function()
+            return nil
+        end,
+        GetBestMapForUnit = function()
+            return nil
+        end,
+        GetQuestsOnMap = function()
+            return {}
+        end,
+    })
+    assert_eq(Quests.MapPointFor(noBestMap, 903), nil, "GetBestMapForUnit nil -> nil")
+
+    -- GetQuestsOnMap missing.
+    local missingQuests = makeApi({
+        GetNextWaypoint = function()
+            return nil
+        end,
+        GetBestMapForUnit = function()
+            return 1413
+        end,
+        GetQuestsOnMap = nil,
+    })
+    assert_eq(Quests.MapPointFor(missingQuests, 903), nil, "GetQuestsOnMap missing -> nil")
+
+    -- An entry with a nil x is skipped.
+    local nilX = makeApi({
+        GetNextWaypoint = function()
+            return nil
+        end,
+        GetBestMapForUnit = function()
+            return 1413
+        end,
+        GetQuestsOnMap = function(mapID)
+            if mapID == 1413 then
+                return {
+                    { questID = 903, x = nil, y = 0.3787 },
+                    { questID = 903, x = 0.5898, y = 0.3787 },
+                }
+            end
+            return {}
+        end,
+    })
+    local mapID, x, y = Quests.MapPointFor(nilX, 903)
+    assert_eq(mapID, 1413, "nil x entry skipped, second entry wins mapID")
+    assert_eq(x, 0.5898, "nil x entry skipped, second entry wins x")
+    assert_eq(y, 0.3787, "nil x entry skipped, second entry wins y")
+end
+
+-- SendWaypoint: GetNextWaypoint nil but quest on current map ->
+-- "blizzard", and the point passed to CreatePoint is (1413, 0.5898, 0.3787).
+local function testSendWaypointFromCurrentMap(ns, assert_eq)
+    local calls = { can = {}, create = {}, set = {}, tracked = {} }
+    local api = makeApi({
+        IsAddOnLoaded = function()
+            return false
+        end,
+        GetNextWaypoint = function()
+            return nil
+        end,
+        GetBestMapForUnit = function()
+            return 1413
+        end,
+        GetQuestsOnMap = function(mapID)
+            if mapID == 1413 then
+                return { { questID = 903, x = 0.5898, y = 0.3787 } }
+            end
+            return {}
+        end,
+        CanSetUserWaypointOnMap = function(mapID)
+            calls.can[#calls.can + 1] = mapID
+            return true
+        end,
+        CreatePoint = function(mapID, x, y)
+            calls.create[#calls.create + 1] = { mapID = mapID, x = x, y = y }
+            return { mapID = mapID, x = x, y = y }
+        end,
+        SetUserWaypoint = function(point)
+            calls.set[#calls.set + 1] = point
+            return true
+        end,
+        SetSuperTrackedUserWaypoint = function(flag)
+            calls.tracked[#calls.tracked + 1] = flag
+        end,
+    })
+    assert_eq(Quests.SendWaypoint(api, 903), "blizzard", "current map point -> blizzard")
+    assert_eq(calls.create[1].mapID, 1413, "CreatePoint mapID is 1413")
+    assert_eq(calls.create[1].x, 0.5898, "CreatePoint x is 0.5898")
+    assert_eq(calls.create[1].y, 0.3787, "CreatePoint y is 0.3787")
+end
+
+-- Describe: GetNextWaypoint nil but quest on current map -> zone is
+-- the GetMapInfo name of 1413 and zoneIsNextStep is true.
+local function testDescribeZoneFromCurrentMap(ns, assert_eq)
+    local api = makeApi({
+        GetNextWaypoint = function()
+            return nil
+        end,
+        GetBestMapForUnit = function()
+            return 1413
+        end,
+        GetQuestsOnMap = function(mapID)
+            if mapID == 1413 then
+                return { { questID = 202, x = 0.5898, y = 0.3787 } }
+            end
+            return {}
+        end,
+        GetMapInfo = function(mapID)
+            if mapID == 1413 then
+                return { name = "The Barrens" }
+            end
+            return nil
+        end,
+    })
+    local info = Quests.Describe(api, 202)
+    assert_eq(info.zone, "The Barrens", "zone from the current map's marker")
+    assert_eq(info.zoneIsNextStep, true, "flags it as the next step")
+end
+
 return {
     ObjectiveNameForms = testObjectiveItemNameForms,
     CountFirstObjective = testFindQuestsCountFirstObjective,
@@ -2202,4 +2391,9 @@ return {
     CtrlClickStaleTooltipNoIsMouseOver = testCtrlClickStaleTooltipNoIsMouseOver,
     HintLineNoBinding = testHintLineNoBinding,
     HintLineWithBinding = testHintLineWithBinding,
+    MapPointForNextWaypointWins = testMapPointForNextWaypointWins,
+    MapPointForFallbackToCurrentMap = testMapPointForFallbackToCurrentMap,
+    MapPointForEdgeCases = testMapPointForEdgeCases,
+    SendWaypointFromCurrentMap = testSendWaypointFromCurrentMap,
+    DescribeZoneFromCurrentMap = testDescribeZoneFromCurrentMap,
 }
