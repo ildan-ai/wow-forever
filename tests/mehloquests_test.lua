@@ -30,12 +30,24 @@ _G.TooltipDataProcessor = {
 }
 _G.Enum = { TooltipDataType = { Item = 23 } }
 
+-- The modified-item-click hook is registered at load time; capture
+-- hooksecurefunc calls the same way as the post calls above.
+local hookCalls = {}
+local savedHooksecurefunc = _G.hooksecurefunc
+local savedHandleModified = _G.HandleModifiedItemClick
+_G.hooksecurefunc = function(name, handler)
+    hookCalls[#hookCalls + 1] = { name = name, handler = handler }
+end
+_G.HandleModifiedItemClick = function() end
+
 local ns2 = {}
 local chunk = loadfile("MehloQuests/Core.lua")
 assert(chunk, "cannot load MehloQuests/Core.lua")
 chunk("MehloQuests", ns2)
 _G.TooltipDataProcessor = savedTooltipDataProcessor
 _G.Enum = savedEnum
+_G.hooksecurefunc = savedHooksecurefunc
+_G.HandleModifiedItemClick = savedHandleModified
 local Quests = ns2.Quests
 assert(type(Quests) == "table", "Core.lua did not define ns.Quests")
 
@@ -355,6 +367,226 @@ local function testDescribeNotInLog(ns, assert_eq)
     assert_eq(info.levelColor, nil, "no level color outside the log")
 end
 
+local function testDescribeZoneFromNextWaypoint(ns, assert_eq)
+    -- GetNextWaypoint gives a map id, GetMapInfo gives a name: the
+    -- zone is the next step.
+    local api = makeApi({
+        GetNextWaypoint = function(questID)
+            if questID == 202 then
+                return 1413, 0.5, 0.5
+            end
+            return nil
+        end,
+        GetMapInfo = function(mapID)
+            if mapID == 1413 then
+                return { name = "The Barrens" }
+            end
+            return nil
+        end,
+    })
+    local info = Quests.Describe(api, 202)
+    assert_eq(info.zone, "The Barrens", "zone comes from the waypoint map name")
+    assert_eq(info.zoneIsNextStep, true, "flags it as the next step")
+    local lines = Quests.TooltipLines(
+        { title = "Berry Picking", level = 9, levelColor = { r = 0.5, g = 0.5, b = 0.5 },
+          inLog = true, zone = info.zone, zoneIsNextStep = info.zoneIsNextStep },
+        nil, nil
+    )
+    assert_eq(#lines, 3, "title, level and next-step zone")
+    assert_eq(lines[3].text, "Next step: The Barrens", "the zone line says next step")
+    assert_eq(lines[3].r, 0.8, "light grey red")
+    assert_eq(lines[3].g, 0.8, "light grey green")
+    assert_eq(lines[3].b, 0.8, "light grey blue")
+end
+
+local function testDescribeZoneFromLogHeading(ns, assert_eq)
+    -- GetNextWaypoint returns nil, the nearest header above the quest
+    -- in the log provides the heading.  Two headers and a quest sit
+    -- above the target, proving the nearest one wins.
+    local entries = {
+        { questID = 301, title = "Tirisfal Glades", isHeader = true },
+        { questID = 101, title = "Orc Quest", isHeader = false, level = 10 },
+        { questID = 302, title = "Silverpine Forest", isHeader = true },
+        { questID = 202, title = "Berry Picking", isHeader = false, level = 9 },
+    }
+    local api = makeApi({
+        GetNumQuestLogEntries = function()
+            return #entries
+        end,
+        GetInfo = function(index)
+            return entries[index]
+        end,
+        GetTitleForQuestID = function(questID)
+            for _, e in ipairs(entries) do
+                if e.questID == questID then
+                    return e.title
+                end
+            end
+            return nil
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for i, e in ipairs(entries) do
+                if e.questID == questID then
+                    return i
+                end
+            end
+            return nil
+        end,
+        GetNextWaypoint = function()
+            return nil
+        end,
+    })
+    local info = Quests.Describe(api, 202)
+    assert_eq(info.zone, "Silverpine Forest", "the nearest header above the quest wins")
+    assert_eq(info.zoneIsNextStep, false, "not the next step, it is the log heading")
+    local lines = Quests.TooltipLines(
+        { title = "Berry Picking", level = 9, levelColor = { r = 0.5, g = 0.5, b = 0.5 },
+          inLog = true, zone = info.zone, zoneIsNextStep = info.zoneIsNextStep },
+        nil, nil
+    )
+    assert_eq(lines[3].text, "Quest log: Silverpine Forest", "the heading line says quest log")
+end
+
+local function testDescribeZoneMissingMapAndNoHeader(ns, assert_eq)
+    -- GetNextWaypoint returns a mapID, GetMapInfo returns nil, and no
+    -- header is above the quest: no zone line.
+    local entries = {
+        { questID = 101, title = "Cloth Quota", isHeader = false, level = 12 },
+    }
+    local noMapNoHeader = makeApi({
+        GetNumQuestLogEntries = function()
+            return #entries
+        end,
+        GetInfo = function(index)
+            return entries[index]
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for i, e in ipairs(entries) do
+                if e.questID == questID then
+                    return i
+                end
+            end
+            return nil
+        end,
+        GetNextWaypoint = function(questID)
+            if questID == 101 then
+                return 1413, 0.5, 0.5
+            end
+            return nil
+        end,
+        GetMapInfo = function(mapID)
+            if mapID == 1413 then
+                return nil
+            end
+            return nil
+        end,
+    })
+    local info = Quests.Describe(noMapNoHeader, 101)
+    assert_eq(info.zone, nil, "no map name and no heading means no zone")
+    local lines = Quests.TooltipLines(
+        { title = "Cloth Quota", level = 12, inLog = true, zone = info.zone, zoneIsNextStep = false },
+        nil, nil
+    )
+    assert_eq(#lines, 2, "title and level only, no zone line")
+
+    -- GetMapInfo returns { name = "" }, a header "Durotar" is above:
+    -- the heading line shows "Quest log: Durotar".
+    local entriesWithHeader = {
+        { questID = 303, title = "Durotar", isHeader = true },
+        { questID = 101, title = "Cloth Quota", isHeader = false, level = 12 },
+    }
+    local mapEmptyName = makeApi({
+        GetNumQuestLogEntries = function()
+            return #entriesWithHeader
+        end,
+        GetInfo = function(index)
+            return entriesWithHeader[index]
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for i, e in ipairs(entriesWithHeader) do
+                if e.questID == questID then
+                    return i
+                end
+            end
+            return nil
+        end,
+        GetNextWaypoint = function(questID)
+            if questID == 101 then
+                return 1413, 0.5, 0.5
+            end
+            return nil
+        end,
+        GetMapInfo = function(mapID)
+            if mapID == 1413 then
+                return { name = "" }
+            end
+            return nil
+        end,
+    })
+    local info2 = Quests.Describe(mapEmptyName, 101)
+    assert_eq(info2.zone, "Durotar", "empty map name falls through to the log heading")
+    assert_eq(info2.zoneIsNextStep, false, "it is the log heading, not the next step")
+end
+
+local function testDescribeZoneNonStringHeaderTitle(ns, assert_eq)
+    -- The nearest heading has a non-string title (42) while an earlier
+    -- heading is "Silverpine Forest": the non-string title is ignored
+    -- and the walk stops at it, so no zone line is emitted.
+    local entries = {
+        { questID = 301, title = "Silverpine Forest", isHeader = true },
+        { questID = 101, title = "Orc Quest", isHeader = false, level = 10 },
+        { questID = 302, title = 42, isHeader = true },
+        { questID = 202, title = "Berry Picking", isHeader = false, level = 9 },
+    }
+    local api = makeApi({
+        GetNumQuestLogEntries = function()
+            return #entries
+        end,
+        GetInfo = function(index)
+            return entries[index]
+        end,
+        GetLogIndexForQuestID = function(questID)
+            for i, e in ipairs(entries) do
+                if e.questID == questID and not e.isHeader then
+                    return i
+                end
+            end
+            return nil
+        end,
+        GetNextWaypoint = function()
+            return nil
+        end,
+    })
+    local info = Quests.Describe(api, 202)
+    assert_eq(info.zone, nil, "non-string header title yields no heading")
+    assert_eq(info.zoneIsNextStep, false, "still not the next step")
+end
+
+local function testDescribeZoneMissingGetNextWaypoint(ns, assert_eq)
+    -- GetNextWaypoint is missing from the api entirely: falls back
+    -- to the nearest log header.
+    local api = makeApi({
+        GetNextWaypoint = nil,
+    })
+    local info = Quests.Describe(api, 202)
+    assert_eq(info.zone, "A Header", "falls back to the log heading when GetNextWaypoint is absent")
+    assert_eq(info.zoneIsNextStep, false, "fallback is never the next step")
+end
+
+local function testDescribeZoneNotInLog(ns, assert_eq)
+    -- A quest outside the log has no zone line regardless of what
+    -- the api says.
+    local api = makeApi()
+    local info = Quests.Describe(api, 404)
+    assert_eq(info.inLog, false, "quest not in the log")
+    assert_eq(info.zone, nil, "no zone for a quest outside the log")
+    local lines = Quests.TooltipLines(
+        { title = "Old Task", inLog = false, zone = nil, zoneIsNextStep = false },
+        nil, nil
+    )
+    assert_eq(#lines, 2, "title and not-in-log note only")
+end
+
 local function testTooltipLinesProgressAndLevel(ns, assert_eq)
     local lines = Quests.TooltipLines(
         { title = "Berry Picking", level = 9, levelColor = { r = 0.5, g = 0.5, b = 0.5 }, inLog = true },
@@ -417,25 +649,32 @@ end
 
 local function testTooltipLinesForSeveralQuests(ns, assert_eq)
     -- Quest 101 names linen cloth so its progress shows, quest 202
-    -- does not, and the key hint comes once, at the very end.
+    -- does not, and the key hint comes once, at the very end.  Both
+    -- quests sit under the log header "A Header" (entry 1) so the
+    -- zone line shows the fallback heading for each.
     local api = makeApi()
     local index = Quests.BuildIndex(api)
     local lines = Quests.TooltipLinesFor(api, { 101, 202 }, "V", index, 2320)
-    assert_eq(#lines, 6, "two quest blocks plus a single key hint")
+    assert_eq(#lines, 8, "two quest blocks (title/progress/level/zone each) plus a single key hint")
     assert_eq(lines[1].text, "Quest: Cloth Quota", "first quest's title")
     assert_eq(lines[2].text, "Linen Cloth: 3/10", "first quest's progress")
     assert_eq(lines[3].text, "Level 12", "first quest's level")
-    assert_eq(lines[4].text, "Quest: Berry Picking", "second quest's title")
-    assert_eq(lines[5].text, "Level 9", "second quest's level, no progress without a linen hit")
-    assert_eq(lines[6].text, "Press V to set a waypoint", "one key hint, at the end")
-    assert_eq(lines[6].r, 0.6, "grey hint")
-    assert_eq(lines[6].g, 0.6, "grey hint green")
-    assert_eq(lines[6].b, 0.6, "grey hint blue")
+    assert_eq(lines[4].text, "Quest log: A Header", "first quest's heading from the log")
+    assert_eq(lines[4].r, 0.8, "heading line grey-light red")
+    assert_eq(lines[4].g, 0.8, "heading line grey-light green")
+    assert_eq(lines[4].b, 0.8, "heading line grey-light blue")
+    assert_eq(lines[5].text, "Quest: Berry Picking", "second quest's title")
+    assert_eq(lines[6].text, "Level 9", "second quest's level, no progress without a linen hit")
+    assert_eq(lines[7].text, "Quest log: A Header", "second quest's heading from the log too")
+    assert_eq(lines[8].text, "Ctrl-click or press V: set waypoint", "one key hint, at the end")
+    assert_eq(lines[8].r, 0.6, "grey hint")
+    assert_eq(lines[8].g, 0.6, "grey hint green")
+    assert_eq(lines[8].b, 0.6, "grey hint blue")
 
     local unbound = Quests.TooltipLinesFor(api, { 202 }, nil, index, 2320)
-    assert_eq(#unbound, 3, "title, level and the unbound hint")
-    assert_eq(unbound[3].text, "Waypoint: bind a key, or use the minimap menu", "hint without a binding")
-    assert_eq(unbound[3].g, 0.6, "grey unbound hint")
+    assert_eq(#unbound, 4, "title, level, zone and the unbound hint")
+    assert_eq(unbound[4].text, "Ctrl-click: set waypoint", "hint without a binding")
+    assert_eq(unbound[4].g, 0.6, "grey unbound hint")
 
     assert_eq(#Quests.TooltipLinesFor(api, {}, "V", index, 2320), 0, "no quest ids, no lines")
     assert_eq(#Quests.TooltipLinesFor(api, nil, "V", index, 2320), 0, "nil quest ids, no lines either")
@@ -455,13 +694,15 @@ local function testTooltipLinesForCountFirstObjective(ns, assert_eq)
     })
     local index = Quests.BuildIndex(api)
     local lines = Quests.TooltipLinesFor(api, { 101 }, nil, index, 4000)
-    assert_eq(#lines, 4, "title, progress, level and the unbound hint")
+    assert_eq(#lines, 5, "title, progress, level, zone and the unbound hint")
     assert_eq(lines[2].text, "6/12 Raptor Head", "count-first progress text")
     assert_eq(lines[2].r, 1, "white red")
     assert_eq(lines[2].g, 1, "white green")
     assert_eq(lines[2].b, 1, "white blue")
     assert_eq(lines[3].text, "Level 12", "level line after the progress")
-    assert_eq(lines[4].text, "Waypoint: bind a key, or use the minimap menu", "hint without a binding")
+    assert_eq(lines[4].text, "Quest log: A Header", "heading line after the level")
+    assert_eq(lines[4].r, 0.8, "heading line grey-light red")
+    assert_eq(lines[5].text, "Ctrl-click: set waypoint", "hint without a binding")
     -- A nil index is rebuilt inside the call and answers the same.
     local again = Quests.TooltipLinesFor(api, { 101 }, nil, nil, 4000)
     assert_eq(again[2].text, "6/12 Raptor Head", "the rebuilt index finds the same progress")
@@ -1384,7 +1625,7 @@ local function withTooltipGlobals(fn)
         end,
         GetInfo = function(i)
             return ({
-                { questID = 303, title = "A Header", isHeader = true },
+                { questID = 303, title = "Mage", isHeader = true },
                 { questID = 101, title = "Cloth Quota", isHeader = false, level = 12 },
             })[i]
         end,
@@ -1426,7 +1667,9 @@ local function testItemTooltipAddsQuestBlock(ns, assert_eq)
         _G.GameTooltip = tooltip
         _G.MehloQuestsDB = { settings = { tooltip = true } }
         Quests.OnItemTooltip(tooltip, { id = 2320 })
-        assert_eq(#lines, 5, "spacer, title, progress, level and hint")
+        -- Zone comes from the quest log header "Mage" (entry 1)
+        -- above quest 101 (entry 2).
+        assert_eq(#lines, 6, "spacer, title, progress, level, heading and hint")
         assert_eq(lines[1].text, " ", "a blank spacer first")
         assert_eq(lines[2].text, "Quest: Cloth Quota", "the quest's title")
         assert_eq(lines[2].r, 1, "gold title red")
@@ -1440,7 +1683,11 @@ local function testItemTooltipAddsQuestBlock(ns, assert_eq)
         assert_eq(lines[4].r, 1, "difficulty red")
         assert_eq(lines[4].g, 0.5, "difficulty green")
         assert_eq(lines[4].b, 0.25, "difficulty blue")
-        assert_eq(lines[5].text, "Waypoint: bind a key, or use the minimap menu", "the unbound hint")
+        assert_eq(lines[5].text, "Quest log: Mage", "heading from the quest log (class name)")
+        assert_eq(lines[5].r, 0.8, "heading line grey-light red")
+        assert_eq(lines[5].g, 0.8, "heading line grey-light green")
+        assert_eq(lines[5].b, 0.8, "heading line grey-light blue")
+        assert_eq(lines[6].text, "Ctrl-click: set waypoint", "the unbound hint")
         local questID, title = Quests.LastHovered()
         assert_eq(questID, 101, "the hovered quest id is remembered")
         assert_eq(title, "Cloth Quota", "the hovered title is remembered")
@@ -1493,11 +1740,389 @@ local function testItemTooltipRepairsACorruptedSave(ns, assert_eq)
         _G.MehloQuestsDB = "junk"
         local ok = pcall(Quests.OnItemTooltip, tooltip, { id = 2320 })
         assert_eq(ok, true, "a corrupted save does not break the callback")
-        assert_eq(#lines, 5, "the default-on block still shows")
+        assert_eq(#lines, 6, "the default-on block still shows (title, progress, level, zone, hint)")
         local db = _G.MehloQuestsDB
         assert_eq(type(db), "table", "the save was repaired in place")
         assert_eq(db.settings.tooltip, true, "the repaired tooltip defaults to on")
     end)
+end
+
+-- The hint wording changed: tests updated for the Ctrl-click line are
+-- listed here: testTooltipLinesForSeveralQuests, testTooltipLinesForCountFirstObjective,
+-- testItemTooltipAddsQuestBlock.
+
+local function testHookRegistered(ns, assert_eq)
+    -- During the single load at the top of this file, hooksecurefunc was
+    -- stubbed and both it and HandleModifiedItemClick existed, so the
+    -- hook was registered once.
+    assert_eq(#hookCalls, 1, "exactly one hooksecurefunc call at load")
+    assert_eq(hookCalls[1].name, "HandleModifiedItemClick", "hooked on HandleModifiedItemClick")
+    assert_eq(type(hookCalls[1].handler), "function", "hooked with a function handler")
+    assert_eq(hookCalls[1].handler, Quests.OnModifiedItemClick, "the handler is the exposed one")
+end
+
+local function testNoHookWhenMissing(ns, assert_eq)
+    -- Load Core.lua into a fresh namespace with hooksecurefunc=nil
+    -- so the guard skips registration entirely.
+    local savedPostCalls = postCalls
+    local savedTooltip = _G.TooltipDataProcessor
+    local savedEnumType = _G.Enum
+    local savedCreateFrame = _G.CreateFrame
+    local savedHook = _G.hooksecurefunc
+    local savedHandle = _G.HandleModifiedItemClick
+    _G.CreateFrame = function() return { RegisterEvent = function() end, SetScript = function() end } end
+    _G.TooltipDataProcessor = nil
+    _G.Enum = nil
+    _G.hooksecurefunc = nil
+    _G.HandleModifiedItemClick = nil
+    local ns3 = {}
+    local chunk = loadfile("MehloQuests/Core.lua")
+    assert(chunk, "cannot load MehloQuests/Core.lua")
+    chunk("MehloQuests", ns3)
+    _G.CreateFrame = savedCreateFrame
+    _G.TooltipDataProcessor = savedTooltip
+    _G.Enum = savedEnumType
+    _G.hooksecurefunc = savedHook
+    _G.HandleModifiedItemClick = savedHandle
+    -- No hooksecurefunc call happened during this load because the
+    -- guard was skipped. The hookCalls table from the first load
+    -- keeps its single entry and nothing else.
+    assert_eq(#hookCalls, 1, "loading with no hooksecurefunc registers nothing extra")
+    -- The module still loads and exposes Quests.
+    assert_eq(type(ns3.Quests), "table", "Core.lua loads without hooksecurefunc")
+    assert_eq(type(ns3.Quests.OnModifiedItemClick), "function", "the handler is still exposed")
+end
+
+-- Helper: set up globals so Quests.OnModifiedItemClick can read a
+-- hovered quest item and call through to SendWaypoint. The callbacks
+-- record what happened instead of executing the real path. The
+-- returned env.SetUserWaypointCalls counter tracks how many times
+-- C_Map.SetUserWaypoint was invoked by the addon.
+--
+-- The stubs match the same pattern as withTooltipGlobals: the tooltip
+-- owner (bag 0, slot 3) and quest-log stubs make the hovered item
+-- resolve to quest 101 ("Cloth Quota") with a waypoint on map 84.
+local function withCtrlClickGlobals(ctrlFn, shiftFn, questHasWaypoint, fn)
+    local savedTooltip = _G.GameTooltip
+    local savedModifiedClick = _G.IsModifiedClick
+    local savedControlKey = _G.IsControlKeyDown
+    local savedShiftKey = _G.IsShiftKeyDown
+    local savedContainer = _G.C_Container
+    local savedItem = _G.C_Item
+    local savedQuestLog = _G.C_QuestLog
+    local savedMap = _G.C_Map
+    local savedSuperTrack = _G.C_SuperTrack
+    local savedAddOns = _G.C_AddOns
+    local savedTomTom = _G.TomTom
+    local savedUiMapPoint = _G.UiMapPoint
+    local savedMehloQuestsDB = _G.MehloQuestsDB
+
+    local setUserWaypointCalls = 0
+
+    _G.GameTooltip = {
+        IsShown = function() return true end,
+        GetOwner = function()
+            return {
+                GetBagID = function() return 0 end,
+                GetID = function() return 3 end,
+                IsMouseOver = function() return true end,
+            }
+        end,
+        GetPrimaryTooltipData = function()
+            return { id = 2320 }
+        end,
+    }
+    _G.IsModifiedClick = ctrlFn
+    _G.IsControlKeyDown = nil
+    _G.IsShiftKeyDown = shiftFn
+    -- These stubs match the withTooltipGlobals pattern so the hovered
+    -- item (bag 0, slot 3) is found as quest 101, "Cloth Quota".
+    _G.C_Container = {
+        GetContainerItemQuestInfo = function()
+            return { questID = 101, isQuestItem = true, isActive = true }
+        end,
+    }
+    _G.C_Item = { GetItemNameByID = function() return "Linen Cloth" end }
+    _G.C_QuestLog = {
+        GetNumQuestLogEntries = function() return 2 end,
+        GetInfo = function(i)
+            return ({
+                { questID = 101, title = "Cloth Quota", isHeader = false, level = 12 },
+                { questID = 202, title = "Berry Picking", isHeader = false, level = 9 },
+            })[i]
+        end,
+        GetQuestObjectives = function()
+            return { { type = "item", text = "3/10 Linen Cloth", finished = false } }
+        end,
+        GetTitleForQuestID = function() return "Cloth Quota" end,
+        GetLogIndexForQuestID = function() return 1 end,
+        GetNextWaypoint = questHasWaypoint,
+    }
+    _G.C_Map = {
+        CanSetUserWaypointOnMap = function() return true end,
+        SetUserWaypoint = function(point)
+            setUserWaypointCalls = setUserWaypointCalls + 1
+            return true
+        end,
+    }
+    _G.C_SuperTrack = { SetSuperTrackedUserWaypoint = function() end }
+    _G.C_AddOns = { IsAddOnLoaded = function() return false end }
+    _G.TomTom = nil
+    _G.UiMapPoint = { CreateFromCoordinates = function(mapID, x, y) return { mapID = mapID, x = x, y = y } end }
+    _G.MehloQuestsDB = { settings = { tooltip = true } }
+    -- Clear the cached quest-log index so the new stubs are picked up.
+    frameCalls.scripts.OnEvent(frameCalls, "QUEST_LOG_UPDATE")
+
+    local ok, err = pcall(fn)
+
+    _G.GameTooltip = savedTooltip
+    _G.IsModifiedClick = savedModifiedClick
+    _G.IsControlKeyDown = savedControlKey
+    _G.IsShiftKeyDown = savedShiftKey
+    _G.C_Container = savedContainer
+    _G.C_Item = savedItem
+    _G.C_QuestLog = savedQuestLog
+    _G.C_Map = savedMap
+    _G.C_SuperTrack = savedSuperTrack
+    _G.C_AddOns = savedAddOns
+    _G.TomTom = savedTomTom
+    _G.UiMapPoint = savedUiMapPoint
+    _G.MehloQuestsDB = savedMehloQuestsDB
+
+    if not ok then
+        error("withCtrlClickGlobals: " .. tostring(err), 2)
+    end
+
+    -- Expose the call count on a well-known global so tests can
+    -- read it after withCtrlClickGlobals returns. The global
+    -- persists across tests but each call overwrites it, and no
+    -- non-Ctrl-click test reads it.
+    _G.MehloQuestsSetUserWaypointCalls = setUserWaypointCalls
+end
+
+local function testCtrlClickSetsWaypoint(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return name == "DRESSUP" end,
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            -- Use a realistic link string whose item id (2320) matches
+            -- the hovered item in the tooltip stub.
+            Quests.OnModifiedItemClick("|cffffffff|Hitem:2320::::::::60:::::|h[Linen Cloth]|h|r")
+        end
+    )
+    -- The handler parsed the item ID from the link, found it matched
+    -- the hovered item, and called SendWaypoint which called
+    -- C_Map.SetUserWaypoint exactly once.
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 1,
+        "Ctrl-click on a quest item calls SetUserWaypoint exactly once")
+end
+
+local function testCtrlClickWithShiftDoesNothing(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return name == "DRESSUP" end,
+        function() return true end,  -- shift is down
+        function() return 84, 0.5, 0.6 end,
+        function()
+            Quests.OnModifiedItemClick("|cffffffff|Hitem:2320::::::::60:::::|h[Linen Cloth]|h|r")
+        end
+    )
+    -- Shift-click is left untouched: the handler returns early
+    -- inside onModifiedItemClick before the link parsing.
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 0,
+        "Ctrl-click with shift does not call SetUserWaypoint")
+end
+
+local function testCtrlClickNoModifierDoesNothing(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return false end,  -- not Ctrl
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            Quests.OnModifiedItemClick("|cffffffff|Hitem:2320::::::::60:::::|h[Linen Cloth]|h|r")
+        end
+    )
+    -- Without the dressing-room modifier the handler returns early
+    -- before the link parsing.
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 0,
+        "no modifier does not call SetUserWaypoint")
+end
+
+local function testCtrlClickNonQuestItemDoesNothing(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return name == "DRESSUP" end,
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            _G.GameTooltip = {
+                IsShown = function() return true end,
+                GetOwner = function() return nil end,  -- no owner means no hovered item
+                GetPrimaryTooltipData = function()
+                    return { id = 1234 }
+                end,
+            }
+            Quests.OnModifiedItemClick("|cffffffff|Hitem:1234::::::::60:::::|h[Test Item]|h|r")
+        end
+    )
+    -- No hovered item owner means hoveredItem() returns nil, so
+    -- setWaypointForHovered returns early without calling SendWaypoint.
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 0,
+        "Ctrl-click on a non-quest item does not call SetUserWaypoint")
+end
+
+local function testCtrlClickIsControlKeyDownFallback(ns, assert_eq)
+    -- When IsModifiedClick is nil and IsControlKeyDown is true, the
+    -- handler should fall back to IsControlKeyDown and set the waypoint.
+    withCtrlClickGlobals(
+        nil,  -- IsModifiedClick is missing
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            -- The handler reads IsControlKeyDown from the global;
+            -- withCtrlClickGlobals leaves it nil by default, so set it here.
+            _G.IsControlKeyDown = function() return true end
+            Quests.OnModifiedItemClick("|cffffffff|Hitem:2320::::::::60:::::|h[Linen Cloth]|h|r")
+        end
+    )
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 1,
+        "IsControlKeyDown fallback calls SetUserWaypoint exactly once")
+end
+
+-- Ctrl-click with a link for a different item than the one the
+-- tooltip is showing: the item id mismatch makes nothing happen.
+local function testCtrlClickDifferentItemDoesNothing(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return name == "DRESSUP" end,
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            -- The tooltip stub shows item 2320; the link says 6948
+            -- (Hearthstone), so the ids differ and no waypoint is set.
+            Quests.OnModifiedItemClick("|cffffffff|Hitem:6948::::::::60:::::|h[Hearthstone]|h|r")
+        end
+    )
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 0,
+        "item id mismatch does not call SetUserWaypoint")
+end
+
+-- Ctrl-click with a nil link: the type guard catches it early.
+local function testCtrlClickNilLinkDoesNothing(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return name == "DRESSUP" end,
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            Quests.OnModifiedItemClick(nil)
+        end
+    )
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 0,
+        "nil link does not call SetUserWaypoint")
+end
+
+-- Ctrl-click with a non-item link (a spell link) has no item:
+-- part, so the pattern returns nothing and no waypoint is set.
+local function testCtrlClickNonItemLinkDoesNothing(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return name == "DRESSUP" end,
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            Quests.OnModifiedItemClick("|cff71d5ff|Hspell:133|h[Fireball]|h|r")
+        end
+    )
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 0,
+        "non-item link does not call SetUserWaypoint")
+end
+
+-- Ctrl-click when the tooltip owner lacks GetBagID (a chat frame
+-- or any non-bag frame): hoveredItem() returns nil, so the
+-- waypoint is never set.
+local function testCtrlClickNoBagIdDoesNothing(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return name == "DRESSUP" end,
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            _G.GameTooltip = {
+                IsShown = function() return true end,
+                GetOwner = function()
+                    return { GetBagID = nil, GetID = function() return 5 end }
+                end,
+                GetPrimaryTooltipData = function()
+                    return { id = 2320 }
+                end,
+            }
+            Quests.OnModifiedItemClick("|cffffffff|Hitem:2320::::::::60:::::|h[Linen Cloth]|h|r")
+        end
+    )
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 0,
+        "tooltip from a non-bag frame does not call SetUserWaypoint")
+end
+
+-- Same item id, but the tooltip owner is no longer under the mouse:
+-- the IsMouseOver guard blocks the Ctrl-click path (0 calls).
+local function testCtrlClickStaleTooltipNoMouseOver(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return name == "DRESSUP" end,
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            _G.GameTooltip = {
+                IsShown = function() return true end,
+                GetOwner = function()
+                    return {
+                        GetBagID = function() return 0 end,
+                        GetID = function() return 3 end,
+                        IsMouseOver = function() return false end,
+                    }
+                end,
+                GetPrimaryTooltipData = function()
+                    return { id = 2320 }
+                end,
+            }
+            Quests.OnModifiedItemClick("|cffffffff|Hitem:2320::::::::60:::::|h[Linen Cloth]|h|r")
+        end
+    )
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 0,
+        "Ctrl-click with IsMouseOver false does not call SetUserWaypoint")
+end
+
+-- Same item id, but the owner has no IsMouseOver method at all (fail
+-- closed): 0 calls.
+local function testCtrlClickStaleTooltipNoIsMouseOver(ns, assert_eq)
+    withCtrlClickGlobals(
+        function(name) return name == "DRESSUP" end,
+        function() return false end,
+        function() return 84, 0.5, 0.6 end,
+        function()
+            _G.GameTooltip = {
+                IsShown = function() return true end,
+                GetOwner = function()
+                    return {
+                        GetBagID = function() return 0 end,
+                        GetID = function() return 3 end,
+                        -- no IsMouseOver at all
+                    }
+                end,
+                GetPrimaryTooltipData = function()
+                    return { id = 2320 }
+                end,
+            }
+            Quests.OnModifiedItemClick("|cffffffff|Hitem:2320::::::::60:::::|h[Linen Cloth]|h|r")
+        end
+    )
+    assert_eq(_G.MehloQuestsSetUserWaypointCalls, 0,
+        "Ctrl-click with no IsMouseOver does not call SetUserWaypoint")
+end
+
+local function testHintLineNoBinding(ns, assert_eq)
+    assert_eq(Quests.TooltipLinesFor(makeApi(), { 202 }, nil, nil, 2320)[4].text,
+        "Ctrl-click: set waypoint", "unbound hint line (after zone)")
+end
+
+local function testHintLineWithBinding(ns, assert_eq)
+    assert_eq(Quests.TooltipLinesFor(makeApi(), { 202 }, "K", nil, 2320)[4].text,
+        "Ctrl-click or press K: set waypoint", "bound hint line (after zone)")
 end
 
 return {
@@ -1517,6 +2142,12 @@ return {
     DescribeLevel = testDescribeLevel,
     DescribeWithoutColor = testDescribeWithoutColor,
     DescribeNotInLog = testDescribeNotInLog,
+    DescribeZoneNextWaypoint = testDescribeZoneFromNextWaypoint,
+    DescribeZoneLogHeading = testDescribeZoneFromLogHeading,
+    DescribeZoneMissingMap = testDescribeZoneMissingMapAndNoHeader,
+    DescribeZoneNonStringHeader = testDescribeZoneNonStringHeaderTitle,
+    DescribeZoneMissingNextWaypoint = testDescribeZoneMissingGetNextWaypoint,
+    DescribeZoneNotInLog = testDescribeZoneNotInLog,
     LinesProgressLevel = testTooltipLinesProgressAndLevel,
     LinesFinishedGreen = testTooltipLinesFinishedProgressIsGreen,
     LinesNoProgressNoColor = testTooltipLinesWithoutProgressOrColor,
@@ -1556,4 +2187,19 @@ return {
     ItemTooltipSettingOff = testItemTooltipSettingOffAddsNothingButRemembers,
     ItemTooltipIgnoresOthers = testItemTooltipIgnoresOtherTooltips,
     ItemTooltipCorruptedSave = testItemTooltipRepairsACorruptedSave,
+    HookRegistered = testHookRegistered,
+    NoHookWhenMissing = testNoHookWhenMissing,
+    CtrlClickSetsWaypoint = testCtrlClickSetsWaypoint,
+    CtrlClickWithShiftDoesNothing = testCtrlClickWithShiftDoesNothing,
+    CtrlClickNoModifierDoesNothing = testCtrlClickNoModifierDoesNothing,
+    CtrlClickNonQuestItemDoesNothing = testCtrlClickNonQuestItemDoesNothing,
+    CtrlClickIsControlKeyDown = testCtrlClickIsControlKeyDownFallback,
+    CtrlClickDifferentItemDoesNothing = testCtrlClickDifferentItemDoesNothing,
+    CtrlClickNilLinkDoesNothing = testCtrlClickNilLinkDoesNothing,
+    CtrlClickNonItemLinkDoesNothing = testCtrlClickNonItemLinkDoesNothing,
+    CtrlClickNoBagIdDoesNothing = testCtrlClickNoBagIdDoesNothing,
+    CtrlClickStaleTooltipNoMouseOver = testCtrlClickStaleTooltipNoMouseOver,
+    CtrlClickStaleTooltipNoIsMouseOver = testCtrlClickStaleTooltipNoIsMouseOver,
+    HintLineNoBinding = testHintLineNoBinding,
+    HintLineWithBinding = testHintLineWithBinding,
 }

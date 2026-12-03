@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Restoration Druids at level 60 now get upgrade verdicts. Balance and Feral Druids and all Rogues still have no agreed weights, so Gear stays quiet for them.
+- Upgrades of double or more now read "far better than your <slot>" instead of a large percent.
 
 ## 0.3.0
 
