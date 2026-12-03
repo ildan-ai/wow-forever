@@ -31,11 +31,15 @@ assert(type(rotations) == "table", "Rotations.lua did not define ns.Rotations")
 -- can be captured.
 local fakeFrame
 local capturedTexts = {}
+local capturedPoints = {}
 fakeFrame = setmetatable({
     SetText = function(_, text)
         if type(text) == "string" and text ~= "" then
             capturedTexts[#capturedTexts + 1] = text
         end
+    end,
+    SetPoint = function(_, ...)
+        capturedPoints[#capturedPoints + 1] = { ... }
     end,
 }, {
     __index = function() return fakeFrame end,
@@ -810,6 +814,26 @@ function tests.UIDrawsTheTrainerRankLabel(ns, assert_eq)
     assert(ok, err)
     SkillsUI.SelectView("Spells")
     assert_eq(contains(capturedTexts, "Rank 1"), true, "trainer rank column is labeled")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+function tests.UIDrawsTheProfessionSkillTextAnchored(ns, assert_eq)
+    ns2.db = savedDB()
+    capturedPoints = {}
+    capturedTexts = {}
+    local ok, err = pcall(SkillsUI.SelectView, "Professions")
+    assert(ok, err)
+    SkillsUI.SelectView("Spells")
+    assert_eq(contains(capturedTexts, "Skill 150 of 225"), true, "profession skill text drawn")
+    -- The fake frame cannot tell which font string got the point, so the
+    -- vertical offset 6 pairs with the right edge anchor only for skillText.
+    local anchored = false
+    for _, point in ipairs(capturedPoints) do
+        if point[1] == "RIGHT" and point[3] == "RIGHT" and point[4] == -4 and point[5] == 6 then
+            anchored = true
+        end
+    end
+    assert_eq(anchored, true, "the skill text is anchored to the row's right edge")
 end
 
 -- Runs after the Toggle test (names sort), so the frame already exists.

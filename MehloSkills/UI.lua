@@ -2122,6 +2122,9 @@ local function drawEntries(entries)
                 else
                     row.barFill:Hide()
                 end
+                -- An unanchored font string is not drawn, so anchor the skill text.
+                row.skillText:ClearAllPoints()
+                row.skillText:SetPoint("RIGHT", row, "RIGHT", -4, 6)
                 -- Anchor name right to the skill text.
                 row.nameText:ClearAllPoints()
                 row.nameText:SetPoint("LEFT", row, "LEFT", 32, 6)
