@@ -388,6 +388,61 @@ local function testEnsureDBKeepsReplaceBagsField(ns, assert_eq)
     assert_eq(junk.settings.replaceBags, false, "a non boolean becomes false")
 end
 
+-- Show keyring is display only, so every save must land on a boolean:
+-- a fresh db, an old save without the field and a corrupted value all
+-- become the on default, and only an explicit false survives.
+local function testEnsureDBDefaultsShowKeyring(ns, assert_eq)
+    local Data = ns.Data
+    local fresh = Data.EnsureDB(nil)
+    assert_eq(fresh.settings.showKeyring, true, "a new save starts with the keyring shown")
+
+    local old = Data.EnsureDB({ characters = {}, settings = {} })
+    assert_eq(old.settings.showKeyring, true, "a save without the field gains the default")
+
+    local off = Data.EnsureDB({ characters = {}, settings = { showKeyring = false } })
+    assert_eq(off.settings.showKeyring, false, "a saved off stays off")
+    Data.EnsureDB(off)
+    assert_eq(off.settings.showKeyring, false, "the player's off survives a second pass")
+
+    local text = Data.EnsureDB({ characters = {}, settings = { showKeyring = "no" } })
+    assert_eq(text.settings.showKeyring, true, "a string value becomes the on default")
+    local zero = Data.EnsureDB({ characters = {}, settings = { showKeyring = 0 } })
+    assert_eq(zero.settings.showKeyring, true, "the number 0 becomes the on default")
+end
+
+-- The keyring is counted and searched like any other bag group even
+-- while its section is hidden, so hiding it must not lose the data.
+local function testCountItemAndSearchSeeKeyringWhenHidden(ns, assert_eq)
+    local Data = ns.Data
+    local db = {
+        version = 1,
+        settings = { showKeyring = false },
+        characters = {
+            ["guid-rogue"] = {
+                name = "Sila", class = "ROGUE", money = 0, lastSeen = 1,
+                bags = { [13183] = 3 },
+                bagItems = {
+                    { itemID = 13183, count = 3, link = "[Skeleton Key]", group = "keyring" },
+                },
+            },
+        },
+    }
+
+    local rows, grandTotal = Data.CountItem(db, 13183)
+    assert_eq(#rows, 1, "the keyring holder is listed")
+    assert_eq(rows[1].bags, 3, "the keyring count feeds the bags column")
+    assert_eq(rows[1].total, 3, "the keyring total")
+    assert_eq(grandTotal, 3, "the grand total includes the keyring")
+
+    local names = { [13183] = "Skeleton Key" }
+    local function nameOf(itemID, link) return names[itemID] end
+    local hits = Data.Search(db, "skeleton", nameOf)
+    assert_eq(#hits, 1, "the keyring item is found")
+    assert_eq(hits[1].itemID, 13183, "matched item id")
+    assert_eq(hits[1].where, "bags", "the keyring counts live in bags")
+    assert_eq(hits[1].count, 3, "the saved count")
+end
+
 local function testTotalMoney(ns, assert_eq)
     local Data = ns.Data
     assert_eq(Data.TotalMoney(makeDB()), 335, "money summed across characters")
@@ -531,6 +586,8 @@ return {
     EnsureDBKeepsBagContainersThroughFileReload = testEnsureDBKeepsBagContainersThroughFileReload,
     EnsureDBDropsFractionalBagSizes = testEnsureDBDropsFractionalBagSizes,
     EnsureDBKeepsReplaceBagsField = testEnsureDBKeepsReplaceBagsField,
+    EnsureDBDefaultsShowKeyring = testEnsureDBDefaultsShowKeyring,
+    CountItemAndSearchSeeKeyringWhenHidden = testCountItemAndSearchSeeKeyringWhenHidden,
     TotalMoney = testTotalMoney,
     KnownCharactersListsOwnThenSiblingOnly = testKnownCharactersListsOwnThenSiblingOnly,
     KnownCharactersOwnRecordWins = testKnownCharactersOwnRecordWins,

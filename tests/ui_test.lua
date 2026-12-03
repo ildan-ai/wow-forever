@@ -580,6 +580,162 @@ function tests.BagsViewDrawsSectionsWhenBagSlotsPresent(ns, assert_eq)
     assert_eq(type(ns.UI.EmptySlotCount), "function", "EmptySlotCount exists")
 end
 
+-- Runs the body with the saved showKeyring value in place and restores
+-- the previous ns.db afterwards, even when the body fails.
+local function withShowKeyring(value, fn)
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showKeyring = value } }
+    local ok, err = pcall(fn)
+    ns.db = savedDb
+    assert(ok, err)
+end
+
+-- Compares a section list element by element: the bag group names in
+-- order, then the fixed Bank and Mail sections.
+local function assertSections(ns, assert_eq, sections, bagGroups)
+    assert_eq(#sections, #bagGroups + 2, "bag sections plus Bank and Mail")
+    for i = 1, #bagGroups do
+        assert_eq(sections[i].view, "Bags", "bag section " .. i .. " view")
+        assert_eq(sections[i].group, bagGroups[i], "bag section " .. i .. " group")
+    end
+    assert_eq(sections[#sections - 1].view, "Bank", "bank section view")
+    assert_eq(sections[#sections - 1].group, nil, "bank section group")
+    assert_eq(sections[#sections].view, "Mail", "mail section view")
+    assert_eq(sections[#sections].group, nil, "mail section group")
+end
+
+-- The All view's bag sections follow the show keyring setting: with it
+-- off the keyring section vanishes even though the record has one, with
+-- it on or missing the old list comes back unchanged.
+function tests.AllSectionsFollowsShowKeyring(ns, assert_eq)
+    local record = {
+        bagSlots = { bags = 16, reagent = 4, keyring = 12 },
+        bagItems = {},
+    }
+
+    withShowKeyring(false, function()
+        assertSections(ns, assert_eq, ns.UI.AllSections(record), { "bags", "reagent" })
+    end)
+    withShowKeyring(true, function()
+        assertSections(ns, assert_eq, ns.UI.AllSections(record),
+            { "bags", "reagent", "keyring" })
+    end)
+    -- A settings table without the field keeps the keyring section.
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = {} }
+    local ok, err = pcall(function()
+        assertSections(ns, assert_eq, ns.UI.AllSections(record),
+            { "bags", "reagent", "keyring" })
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+end
+
+-- AllSections must not drift for the views the setting does not touch:
+-- the fallback single Bags section and the reagent only list stay as
+-- they are whether the keyring shows or not.
+function tests.AllSectionsKeepsBankMailAndUnaffectedRecords(ns, assert_eq)
+    local function assertFallback(sections)
+        assert_eq(#sections, 3, "the fallback Bags section plus Bank and Mail")
+        assert_eq(sections[1].view, "Bags", "fallback view")
+        assert_eq(sections[1].group, nil, "fallback covers the whole bags view")
+        assert_eq(sections[1].label, "Bags", "fallback label")
+        assert_eq(sections[2].view, "Bank", "bank section view")
+        assert_eq(sections[3].view, "Mail", "mail section view")
+    end
+    local function assertReagentOnly(sections)
+        assert_eq(#sections, 3, "one bag section plus Bank and Mail")
+        assert_eq(sections[1].group, "reagent", "the reagent section")
+        assert_eq(sections[2].view, "Bank", "bank section view")
+        assert_eq(sections[3].view, "Mail", "mail section view")
+    end
+    withShowKeyring(false, function()
+        assertFallback(ns.UI.AllSections({}))
+        assertReagentOnly(ns.UI.AllSections({ bagSlots = { reagent = 4 } }))
+    end)
+    withShowKeyring(true, function()
+        assertFallback(ns.UI.AllSections({}))
+        assertReagentOnly(ns.UI.AllSections({ bagSlots = { reagent = 4 } }))
+    end)
+end
+
+-- Pure list of the bag group names the Bags view draws for a record,
+-- in draw order, each only with usable slot space, and the keyring
+-- dropped when the setting hides it.
+function tests.BagsViewGroupsListsUsableGroupsInOrder(ns, assert_eq)
+    local record = {
+        bagSlots = { keyring = 12, bags = 16, reagent = 4 },
+        bagItems = {},
+    }
+
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showKeyring = true } }
+    local groups
+    local ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups(record)
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 3, "every group with slot space is listed")
+    assert_eq(groups[1], "bags", "bags first")
+    assert_eq(groups[2], "reagent", "reagent second")
+    assert_eq(groups[3], "keyring", "keyring last")
+
+    ns.db = { version = 1, settings = { showKeyring = false } }
+    ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups(record)
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 2, "the hidden keyring is not listed")
+    assert_eq(groups[1], "bags", "bags first")
+    assert_eq(groups[2], "reagent", "reagent second")
+end
+
+-- Zero and non-numeric slot counts are no usable space, a record with
+-- no bagSlots lists nothing, and a missing setting keeps the keyring.
+function tests.BagsViewGroupsDropsUnusableAndHonorsMissingSetting(ns, assert_eq)
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = {} }
+    local groups
+    local ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups({
+            bagSlots = { bags = 16, reagent = 0, keyring = 4 },
+        })
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 2, "zero and junk slots drop out")
+    assert_eq(groups[1], "bags", "the bags group")
+    assert_eq(groups[2], "keyring", "the keyring group without a saved off")
+
+    ns.db = { version = 1, settings = {} }
+    ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups({
+            bagSlots = { bags = 16, reagent = "x", keyring = 4 },
+        })
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 2, "non-number reagent slot dropped")
+    assert_eq(groups[1], "bags", "the bags group")
+    assert_eq(groups[2], "keyring", "the keyring group")
+
+    ns.db = { version = 1, settings = { showKeyring = true } }
+    ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups({})
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 0, "no bagSlots, no groups")
+
+    ok, err = pcall(function()
+        groups = ns.UI.BagsViewGroups({ bagSlots = { bags = 0 } })
+    end)
+    ns.db = savedDb
+    assert(ok, err)
+    assert_eq(#groups, 0, "zero slots alone still lists nothing")
+end
 
 function tests.EmptyMessageSaysEmptyForARecordedEmptyBank(ns, assert_eq)
     local seen = { bankSeen = true, mailSeen = true }
@@ -1376,6 +1532,81 @@ end
 
 function tests.RowZoneLineReturnsNilForNilRecord(ns, assert_eq)
     assert_eq(ns.UI.RowZoneLine(nil), nil, "nil record returns nil")
+end
+
+-- Named UI... so it runs after the Toggle test builds the frame.
+-- The Bags view must not carry over leftover section titles from the All
+-- view, especially "Bank" titles that the bug left visible when the keyring
+-- was hidden. Draw the All view first, then the Bags view with showKeyring
+-- off, and verify that blank SetText calls cover every pooled slot.
+function tests.UIBagsViewBlanksLeftoverTitlesAfterAllView(ns, assert_eq)
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    local names = { "C_Item", "UnitGUID", "SetItemButtonTexture", "SetItemButtonCount", "MoneyFrame_Update", "C_ClassColor" }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-rogue" end
+    _G.SetItemButtonTexture = function() end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showKeyring = false }, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = { [2581] = 33 }, bank = { [2592] = 7 }, mail = {},
+        equipped = {},
+        bagItems = { { itemID = 2581, count = 10, group = "bags" }, { itemID = 3371, count = 20, group = "reagent" } },
+        bagSlots = { bags = 4, reagent = 2, keyring = 4 },
+        bankItems = { { itemID = 2592, count = 7, link = "[Copper Ore]" } },
+        bankTabs = { [6] = { slots = 48, items = { { itemID = 2592, count = 7 } } } },
+        mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } } }
+    local ok, err = pcall(function()
+        -- Draw the All view first: it sets every pooled section title
+        -- (bags section, bank section, mail section).
+        calls = {}
+        local allOk, allErr = pcall(ns.UI.SelectView, "all")
+        assert(allOk, allErr)
+        -- The precondition: the All view really drew a Bank title.
+        assert(sawText(calls, "Bank"), "All view drew a Bank section title")
+        calls = nil
+        -- Now draw the Bags view with showKeyring false, so only the
+        -- bags and reagent groups draw titles (2 of them, not 3).
+        calls = {}
+        local bagsOk, bagsErr = pcall(ns.UI.SelectView, "Bags")
+        assert(bagsOk, bagsErr)
+        -- Every pooled title and empty line is the same fake here, so a
+        -- plain count of blank texts cannot tell the cases apart. The
+        -- clear pass blanks the whole pool back to back, so look for a run
+        -- of blank text calls with nothing in between that covers it.
+        local run, longest = 0, 0
+        for _, call in ipairs(calls) do
+            if #call == 2 and call[1] == fakeFrame and call[2] == "" then
+                run = run + 1
+                if run > longest then longest = run end
+            else
+                run = 0
+            end
+        end
+        -- And nothing in the Bags draw writes a Bank title back.
+        local bankAgain = sawText(calls, "Bank")
+        calls = nil
+        assert(not bankAgain, "Bags view sets no Bank title")
+        assert(longest >= 2 * ns.UI.MaxSections(),
+            "Bags view blanks every pooled title and empty line after the All view (longest blank run "
+            .. longest .. ", expected at least " .. (2 * ns.UI.MaxSections()) .. ")")
+    end)
+    pcall(ns.UI.SelectView, "Bags")
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    ns.db = savedDb
+    calls = nil
+    assert(ok, err)
 end
 
 return tests

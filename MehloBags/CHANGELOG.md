@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A new setting, Show keyring, hides the keyring section in the Bags and All tabs. It is on by default; keys still count in tooltips.
+
 ## 0.2.0
 
 - Hovering a character in the side column now also shows the zone that character was last in.

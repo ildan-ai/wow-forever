@@ -26,7 +26,7 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 
 ### Mehlo Bags
 
-Open with `/mbags`, the key binding "Toggle Mehlo Bags" (Options, Keybindings, AddOns), or the addon menu by the minimap. Pick a character on the left; tabs show All, Bags, Bank and Mail. Hover an item anywhere to see which characters hold it. Search box (try "linen"). Auto-Sort sorts the bags, or the bank when it is open. Drag the bottom right corner to resize; right-click it to fit the window to its contents. Settings (Options, AddOns, Mehlo Bags): "Open instead of default bags" (the bag keys, and opening a mailbox, vendor or bank, show Mehlo Bags for the character you are playing) and "Show empty slots". A character's bags, bank and mail are recorded when you play that character and visit the bank or mailbox.
+Open with `/mbags`, the key binding "Toggle Mehlo Bags" (Options, Keybindings, AddOns), or the addon menu by the minimap. Pick a character on the left; tabs show All, Bags, Bank and Mail. Hover an item anywhere to see which characters hold it. Search box (try "linen"). Auto-Sort sorts the bags, or the bank when it is open. Drag the bottom right corner to resize; right-click it to fit the window to its contents. Settings (Options, AddOns, Mehlo Bags): "Open instead of default bags" (the bag keys, and opening a mailbox, vendor or bank, show Mehlo Bags for the character you are playing), "Show empty slots" and "Show keyring" (the keyring section in the Bags and All tabs). A character's bags, bank and mail are recorded when you play that character and visit the bank or mailbox.
 
 ![Mehlo Bags window with the character list, bags, reagent bag and keyring](docs/screenshots/mehlo-bags-window.png)
 
