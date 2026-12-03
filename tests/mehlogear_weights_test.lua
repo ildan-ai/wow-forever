@@ -60,8 +60,8 @@ function tests.WeightsRowsAreNonNegativeNumbers(ns, assert_eq)
             end
         end
     end
-    assert_eq(rowCount, 17,
-        "exactly seventeen rows ship across all classes, got " .. rowCount)
+    assert_eq(rowCount, 20,
+        "exactly twenty rows ship across all classes, got " .. rowCount)
 end
 
 -- 3: The 22 keys every shipped row must list.

@@ -195,6 +195,26 @@ local RETRIBUTION_PALADIN_ENDGAME = {
     ["RANGED_DPS"] = 1,
 }
 
+-- Rogue, all three trees, at 60: Hit, then Agility, then crit.  An owner
+-- exception to the three-publisher bar: the publishers agree on this order
+-- only once weapon damage and Expertise are set aside (Ranked Boost gives it
+-- outright; Icy Veins puts weapon damage between Agility and crit; Conquest
+-- Capped and Method lead with weapon damage and group Hit with Expertise;
+-- wow.gg leads with Expertise).  Expertise has
+-- no stat key yet.  Below 60 there is no row: leveling guides say Hit does
+-- not matter.
+local ROGUE_ENDGAME = {
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.4,
+    ["ITEM_MOD_AGILITY_SHORT"] = 1.8,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 1.2,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.5,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 0.5,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.03,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
+    ["RANGED_DPS"] = 1,
+}
+
 -- Elemental Shaman at 60: Hit and spell power are the top two; only two
 -- publishers give their order, so they tie.  Rests on Icy Veins and wow.gg
 -- (counted as one publisher), Conquest Capped, Method, Mobalytics, RankedBoost.
@@ -337,6 +357,7 @@ local MAGE_LEVELING_ROW = defaultRow(MAGE_LEVELING)
 local MAGE_LEVELING_ARCANE_ROW = defaultRow(MAGE_LEVELING_ARCANE)
 local PROTECTION_PALADIN_ENDGAME_ROW = defaultRow(PROTECTION_PALADIN_ENDGAME)
 local RETRIBUTION_PALADIN_ENDGAME_ROW = defaultRow(RETRIBUTION_PALADIN_ENDGAME)
+local ROGUE_ENDGAME_ROW = defaultRow(ROGUE_ENDGAME)
 local ELEMENTAL_SHAMAN_ENDGAME_ROW = defaultRow(ELEMENTAL_SHAMAN_ENDGAME)
 local WARRIOR_PROTECTION_ENDGAME_ROW = defaultRow(WARRIOR_PROTECTION_ENDGAME)
 local PRIEST_DISCIPLINE_ENDGAME_ROW = defaultRow(PRIEST_DISCIPLINE_ENDGAME)
@@ -345,8 +366,9 @@ local WARLOCK_LEVELING_ROW = defaultRow(WARLOCK_LEVELING)
 local ELEMENTAL_SHAMAN_LEVELING_ROW = defaultRow(ELEMENTAL_SHAMAN_LEVELING)
 
 -- A tree and level band with no row here has no verdict: a row ships only
--- where three or more independent publishers agree on the top two stats.
--- Every class is switched on; a class with no rows here (none yet for two of them) stays quiet.
+-- where three or more independent publishers agree on the top two stats, or
+-- where the owner ruled an exception (Rogue, see its row).
+-- Every class is switched on; a class with no rows here (none yet for one of them) stays quiet.
 Weights.CLASSES = {
     WARRIOR = {
         verified = true,
@@ -373,7 +395,11 @@ Weights.CLASSES = {
     ROGUE = {
         verified = true,
         dualWield = true,
-        trees = {},
+        trees = {
+            [1] = { endgame = ROGUE_ENDGAME_ROW },
+            [2] = { endgame = ROGUE_ENDGAME_ROW },
+            [3] = { endgame = ROGUE_ENDGAME_ROW },
+        },
     },
     PRIEST = {
         verified = true,
@@ -703,6 +729,9 @@ agreed(PROTECTION_PALADIN_ENDGAME_ROW, 2,
     { "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", "ITEM_MOD_STAMINA_SHORT" })
 agreed(RETRIBUTION_PALADIN_ENDGAME_ROW, 2,
     { "ITEM_MOD_HIT_RATING_SHORT", "Expertise" })
+-- Owner exception, not a three-publisher agreement.
+agreed(ROGUE_ENDGAME_ROW, 3,
+    { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_CRIT_RATING_SHORT" })
 agreed(ELEMENTAL_SHAMAN_ENDGAME_ROW, 2,
     { { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" } })
 -- New depth 1 rows.
