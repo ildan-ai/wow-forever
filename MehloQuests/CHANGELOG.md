@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Ctrl-click a quest item in your bags to set a waypoint for its quest. The key binding still works.
+
 ## 0.1.0
 
 First release.
