@@ -197,14 +197,13 @@ function Quests.Describe(api, questID)
     return info
 end
 
--- The grey line telling the player how a waypoint gets set: it names
--- the binding when one is set, and points at the key bindings and the
--- minimap menu when it is not.
+-- The grey line telling the player how a waypoint gets set: Ctrl-click
+-- is the primary way, and the key binding is mentioned too when set.
 local function keyHintLine(bindingKey)
     if bindingKey then
-        return { text = "Press " .. bindingKey .. " to set a waypoint", r = 0.6, g = 0.6, b = 0.6 }
+        return { text = "Ctrl-click or press " .. bindingKey .. ": set waypoint", r = 0.6, g = 0.6, b = 0.6 }
     end
-    return { text = "Waypoint: bind a key, or use the minimap menu", r = 0.6, g = 0.6, b = 0.6 }
+    return { text = "Ctrl-click: set waypoint", r = 0.6, g = 0.6, b = 0.6 }
 end
 
 -- The tooltip lines for one quest, colored per line: the title, then
@@ -509,7 +508,9 @@ frame:RegisterEvent("PLAYER_LOGIN")
 frame:SetScript("OnEvent", onAddonEvent)
 
 -- What is under the mouse, if anything: an item id from the tooltip
--- and the bag and slot from the button it belongs to.
+-- and the bag, slot, and owner frame from the button it belongs to.
+-- The owner is returned too so the Ctrl-click path can verify the
+-- click landed on the frame that owns the tooltip.
 local function hoveredItem()
     local tooltip = _G.GameTooltip
     if not (tooltip and tooltip.IsShown and tooltip:IsShown()) then
@@ -530,7 +531,7 @@ local function hoveredItem()
         return nil
     end
     local slot = owner.GetID and owner:GetID() or nil
-    return itemID, owner:GetBagID(), slot
+    return itemID, owner:GetBagID(), slot, owner
 end
 
 -- AddTooltipPostCall is Blizzard's public registration API, not a hook.
@@ -591,13 +592,25 @@ local function sendWaypointAndReport(questID)
     end
 end
 
--- Key binding handler, named by Bindings.xml. Hovering an item a
--- quest objective names and pressing the key sets a waypoint for it;
--- the chat line only speaks up when something went wrong.
-function _G.MehloQuests_ShowHovered()
-    local itemID, bagID, slot = hoveredItem()
+-- Shared path for the key binding and Ctrl-click: read the hovered
+-- item from the tooltip and set a waypoint when there is one. When
+-- requiredItemID is given it must match the hovered item, so a click
+-- from chat, another frame or a stale tooltip does nothing.
+local function setWaypointForHovered(requiredItemID)
+    local itemID, bagID, slot, owner = hoveredItem()
     if not itemID then
         return
+    end
+    -- The click must be on the same bag item the tooltip shows:
+    -- a different item id means the waypoint is not for this click.
+    if requiredItemID ~= nil and itemID ~= requiredItemID then
+        return
+    end
+    -- Ctrl-click path: the click must land on the tooltip owner frame so a stale bag tooltip cannot pass the id check.
+    if requiredItemID ~= nil then
+        if type(owner.IsMouseOver) ~= "function" or not owner:IsMouseOver() then
+            return
+        end
     end
     local api = buildApi()
     local questID = Quests.FindQuest(api, itemID, bagID, slot, questsIndex(api))
@@ -605,6 +618,58 @@ function _G.MehloQuests_ShowHovered()
         return
     end
     sendWaypointAndReport(questID)
+end
+
+-- Key binding handler, named by Bindings.xml. Hovering an item a
+-- quest objective names and pressing the key sets a waypoint for it;
+-- the chat line only speaks up when something went wrong. No
+-- required item id is passed so the hovered item always counts.
+function _G.MehloQuests_ShowHovered()
+    setWaypointForHovered(nil)
+end
+
+-- Hook on HandleModifiedItemClick: a Ctrl-click (the dressing-room
+-- modifier) on a quest item sets a waypoint for its quest. Shift-click
+-- is left alone so it still links items into chat. hooksecurefunc runs
+-- after Blizzard's function and never replaces or blocks it, so the
+-- secure click path is untouched.
+local function onModifiedItemClick(link)
+    -- Act only when the click is the dressing-room modifier (Ctrl).
+    -- Fall back to IsControlKeyDown when the client lacks IsModifiedClick.
+    local isCtrl = false
+    if _G.IsModifiedClick then
+        isCtrl = _G.IsModifiedClick("DRESSUP")
+    else
+        isCtrl = _G.IsControlKeyDown and _G.IsControlKeyDown()
+    end
+    if not isCtrl then
+        return
+    end
+    -- Shift-click links items into chat; leave it untouched.
+    if _G.IsShiftKeyDown and _G.IsShiftKeyDown() then
+        return
+    end
+    -- Parse the item ID from the link so the waypoint is only set
+    -- when the clicked item matches the hovered one. A click from
+    -- chat, another frame or a stale tooltip returns nothing.
+    if type(link) ~= "string" then
+        return
+    end
+    local id = tonumber(link:match("item:(%d+)"))
+    if not id then
+        return
+    end
+    setWaypointForHovered(id)
+end
+
+-- Exposed so tests can call the handler directly.
+Quests.OnModifiedItemClick = onModifiedItemClick
+
+-- Register the modified-item-click hook once at load, guarded so a
+-- client without hooksecurefunc or HandleModifiedItemClick never
+-- breaks anything.
+if type(_G.hooksecurefunc) == "function" and type(_G.HandleModifiedItemClick) == "function" then
+    _G.hooksecurefunc("HandleModifiedItemClick", onModifiedItemClick)
 end
 
 -- Minimap addon compartment menu, named by the .toc metadata. The
