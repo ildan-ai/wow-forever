@@ -2,7 +2,7 @@
 
 ## 0.3.0
 
-- Mehlo Gear now gives verdicts for every class. A talent tree or level range with no agreed stat weights still shows nothing.
+- Mehlo Gear now gives verdicts for every class it has stat weights for. Rogue and Druid have none yet, so Gear stays quiet for them, as it does for any talent tree or level range without agreed weights.
 - Mehlo Gear now saves the zone each character was last in and shows it when you hover that character in the side column.
 - Healing gear that adds both healing and damage (for example "Increases healing done by up to 20 and damage done by up to 7 for all magical spells and effects") is now judged instead of silenced.
 - Mehlo Gear now judges when you have unspent talent points; a talent read only counts as old when it was taken at a lower level than your character has now.

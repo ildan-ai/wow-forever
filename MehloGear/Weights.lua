@@ -330,7 +330,7 @@ local ELEMENTAL_SHAMAN_LEVELING_ROW = defaultRow(ELEMENTAL_SHAMAN_LEVELING)
 
 -- A tree and level band with no row here has no verdict: a row ships only
 -- where three or more independent publishers agree on the top two stats.
--- Every class is switched on.
+-- Every class is switched on; a class with no rows here (none yet for two of them) stays quiet.
 Weights.CLASSES = {
     WARRIOR = {
         verified = true,
