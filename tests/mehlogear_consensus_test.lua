@@ -376,14 +376,14 @@ function tests.ConsensusArcaneValuesIntellectMost(_, assert_eq)
         "MAGE spec 1 leveling INT < SP")
 end
 
--- 6: ConsensusEveryClassStaysUnverified
-function tests.ConsensusEveryClassStaysUnverified(_, assert_eq)
+-- 6: ConsensusEveryClassShipsVerified
+function tests.ConsensusEveryClassShipsVerified(_, assert_eq)
     local gearNs = F.load()
     local Weights = gearNs.Gear.Weights
     for ci = 1, #ALL_NINE do
         local token = ALL_NINE[ci]
-        assert_eq(Weights.IsVerified(token), false,
-            token .. " ships unverified")
+        assert_eq(Weights.IsVerified(token), true,
+            token .. " ships verified")
     end
 end
 

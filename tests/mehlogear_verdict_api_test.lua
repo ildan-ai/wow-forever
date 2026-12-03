@@ -671,24 +671,26 @@ function tests.VerdictsUnverifiedAltGetsNoEntry(ns, assert_eq)
     -- Only the logged-in hunter is verified; the mage is not, so even
     -- a cloth chest they could wear earns no alt entry.
     withWorld(chestSpec({ subclassID = 1 }), function()
-        F.withVerified(Gear, "HUNTER", function()
-            setDB({
-                version = 1,
-                characters = {
-                    [ME_GUID] = record(ME_GUID, "HUNTER", 40,
-                        { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
-                        { name = "Main", surname = "One", faction = "Alliance" }),
-                    [ALT_GUID] = record(ALT_GUID, "MAGE", 40, nil,
-                        { name = "Aldo", surname = "Wren", faction = "Alliance" }),
-                },
-                settings = {},
-            })
-            local v = GearTooltip.Verdicts("[Cand]", boeLines)
-            assert_eq(type(v), "table", "a readable item gives a table")
-            assert_eq(type(v.alts), "table", "alts is always a table")
-            assert_eq(#v.alts, 0,
-                "an unverified alt class gets no alt entry")
-            gearNs.db = nil
+        F.withUnverified(Gear, "MAGE", function()
+            F.withVerified(Gear, "HUNTER", function()
+                setDB({
+                    version = 1,
+                    characters = {
+                        [ME_GUID] = record(ME_GUID, "HUNTER", 40,
+                            { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                            { name = "Main", surname = "One", faction = "Alliance" }),
+                        [ALT_GUID] = record(ALT_GUID, "MAGE", 40, nil,
+                            { name = "Aldo", surname = "Wren", faction = "Alliance" }),
+                    },
+                    settings = {},
+                })
+                local v = GearTooltip.Verdicts("[Cand]", boeLines)
+                assert_eq(type(v), "table", "a readable item gives a table")
+                assert_eq(type(v.alts), "table", "alts is always a table")
+                assert_eq(#v.alts, 0,
+                    "an unverified alt class gets no alt entry")
+                gearNs.db = nil
+            end)
         end)
     end)
 end
@@ -983,18 +985,19 @@ end
 function tests.OwnFutureLevelUnverifiedClassShowsNothing(ns, assert_eq)
     local spec = chestSpec({ minLevel = 50 })
     withWorld(spec, function()
-        -- No F.withVerified: HUNTER stays unverified.
-        local me = record(ME_GUID, "HUNTER", 40, nil,
-            { name = "Main", faction = "Alliance" })
-        setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
-        local v = GearTooltip.Verdicts("[Cand]", boeLines)
-        local accepted = (v == nil)
-            or (type(v) == "table" and v.own == nil)
-        assert_eq(accepted, true,
-            "no own verdict for a future-level item with unverified class")
-        assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), nil,
-            "no upgrade for a future-level item with unverified class")
-        gearNs.db = nil
+        F.withUnverified(Gear, "HUNTER", function()
+            local me = record(ME_GUID, "HUNTER", 40, nil,
+                { name = "Main", faction = "Alliance" })
+            setDB({ version = 1, characters = { [ME_GUID] = me }, settings = {} })
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            local accepted = (v == nil)
+                or (type(v) == "table" and v.own == nil)
+            assert_eq(accepted, true,
+                "no own verdict for a future-level item with unverified class")
+            assert_eq(GearTooltip.UpgradeVerdict("[Cand]", boeLines), nil,
+                "no upgrade for a future-level item with unverified class")
+            gearNs.db = nil
+        end)
     end)
 end
 

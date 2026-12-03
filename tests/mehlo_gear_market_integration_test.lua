@@ -375,23 +375,23 @@ function tests.ClassThatCannotEquipKeepsMarketAdvice(ns, assert_eq)
 end
 
 -- (c) No class is marked verified: Gear gives no verdict, so Market
---     keeps its advice line.
+--     keeps its advice line.  HUNTER is switched off inside the test.
 function tests.UnverifiedClassKeepsMarketAdvice(ns, assert_eq)
-    assert_eq(Gear.Weights.CLASSES.HUNTER.verified, false,
-        "HUNTER ships unverified")
-    withWorld(chestSpec(), function()
-        local golden = buildGolden(chestSpec())
-        gearNs.db = gearDB(nil)
-        marketNs.db = pricedDB(100000)
-        _G.MehloGear_UpgradeVerdict = realUpgradeVerdict
-        local result = hover()
-        assert_eq(#result, #golden, "same number of lines without verification")
-        for i = 1, #golden do
-            assert_eq(result[i], golden[i],
-                "element " .. i .. " matches the golden exactly")
-        end
-        gearNs.db = nil
-        marketNs.db = nil
+    F.withUnverified(Gear, "HUNTER", function()
+        withWorld(chestSpec(), function()
+            local golden = buildGolden(chestSpec())
+            gearNs.db = gearDB(nil)
+            marketNs.db = pricedDB(100000)
+            _G.MehloGear_UpgradeVerdict = realUpgradeVerdict
+            local result = hover()
+            assert_eq(#result, #golden, "same number of lines without verification")
+            for i = 1, #golden do
+                assert_eq(result[i], golden[i],
+                    "element " .. i .. " matches the golden exactly")
+            end
+            gearNs.db = nil
+            marketNs.db = nil
+        end)
     end)
 end
 
