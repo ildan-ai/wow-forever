@@ -34,6 +34,14 @@ local ALL_NINE = {
 -- it the endgame row.
 local BAND_LEVEL = { leveling = 59, endgame = 60 }
 
+-- The one owner exception to the three-publisher bar, and the rows it covers.
+local ROGUE_EXCEPTION = "Owner ruling: Hit > Agility > Crit with weapon damage and Expertise set aside; no three-publisher agreement"
+local OWNER_EXCEPTION_ROWS = {
+    ["ROGUE:1:endgame"] = true,
+    ["ROGUE:2:endgame"] = true,
+    ["ROGUE:3:endgame"] = true,
+}
+
 local PINNED = {
     ["DRUID:3:endgame"] = {
         tiers = { { S.SPH, S.SP }, { S.INT }, { S.SPI } },
@@ -144,6 +152,33 @@ local PINNED = {
         depth = 1,
         top = { S.SP },
         publishers = { "Icy Veins", "Mobalytics", "Warcraft Tavern" },
+    },
+    ["ROGUE:1:endgame"] = {
+        tiers = { { S.HIT }, { S.AGI }, { S.CRIT } },
+        depth = 3,
+        top = { S.HIT, S.AGI, S.CRIT },
+        zeros = {},
+        publishers = { "Ranked Boost" },
+        exception = ROGUE_EXCEPTION,
+        positive = { S.AGI },
+    },
+    ["ROGUE:2:endgame"] = {
+        tiers = { { S.HIT }, { S.AGI }, { S.CRIT } },
+        depth = 3,
+        top = { S.HIT, S.AGI, S.CRIT },
+        zeros = {},
+        publishers = { "Ranked Boost" },
+        exception = ROGUE_EXCEPTION,
+        positive = { S.AGI },
+    },
+    ["ROGUE:3:endgame"] = {
+        tiers = { { S.HIT }, { S.AGI }, { S.CRIT } },
+        depth = 3,
+        top = { S.HIT, S.AGI, S.CRIT },
+        zeros = {},
+        publishers = { "Ranked Boost" },
+        exception = ROGUE_EXCEPTION,
+        positive = { S.AGI },
     },
 }
 
@@ -352,6 +387,22 @@ function tests.ConsensusBandSwitchesAtSixty(_, assert_eq)
         "DRUID 1 has no endgame row at 60")
     assert_eq(Weights.Row("DRUID", 2, 60), nil,
         "DRUID 2 has no endgame row at 60")
+
+    -- ROGUE 1, 2 and 3 have no leveling row at 59 and a table at 60.
+    assert_eq(Weights.Row("ROGUE", 1, 59), nil,
+        "ROGUE 1 has no leveling row at 59")
+    assert_eq(type(Weights.Row("ROGUE", 1, 60)), "table",
+        "ROGUE 1 has an endgame row at 60")
+    assert_eq(type(Weights.Row("ROGUE", 1, 70)), "table",
+        "ROGUE 1 keeps the endgame row above 60")
+    assert_eq(Weights.Row("ROGUE", 2, 59), nil,
+        "ROGUE 2 has no leveling row at 59")
+    assert_eq(type(Weights.Row("ROGUE", 2, 60)), "table",
+        "ROGUE 2 has an endgame row at 60")
+    assert_eq(Weights.Row("ROGUE", 3, 59), nil,
+        "ROGUE 3 has no leveling row at 59")
+    assert_eq(type(Weights.Row("ROGUE", 3, 60)), "table",
+        "ROGUE 3 has an endgame row at 60")
 end
 
 -- 4: ConsensusBadInputsGiveNoRow
@@ -499,6 +550,14 @@ function tests.ConsensusJudgeSilentWhereNoRow(_, assert_eq)
         assert_eq(Gear.Judge(api, record, chest(2)), nil,
             "DRUID spec 3 level 59 has no row, no verdict")
     end)
+
+    -- ROGUE spec 1 level 59 has no row, no verdict.
+    withVerifiedDirect(Gear, "ROGUE", function()
+        local record = F.record("ROGUE", 59, {}, { spec = 1, specPoints = 59 })
+        local api = F.api({ ["[Cand]"] = { stats = agiStats } })
+        assert_eq(Gear.Judge(api, record, chest(2)), nil,
+            "ROGUE spec 1 level 59 has no row, no verdict")
+    end)
 end
 
 -- 8: ConsensusJudgeSpeaksWhereRowExists
@@ -537,6 +596,17 @@ function tests.ConsensusJudgeSpeaksWhereRowExists(_, assert_eq)
             "DRUID spec 3 level 60 gets a verdict")
         assert_eq(v.verdict, "upgrade",
             "DRUID spec 3 level 60 sees an upgrade")
+    end)
+
+    -- ROGUE spec 1 level 60, leather chest with Agility, empty slot.
+    withVerifiedDirect(Gear, "ROGUE", function()
+        local record = F.record("ROGUE", 60, {}, { spec = 1, specPoints = 60 })
+        local api = F.api({ ["[Cand]"] = { stats = { [S.AGI] = 25, [S.STA] = 5 } } })
+        local v = Gear.Judge(api, record, chest(2))
+        assert_eq(type(v), "table",
+            "ROGUE spec 1 level 60 gets a verdict")
+        assert_eq(v.verdict, "upgrade",
+            "ROGUE spec 1 level 60 sees an upgrade")
     end)
 
     -- DRUID spec 2 level 60, leather chest with stats, should have no row, no verdict.
@@ -643,15 +713,25 @@ function tests.ConsensusItemWithAnUnkeyedStatIsLow(_, assert_eq)
 end
 
 -- ConsensusEveryRowRestsOnThreePublishers
--- Every pinned row must record at least three distinct publishers, and the
--- combined "Icy Veins/wow.gg" entry must never be split into two names.
+-- Every pinned row must record at least three distinct publishers, unless it
+-- names an owner exception in place of that agreement, and the combined
+-- "Icy Veins/wow.gg" entry must never be split into two names.
 function tests.ConsensusEveryRowRestsOnThreePublishers(_, assert_eq)
     for key, pinned in pairs(PINNED) do
         local publishers = pinned.publishers
         assert_eq(type(publishers), "table",
             key .. " records a publishers list")
-        assert_eq(#publishers >= 3, true,
-            key .. " rests on at least three publishers (has "
+        local exception = type(pinned.exception) == "string" and pinned.exception ~= ""
+        -- The owner ruled one exception, for the three Rogue rows at 60;
+        -- any other row, or any other reason text, fails here.
+        if exception then
+            assert_eq(OWNER_EXCEPTION_ROWS[key] == true, true,
+                key .. " names an owner exception, which only the Rogue level 60 rows may")
+            assert_eq(pinned.exception, ROGUE_EXCEPTION,
+                key .. " names the approved Rogue exception")
+        end
+        assert_eq(#publishers >= 3 or exception, true,
+            key .. " rests on at least three publishers or an owner exception (has "
                 .. #publishers .. ")")
         local seen = {}
         local hasIcyVeins, hasWowGg = false, false
