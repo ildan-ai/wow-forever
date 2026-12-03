@@ -3,7 +3,7 @@
 ## Notes: Every character's equipped gear with item levels, and a word on whether a drop is an upgrade for your class and spec.
 ## Author: Mehl
 ## SavedVariables: MehloGearDB
-## Version: 0.3.0
+## Version: 0.4.0
 ## AddonCompartmentFunc: MehloGear_OnCompartmentClick
 ## IconTexture: Interface\Icons\INV_Chest_Chain
 
