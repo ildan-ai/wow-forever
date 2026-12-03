@@ -325,6 +325,9 @@ local function sanitizeRecord(record)
     if type(record.faction) ~= "string" then
         record.faction = nil
     end
+    if type(record.zone) ~= "string" or record.zone == "" then
+        record.zone = nil
+    end
     if type(record.lastSeen) ~= "number" then
         record.lastSeen = 0
     end

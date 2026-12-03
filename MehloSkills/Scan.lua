@@ -304,6 +304,15 @@ function Scan.ReadRecipes(api)
     return recipes, complete
 end
 
+local function saveZone(record, api)
+    if type(api.GetRealZoneText) == "function" then
+        local zone = api.GetRealZoneText()
+        if type(zone) == "string" and zone:match("%S") then
+            record.zone = zone
+        end
+    end
+end
+
 local function ensureRecord(db, guid)
     if type(db) ~= "table" or type(guid) ~= "string" then
         return nil
@@ -330,6 +339,16 @@ local function ensureRecord(db, guid)
     if type(record.professions) ~= "table" then
         record.professions = {}
     end
+    return record
+end
+
+function Scan.UpdateZone(db, api)
+    local guid = api.UnitGUID and api.UnitGUID("player")
+    local record = ensureRecord(db, guid)
+    if not record then
+        return nil
+    end
+    saveZone(record, api)
     return record
 end
 
@@ -517,6 +536,7 @@ function Scan.UpdateSpells(db, api)
     if type(level) == "number" then
         record.level = level
     end
+    saveZone(record, api)
     record.lastSeen = api.time and api.time() or 0
     record.spells = spells
     record.spellLines = tabs
@@ -648,6 +668,7 @@ local function buildApi()
         GetGroupDisplayInfoByTreeID = traits.GetGroupDisplayInfoByTreeID,
         GetGroupCurrencyInfo = traits.GetGroupCurrencyInfo,
         UnitFactionGroup = _G.UnitFactionGroup,
+        GetRealZoneText = _G.GetRealZoneText,
         GetRecipeSchematic = tradeSkill.GetRecipeSchematic,
         CraftingReagentBasic = _G.Enum and _G.Enum.CraftingReagentType
             and _G.Enum.CraftingReagentType.Basic,
@@ -691,6 +712,7 @@ local REGISTERED_EVENTS = {
     "PLAYER_TALENT_UPDATE",
     "ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
     "SKILL_LINES_CHANGED",
+    "ZONE_CHANGED_NEW_AREA",
 }
 
 -- Which records each event refreshes. Spell reads happen whenever the
@@ -731,6 +753,11 @@ local function handleEvent(_, event, addonName)
     elseif event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE"
         or event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then
         Scan.UpdateTalents(db, api)
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        Scan.UpdateZone(db, api)
+        if ns.SkillsUI and ns.SkillsUI.Refresh then
+            ns.SkillsUI.Refresh()
+        end
     end
 end
 
