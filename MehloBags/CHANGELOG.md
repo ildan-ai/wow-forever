@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - A new setting, Show keyring, hides the keyring section in the Bags and All tabs. It is on by default; keys still count in tooltips.
+- Switching from the All tab to the Bags tab no longer leaves a stray section heading (such as "Bank") under the bags.
 
 ## 0.2.0
 
