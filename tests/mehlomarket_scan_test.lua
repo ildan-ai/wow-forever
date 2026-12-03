@@ -52,22 +52,27 @@ end
 
 -- test 1: opening the auction house no longer calls ReplicateItems
 function tests.AuctionHouseShowDoesNotCallReplicateItems(_, assert_eq)
-    local replicateCalls = 0
+    assert_eq(type(frameScripts.OnEvent), "function", "OnEvent handler exists")
     local savedCAH = _G.C_AuctionHouse
-    _G.C_AuctionHouse = {
-        ReplicateItems = function() replicateCalls = replicateCalls + 1 end,
-        GetNumReplicateItems = function() return 0 end,
-        GetReplicateItemInfo = function() return nil end,
-    }
-    -- Fire AUCTION_HOUSE_SHOW through the captured OnEvent
-    Scan.ResetSession()
-    scanNs.db = Market.EnsureDB(nil)
-    _G.MehloMarketDB = scanNs.db
-    frameScripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-    assert_eq(replicateCalls, 0, "AUCTION_HOUSE_SHOW does not call ReplicateItems")
+    local savedMehloDB = _G.MehloMarketDB
+    local savedScanDb = scanNs.db
+    local ok, err = pcall(function()
+        local replicateCalls = 0
+        _G.C_AuctionHouse = {
+            ReplicateItems = function() replicateCalls = replicateCalls + 1 end,
+            GetNumReplicateItems = function() return 0 end,
+            GetReplicateItemInfo = function() return nil end,
+        }
+        Scan.ResetSession()
+        scanNs.db = Market.EnsureDB(nil)
+        _G.MehloMarketDB = scanNs.db
+        frameScripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 0, "AUCTION_HOUSE_SHOW does not call ReplicateItems")
+    end)
     _G.C_AuctionHouse = savedCAH
-    scanNs.db = nil
-    _G.MehloMarketDB = nil
+    _G.MehloMarketDB = savedMehloDB
+    scanNs.db = savedScanDb
+    if not ok then error(err, 0) end
 end
 
 -- test 2: Scan.Start
@@ -132,6 +137,12 @@ function tests.StartCallsReplicateOnceAndCooldownWorks(_, assert_eq)
     ok = Scan.Start(session, db, api, 500)
     assert_eq(ok, false, "start inside cooldown returns false")
     assert_eq(replicateCalls, 0, "start inside cooldown does not call")
+
+    -- One second before cooldown expires, still blocked
+    replicateCalls = 0
+    ok = Scan.Start(session, db, api, 500 + Market.REPLICATE_COOLDOWN - 1)
+    assert_eq(ok, false, "start just before cooldown returns false")
+    assert_eq(replicateCalls, 0, "start just before cooldown does not call")
 
     -- At exactly REPLICATE_COOLDOWN seconds after request, it starts again
     replicateCalls = 0
@@ -208,10 +219,20 @@ function tests.ReadsRowsAcrossFramesAndMergesAtTheEnd(_, assert_eq)
     -- Count step calls
     local expectedSteps = math.ceil((NUM_ROWS + 1) / Scan.ROWS_PER_FRAME)
 
+    local stepCount = 0
     for step = 1, expectedSteps do
         getInfoCalls = 0
         Scan.Step(session, db, api, 500)
-        if step < expectedSteps then
+        stepCount = stepCount + 1
+        if step == 1 then
+            -- Check view after the first step on the same session and db
+            local view = Scan.View(session, db, 500)
+            assert_eq(view.state, "reading", "first step view state reading")
+            assert_eq(view.progress > 0, true, "first step progress > 0")
+            assert_eq(view.progress < 1, true, "first step progress < 1")
+            assert_eq(string.sub(view.text, 1, 20), "Reading prices 128 ",
+                "first step view text shows 128 of 6000")
+        elseif step < expectedSteps then
             -- Before the last step, nothing merges
             assert_eq(getInfoCalls <= Scan.ROWS_PER_FRAME, true,
                 "step " .. step .. " makes at most ROWS_PER_FRAME calls")
@@ -223,19 +244,19 @@ function tests.ReadsRowsAcrossFramesAndMergesAtTheEnd(_, assert_eq)
 
     assert_eq(session.phase, "done",
         "session phase done after all steps")
+    assert_eq(stepCount, expectedSteps,
+        "number of steps equals ceil((NUM_ROWS+1)/ROWS_PER_FRAME)")
+    assert_eq(math.abs(math.ceil(NUM_ROWS / Scan.ROWS_PER_FRAME) - expectedSteps) <= 1, true,
+        "ceil(NUM_ROWS/ROWS_PER_FRAME) differs from expectedSteps by at most 1")
 
     -- Build expected prices from a single ReadReplicateRows call
-    getInfoCalls = 0
-    local expectedRows, expectedComplete, _, _ = Scan.ReadReplicateRows(api)
-    -- Get the number of info calls made by ReadReplicateRows
-    local readCalls = getInfoCalls
-    -- Build expected prices via Market.UnitPricesFromRows
-    local expectedPrices = Market.UnitPricesFromRows(expectedRows)
-    local expectedMerged = Market.MergePrices(Market.EnsureDB(nil), expectedPrices, 500, true)
+    local expected = Market.EnsureDB(nil)
+    local rows, _, _, _ = Scan.ReadReplicateRows(api)
+    Market.MergePrices(expected, Market.UnitPricesFromRows(rows), 500, true)
 
-    -- Compare item by item
+    -- Compare item by item: every item in db.prices matches expected
     for itemID, entry in pairs(db.prices) do
-        local exp = expectedMerged.prices[itemID]
+        local exp = expected.prices[itemID]
         assert_eq(exp ~= nil, true,
             "item " .. itemID .. " found in expected prices")
         assert_eq(entry.unit, exp.unit, "item " .. itemID .. " unit matches")
@@ -250,40 +271,24 @@ function tests.ReadsRowsAcrossFramesAndMergesAtTheEnd(_, assert_eq)
                 "item " .. itemID .. " seen matches")
         end
     end
-    -- Check no extra items in expected that are missing
-    for itemID, _ in pairs(expectedMerged.prices) do
+    -- Every item in expected is also in db.prices
+    for itemID, _ in pairs(expected.prices) do
         assert_eq(db.prices[itemID] ~= nil, true,
             "expected item " .. itemID .. " is in db.prices")
     end
-
-    -- First step view checks
-    -- Reset session and run first step again for view checks
-    local session2 = freshSession()
-    Scan.Start(session2, freshDB(), api, 500)
-    Scan.OnWave(session2, api, 500)
-    Scan.Step(session2, db, api, 500)
-    local view = Scan.View(session2, db, 500)
-    assert_eq(view.state, "reading", "first step view state reading")
-    assert_eq(view.progress > 0, true, "first step progress > 0")
-    assert_eq(view.progress < 1, true, "first step progress < 1")
 end
 
 -- test 4: Cancel mid-pass
 function tests.CancelMidPassMergesPartialAndDoesNotPrune(_, assert_eq)
     local getInfoCalls = 0
     local function makeItemInfo(index)
-        local items = {
-            [0] = { id = 2589, price = 500 },
-            [127] = { id = 7777, price = 300 },
-        }
-        local data = items[index]
-        if data then
-            return "Item", "tex", 1, 0, false, 5, 0, data.price, 1, data.price,
-                nil, nil, nil, "owner", "owner", 0, data.id, true
+        local itemID
+        if index <= 255 then
+            itemID = 5000 + (index % 10)
+        else
+            itemID = 7777
         end
-        -- For the rest of the 6000 rows, itemIDs cycle at 60000+index
-        local itemID = 60000 + (index % 100)
-        local buyout = 1000 + (index % 500)
+        local buyout = 100 + itemID
         return "Item", "tex", 1, 0, false, 5, 0, buyout, 1, buyout,
             nil, nil, nil, "owner", "owner", 0, itemID, true
     end
@@ -317,8 +322,6 @@ function tests.CancelMidPassMergesPartialAndDoesNotPrune(_, assert_eq)
 
     -- New scan, cancel mid-pass after 2 steps
     local session2 = freshSession()
-    Scan.ResetSession() -- so the module's own session is fresh
-    -- Actually just use a fresh session variable
     Scan.Start(session2, db, api, 600)
 
     -- Wave
@@ -335,17 +338,15 @@ function tests.CancelMidPassMergesPartialAndDoesNotPrune(_, assert_eq)
     assert_eq(session2.phase, "stopped")
     assert_eq(db.replicateCancelled, 610, "cancel records new cancelled time")
 
-    -- Item 2589 (index 0) should be in db.prices
-    assert_eq(db.prices[2589] ~= nil, true,
-        "item 2589 read before cancel is in prices")
-    assert_eq(db.prices[2589].unit, 500,
-        "item 2589 unit matches the row")
-
-    -- Item 60000 (index 0 mod 100 = 0, so 60000+0 = 60000) should be in
-    -- prices if index 0 was read
-    -- Actually index 0 = 2589, index 1 = 60001, etc.
-    -- Index 128 (first unread) = 60028... not read
-    -- Item not in fake rows (9999) should not be pruned
+    -- Items with ids 5000..5009 (index % 10 for rows 0..255) should be in db.prices
+    for id = 5000, 5009 do
+        assert_eq(db.prices[id] ~= nil, true,
+            "item " .. id .. " read before cancel is in prices")
+    end
+    -- Item 7777 is at index 256+, not yet read, so not in prices
+    assert_eq(db.prices[7777], nil,
+        "item 7777 not read before cancel is not in prices")
+    -- Item 9999 (pre-existing, not in scan rows) should not be pruned
     assert_eq(db.prices[9999] ~= nil, true,
         "item 9999 not in scan is kept after cancel")
     assert_eq(db.prices[9999].unit, 200,
@@ -362,11 +363,8 @@ function tests.CancelMidPassMergesPartialAndDoesNotPrune(_, assert_eq)
     -- View text
     local view2 = Scan.View(session2, db, 610)
     assert_eq(view2.state, "stopped", "cancel view state stopped")
-    assert_eq(string.find(view2.text, "Stopped. Kept prices for"),
-        nil, "view text prefix correct")
-    -- Should say "Stopped. Kept prices for N items." with N items merged
-    assert_eq(string.sub(view2.text, 1, 14), "Stopped. Kept ",
-        "view text starts with Kept")
+    assert_eq(view2.text, "Stopped. Kept prices for 10 items.",
+        "cancel view text shows item count")
 end
 
 -- test 5: Wave after cancel changes nothing
@@ -453,21 +451,22 @@ function tests.CloseMidPassBehavesLikeCancel(_, assert_eq)
     assert_eq(session2.requestOpen, false, "close while idle sets requestOpen false")
 
     -- AUCTION_HOUSE_CLOSED through captured OnEvent stops reader
-    local session3 = freshSession()
-    Scan.Start(session3, db, api, 700)
-    Scan.OnWave(session3, api, 700)
-    assert_eq(session3.phase, "reading")
-    frameScripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
-    -- The handler calls Scan.Close on Scan.session (the module's own session)
-    -- But our test uses a private session, so we need to test differently
-    -- Reset and test via the module's session
-    Scan.ResetSession()
-    Scan.Start(Scan.session, db, api, 800)
-    Scan.OnWave(Scan.session, api, 800)
-    assert_eq(Scan.session.phase, "reading")
-    frameScripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
-    assert_eq(Scan.session.phase, "stopped",
-        "AUCTION_HOUSE_CLOSED through OnEvent stops reader")
+    local savedMehloDB = _G.MehloMarketDB
+    local savedScanDb = scanNs.db
+    local ok, err = pcall(function()
+        Scan.ResetSession()
+        Scan.Start(Scan.session, db, api, 800)
+        Scan.OnWave(Scan.session, api, 800)
+        assert_eq(Scan.session.phase, "reading")
+        _G.MehloMarketDB = db
+        scanNs.db = db
+        frameScripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
+        assert_eq(Scan.session.phase, "stopped",
+            "AUCTION_HOUSE_CLOSED through OnEvent stops reader")
+    end)
+    _G.MehloMarketDB = savedMehloDB
+    scanNs.db = savedScanDb
+    if not ok then error(err, 0) end
 end
 
 -- test 7: Growing total mid-pass supersedes
@@ -477,11 +476,12 @@ function tests.GrowingTotalSupersedesPass(_, assert_eq)
             nil, nil, nil, "owner", "owner", 0, itemID, true
     end
 
+    local requested = {}
     local api = {
         ReplicateItems = function() end,
         GetNumReplicateItems = function() return 300 end,
         GetReplicateItemInfo = function(index)
-            -- Use a distinct item per index so we can track
+            requested[index] = true
             return makeRow(index, 10000 + index, 100 + index)
         end,
         time = function() return 500 end,
@@ -494,36 +494,51 @@ function tests.GrowingTotalSupersedesPass(_, assert_eq)
     -- Wave with 300
     Scan.OnWave(session, api, 500)
     assert_eq(session.phase, "reading")
-    assert_eq(session.pass.total, 300)
 
     -- Step once (reads 0..127)
     Scan.Step(session, db, api, 500)
+    -- Nothing merged yet (the 300 pass is not done)
+    assert_eq(next(db.prices), nil, "no prices after first step")
 
     -- Now the total grows to 900
     local api2 = {
         ReplicateItems = function() end,
         GetNumReplicateItems = function() return 900 end,
         GetReplicateItemInfo = function(index)
+            requested[index] = true
             return makeRow(index, 20000 + index, 200 + index)
         end,
         time = function() return 500 end,
     }
     Scan.OnWave(session, api2, 500)
-    -- The 300 pass should be superseded
-    assert_eq(session.pass.total, 900, "total updated to 900")
-    -- The 300 pass rows should not have been merged
-    assert_eq(next(db.prices), nil, "no prices merged from superseded pass")
+    -- The 300 pass should be superseded, nothing merged
+    assert_eq(next(db.prices), nil, "no prices merged on supersede")
 
-    -- Step through to completion
-    local expectedSteps = math.ceil((900 + 1) / Scan.ROWS_PER_FRAME)
-    for step = 1, expectedSteps do
+    -- Step through to completion (using 900-row api)
+    local cap = 1000
+    while session.phase == "reading" and cap > 0 do
         Scan.Step(session, db, api2, 500)
+        cap = cap - 1
     end
+    assert_eq(cap > 0, true, "reading finished within cap")
     assert_eq(session.phase, "done", "phase done after big pass")
+
+    -- Final prices have rows from 900 api, none from 300 api
     assert_eq(db.prices[20000] ~= nil, true,
         "item 20000 (index 0 of 900) is in prices")
     assert_eq(db.prices[20899] ~= nil, true,
         "item 20899 (index 899) is in prices")
+    -- None of the 300-api items survived
+    for id = 10000, 10299 do
+        assert_eq(db.prices[id], nil,
+            "item " .. id .. " from superseded pass is not in prices")
+    end
+
+    -- Every index 0..900 was requested at some point
+    for idx = 0, 900 do
+        assert_eq(requested[idx], true,
+            "index " .. idx .. " was requested during the test")
+    end
 
     -- After a delivered pass, a later bigger wave starts a new pass
     local api3 = {
@@ -536,12 +551,13 @@ function tests.GrowingTotalSupersedesPass(_, assert_eq)
     }
     Scan.OnWave(session, api3, 600)
     assert_eq(session.phase, "reading", "bigger wave after done starts new pass")
-    assert_eq(session.pass.total, 1000, "new pass total 1000")
+    assert_eq(Scan.View(session, db, 600).state, "reading",
+        "view state is reading after bigger wave")
 
     -- Equal or smaller wave does not start a new pass
     Scan.Cancel(session, db, 700)
-    -- phase now stopped, resize doesn't matter
-    -- Reset to done state and test
+    -- phase now stopped
+    -- Reset to done state and test smaller wave
     local session2 = freshSession()
     local db2 = freshDB()
     Scan.Start(session2, db2, api2, 800)
@@ -551,20 +567,17 @@ function tests.GrowingTotalSupersedesPass(_, assert_eq)
         Scan.Step(session2, db2, api2, 800)
     end
     assert_eq(session2.phase, "done")
-    local lastTotal = session2.lastTotal
 
-    -- Smaller wave
+    -- Smaller wave (500 < 900)
     local apiSmall = {
         ReplicateItems = function() end,
         GetNumReplicateItems = function() return 500 end,
         time = function() return 900 end,
     }
     Scan.OnWave(session2, apiSmall, 900)
-    -- Should stay done because total <= lastTotal
-    -- If latestTotal > session.lastTotal, it starts a new pass
-    -- 500 < 900, so no new pass
     assert_eq(session2.phase, "done", "smaller wave after done stays done")
-    assert_eq(session2.pass, nil, "smaller wave does not create a pass")
+    assert_eq(Scan.View(session2, db2, 900).state, "done",
+        "view state stays done after smaller wave")
 end
 
 -- test 8: Thin first wave
@@ -618,7 +631,7 @@ function tests.ThinFirstWaveReturnsToWaiting(_, assert_eq)
     -- replicateDelivered not set
     assert_eq(db.replicateDelivered, nil, "thin wave no delivery set")
 
-    -- Later bigger wave is read
+    -- Later bigger wave of 6 fully readable rows
     local api2 = {
         ReplicateItems = function() end,
         GetNumReplicateItems = function() return 6 end,
@@ -634,8 +647,10 @@ function tests.ThinFirstWaveReturnsToWaiting(_, assert_eq)
         Scan.Step(session, db, api2, 510)
         cap2 = cap2 - 1
     end
-    assert_eq(session.phase == "done" or session.phase == "waiting", true,
-        "bigger wave eventually finishes reading")
+    assert_eq(session.phase, "done",
+        "bigger wave finishes with phase done")
+    assert_eq(db.replicateDelivered, 510,
+        "bigger wave sets replicateDelivered to now")
 end
 
 -- test 9: Scan.View texts
@@ -690,32 +705,19 @@ function tests.ViewTextsMatchAllStates(_, assert_eq)
     -- Reading
     local session3 = freshSession()
     session3.phase = "reading"
-    session3.pass = { next = 256, last = 6011, total = 6012, rows = {},
+    session3.pass = { next = 2340, last = 6012, total = 6012, rows = {},
         answered = 0, readable = 0 }
     view = Scan.View(session3, db, 1000, numberTextWithCommas)
     assert_eq(view.state, "reading", "reading state")
     assert_eq(view.text, "Reading prices 2,340 of 6,012",
         "reading text with commas")
-    -- X = next (rows read so far), capped at total
-    -- Actually X is "indexes read" (next). With next=256, that's indexes 0..255 read
-    -- But the spec says: "X = rows read so far in this pass (indexes read, capped at Y)"
-    -- When next=256, rows read = 256 (indexes 0..255)
-    assert_eq(view.text, "Reading prices 256 of 6,012",
-        "reading text without commas defauts to tostring")
-    -- With numberText that inserts commas
-    view = Scan.View(session3, db, 1000, numberTextWithCommas)
-    assert_eq(view.text, "Reading prices 256 of 6,012",
-        "reading text 256 with commas")
-    -- Try with a bigger number
-    session3.pass.next = 2340
-    view = Scan.View(session3, db, 1000, numberTextWithCommas)
-    assert_eq(view.text, "Reading prices 2,340 of 6,012",
-        "reading text with commas for larger number")
-    -- Progress X / Y
     local expectedProgress = 2340 / 6012
-    -- Allow small floating point differences
-    assert_eq(math.abs(view.progress - expectedProgress) < 0.0001, true,
+    assert_eq(math.abs(view.progress - expectedProgress) < 1e-9, true,
         "reading progress matches")
+    -- Without numberText (default tostring)
+    view = Scan.View(session3, db, 1000)
+    assert_eq(view.text, "Reading prices 2340 of 6012",
+        "reading text with default number text")
 
     -- Done within MESSAGE_SECONDS
     local session4 = freshSession()
@@ -807,46 +809,48 @@ function tests.ClickAndTickWrappers(_, assert_eq)
     local savedCAH = _G.C_AuctionHouse
     local savedTime = _G.time
     local savedMehloDB = _G.MehloMarketDB
+    local savedScanDb = scanNs.db
+    local ok, err = pcall(function()
+        local clickCalls = 0
+        _G.C_AuctionHouse = {
+            ReplicateItems = function() clickCalls = clickCalls + 1 end,
+            GetNumReplicateItems = function() return 0 end,
+            GetReplicateItemInfo = function() return nil end,
+        }
+        _G.time = function() return 500 end
+        _G.MehloMarketDB = nil
+        scanNs.db = nil
 
-    local clickCalls = 0
-    _G.C_AuctionHouse = {
-        ReplicateItems = function() clickCalls = clickCalls + 1 end,
-        GetNumReplicateItems = function() return 0 end,
-        GetReplicateItemInfo = function() return nil end,
-    }
-    _G.time = function() return 500 end
-    _G.MehloMarketDB = nil
-    scanNs.db = nil
+        Scan.ResetSession()
 
-    Scan.ResetSession()
+        -- Click starts
+        Scan.Click()
+        assert_eq(clickCalls, 1, "Click starts a scan, calls ReplicateItems")
+        assert_eq(Scan.session.phase, "waiting", "Click phase waiting")
 
-    -- Click starts
-    Scan.Click()
-    assert_eq(clickCalls, 1, "Click starts a scan, calls ReplicateItems")
-    assert_eq(Scan.session.phase, "waiting", "Click phase waiting")
+        -- Click again cancels
+        Scan.Click()
+        assert_eq(clickCalls, 1, "Click while waiting cancels, no new call")
+        assert_eq(Scan.session.phase, "stopped", "Click cancels waiting")
 
-    -- Click again cancels
-    Scan.Click()
-    assert_eq(clickCalls, 1, "Click while waiting cancels, no new call")
-    assert_eq(Scan.session.phase, "stopped", "Click cancels waiting")
+        -- Click after cancel starts again
+        Scan.Click()
+        assert_eq(clickCalls, 2, "Click after cancel starts again")
+        assert_eq(Scan.session.phase, "waiting", "Click after cancel phase waiting")
 
-    -- Click after cancel starts again
-    Scan.Click()
-    assert_eq(clickCalls, 2, "Click after cancel starts again")
-    assert_eq(Scan.session.phase, "waiting", "Click after cancel phase waiting")
-
-    -- Tick returns a view table
-    local view = Scan.Tick()
-    assert_eq(type(view), "table", "Tick returns a table")
-    assert_eq(type(view.state), "string", "Tick view has state")
-    assert_eq(type(view.text), "string", "Tick view has text")
-    assert_eq(type(view.buttonText), "string", "Tick view has buttonText")
-    assert_eq(type(view.buttonEnabled), "boolean", "Tick view has buttonEnabled")
-
+        -- Tick returns a view table
+        local view = Scan.Tick()
+        assert_eq(type(view), "table", "Tick returns a table")
+        assert_eq(type(view.state), "string", "Tick view has state")
+        assert_eq(type(view.text), "string", "Tick view has text")
+        assert_eq(type(view.buttonText), "string", "Tick view has buttonText")
+        assert_eq(type(view.buttonEnabled), "boolean", "Tick view has buttonEnabled")
+    end)
     _G.C_AuctionHouse = savedCAH
     _G.time = savedTime
     _G.MehloMarketDB = savedMehloDB
-    scanNs.db = nil
+    scanNs.db = savedScanDb
+    if not ok then error(err, 0) end
 end
 
 return tests

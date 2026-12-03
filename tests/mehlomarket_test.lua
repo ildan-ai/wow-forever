@@ -63,6 +63,7 @@ local function withClient(fn)
     for _, name in ipairs(names) do
         saved[name] = _G[name]
     end
+    Scan.ResetSession()
     _G.UnitGUID = function() return "guid-me" end
     _G.time = function() return 500 end
     _G.GetProfessions = function() return 1, 2 end
@@ -92,6 +93,16 @@ local function withClient(fn)
         _G[name] = saved[name]
     end
     assert(ok, err)
+end
+
+local function drain()
+    for i = 1, 10000 do
+        Scan.Tick()
+        if Scan.session.phase ~= "reading" then
+            return
+        end
+    end
+    error("reader never finished")
 end
 
 local tests = {}
@@ -290,7 +301,9 @@ function tests.ReplicateHistorySurvivesTwoLoads(ns, assert_eq)
             end
             return nil
         end
+        Scan.Click()
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         local db = Market.EnsureDB(Market.EnsureDB(_G.MehloMarketDB))
         local entry = db.prices[2592]
         assert_eq(entry.unit, 100, "unit survives")
@@ -617,9 +630,19 @@ function tests.ScanRegistersItsEvents(ns, assert_eq)
     for _, event in ipairs({
         "ADDON_LOADED", "PLAYER_LOGIN", "SKILL_LINES_CHANGED",
         "AUCTION_HOUSE_SHOW", "REPLICATE_ITEM_LIST_UPDATE",
+        "AUCTION_HOUSE_CLOSED",
     }) do
         assert_eq(registered[event], true, event .. " registered")
     end
+end
+
+function tests.AuctionHouseShowAsksForNothing(ns, assert_eq)
+    withClient(function()
+        frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
+        replicateCalls = 0
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        assert_eq(replicateCalls, 0, "AUCTION_HOUSE_SHOW asks for nothing on its own")
+    end)
 end
 
 function tests.LoginRecordsSkillAndReplicateMergesPrices(ns, assert_eq)
@@ -632,9 +655,10 @@ function tests.LoginRecordsSkillAndReplicateMergesPrices(ns, assert_eq)
         assert_eq(_G.MehloMarketDB.enchanters["guid-me"], 275, "enchanting skill stored by guid")
 
         replicateCalls = 0
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 1, "the visit asked for a snapshot once")
+        Scan.Click()
+        assert_eq(replicateCalls, 1, "the click asked for a snapshot once")
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         local price = _G.MehloMarketDB.prices[2589]
         assert_eq(price.unit, 100, "lowest buyout per unit stored")
         assert_eq(price.seen, 500, "entry stamped with the scan time")
@@ -653,8 +677,10 @@ function tests.ScanMergesOnlyCompleteSnapshots(ns, assert_eq)
         }
 
         -- Zero rows read: not a market snapshot, nothing changes.
+        Scan.Click()
         _G.C_AuctionHouse.GetNumReplicateItems = function() return 0 end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(db.prices[2589].unit, 75, "empty scan left the old price")
         assert_eq(db.prices[2589].seen, 10, "empty scan left the old stamp")
         assert_eq(db.prices[2320].unit, 90, "empty scan removed nothing")
@@ -664,6 +690,7 @@ function tests.ScanMergesOnlyCompleteSnapshots(ns, assert_eq)
         -- Cloth only (the Linen row has no buyout).
         _G.C_AuctionHouse.GetNumReplicateItems = function() return 2 end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(db.prices[2589].unit, 100, "fresh lowest buyout stored")
         assert_eq(db.prices[2589].seen, 500, "fresh entry stamped with the scan time")
         assert_eq(db.prices[2320], nil, "item the scan did not see is dropped")
@@ -678,9 +705,12 @@ function tests.IncompleteScanMergesButPrunesNothing(ns, assert_eq)
             [2589] = { unit = 75, seen = 10, auctions = 3 },
             [2320] = { unit = 90, seen = 20, auctions = 1 },
         }
+        local now = { 500 }
+        _G.time = function() return now[1] end
 
         -- The second row has no item info yet: the scan is incomplete,
         -- so it merges what it read but drops nothing it did not see.
+        Scan.Click()
         _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
             if index == 1 then
                 return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, 500,
@@ -689,6 +719,7 @@ function tests.IncompleteScanMergesButPrunesNothing(ns, assert_eq)
             return nil
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(db.prices[2589].unit, 100, "read rows still merge")
         assert_eq(db.prices[2589].seen, 500, "read rows still restamp")
         assert_eq(db.prices[2320].unit, 90, "an unreadable row keeps the unseen price")
@@ -696,6 +727,9 @@ function tests.IncompleteScanMergesButPrunesNothing(ns, assert_eq)
 
         -- Every row readable now: the snapshot speaks for the whole
         -- market, and linen (no buyout in the stub) is off the list.
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
+        now[1] = 1400
+        Scan.Click()
         _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
             if index == 1 then
                 return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, 500,
@@ -705,6 +739,7 @@ function tests.IncompleteScanMergesButPrunesNothing(ns, assert_eq)
                 nil, nil, nil, "owner", "owner", 0, 2320, true
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(db.prices[2589].unit, 100, "a fully readable scan still re-prices")
         assert_eq(db.prices[2320], nil, "a fully readable scan still drops the unseen price")
     end)
@@ -714,6 +749,8 @@ function tests.ScanCompletenessHoldsForEitherIndexBase(ns, assert_eq)
     withClient(function()
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
         local db = _G.MehloMarketDB
+        local now = { 500 }
+        _G.time = function() return now[1] end
         local function wool()
             return "Wool Cloth", "tex", 5, 0, false, 5, 0, 100, 10, 500,
                 nil, nil, nil, "owner", "owner", 0, 2589, true
@@ -732,12 +769,17 @@ function tests.ScanCompletenessHoldsForEitherIndexBase(ns, assert_eq)
             if index == 1 then return linenNoBuyout() end
             return nil
         end
+        Scan.Click()
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(db.prices[7777], nil, "a complete 0-based scan drops the unseen price")
         assert_eq(db.prices[2589].unit, 100, "the 0-based first row is read")
 
         -- A row with its item id but not all its info is still loading:
         -- the scan is incomplete and removes nothing.
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
+        now[1] = 1400
+        Scan.Click()
         db.prices[7777] = { unit = 40, seen = 5, auctions = 1 }
         _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
             if index == 0 then return wool() end
@@ -748,10 +790,14 @@ function tests.ScanCompletenessHoldsForEitherIndexBase(ns, assert_eq)
             return nil
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(db.prices[7777].unit, 40, "a row still loading keeps the unseen price")
 
         -- hasAllInfo is nilable: a row without the flag is not proof the
         -- row was fully read, so nothing is pruned.
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
+        now[1] = 2300
+        Scan.Click()
         _G.C_AuctionHouse.GetReplicateItemInfo = function(index)
             if index == 0 then return wool() end
             if index == 1 then
@@ -761,6 +807,7 @@ function tests.ScanCompletenessHoldsForEitherIndexBase(ns, assert_eq)
             return nil
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(db.prices[7777].unit, 40, "a row without hasAllInfo keeps the unseen price")
     end)
 end
@@ -780,7 +827,9 @@ function tests.CompleteScanWithoutBuyoutsStillPrunes(ns, assert_eq)
             end
             return nil
         end
+        Scan.Click()
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(db.prices[7777], nil, "a complete scan without buyouts drops the stale price")
     end)
 end
@@ -788,30 +837,31 @@ end
 function tests.ReplicateItemsWaitsOutTheCooldown(ns, assert_eq)
     withClient(function()
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
-        -- Fake clock: the saved db holds the last request time, and an
-        -- auction house visit inside 900 seconds of it asks for nothing
-        -- once the snapshot it asked for has arrived.
+        -- Fake clock: the saved db holds the last request time, and a
+        -- click inside 900 seconds of it asks for nothing once the
+        -- snapshot it asked for has arrived.
         local now = { 500 }
         _G.time = function() return now[1] end
         replicateCalls = 0
 
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 1, "first visit asks for a snapshot")
+        Scan.Click()
+        assert_eq(replicateCalls, 1, "first click asks for a snapshot")
         assert_eq(_G.MehloMarketDB.replicateRequested, 500, "request time remembered in the saved data")
 
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(_G.MehloMarketDB.replicateDelivered, 500, "the snapshot's arrival is remembered")
 
         now[1] = 600
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 1, "a visit 100s later reuses the last request")
+        Scan.Click()
+        assert_eq(replicateCalls, 1, "a click 100s later reuses the last request")
 
         now[1] = 1399
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        Scan.Click()
         assert_eq(replicateCalls, 1, "899s after the request is still too soon")
 
         now[1] = 1400
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        Scan.Click()
         assert_eq(replicateCalls, 2, "900s after the request the market is asked again")
         assert_eq(_G.MehloMarketDB.replicateRequested, 1400, "the new request time is remembered")
     end)
@@ -820,29 +870,31 @@ end
 function tests.LostSnapshotAsksAgainOnTheNextVisit(ns, assert_eq)
     withClient(function()
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
-        -- The snapshot asked for at the first visit never arrives: the
-        -- next visit must ask again rather than wait out the cooldown
+        -- The snapshot asked for at the first click never arrives: the
+        -- next click must ask again rather than wait out the cooldown
         -- on a snapshot that never landed.
         local now = { 500 }
         _G.time = function() return now[1] end
         replicateCalls = 0
 
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 1, "first visit asks for a snapshot")
+        Scan.Click()
+        assert_eq(replicateCalls, 1, "first click asks for a snapshot")
 
         now[1] = 600
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 2, "a lost snapshot asks again on the next visit")
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
+        Scan.Click()
+        assert_eq(replicateCalls, 2, "a lost snapshot asks again on the next click")
         assert_eq(_G.MehloMarketDB.replicateRequested, 600, "the new request time is remembered")
 
         -- The snapshot finally lands; the cooldown then holds again.
         now[1] = 610
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(_G.MehloMarketDB.replicateDelivered, 610, "the late snapshot is remembered")
 
         now[1] = 700
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 2, "a visit 90s after the delivery asks for nothing")
+        Scan.Click()
+        assert_eq(replicateCalls, 2, "a click 90s after the delivery asks for nothing")
     end)
 end
 
@@ -853,18 +905,20 @@ function tests.EmptyDeliveryIsNotADelivery(ns, assert_eq)
         _G.time = function() return now[1] end
         replicateCalls = 0
 
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 1, "the visit asked for a snapshot")
+        Scan.Click()
+        assert_eq(replicateCalls, 1, "the click asked for a snapshot")
 
         -- An answer with no rows and no completeness is not a snapshot:
-        -- it records no delivery, so the next visit asks again.
+        -- it records no delivery, so the next click asks again.
         _G.C_AuctionHouse.GetNumReplicateItems = function() return 0 end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(_G.MehloMarketDB.replicateDelivered, nil, "an empty answer records no delivery")
 
         now[1] = 600
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 2, "the next visit asks again after an empty answer")
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
+        Scan.Click()
+        assert_eq(replicateCalls, 2, "the next click asks again after an empty answer")
     end)
 end
 
@@ -875,8 +929,8 @@ function tests.ThinFirstWaveDoesNotStartTheWait(ns, assert_eq)
         _G.time = function() return now[1] end
         replicateCalls = 0
 
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 1, "the visit asked for a snapshot")
+        Scan.Click()
+        assert_eq(replicateCalls, 1, "the click asked for a snapshot")
 
         -- Four rows claimed, only the first readable: the rest still
         -- carry an item id without all their info. The readable row's
@@ -891,12 +945,14 @@ function tests.ThinFirstWaveDoesNotStartTheWait(ns, assert_eq)
                 nil, nil, nil, "owner", "owner", 0, 2320, false
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(_G.MehloMarketDB.prices[2589].unit, 100, "the readable row's price merged")
         assert_eq(_G.MehloMarketDB.replicateDelivered, nil, "a thin first wave records no delivery")
 
         now[1] = 600
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 2, "a thin first wave asks again on the next visit")
+        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_CLOSED")
+        Scan.Click()
+        assert_eq(replicateCalls, 2, "a thin first wave asks again on the next click")
         assert_eq(_G.MehloMarketDB.replicateRequested, 600, "the new request time is remembered")
 
         -- The rest of the snapshot lands with every row readable: now
@@ -914,11 +970,12 @@ function tests.ThinFirstWaveDoesNotStartTheWait(ns, assert_eq)
             return nil
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(_G.MehloMarketDB.replicateDelivered, 610, "the full snapshot is remembered")
 
         now[1] = 700
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 2, "a visit after the delivery asks for nothing")
+        Scan.Click()
+        assert_eq(replicateCalls, 2, "a click after the delivery asks for nothing")
     end)
 end
 
@@ -929,8 +986,8 @@ function tests.HalfReadableCountsAsDelivered(ns, assert_eq)
         _G.time = function() return now[1] end
         replicateCalls = 0
 
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 1, "the visit asked for a snapshot")
+        Scan.Click()
+        assert_eq(replicateCalls, 1, "the click asked for a snapshot")
 
         -- Four rows claimed, exactly half of them readable: that share
         -- counts as a delivery.
@@ -947,6 +1004,7 @@ function tests.HalfReadableCountsAsDelivered(ns, assert_eq)
             return nil
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(_G.MehloMarketDB.replicateDelivered, 500,
             "half of the rows readable counts as delivered")
     end)
@@ -959,8 +1017,8 @@ function tests.UnpricedHalfReadableCountsAsDelivered(ns, assert_eq)
         _G.time = function() return now[1] end
         replicateCalls = 0
 
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 1, "the visit asked for a snapshot")
+        Scan.Click()
+        assert_eq(replicateCalls, 1, "the click asked for a snapshot")
 
         -- Four rows claimed, exactly half of them readable, and none of
         -- the readable ones carries a buyout: the delivery share counts
@@ -979,13 +1037,14 @@ function tests.UnpricedHalfReadableCountsAsDelivered(ns, assert_eq)
             return nil
         end
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
         assert_eq(_G.MehloMarketDB.prices[2589], nil, "no readable row carried a buyout")
         assert_eq(_G.MehloMarketDB.prices[2320], nil, "a row without info prices nothing either")
         assert_eq(_G.MehloMarketDB.replicateDelivered, 500,
             "half of the rows readable counts as delivered without prices")
 
         now[1] = 600
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        Scan.Click()
         assert_eq(replicateCalls, 1, "a delivery without prices still holds the wait")
     end)
 end
@@ -1016,28 +1075,28 @@ end
 function tests.OldSaveWithoutDeliveryAsksOnFirstVisit(ns, assert_eq)
     withClient(function()
         -- A save from before deliveries were counted keeps a request
-        -- time but no delivery time: the first visit must ask again.
+        -- time but no delivery time: the first click must ask again.
         _G.MehloMarketDB = { version = 1, replicateRequested = 450 }
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
         replicateCalls = 0
 
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
-        assert_eq(replicateCalls, 1, "a request without a delivery does not block the visit")
-        assert_eq(_G.MehloMarketDB.replicateRequested, 500, "the visit stores the current time")
+        Scan.Click()
+        assert_eq(replicateCalls, 1, "a request without a delivery does not block the click")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 500, "the click stores the current time")
     end)
 end
 
 function tests.FutureRequestTimeDoesNotBlock(ns, assert_eq)
     withClient(function()
         -- A clock that moved back (or a bad save) can leave a request
-        -- time later than now: such a time does not block the visit.
+        -- time later than now: such a time does not block the click.
         _G.MehloMarketDB = { version = 1, replicateRequested = 5000, replicateDelivered = 5000 }
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
         replicateCalls = 0
 
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        Scan.Click()
         assert_eq(replicateCalls, 1, "a request time later than now does not block")
-        assert_eq(_G.MehloMarketDB.replicateRequested, 500, "the visit stores the current time")
+        assert_eq(_G.MehloMarketDB.replicateRequested, 500, "the click stores the current time")
     end)
 end
 
@@ -1045,8 +1104,9 @@ function tests.ReplicateTimesSurviveTwoLoadsAndRepairJunk(ns, assert_eq)
     withClient(function()
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
         replicateCalls = 0
-        frameCalls.scripts.OnEvent(nil, "AUCTION_HOUSE_SHOW")
+        Scan.Click()
         frameCalls.scripts.OnEvent(nil, "REPLICATE_ITEM_LIST_UPDATE")
+        drain()
 
         local db = Market.EnsureDB(Market.EnsureDB(_G.MehloMarketDB))
         assert_eq(db.replicateRequested, 500, "the request time survives two loads")
@@ -1776,7 +1836,7 @@ end
 
 function tests.StatusTextNamesTheStateOfPrices(ns, assert_eq)
     assert_eq(Market.StatusText(Market.EnsureDB(nil), 1000),
-        "Open the auction house once to load prices",
+        "Click Scan prices at the auction house to load prices",
         "no snapshot yet points at the auction house")
 
     -- A request inside the cooldown with nothing delivered: the
@@ -1808,13 +1868,13 @@ function tests.StatusTextNamesTheStateOfPrices(ns, assert_eq)
 
     -- Junk answers all fall back to the auction house hint.
     assert_eq(Market.StatusText(nil, 1000),
-        "Open the auction house once to load prices", "no db at all")
+        "Click Scan prices at the auction house to load prices", "no db at all")
     assert_eq(Market.StatusText("x", 1000),
-        "Open the auction house once to load prices", "db not a table")
+        "Click Scan prices at the auction house to load prices", "db not a table")
     assert_eq(Market.StatusText({ replicateDelivered = "junk" }, 1000),
-        "Open the auction house once to load prices", "a junk delivery is no delivery")
+        "Click Scan prices at the auction house to load prices", "a junk delivery is no delivery")
     assert_eq(Market.StatusText({ replicateDelivered = 1000 }, nil),
-        "Open the auction house once to load prices", "no time known")
+        "Click Scan prices at the auction house to load prices", "no time known")
 end
 
 function tests.CompartmentLinesNameTheAddonThenTheStatus(ns, assert_eq)
@@ -1823,7 +1883,7 @@ function tests.CompartmentLinesNameTheAddonThenTheStatus(ns, assert_eq)
     local lines = Settings.CompartmentLines(Market.EnsureDB(nil), 1000)
     assert_eq(#lines, 2, "the addon's name plus one status line")
     assert_eq(lines[1].text, "Mehlo Market", "the addon's name leads")
-    assert_eq(lines[2].text, "Open the auction house once to load prices",
+    assert_eq(lines[2].text, "Click Scan prices at the auction house to load prices",
         "no snapshot yet points at the auction house")
     assert_eq(lines[2].r, 0.6, "the status reads grey")
 
@@ -2475,7 +2535,7 @@ function tests.CompartmentLinesWithNotes(_, assert_eq)
     local lines = Settings.CompartmentLines(db, 1000, notes)
     assert_eq(#lines, 4, "appends two extra lines beyond the two defaults")
     assert_eq(lines[1].text, "Mehlo Market", "first is the addon name")
-    assert_eq(lines[2].text, "Open the auction house once to load prices",
+    assert_eq(lines[2].text, "Click Scan prices at the auction house to load prices",
         "second is the status")
     assert_eq(lines[3].text, "Note one", "third is the first note")
     assert_eq(lines[3].r, 0.6, "note reads grey")
@@ -2489,7 +2549,7 @@ function tests.CompartmentLinesWithoutNotes(_, assert_eq)
     local lines = Settings.CompartmentLines(db, 1000)
     assert_eq(#lines, 2, "no notes: same two lines as before")
     assert_eq(lines[1].text, "Mehlo Market", "first is the addon name")
-    assert_eq(lines[2].text, "Open the auction house once to load prices",
+    assert_eq(lines[2].text, "Click Scan prices at the auction house to load prices",
         "second is the status")
     -- With nil explicitly passed.
     local linesNil = Settings.CompartmentLines(db, 1000, nil)

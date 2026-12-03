@@ -38,21 +38,16 @@ assert(type(Scan) == "table", "Scan.lua did not define ns.Scan")
 
 -- Load ScanBar.lua with the real (restored) CreateFrame
 local scanBarChunk = loadfile("MehloMarket/ScanBar.lua")
-if scanBarChunk then
-    scanBarChunk("MehloMarket", barNs)
-end
+assert(scanBarChunk, "cannot load MehloMarket/ScanBar.lua")
+scanBarChunk("MehloMarket", barNs)
 local ScanBar = barNs.ScanBar
 
--- If ScanBar does not exist yet (step 2 code not present), skip all tests
--- by returning an empty table.  The suite runner handles missing tests.
-local tests = {}
-if not ScanBar then
-    return tests
-end
-
+assert(ScanBar, "ScanBar.lua did not define ns.ScanBar")
 assert(type(ScanBar) == "table", "ScanBar.lua did not define ns.ScanBar")
 assert(type(ScanBar.Draw) == "function", "ScanBar.Draw is a function")
 assert(type(ScanBar.Show) == "function", "ScanBar.Show is a function")
+
+local tests = {}
 
 -- test: Draw follows the view
 function tests.DrawFollowsView(_, assert_eq)
@@ -123,57 +118,44 @@ function tests.ShowCreatesBarOnceParentedToAuctionHouse(_, assert_eq)
     local savedCAH = _G.C_AuctionHouse
     local savedAHFrame = _G.AuctionHouseFrame
     local savedMehloDB = _G.MehloMarketDB
+    local savedCreateFrame = _G.CreateFrame
+    local savedTime = _G.time
 
     _G.C_AuctionHouse = {
         ReplicateItems = function() end,
         GetNumReplicateItems = function() return 0 end,
         GetReplicateItemInfo = function() return nil end,
     }
+    _G.time = function() return 500 end
     _G.MehloMarketDB = nil
     barNs.db = nil
 
-    local createCalls = {}
-    local showCalls = {}
-    local setParentCalls = {}
+    local createdFrames = {}
     local setScriptCalls = {}
-    local setPointCalls = {}
-    local fontStringCalls = {}
-    local setStatusBarTextureCalls = {}
-    local frameMethods = {}
 
-    local function fakeFrame(name, parent, template)
+    -- AuctionHouseFrame is only used as a parent/anchor; no methods
+    -- should be called on it.  An empty table errors on any call.
+    _G.AuctionHouseFrame = {}
+
+    _G.CreateFrame = function(frameType, name, parent, template)
         local self = {
-            _name = name,
-            _parent = parent,
-            _template = template,
+            frameType = frameType,
+            name = name,
+            parent = parent,
+            template = template,
+            _children = {},
         }
-        function self:Show()
-            showCalls[#showCalls + 1] = self
-        end
-        function self:Hide()
-        end
-        function self:SetParent(p)
-            setParentCalls[#setParentCalls + 1] = { frame = self, parent = p }
-        end
-        function self:SetScript(script, handler)
+        createdFrames[#createdFrames + 1] = self
+        self.SetScript = function(_, script, handler)
             setScriptCalls[#setScriptCalls + 1] = { frame = self, script = script,
                 handler = handler }
-            frameMethods[self] = frameMethods[self] or {}
-            frameMethods[self][script] = handler
+            self[script] = handler
         end
-        function self:SetPoint(...)
-            setPointCalls[#setPointCalls + 1] = { ... }
-            return self
-        end
-        function self:GetScript(script)
-            return frameMethods[self] and frameMethods[self][script] or nil
-        end
-        function self:SetHeight(h)
-            self._height = h
-        end
-        function self:CreateFontString(name, layer, template)
-            fontStringCalls[#fontStringCalls + 1] = { name = name, layer = layer,
-                template = template }
+        self.SetPoint = function() return self end
+        self.Show = function() end
+        self.Hide = function() end
+        self.SetParent = function(p) self._parentSet = p; return self end
+        self.CreateFontString = function(_, n, l, t)
             local fs = {
                 SetText = function() end,
                 SetPoint = function() return fs end,
@@ -184,102 +166,109 @@ function tests.ShowCreatesBarOnceParentedToAuctionHouse(_, assert_eq)
             }
             return fs
         end
-        function self:SetStatusBarTexture(...)
-            setStatusBarTextureCalls[#setStatusBarTextureCalls + 1] = { ... }
-            return self
-        end
-        function self:SetMinMaxValues(...)
-        end
-        function self:SetValue(...)
-        end
-        function self:SetText(...)
-        end
-        function self:Enable()
-        end
-        function self:Disable()
-        end
-        function self:GetWidth()
-            return 200
-        end
-        function self:GetHeight()
-            return 400
-        end
+        self.SetStatusBarTexture = function() return self end
+        self.SetMinMaxValues = function() end
+        self.SetValue = function() end
+        self.SetText = function() end
+        self.Enable = function() end
+        self.Disable = function() end
+        self.GetWidth = function() return 200 end
+        self.GetHeight = function() return 400 end
+        self.SetHeight = function() end
+        self.GetScript = function(script) return self[script] end
         return self
     end
-
-    -- Store the current CreateFrame so we can restore later
-    local createFrameAtShow = _G.CreateFrame
-    _G.CreateFrame = function(frameType, name, parent, template)
-        createCalls[#createCalls + 1] = { frameType = frameType, name = name,
-            parent = parent, template = template }
-        return fakeFrame(name, parent, template)
-    end
-
-    _G.AuctionHouseFrame = fakeFrame("AuctionHouseFrame")
 
     Scan.ResetSession()
 
     -- First Show
-    ScanBar.Show()
-    assert_eq(#createCalls, 1, "Show creates one frame")
+    local ok, err = pcall(ScanBar.Show)
+    assert_eq(ok, true, "first Show does not error: " .. tostring(err))
 
-    -- The bar's parent should be AuctionHouseFrame
-    assert_eq(createCalls[1].parent, _G.AuctionHouseFrame,
-        "bar parent is AuctionHouseFrame")
-    assert_eq(createCalls[1].frameType, "Frame", "bar type is Frame")
-
-    -- The bar's button OnClick, when fired, calls Scan.Click
-    -- and the bar's OnUpdate draws without error
-    local barFrame = createCalls[1]._result or nil
-    -- Find the bar frame from createCalls
-    -- We need to find what CreateFrame returned
-    -- But our fake frame doesn't store it properly
-    -- Let's find the OnClick and OnUpdate scripts
-    local onClick, onUpdate
-    for _, call in ipairs(setScriptCalls) do
-        if call.script == "OnClick" then
-            onClick = call.handler
-        end
-        if call.script == "OnUpdate" then
-            onUpdate = call.handler
+    -- Find frames created by Show: one Frame parented to AuctionHouseFrame,
+    -- one StatusBar and one Button with the bar frame or a child as parent.
+    local frameCount = 0
+    local statusBarCount = 0
+    local buttonCount = 0
+    local barFrame = nil
+    local buttonFrame = nil
+    for _, f in ipairs(createdFrames) do
+        if f.frameType == "Frame" and f.parent == _G.AuctionHouseFrame then
+            frameCount = frameCount + 1
+            barFrame = f
+        elseif f.frameType == "StatusBar" then
+            statusBarCount = statusBarCount + 1
+        elseif f.frameType == "Button" then
+            buttonCount = buttonCount + 1
+            buttonFrame = f
         end
     end
+    assert_eq(frameCount, 1, "exactly one Frame with parent AuctionHouseFrame")
+    assert_eq(statusBarCount, 1, "exactly one StatusBar created")
+    assert_eq(buttonCount, 1, "exactly one Button created")
+    assert_eq(#createdFrames, 3, "total of 3 frames created")
 
-    -- OnClick should start a scan
-    if onClick then
-        local replicateCount = 0
-        _G.C_AuctionHouse.ReplicateItems = function()
-            replicateCount = replicateCount + 1
-        end
-        onClick()
-        assert_eq(replicateCount, 1, "OnClick calls ReplicateItems once")
-        -- Click again and it cancels
-        onClick()
-        assert_eq(replicateCount, 1, "second OnClick cancels, no new call")
+    -- Button OnClick is set on the button frame, OnUpdate on the bar frame
+    local onClick = buttonFrame and buttonFrame.OnClick or nil
+    local onUpdate = barFrame and barFrame.OnUpdate or nil
+    assert_eq(type(onClick), "function", "button frame has an OnClick function")
+    assert_eq(type(onUpdate), "function", "bar frame has an OnUpdate function")
+
+    -- Reset the module session so Click() starts fresh
+    Scan.ResetSession()
+    -- Restore saved stubs before Click wrapper uses them
+    assert_eq(Scan.session.phase, "idle", "session starts idle")
+
+    -- Fire OnClick: should call ReplicateItems once
+    local replicateCount = 0
+    _G.C_AuctionHouse.ReplicateItems = function()
+        replicateCount = replicateCount + 1
     end
+    local okClick, errClick = pcall(onClick)
+    assert_eq(okClick, true, "OnClick does not error: " .. tostring(errClick))
+    assert_eq(replicateCount, 1, "OnClick calls ReplicateItems once")
+    -- Second click cancels (phase is now waiting)
+    okClick, errClick = pcall(onClick)
+    assert_eq(okClick, true, "second OnClick does not error: " .. tostring(errClick))
+    assert_eq(replicateCount, 1, "second OnClick cancels, no new ReplicateItems call")
 
-    -- OnUpdate should draw without error
-    if onUpdate then
-        local ok, err = pcall(onUpdate)
-        assert_eq(ok, true, "OnUpdate runs without error: " .. tostring(err))
-    end
+    -- Fire OnUpdate with a view built from the real session
+    -- Set up db so Tick can run
+    barNs.db = Market.EnsureDB(nil)
+    _G.MehloMarketDB = barNs.db
+    barNs.db.replicateRequested = 500
+    local okUpdate, errUpdate = pcall(onUpdate)
+    assert_eq(okUpdate, true, "OnUpdate runs without error: " .. tostring(errUpdate))
 
-    -- SetScript should never be called on AuctionHouseFrame
+    -- SetScript, HookScript, SetParent must never be called on AuctionHouseFrame
     for _, call in ipairs(setScriptCalls) do
         assert_eq(call.frame ~= _G.AuctionHouseFrame, true,
-            "SetScript not called on AuctionHouseFrame itself")
+            "SetScript not called on AuctionHouseFrame frame")
     end
 
-    -- Second Show creates nothing new
-    createCalls = {}
-    ScanBar.Show()
-    assert_eq(#createCalls, 0, "second Show creates nothing new")
+    -- Verify no method was called on AuctionHouseFrame at all
+    local ahMethodsCalled = {}
+    for k, _ in pairs(_G.AuctionHouseFrame) do
+        ahMethodsCalled[#ahMethodsCalled + 1] = k
+    end
+    assert_eq(#ahMethodsCalled, 0,
+        "no methods called on AuctionHouseFrame: " .. table.concat(ahMethodsCalled, ","))
 
-    _G.C_AuctionHouse = savedCAH
-    _G.AuctionHouseFrame = savedAHFrame
-    _G.MehloMarketDB = savedMehloDB
-    barNs.db = nil
-    _G.CreateFrame = createFrameAtShow
+    -- Second Show creates nothing new
+    createdFrames = {}
+    setScriptCalls = {}
+    local ok2, err2 = pcall(ScanBar.Show)
+    assert_eq(ok2, true, "second Show does not error: " .. tostring(err2))
+    assert_eq(#createdFrames, 0, "second Show creates no new frames")
+
+    pcall(function()
+        _G.time = savedTime
+        _G.C_AuctionHouse = savedCAH
+        _G.AuctionHouseFrame = savedAHFrame
+        _G.MehloMarketDB = savedMehloDB
+        barNs.db = nil
+        _G.CreateFrame = savedCreateFrame
+    end)
 end
 
 -- test: Show does nothing without AuctionHouseFrame
@@ -298,8 +287,10 @@ function tests.ShowDoesNothingWithoutAuctionHouseFrame(_, assert_eq)
     assert_eq(ok, true, "Show with no AuctionHouseFrame does not error")
     assert_eq(createCalls, 0, "Show with no AuctionHouseFrame creates nothing")
 
-    _G.AuctionHouseFrame = savedAHFrame
-    _G.CreateFrame = savedCreate
+    pcall(function()
+        _G.AuctionHouseFrame = savedAHFrame
+        _G.CreateFrame = savedCreate
+    end)
 end
 
 return tests
