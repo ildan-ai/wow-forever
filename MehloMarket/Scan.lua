@@ -197,13 +197,13 @@ function Scan.OnWave(session, api, now)
         session.pass = newPass(total)
     end
     -- A reading phase records only latestTotal; the pass carries on and
-    -- notices a growing total at step time.
+    -- notices a different total at step time.
 end
 
 -- Reads rows from the current pass's next index up to ROWS_PER_FRAME,
 -- merging at the end of a delivered pass.  A superseded pass (latestTotal
--- grew past its total) is discarded and a new pass starts over the
--- larger total.
+-- shows a different positive total) is discarded and a new pass starts
+-- over the different total.
 function Scan.Step(session, db, api, now)
     if session.phase ~= "reading" then
         return
@@ -244,9 +244,10 @@ function Scan.Step(session, db, api, now)
         return
     end
 
-    -- A superseded pass: a bigger wave arrived mid-pass. Discard
-    -- without merging and start a new pass over the larger total.
-    if session.latestTotal and session.latestTotal > pass.total then
+    -- A superseded pass: a wave with a different positive total arrived
+    -- mid-pass. Discard without merging and start a new pass over the
+    -- different total.
+    if session.latestTotal and session.latestTotal > 0 and session.latestTotal ~= pass.total then
         session.pass = newPass(session.latestTotal)
         return
     end

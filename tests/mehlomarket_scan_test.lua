@@ -233,21 +233,21 @@ function tests.ReadsRowsAcrossFramesAndMergesAtTheEnd(_, assert_eq)
             assert_eq(string.sub(view.text, 1, 19), "Reading prices 128 ",
                 "first step view text shows 128 of 6000")
         elseif step < expectedSteps then
-            -- Before the last step, nothing merges
-            assert_eq(getInfoCalls <= Scan.ROWS_PER_FRAME, true,
-                "step " .. step .. " makes at most ROWS_PER_FRAME calls")
-            -- Check db.prices is still empty
+            -- Check db.prices is still empty before the last step
             assert_eq(next(db.prices), nil,
                 "no prices merged until the last step (step " .. step .. ")")
         end
+        -- Every step makes at most ROWS_PER_FRAME GetReplicateItemInfo calls
+        assert_eq(getInfoCalls <= Scan.ROWS_PER_FRAME, true,
+            "step " .. step .. " makes at most ROWS_PER_FRAME calls")
     end
 
     assert_eq(session.phase, "done",
         "session phase done after all steps")
     assert_eq(stepCount, expectedSteps,
         "number of steps equals ceil((NUM_ROWS+1)/ROWS_PER_FRAME)")
-    assert_eq(math.abs(math.ceil(NUM_ROWS / Scan.ROWS_PER_FRAME) - expectedSteps) <= 1, true,
-        "ceil(NUM_ROWS/ROWS_PER_FRAME) differs from expectedSteps by at most 1")
+    assert_eq(stepCount, math.ceil(6001 / Scan.ROWS_PER_FRAME),
+        "exact step count for 6001 rows")
 
     -- Build expected prices from a single ReadReplicateRows call
     local expected = Market.EnsureDB(nil)
@@ -580,7 +580,71 @@ function tests.GrowingTotalSupersedesPass(_, assert_eq)
         "view state stays done after smaller wave")
 end
 
--- test 8: Thin first wave
+-- test 8: Shrinking total mid-pass supersedes
+function tests.ShrinkingTotalSupersedesPass(_, assert_eq)
+    local function makeRow(index, itemID, buyout)
+        return "Item", "tex", 1, 0, false, 5, 0, buyout, 1, buyout,
+            nil, nil, nil, "owner", "owner", 0, itemID, true
+    end
+
+    -- First api with 600 rows
+    local api600 = {
+        ReplicateItems = function() end,
+        GetNumReplicateItems = function() return 600 end,
+        GetReplicateItemInfo = function(index)
+            return makeRow(index, 40000 + index, 100 + index)
+        end,
+        time = function() return 500 end,
+    }
+
+    local db = freshDB()
+    local session = freshSession()
+    Scan.Start(session, db, api600, 500)
+
+    -- Wave with 600
+    Scan.OnWave(session, api600, 500)
+    assert_eq(session.phase, "reading")
+
+    -- Step once (reads 0..127)
+    Scan.Step(session, db, api600, 500)
+    -- Nothing merged yet (the 600 pass is not done)
+    assert_eq(next(db.prices), nil, "no prices after first step")
+
+    -- Now a smaller total arrives: 300 rows
+    local api300 = {
+        ReplicateItems = function() end,
+        GetNumReplicateItems = function() return 300 end,
+        GetReplicateItemInfo = function(index)
+            return makeRow(index, 50000 + index, 200 + index)
+        end,
+        time = function() return 500 end,
+    }
+    Scan.OnWave(session, api300, 500)
+    -- The 600 pass should be superseded, nothing merged
+    assert_eq(next(db.prices), nil, "no prices merged on supersede")
+
+    -- Step through to completion (using 300-row api)
+    local cap = 1000
+    while session.phase == "reading" and cap > 0 do
+        Scan.Step(session, db, api300, 500)
+        cap = cap - 1
+    end
+    assert_eq(cap > 0, true, "reading finished within cap")
+    assert_eq(session.phase, "done", "phase done after small pass")
+
+    -- Final prices have rows from 300 api, none from 600 api
+    assert_eq(db.prices[50000] ~= nil, true,
+        "item 50000 (index 0 of 300) is in prices")
+    assert_eq(db.prices[50299] ~= nil, true,
+        "item 50299 (index 299) is in prices")
+    -- None of the 600-api items survived
+    for id = 40000, 40599 do
+        assert_eq(db.prices[id], nil,
+            "item " .. id .. " from superseded pass is not in prices")
+    end
+end
+
+-- test 10: Thin first wave
 function tests.ThinFirstWaveReturnsToWaiting(_, assert_eq)
     local function makeRow(index, itemID, hasAllInfo)
         if hasAllInfo == nil then
@@ -653,7 +717,7 @@ function tests.ThinFirstWaveReturnsToWaiting(_, assert_eq)
         "bigger wave sets replicateDelivered to now")
 end
 
--- test 9: Scan.View texts
+-- test 11: Scan.View texts
 function tests.ViewTextsMatchAllStates(_, assert_eq)
     local db = freshDB()
     local session = freshSession()
@@ -774,7 +838,7 @@ function tests.ViewTextsMatchAllStates(_, assert_eq)
         "stopped expired cooldown text")
 end
 
--- test 10: Market-level: EnsureDB keeps finite replicateCancelled
+-- test 12: Market-level: EnsureDB keeps finite replicateCancelled
 function tests.EnsureDBSanitizesCancelledAndSnapshotLoading(_, assert_eq)
     -- EnsureDB keeps a finite replicateCancelled
     local db = Market.EnsureDB({ replicateCancelled = 500 })
@@ -813,7 +877,7 @@ function tests.EnsureDBSanitizesCancelledAndSnapshotLoading(_, assert_eq)
         "StatusText no prices")
 end
 
--- test 11: Scan.Click and Scan.Tick wrappers
+-- test 13: Scan.Click and Scan.Tick wrappers
 function tests.ClickAndTickWrappers(_, assert_eq)
     local savedCAH = _G.C_AuctionHouse
     local savedTime = _G.time
