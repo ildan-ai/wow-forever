@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Upgrades of double or more now read "far better than your <slot>" instead of a large percent.
+
 ## 0.3.0
 
 - Mehlo Gear now gives verdicts for every class it has stat weights for. Rogue and Druid have none yet, so Gear stays quiet for them, as it does for any talent tree or level range without agreed weights.

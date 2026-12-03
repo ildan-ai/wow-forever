@@ -83,7 +83,7 @@ function tests.HighConfidenceFromDepth3WideMargin(_, assert_eq)
         assert_eq(type(v), "table", "high case returns a table")
         assert_eq(v.verdict, "upgrade", "high case verdict is upgrade")
         assert_eq(v.confidence, "high", "high case confidence is high")
-        assert_eq(v.reason, "Sources agree on Hit > Spell Power > Crit; +100% over your chest",
+        assert_eq(v.reason, "Sources agree on Hit > Spell Power > Crit; far better than your chest",
             "high case reason matches")
     end)
 end
@@ -105,7 +105,7 @@ function tests.MediumFromDepth2(_, assert_eq)
         assert_eq(type(v), "table", "depth 2 case returns a table")
         assert_eq(v.verdict, "upgrade", "depth 2 case verdict is upgrade")
         assert_eq(v.confidence, "medium", "depth 2 case confidence is medium")
-        assert_eq(v.reason, "Sources agree on Spell Power > Intellect; +100% over your chest",
+        assert_eq(v.reason, "Sources agree on Spell Power > Intellect; far better than your chest",
             "depth 2 case reason matches")
     end)
 end
@@ -153,6 +153,81 @@ function tests.HighFromExactWideMargin(_, assert_eq)
         assert_eq(type(v), "table", "wide margin case returns a table")
         assert_eq(v.verdict, "upgrade", "wide margin case verdict is upgrade")
         assert_eq(v.confidence, "high", "wide margin case confidence is high")
+    end)
+end
+
+-- 1c far-better: gain of +153% reads "far better than your chest"
+function tests.FarBetterFor153Percent(_, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+
+    local wornSlots = { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") }
+    local record = F.record("PRIEST", 60, wornSlots, { spec = 3, specPoints = 60 })
+    -- SP 253 vs 100: +153%
+    local api = F.api({
+        ["[Cand]"] = itemSpec({ [S.SP] = 253 }),
+        ["[Worn]"] = itemSpec({ [S.SP] = 100 }),
+    })
+    withVerifiedDirect(Gear, "PRIEST", function()
+        local v = Gear.Judge(api, record, chest(1))
+        assert_eq(type(v), "table", "153% case returns a table")
+        assert_eq(v.verdict, "upgrade", "153% case verdict is upgrade")
+        local expected = "; far better than your chest"
+        local found = v.reason:sub(-#expected) == expected
+        assert_eq(found, true,
+            "153% reason ends with far better than your chest, got " .. tostring(v.reason))
+        -- percent field holds the raw ratio (1.53), not the text
+        assert_eq(v.percent, 1.53, "153% case percent field is 1.53")
+    end)
+end
+
+-- 1c near-zero worn: worn 1, gain 108 reads "far better than your chest"
+function tests.FarBetterForNearZeroWorn(_, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+
+    local wornSlots = { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") }
+    local record = F.record("PRIEST", 60, wornSlots, { spec = 3, specPoints = 60 })
+    -- SP 109 vs 1: pct = 108.00, roundedPct = 10800+, >= 100
+    local api = F.api({
+        ["[Cand]"] = itemSpec({ [S.SP] = 109 }),
+        ["[Worn]"] = itemSpec({ [S.SP] = 1 }),
+    })
+    withVerifiedDirect(Gear, "PRIEST", function()
+        local v = Gear.Judge(api, record, chest(1))
+        assert_eq(type(v), "table", "near-zero worn case returns a table")
+        assert_eq(v.verdict, "upgrade", "near-zero worn case verdict is upgrade")
+        local expected = "; far better than your chest"
+        local found = v.reason:sub(-#expected) == expected
+        assert_eq(found, true,
+            "near-zero worn reason ends with far better than your chest, got " .. tostring(v.reason))
+        -- no digits in the clause
+        local clause = v.reason:match("; (.+)$")
+        assert_eq(clause, "far better than your chest",
+            "near-zero worn clause has no digits, got " .. tostring(clause))
+    end)
+end
+
+-- 1c just-below: gain of +99% (rounded) still reads "+99% over your chest"
+function tests.MarginBelowDouble(_, assert_eq)
+    local gearNs = F.load()
+    local Gear = gearNs.Gear
+
+    local wornSlots = { [5] = F.slot(9001, "[Worn]", "INVTYPE_CHEST") }
+    local record = F.record("PRIEST", 60, wornSlots, { spec = 3, specPoints = 60 })
+    -- SP 199 vs 100: pct = 0.99, roundedPct = 99
+    local api = F.api({
+        ["[Cand]"] = itemSpec({ [S.SP] = 199 }),
+        ["[Worn]"] = itemSpec({ [S.SP] = 100 }),
+    })
+    withVerifiedDirect(Gear, "PRIEST", function()
+        local v = Gear.Judge(api, record, chest(1))
+        assert_eq(type(v), "table", "99% case returns a table")
+        assert_eq(v.verdict, "upgrade", "99% case verdict is upgrade")
+        local expected = "; +99% over your chest"
+        local found = v.reason:sub(-#expected) == expected
+        assert_eq(found, true,
+            "99% reason ends with +99% over your chest, got " .. tostring(v.reason))
     end)
 end
 
@@ -270,11 +345,8 @@ function tests.LowForUnknownStatOnWorn(_, assert_eq)
         assert_eq(type(v), "table", "unknown stat on worn returns a table")
         assert_eq(v.verdict, "upgrade", "unknown stat on worn verdict is upgrade")
         assert_eq(v.confidence, "low", "unknown stat on worn confidence is low")
-        -- reason starts with "Ignores Expertise; +"
-        local found, _ = string.find(v.reason, "^Ignores Expertise; %+")
-        assert_eq(found ~= nil, true,
-            "unknown stat on worn reason starts with Ignores Expertise; +, got "
-            .. tostring(v.reason))
+        assert_eq(v.reason, "Ignores Expertise; far better than your chest",
+            "unknown stat on worn reason matches")
     end)
 end
 

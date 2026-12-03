@@ -1182,11 +1182,17 @@ function Gear.Judge(api, record, item)
         local confidence = computeConfidence(ag, wide, allIgnored)
 
         -- Build margin clause.
+        -- Past double (+100% and above), the exact figure means nothing to a
+        -- player and near-zero worn scores produce five-digit numbers.
         local marginClause
         if best.worn > 0 then
             local roundedPct = math.floor(pct * 100 + 0.5)
             local slotWord = SLOT_WORDS[best.slot] or "slot"
-            marginClause = "+" .. roundedPct .. "% over your " .. slotWord
+            if roundedPct >= 100 then
+                marginClause = "far better than your " .. slotWord
+            else
+                marginClause = "+" .. roundedPct .. "% over your " .. slotWord
+            end
         else
             local slotWord = SLOT_WORDS[best.slot] or "slot"
             marginClause = "your " .. slotWord .. " slot is empty"
