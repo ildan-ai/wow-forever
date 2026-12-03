@@ -358,6 +358,7 @@ function Scan.View(session, db, now, numberText)
             state = "waiting",
             text = "Waiting for the auction house price list (" .. timeStr .. ")",
             progress = 0,
+            elapsed = elapsed,
             buttonText = "Cancel",
             buttonEnabled = true,
         }

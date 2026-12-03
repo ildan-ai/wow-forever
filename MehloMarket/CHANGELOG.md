@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Mehlo Market no longer scans the auction house by itself. Click Scan prices on the auction house to update prices; a bar shows the progress and Cancel stops it, keeping the prices already read.
+- The scan bar sits below the auction house tabs so the status text and progress bar are not hidden, and shows a busy animation while waiting for the price list.
 
 ## 0.3.0
 
