@@ -74,6 +74,21 @@ local SHADOW_ENDGAME = {
     ["RANGED_DPS"] = 1.0,
 }
 
+-- Restoration Druid at 60: Healing power, then Intellect, then Spirit;
+-- healers do not value Hit.  Rests on Method, Conquest Capped, Icy Veins
+-- and wow.gg (counted as one publisher).
+-- Damage and healing spell power is healing power too.
+local RESTORATION_DRUID_ENDGAME = {
+    ["ITEM_MOD_SPELL_HEALING_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.2,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 1.0,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.6,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.5,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.005,
+}
+
 -- Restoration Shaman at 60: Healing power, then crit, then Intellect;
 -- healers do not value Hit.  Rests on Icy Veins and wow.gg (counted as one
 -- publisher), Conquest Capped, Method.
@@ -315,6 +330,7 @@ local function defaultRow(template)
 end
 
 local SHADOW_ENDGAME_ROW = defaultRow(SHADOW_ENDGAME)
+local RESTORATION_DRUID_ENDGAME_ROW = defaultRow(RESTORATION_DRUID_ENDGAME)
 local RESTORATION_SHAMAN_ENDGAME_ROW = defaultRow(RESTORATION_SHAMAN_ENDGAME)
 local BEAST_MASTERY_LEVELING_ROW = defaultRow(BEAST_MASTERY_LEVELING)
 local MAGE_LEVELING_ROW = defaultRow(MAGE_LEVELING)
@@ -398,7 +414,9 @@ Weights.CLASSES = {
     DRUID = {
         verified = true,
         dualWield = false,
-        trees = {},
+        trees = {
+            [3] = { endgame = RESTORATION_DRUID_ENDGAME_ROW },
+        },
     },
 }
 
@@ -671,6 +689,8 @@ end
 -- Register agreement for every existing row.
 agreed(SHADOW_ENDGAME_ROW, 3,
     { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_CRIT_RATING_SHORT" })
+agreed(RESTORATION_DRUID_ENDGAME_ROW, 3,
+    { "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_INTELLECT_SHORT", "ITEM_MOD_SPIRIT_SHORT" })
 agreed(RESTORATION_SHAMAN_ENDGAME_ROW, 3,
     { "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_INTELLECT_SHORT" })
 agreed(BEAST_MASTERY_LEVELING_ROW, 2,
