@@ -262,6 +262,64 @@ function tests.DrawWaitingUsesBusyValueReadingUsesProgress(_, assert_eq)
         "SetValue uses view.progress (0.75) for reading state, got " .. tostring(readingValue))
 end
 
+-- test: Draw with a waiting view and fractional clock uses clock for BusyValue
+function tests.DrawWithClockFractionalValuesReachBar(_, assert_eq)
+    local function callForClock(c)
+        local widgets = recordingWidgets()
+        ScanBar.Draw(widgets, {
+            state = "waiting",
+            text = "waiting",
+            progress = 0,
+            elapsed = 0.5,
+            buttonEnabled = true,
+        }, c)
+        return firstCallArg(widgets.bar, "SetValue")
+    end
+
+    -- clock 0.5 maps through BusyValue(0.5 % 2) = 0.5 (rising edge)
+    local v1 = callForClock(0.5)
+    assert_eq(v1, 0.5, "clock 0.5 sets bar to 0.5, got " .. tostring(v1))
+
+    -- clock 1.5 maps through BusyValue(1.5 % 2 = 1.5, t > 1 -> 2 - 1.5)
+    -- = 0.5 (falling edge)
+    local v2 = callForClock(1.5)
+    assert_eq(v2, 0.5, "clock 1.5 sets bar to 0.5, got " .. tostring(v2))
+
+    -- clock 0.25 maps through BusyValue(0.25) = 0.25
+    local v3 = callForClock(0.25)
+    assert_eq(v3, 0.25, "clock 0.25 sets bar to 0.25, got " .. tostring(v3))
+end
+
+-- test: Draw with no clock keeps today's behaviour (BusyValue(view.elapsed))
+function tests.DrawWithClockNoClockFallsBackToElapsed(_, assert_eq)
+    local widgets = recordingWidgets()
+    local view = {
+        state = "waiting",
+        text = "waiting",
+        progress = 0,
+        elapsed = 0.5,
+        buttonEnabled = true,
+    }
+    ScanBar.Draw(widgets, view) -- no third argument
+    local v = firstCallArg(widgets.bar, "SetValue")
+    -- BusyValue(0.5) = 0.5 (rising edge, 0.5 < 1)
+    assert_eq(v, 0.5, "no clock falls back to BusyValue(view.elapsed) = 0.5, got " .. tostring(v))
+end
+
+-- test: Draw with clock still uses view.progress for reading state
+function tests.DrawWithClockReadingStillUsesProgress(_, assert_eq)
+    local widgets = recordingWidgets()
+    local view = {
+        state = "reading",
+        text = "reading",
+        progress = 0.75,
+        buttonEnabled = true,
+    }
+    ScanBar.Draw(widgets, view, 0.5) -- clock ignored for non-waiting
+    local v = firstCallArg(widgets.bar, "SetValue")
+    assert_eq(v, 0.75, "reading with clock uses view.progress 0.75, got " .. tostring(v))
+end
+
 -- test: Show creates bar once parented to AuctionHouseFrame
 function tests.ShowCreatesBarOnceParentedToAuctionHouse(_, assert_eq)
     local savedCAH = _G.C_AuctionHouse
@@ -835,6 +893,108 @@ function tests.RowWidthSpansToFrameEdge(_, assert_eq)
     assert_eq(ScanBar.RowWidth(nil, 300), 400, "unknown frame edge")
     assert_eq(ScanBar.RowWidth(900, nil), 400, "unknown tab edge")
     assert_eq(ScanBar.RowWidth(300, 300), 400, "no room falls back")
+end
+
+-- test: Show passes GetTime() as clock to Draw via OnUpdate
+function tests.ShowPassesGetTimeToDraw(_, assert_eq)
+    local savedAHFrame = _G.AuctionHouseFrame
+    local savedCreateFrame = _G.CreateFrame
+    local savedGetTime = _G.GetTime
+    local savedMehloDB = _G.MehloMarketDB
+    local savedTime = _G.time
+    local FreshScanBar = freshScanBar()
+
+    _G.AuctionHouseFrame = {}
+
+    local capturedDrawArgs = nil
+
+    -- Replace Draw temporarily to capture the clock argument
+    local realDraw = FreshScanBar.Draw
+    FreshScanBar.Draw = function(widgets, view, clock)
+        capturedDrawArgs = { widgets = widgets, view = view, clock = clock }
+    end
+
+    -- Stub GetTime to return a fractional value
+    _G.GetTime = function() return 3.14159 end
+
+    -- Set up DB and time so Scan.Tick() runs without error
+    _G.time = function() return 500 end
+    _G.MehloMarketDB = nil
+    barNs.db = Market.EnsureDB(nil)
+    _G.MehloMarketDB = barNs.db
+    Scan.ResetSession()
+
+    local createdFrames = {}
+    _G.CreateFrame = function(frameType, name, parent, template)
+        local self = {
+            frameType = frameType,
+            name = name,
+            parent = parent,
+            template = template,
+        }
+        createdFrames[#createdFrames + 1] = self
+        self.SetScript = function(_, script, handler)
+            self[script] = handler
+        end
+        self.SetWidth = function() end
+        self.SetPoint = function() return self end
+        self.Show = function() end
+        self.Hide = function() end
+        -- Need SetHeight for LastTab path
+        self.SetHeight = function() end
+        self.SetSize = function() end
+        self.CreateFontString = function(_, n, l, t)
+            return {
+                SetText = function() end,
+                SetPoint = function() return self end,
+                SetWidth = function() end,
+                SetJustifyH = function() end,
+            }
+        end
+        self.SetStatusBarTexture = function() end
+        self.SetMinMaxValues = function() end
+        self.SetValue = function() end
+        self.Enable = function() end
+        self.Disable = function() end
+        self.GetWidth = function() return 200 end
+        self.GetHeight = function() return 28 end
+        self.GetScript = function() end
+        return self
+    end
+
+    local ok, err = pcall(FreshScanBar.Show)
+    assert_eq(ok, true, "Show does not error: " .. tostring(err))
+
+    -- The OnUpdate handler was set on the bar frame. Find it and fire it.
+    local onUpdate = nil
+    for _, f in ipairs(createdFrames) do
+        if f.frameType == "Frame" then
+            onUpdate = f.OnUpdate
+            break
+        end
+    end
+    assert_eq(type(onUpdate), "function", "bar frame has OnUpdate handler")
+
+    capturedDrawArgs = nil
+    local okUpdate, errUpdate = pcall(onUpdate)
+    assert_eq(okUpdate, true, "OnUpdate does not error: " .. tostring(errUpdate))
+
+    assert_eq(capturedDrawArgs ~= nil, true, "Draw was called from OnUpdate")
+    if capturedDrawArgs then
+        assert_eq(capturedDrawArgs.clock, 3.14159,
+            "Draw receives GetTime() = 3.14159 as clock, got " .. tostring(capturedDrawArgs.clock))
+    end
+
+    -- Restore Draw
+    FreshScanBar.Draw = realDraw
+
+    pcall(function()
+        _G.AuctionHouseFrame = savedAHFrame
+        _G.CreateFrame = savedCreateFrame
+        _G.GetTime = savedGetTime
+        _G.MehloMarketDB = savedMehloDB
+        _G.time = savedTime
+    end)
 end
 
 return tests

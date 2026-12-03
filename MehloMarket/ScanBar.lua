@@ -60,12 +60,17 @@ end
 -- Draw one view onto the four widgets. Kept free of globals so it can
 -- be driven without a client. The waiting state uses BusyValue for an
 -- indeterminate look instead of the fixed zero progress.
--- scanning disables the button and shows the cancel widget.
-function ScanBar.Draw(widgets, view)
+-- Takes an optional third argument clock: a fractional seconds value
+-- used instead of view.elapsed when view.state is "waiting" and clock
+-- is a number. That lets the caller supply a sub-second clock so the
+-- busy bar sweeps smoothly every frame instead of jumping.
+-- Scanning disables the button and shows the cancel widget.
+function ScanBar.Draw(widgets, view, clock)
     widgets.text:SetText(view.text)
     widgets.bar:SetMinMaxValues(0, 1)
     if view.state == "waiting" then
-        widgets.bar:SetValue(ScanBar.BusyValue(view.elapsed))
+        local elapsed = type(clock) == "number" and clock or view.elapsed
+        widgets.bar:SetValue(ScanBar.BusyValue(elapsed))
     else
         widgets.bar:SetValue(view.progress)
     end
@@ -156,7 +161,10 @@ function ScanBar.Show()
 
         bar:SetScript("OnUpdate", function()
             local view = Scan.Tick()
-            ScanBar.Draw({ text = text, bar = statusBar, button = button, cancel = cancel }, view)
+            -- Pass _G.GetTime() (fractional frame clock) as the third
+            -- argument so the busy bar sweeps smoothly while waiting.
+            local clock = type(_G.GetTime) == "function" and _G.GetTime() or nil
+            ScanBar.Draw({ text = text, bar = statusBar, button = button, cancel = cancel }, view, clock)
         end)
     end
     bar:Show()
