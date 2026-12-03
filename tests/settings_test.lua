@@ -398,6 +398,14 @@ function tests.ShowKeyringSettingRegistersFieldsAndRefreshes(ns, assert_eq)
 
     local ok, err = pcall(ns.settingsWiring.scripts.OnEvent, nil, "PLAYER_LOGIN")
 
+    -- Fire the stored callback while the stubs are still in place so
+    -- the refresh can actually be observed, then restore everything.
+    local callbackOk, callbackErr
+    local calls = refreshCalls
+    if callbacks.showKeyring then
+        callbackOk, callbackErr = pcall(callbacks.showKeyring)
+    end
+
     if savedUI then
         ns.UI.RefreshIfShown = savedRefreshIfShown
     else
@@ -406,6 +414,9 @@ function tests.ShowKeyringSettingRegistersFieldsAndRefreshes(ns, assert_eq)
     ns.db = savedDb
     for name, value in pairs(savedGlobals) do _G[name] = value end
     assert(ok, err)
+    if callbackOk ~= nil then
+        assert(callbackOk, callbackErr)
+    end
 
     local fields
     for _, entry in ipairs(registered) do
@@ -424,8 +435,6 @@ function tests.ShowKeyringSettingRegistersFieldsAndRefreshes(ns, assert_eq)
 
     assert_eq(type(callbacks.showKeyring), "function",
         "the setting stores a value changed callback")
-    local calls = refreshCalls
-    callbacks.showKeyring()
     assert_eq(refreshCalls, calls + 1, "the callback refreshes the window")
 end
 
