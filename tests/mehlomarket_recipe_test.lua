@@ -603,6 +603,7 @@ function tests.RecipeLearnAltWithLearnedRecipeShowsAuction(ns, assert_eq)
     end, function()
         local db = baseDB()
         db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
+        db.characters[A2].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }
         db.characters[A1].professions.Alchemy.recipes = {
             { learned = true, recipeID = 9999, name = "Minor Magic Resistance Potion" } }
         return db
