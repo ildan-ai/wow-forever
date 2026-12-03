@@ -8,9 +8,8 @@ ns.ScanBar = ScanBar
 -- The bar frame and its children, created once on the first Show call.
 local bar
 
--- Draw a view onto the widgets. Only calls the methods the fake in the
--- scanbar test provides: SetText, SetMinMaxValues, SetValue, SetText,
--- Enable, Disable. Kept pure so the test does not need globals.
+-- Draw one view onto three widgets. Kept free of globals so it can be
+-- driven without a client.
 function ScanBar.Draw(widgets, view)
     widgets.text:SetText(view.text)
     widgets.bar:SetMinMaxValues(0, 1)
@@ -37,6 +36,8 @@ function ScanBar.Show()
         bar:SetPoint("TOPRIGHT", _G.AuctionHouseFrame, "BOTTOMRIGHT", 0, -2)
 
         local text = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        text:SetWidth(300)
+        text:SetJustifyH("LEFT")
         text:SetPoint("LEFT", bar, "LEFT", 4, 0)
 
         local statusBar = CreateFrame("StatusBar", nil, bar)
@@ -45,7 +46,6 @@ function ScanBar.Show()
         statusBar:SetMinMaxValues(0, 1)
         statusBar:SetPoint("LEFT", text, "RIGHT", 4, 0)
         statusBar:SetPoint("RIGHT", bar, "RIGHT", -120, 0)
-        statusBar:SetPoint("CENTER", bar, "CENTER", 0, 0)
 
         local button = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
         button:SetWidth(110)

@@ -112,6 +112,11 @@ end
 -- purpose (the docs do not say which base the client uses).
 Scan.ROWS_PER_FRAME = 128
 
+-- Create a fresh pass table over the given total row count.
+local function newPass(total)
+    return { next = 0, last = total, total = total, rows = {}, answered = 0, readable = 0 }
+end
+
 -- How long a Done / Stopped message shows before fading to idle.
 Scan.MESSAGE_SECONDS = 10
 
@@ -127,10 +132,9 @@ function Scan.ResetSession()
 end
 
 -- Seconds left on the cooldown, or nil when the cooldown does not hold.
--- The old AUCTION_HOUSE_SHOW rule would have skipped the request:
--- replicateRequested is a number, 0 <= now - requested <
--- REPLICATE_COOLDOWN, and replicateDelivered is a number >=
--- replicateRequested.
+-- The cooldown holds while the last request's snapshot arrived and is
+-- fresher than Market.REPLICATE_COOLDOWN, and a request time later than
+-- now or a request that never delivered does not hold it.
 function Scan.CooldownLeft(db, now)
     if type(db) ~= "table" or type(now) ~= "number" then
         return nil
@@ -174,8 +178,7 @@ function Scan.Start(session, db, api, now)
     return true
 end
 
--- Called by the REPLICATE_ITEM_LIST_UPDATE handler. It only notes the
--- wave: reads GetNumReplicateItems and records the total. Never calls
+-- Notes the wave total from GetNumReplicateItems. Never calls
 -- GetReplicateItemInfo.
 function Scan.OnWave(session, api, now)
     if type(api.GetNumReplicateItems) ~= "function" then
@@ -188,33 +191,19 @@ function Scan.OnWave(session, api, now)
     session.latestTotal = total
     if session.phase == "waiting" and total > 0 then
         session.phase = "reading"
-        session.pass = {
-            next = 0,
-            last = total,
-            total = total,
-            rows = {},
-            answered = 0,
-            readable = 0,
-        }
+        session.pass = newPass(total)
     elseif session.phase == "done" and total > (session.lastTotal or 0) then
         session.phase = "reading"
-        session.pass = {
-            next = 0,
-            last = total,
-            total = total,
-            rows = {},
-            answered = 0,
-            readable = 0,
-        }
+        session.pass = newPass(total)
     end
-    -- When phase is "reading", only latestTotal is recorded; the pass
-    -- carries on and will notice a growing total at step time.
+    -- A reading phase records only latestTotal; the pass carries on and
+    -- notices a growing total at step time.
 end
 
--- One reader step: reads rows from the current pass's next index up to
--- ROWS_PER_FRAME at a time, merging at the end of a delivered pass.
--- A superseded pass (latestTotal grew past its total) is discarded and
--- a new pass starts over the larger total.
+-- Reads rows from the current pass's next index up to ROWS_PER_FRAME,
+-- merging at the end of a delivered pass.  A superseded pass (latestTotal
+-- grew past its total) is discarded and a new pass starts over the
+-- larger total.
 function Scan.Step(session, db, api, now)
     if session.phase ~= "reading" then
         return
@@ -258,14 +247,7 @@ function Scan.Step(session, db, api, now)
     -- A superseded pass: a bigger wave arrived mid-pass. Discard
     -- without merging and start a new pass over the larger total.
     if session.latestTotal and session.latestTotal > pass.total then
-        session.pass = {
-            next = 0,
-            last = session.latestTotal,
-            total = session.latestTotal,
-            rows = {},
-            answered = 0,
-            readable = 0,
-        }
+        session.pass = newPass(session.latestTotal)
         return
     end
 

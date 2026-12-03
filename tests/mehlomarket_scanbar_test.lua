@@ -151,6 +151,7 @@ function tests.ShowCreatesBarOnceParentedToAuctionHouse(_, assert_eq)
                 handler = handler }
             self[script] = handler
         end
+        self.SetWidth = function() end
         self.SetPoint = function() return self end
         self.Show = function() end
         self.Hide = function() end
@@ -160,6 +161,7 @@ function tests.ShowCreatesBarOnceParentedToAuctionHouse(_, assert_eq)
                 SetText = function() end,
                 SetPoint = function() return fs end,
                 SetFont = function() end,
+                SetWidth = function() end,
                 SetJustifyH = function() end,
                 SetJustifyV = function() end,
                 SetTextColor = function() return fs end,

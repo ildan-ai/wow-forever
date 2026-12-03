@@ -230,7 +230,7 @@ function tests.ReadsRowsAcrossFramesAndMergesAtTheEnd(_, assert_eq)
             assert_eq(view.state, "reading", "first step view state reading")
             assert_eq(view.progress > 0, true, "first step progress > 0")
             assert_eq(view.progress < 1, true, "first step progress < 1")
-            assert_eq(string.sub(view.text, 1, 20), "Reading prices 128 ",
+            assert_eq(string.sub(view.text, 1, 19), "Reading prices 128 ",
                 "first step view text shows 128 of 6000")
         elseif step < expectedSteps then
             -- Before the last step, nothing merges
@@ -411,7 +411,7 @@ end
 function tests.CloseMidPassBehavesLikeCancel(_, assert_eq)
     local api = {
         ReplicateItems = function() end,
-        GetNumReplicateItems = function() return 100 end,
+        GetNumReplicateItems = function() return 600 end,
         GetReplicateItemInfo = function(index)
             return "Item", "tex", 1, 0, false, 5, 0, 100, 1, 100,
                 nil, nil, nil, "owner", "owner", 0, 1000 + index, true
@@ -572,11 +572,11 @@ function tests.GrowingTotalSupersedesPass(_, assert_eq)
     local apiSmall = {
         ReplicateItems = function() end,
         GetNumReplicateItems = function() return 500 end,
-        time = function() return 900 end,
+        time = function() return 805 end,
     }
-    Scan.OnWave(session2, apiSmall, 900)
+    Scan.OnWave(session2, apiSmall, 805)
     assert_eq(session2.phase, "done", "smaller wave after done stays done")
-    assert_eq(Scan.View(session2, db2, 900).state, "done",
+    assert_eq(Scan.View(session2, db2, 805).state, "done",
         "view state stays done after smaller wave")
 end
 
@@ -720,11 +720,12 @@ function tests.ViewTextsMatchAllStates(_, assert_eq)
         "reading text with default number text")
 
     -- Done within MESSAGE_SECONDS
+    local dbDone = freshDB()
     local session4 = freshSession()
     session4.phase = "done"
     session4.endedAt = 1000 - 5
     session4.itemCount = 1980
-    view = Scan.View(session4, db, 1000, numberTextWithCommas)
+    view = Scan.View(session4, dbDone, 1000, numberTextWithCommas)
     assert_eq(view.state, "done", "done state")
     assert_eq(view.text, "Prices updated for 1,980 items", "done text")
     assert_eq(view.progress, 1, "done progress 1")
@@ -746,7 +747,7 @@ function tests.ViewTextsMatchAllStates(_, assert_eq)
     session5.phase = "stopped"
     session5.endedAt = 1000 - 3
     session5.itemCount = 50
-    view = Scan.View(session5, db, 1000)
+    view = Scan.View(session5, dbDone, 1000)
     assert_eq(view.state, "stopped", "stopped state")
     assert_eq(view.text, "Stopped. Kept prices for 50 items.", "stopped text")
     assert_eq(view.progress, 0, "stopped progress 0")
@@ -754,7 +755,7 @@ function tests.ViewTextsMatchAllStates(_, assert_eq)
     assert_eq(view.buttonEnabled, true, "stopped button enabled")
 
     session5.itemCount = 0
-    view = Scan.View(session5, db, 1000)
+    view = Scan.View(session5, dbDone, 1000)
     assert_eq(view.text, "Stopped. No prices read.", "stopped no prices text")
 
     -- Stopped expired
