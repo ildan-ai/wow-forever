@@ -17,7 +17,7 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 | Addon | What it does |
 |---|---|
 | Mehlo Bags | Every character's bags, bank, mail and gold in one window, and tooltip counts across characters. Open with a key binding, `/mbags`, or the minimap addon menu. |
-| Mehlo Quests | Hovering a quest item in your bags shows its quest, your progress and the quest level; Ctrl-click it to set a waypoint, or use the key binding. |
+| Mehlo Quests | Hovering a quest item in your bags shows its quest, your progress, the quest level and its quest log heading; Ctrl-click it to set a waypoint, or use the key binding. |
 | Mehlo Gear | Remembers every character's equipped gear with item levels, and says whether a drop is an upgrade by your class and talent spec with built-in weights, and says how sure it is (high, medium or low confidence) with a one line reason. |
 | Mehlo Skills | Every character's spells, the trainer's list from their last visit, and their professions with recipes, recorded while you play. |
 | Mehlo Market | Hovering an item shows its vendor and auction prices and, with an enchanter around, its expected disenchant value, plus which one to pick. Read-only: it never buys, bids, posts or cancels. |
@@ -46,7 +46,7 @@ Tooltip lines, with a Scan prices button beside the auction house tabs to read t
 
 ### Mehlo Quests
 
-Hover a quest item in your bags to see its quest, your progress and the quest level. Ctrl-click it to set a waypoint, or bind "Set waypoint for hovered quest item" (Options, Keybindings, AddOns) and press the key. Click Mehlo Quests in the addon menu by the minimap to set a waypoint for the last hovered quest item without a key.
+Hover a quest item in your bags to see its quest, your progress, the quest level and its quest log heading. Ctrl-click it to set a waypoint, or bind "Set waypoint for hovered quest item" (Options, Keybindings, AddOns) and press the key. Click Mehlo Quests in the addon menu by the minimap to set a waypoint for the last hovered quest item without a key.
 
 ![Quest item tooltip with its quest, progress, level and waypoint hint](docs/screenshots/mehlo-quests-tooltip.png)
 

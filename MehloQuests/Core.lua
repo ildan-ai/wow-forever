@@ -166,9 +166,12 @@ end
 
 -- One row of facts about a quest: its title, the level from its log
 -- entry with the difficulty color that level gets, and whether it is
--- in the log at all.
+-- in the log at all.  zone is a string or nil: zoneIsNextStep is true
+-- when it comes from the quest's next waypoint map name, false when it
+-- is the quest log heading text (which may be a zone, a class or a
+-- category).
 function Quests.Describe(api, questID)
-    local info = { title = nil, level = nil, levelColor = nil, inLog = false }
+    local info = { title = nil, level = nil, levelColor = nil, inLog = false, zone = nil, zoneIsNextStep = false }
     local logIndex = nil
     if type(api.GetLogIndexForQuestID) == "function" then
         logIndex = api.GetLogIndexForQuestID(questID)
@@ -194,6 +197,34 @@ function Quests.Describe(api, questID)
             end
         end
     end
+    -- Zone info: try the quest's next waypoint map name first, then
+    -- the nearest quest log heading above this quest.
+    if info.inLog then
+        if type(api.GetNextWaypoint) == "function" then
+            local mapID = api.GetNextWaypoint(questID)
+            if type(mapID) == "number" and type(api.GetMapInfo) == "function" then
+                local mapInfo = api.GetMapInfo(mapID)
+                if type(mapInfo) == "table" and type(mapInfo.name) == "string" and mapInfo.name ~= "" then
+                    info.zone = mapInfo.name
+                    info.zoneIsNextStep = true
+                end
+            end
+        end
+        if not info.zone and logIndex then
+            -- Walk up from the entry above this quest to the first
+            -- header, so the nearest heading wins.
+            for i = logIndex - 1, 1, -1 do
+                local header = type(api.GetInfo) == "function" and api.GetInfo(i) or nil
+                if type(header) == "table" and header.isHeader then
+                    if type(header.title) == "string" and header.title ~= "" then
+                        info.zone = header.title
+                        info.zoneIsNextStep = false
+                    end
+                    break
+                end
+            end
+        end
+    end
     return info
 end
 
@@ -208,8 +239,9 @@ end
 
 -- The tooltip lines for one quest, colored per line: the title, then
 -- the matching objective's progress when there is one, then the level
--- in its difficulty color. A quest outside the log only gets its
--- title and the note, and the key hint is left off so a tooltip
+-- in its difficulty color, then the zone line when the quest is in
+-- the log and the zone is known.  A quest outside the log only gets
+-- its title and the note, and the key hint is left off so a tooltip
 -- listing several quests can carry it just once.
 function Quests.TooltipLines(info, objectiveText, objectiveFinished)
     local lines = {}
@@ -231,6 +263,15 @@ function Quests.TooltipLines(info, objectiveText, objectiveFinished)
             color = { r = 1, g = 1, b = 1 }
         end
         lines[#lines + 1] = { text = "Level " .. info.level, r = color.r, g = color.g, b = color.b }
+    end
+    -- Zone line: after the level, before the key hint.  Only shown
+    -- when the quest is in the log and the zone is a non-empty string.
+    if info.inLog and type(info.zone) == "string" and info.zone ~= "" then
+        if info.zoneIsNextStep then
+            lines[#lines + 1] = { text = "Next step: " .. info.zone, r = 0.8, g = 0.8, b = 0.8 }
+        else
+            lines[#lines + 1] = { text = "Quest log: " .. info.zone, r = 0.8, g = 0.8, b = 0.8 }
+        end
     end
     return lines
 end
@@ -417,6 +458,7 @@ local function buildApi()
         GetQuestDifficultyColor = _G.GetQuestDifficultyColor,
         GetQuestObjectives = questLog.GetQuestObjectives,
         GetNextWaypoint = questLog.GetNextWaypoint,
+        GetMapInfo = map.GetMapInfo,
         IsAddOnLoaded = _G.C_AddOns and _G.C_AddOns.IsAddOnLoaded,
         TomTom = _G.TomTom,
         CreatePoint = _G.UiMapPoint and _G.UiMapPoint.CreateFromCoordinates,

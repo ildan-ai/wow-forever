@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quest item tooltips say where the quest goes next (Next step: &lt;zone&gt;), or its quest log heading when the next step is not known.
+
 - Ctrl-click a quest item in your bags to set a waypoint for its quest. The key binding still works.
 
 ## 0.1.0
