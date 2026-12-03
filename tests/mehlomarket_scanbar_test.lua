@@ -49,32 +49,65 @@ assert(type(ScanBar.Show) == "function", "ScanBar.Show is a function")
 
 local tests = {}
 
--- test: Draw follows the view
-function tests.DrawFollowsView(_, assert_eq)
-    local recorded = {}
+-- Helper: create recording widgets for Draw tests, with an optional
+-- set of methods per widget.  The cancel widget defaults to Show/Hide.
+local function recordingWidgets(overrides)
     local function record(name)
         return function(self, ...)
-            recorded[#recorded + 1] = { method = name, args = { ... } }
+            self._calls = self._calls or {}
+            self._calls[#self._calls + 1] = { method = name, args = { ... } }
             return self
         end
     end
 
-    local widgets = {
-        text = {
-            SetText = record("SetText"),
-        },
-        bar = {
-            SetMinMaxValues = record("SetMinMaxValues"),
-            SetValue = record("SetValue"),
-        },
-        button = {
-            SetText = record("SetText"),
-            Enable = record("Enable"),
-            Disable = record("Disable"),
-        },
-    }
+    local function makeWidget(methods)
+        local w = { _calls = {} }
+        for _, m in ipairs(methods or {}) do
+            w[m] = record(m)
+        end
+        return w
+    end
 
-    -- Done view: progress 1, button enabled
+    local defaults = overrides or {}
+    return {
+        text = defaults.text or makeWidget({ "SetText" }),
+        bar = defaults.bar or makeWidget({ "SetMinMaxValues", "SetValue" }),
+        button = defaults.button or makeWidget({ "SetText", "Enable", "Disable" }),
+        cancel = defaults.cancel or makeWidget({ "Show", "Hide" }),
+    }
+end
+
+-- Return the recorded calls for a widget
+local function calls(w)
+    return w._calls or {}
+end
+
+-- Return the number of times a method was called on a widget
+local function callCount(w, method)
+    local n = 0
+    for _, c in ipairs(calls(w)) do
+        if c.method == method then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- Return the argument of the first call to a method on a widget
+local function firstCallArg(w, method)
+    for _, c in ipairs(calls(w)) do
+        if c.method == method then
+            return c.args[1]
+        end
+    end
+    return nil
+end
+
+-- test: Draw follows the view
+function tests.DrawFollowsView(_, assert_eq)
+    local widgets = recordingWidgets()
+
+    -- Done view: progress 1, button enabled, not scanning
     local viewDone = {
         state = "done",
         text = "Prices updated for 50 items",
@@ -82,20 +115,21 @@ function tests.DrawFollowsView(_, assert_eq)
         buttonText = "Scan prices",
         buttonEnabled = true,
     }
-    recorded = {}
     ScanBar.Draw(widgets, viewDone)
-    local found = {}
-    for _, call in ipairs(recorded) do
-        found[call.method] = (found[call.method] or 0) + 1
-    end
-    assert_eq(found.SetText >= 2, true, "SetText called on text and button")
-    assert_eq(found.SetMinMaxValues, 1, "SetMinMaxValues called once")
-    assert_eq(found.SetValue, 1, "SetValue called once")
-    -- Check Enable was called, not Disable
-    assert_eq(found.Enable, 1, "Enable called for enabled button")
-    assert_eq(found.Disable, nil, "Disable not called for enabled button")
 
-    -- Cooldown view: button disabled
+    -- SetText called on text and button
+    assert_eq(callCount(widgets.text, "SetText"), 1, "text SetText called once")
+    assert_eq(callCount(widgets.button, "SetText"), 1, "button SetText called once")
+    assert_eq(callCount(widgets.bar, "SetMinMaxValues"), 1, "SetMinMaxValues called once")
+    assert_eq(callCount(widgets.bar, "SetValue"), 1, "SetValue called once")
+    assert_eq(callCount(widgets.button, "Enable"), 1, "Enable called for enabled button")
+    assert_eq(callCount(widgets.button, "Disable"), 0, "Disable not called for enabled button")
+    -- Cancel hidden when not scanning
+    assert_eq(callCount(widgets.cancel, "Hide"), 1, "cancel Hide called when not scanning")
+    assert_eq(callCount(widgets.cancel, "Show"), 0, "cancel Show not called when not scanning")
+
+    -- Cooldown view: button disabled, not scanning
+    local widgets2 = recordingWidgets()
     local viewCooldown = {
         state = "cooldown",
         text = "Prices from 4m ago. Next scan in 11 min.",
@@ -103,14 +137,129 @@ function tests.DrawFollowsView(_, assert_eq)
         buttonText = "Scan prices",
         buttonEnabled = false,
     }
-    recorded = {}
-    ScanBar.Draw(widgets, viewCooldown)
-    found = {}
-    for _, call in ipairs(recorded) do
-        found[call.method] = (found[call.method] or 0) + 1
-    end
-    assert_eq(found.Disable, 1, "Disable called for disabled button")
-    assert_eq(found.Enable, nil, "Enable not called for disabled button")
+    ScanBar.Draw(widgets2, viewCooldown)
+    assert_eq(callCount(widgets2.button, "Disable"), 1, "Disable called for disabled button")
+    assert_eq(callCount(widgets2.button, "Enable"), 0, "Enable not called for disabled button")
+    assert_eq(callCount(widgets2.cancel, "Hide"), 1, "cancel Hide called in cooldown")
+    assert_eq(callCount(widgets2.cancel, "Show"), 0, "cancel Show not called in cooldown")
+end
+
+-- test: Draw button text is always "Scan prices" regardless of view field
+function tests.DrawButtonTextAlwaysScanPrices(_, assert_eq)
+    local widgets = recordingWidgets()
+    local view = {
+        state = "idle",
+        text = "No prices yet",
+        progress = 0,
+        buttonText = "should be ignored",
+        buttonEnabled = true,
+    }
+    ScanBar.Draw(widgets, view)
+    assert_eq(firstCallArg(widgets.button, "SetText"), "Scan prices",
+        "button SetText is always 'Scan prices'")
+end
+
+-- test: Draw disables button while waiting
+function tests.DrawDisablesButtonWhileWaiting(_, assert_eq)
+    local widgets = recordingWidgets()
+    local view = {
+        state = "waiting",
+        text = "Waiting...",
+        progress = 0,
+        elapsed = 0.5,
+        buttonText = "Cancel",
+        buttonEnabled = true,
+    }
+    ScanBar.Draw(widgets, view)
+    assert_eq(callCount(widgets.button, "Disable"), 1, "Disable called while waiting")
+    assert_eq(callCount(widgets.button, "Enable"), 0, "Enable not called while waiting")
+    assert_eq(callCount(widgets.cancel, "Show"), 1, "cancel shown while waiting")
+    assert_eq(callCount(widgets.cancel, "Hide"), 0, "cancel not hidden while waiting")
+end
+
+-- test: Draw disables button while reading
+function tests.DrawDisablesButtonWhileReading(_, assert_eq)
+    local widgets = recordingWidgets()
+    local view = {
+        state = "reading",
+        text = "Reading prices 128 of 512",
+        progress = 0.25,
+        buttonText = "Cancel",
+        buttonEnabled = true,
+    }
+    ScanBar.Draw(widgets, view)
+    assert_eq(callCount(widgets.button, "Disable"), 1, "Disable called while reading")
+    assert_eq(callCount(widgets.button, "Enable"), 0, "Enable not called while reading")
+    assert_eq(callCount(widgets.cancel, "Show"), 1, "cancel shown while reading")
+    assert_eq(callCount(widgets.cancel, "Hide"), 0, "cancel not hidden while reading")
+end
+
+-- test: Draw enables button when idle and buttonEnabled is true
+function tests.DrawEnablesButtonWhenIdleAndEnabled(_, assert_eq)
+    local widgets = recordingWidgets()
+    local view = {
+        state = "idle",
+        text = "No prices yet",
+        progress = 0,
+        buttonText = "Scan prices",
+        buttonEnabled = true,
+    }
+    ScanBar.Draw(widgets, view)
+    assert_eq(callCount(widgets.button, "Enable"), 1, "Enable called when idle and enabled")
+    assert_eq(callCount(widgets.button, "Disable"), 0, "Disable not called when idle and enabled")
+    assert_eq(callCount(widgets.cancel, "Hide"), 1, "cancel hidden when idle")
+    assert_eq(callCount(widgets.cancel, "Show"), 0, "cancel not shown when idle")
+end
+
+-- test: Draw disables button in cooldown (buttonEnabled false)
+function tests.DrawDisablesButtonInCooldown(_, assert_eq)
+    local widgets = recordingWidgets()
+    local view = {
+        state = "cooldown",
+        text = "Next scan in 5 min.",
+        progress = 0,
+        buttonText = "Scan prices",
+        buttonEnabled = false,
+    }
+    ScanBar.Draw(widgets, view)
+    assert_eq(callCount(widgets.button, "Disable"), 1, "Disable called in cooldown")
+    assert_eq(callCount(widgets.button, "Enable"), 0, "Enable not called in cooldown")
+    assert_eq(callCount(widgets.cancel, "Hide"), 1, "cancel hidden in cooldown")
+end
+
+-- test: Draw uses BusyValue for waiting, view.progress for reading
+function tests.DrawWaitingUsesBusyValueReadingUsesProgress(_, assert_eq)
+    local widgets = recordingWidgets()
+
+    -- Waiting view: BusyValue(elapsed=0.5) should give ~0.5
+    local viewWaiting = {
+        state = "waiting",
+        text = "Waiting for the price list (0:30)",
+        progress = 0,
+        elapsed = 0.5,
+        buttonEnabled = true,
+    }
+    ScanBar.Draw(widgets, viewWaiting)
+    local waitingValue = firstCallArg(widgets.bar, "SetValue")
+    assert_eq(waitingValue ~= nil, true, "SetValue called for waiting view")
+    assert_eq(waitingValue > 0, true,
+        "SetValue called with > 0 (" .. tostring(waitingValue) .. ") for waiting state")
+    assert_eq(waitingValue < 1, true,
+        "SetValue called with < 1 (" .. tostring(waitingValue) .. ") for waiting state")
+
+    -- Reading view: uses view.progress directly (0.75 -> 0.75)
+    local widgets2 = recordingWidgets()
+    local viewReading = {
+        state = "reading",
+        text = "Reading prices 384 of 512",
+        progress = 0.75,
+        buttonEnabled = true,
+    }
+    ScanBar.Draw(widgets2, viewReading)
+    local readingValue = firstCallArg(widgets2.bar, "SetValue")
+    assert_eq(readingValue ~= nil, true, "SetValue called for reading view")
+    assert_eq(readingValue, 0.75,
+        "SetValue uses view.progress (0.75) for reading state, got " .. tostring(readingValue))
 end
 
 -- test: Show creates bar once parented to AuctionHouseFrame
@@ -178,6 +327,7 @@ function tests.ShowCreatesBarOnceParentedToAuctionHouse(_, assert_eq)
         self.GetHeight = function() return 400 end
         self.SetHeight = function() end
         self.GetScript = function(script) return self[script] end
+        self.SetSize = function() end
         return self
     end
 
@@ -188,10 +338,11 @@ function tests.ShowCreatesBarOnceParentedToAuctionHouse(_, assert_eq)
     assert_eq(ok, true, "first Show does not error: " .. tostring(err))
 
     -- Find frames created by Show: one Frame parented to AuctionHouseFrame,
-    -- one StatusBar and one Button with the bar frame or a child as parent.
+    -- one StatusBar and two Buttons (scan + cancel) with the bar frame or a child as parent.
     local frameCount = 0
     local statusBarCount = 0
     local buttonCount = 0
+    local closeButtonCount = 0
     local barFrame = nil
     local buttonFrame = nil
     for _, f in ipairs(createdFrames) do
@@ -203,17 +354,21 @@ function tests.ShowCreatesBarOnceParentedToAuctionHouse(_, assert_eq)
         elseif f.frameType == "Button" then
             buttonCount = buttonCount + 1
             buttonFrame = f
+            if f.template == "UIPanelCloseButton" then
+                closeButtonCount = closeButtonCount + 1
+            end
         end
     end
     assert_eq(frameCount, 1, "exactly one Frame with parent AuctionHouseFrame")
     assert_eq(statusBarCount, 1, "exactly one StatusBar created")
-    assert_eq(buttonCount, 1, "exactly one Button created")
-    assert_eq(#createdFrames, 3, "total of 3 frames created")
+    assert_eq(buttonCount, 2, "exactly two Buttons created (scan + cancel)")
+    assert_eq(closeButtonCount, 1, "exactly one UIPanelCloseButton (cancel)")
+    assert_eq(#createdFrames, 4, "total of 4 frames created")
 
-    -- Button OnClick is set on the button frame, OnUpdate on the bar frame
+    -- Button OnClick is set on the scan button frame, OnUpdate on the bar frame
     local onClick = buttonFrame and buttonFrame.OnClick or nil
     local onUpdate = barFrame and barFrame.OnUpdate or nil
-    assert_eq(type(onClick), "function", "button frame has an OnClick function")
+    assert_eq(type(onClick), "function", "scan button frame has an OnClick function")
     assert_eq(type(onUpdate), "function", "bar frame has an OnUpdate function")
 
     -- Reset the module session so Click() starts fresh
@@ -333,75 +488,43 @@ function tests.BusyValueDiffersInsidePeriod(_, assert_eq)
         "BusyValue wraps at period boundary: 0->" .. v0 .. ", 2->" .. v2)
 end
 
--- test: Draw uses BusyValue only for waiting state; reading still sets view.progress.
--- The existing fakes in ShowCreatesBarOnceParentedToAuctionHouse do not record
--- SetPoint calls, so a test of the anchor offset when AuctionHouseFrameBuyTab
--- exists cannot check the SetPoint arguments there; a dedicated test below
--- provides its own recording fakes.
-function tests.DrawWaitingUsesBusyValueReadingUsesProgress(_, assert_eq)
-    local recorded = {}
-    local function record(name)
-        return function(self, ...)
-            recorded[#recorded + 1] = { method = name, args = { ... } }
-            return self
-        end
-    end
+-- test: LastTab picks the last entry of frame.Tabs
+function tests.LastTabPicksLastTabsEntry(_, assert_eq)
+    local tab1 = { name = "Buy" }
+    local tab2 = { name = "Sell" }
+    local tab3 = { name = "Auctions" }
+    local frame = { Tabs = { tab1, tab2, tab3 } }
+    local result = ScanBar.LastTab(frame)
+    assert_eq(result, tab3, "LastTab returns the last Tabs entry, got " .. tostring(result))
+end
 
-    local widgets = {
-        text = { SetText = record("SetText") },
-        bar = {
-            SetMinMaxValues = record("SetMinMaxValues"),
-            SetValue = record("SetValue"),
-        },
-        button = {
-            SetText = record("SetText"),
-            Enable = record("Enable"),
-            Disable = record("Disable"),
-        },
-    }
+-- test: LastTab falls back to AuctionHouseFrameAuctionsTab when Tabs is empty
+function tests.LastTabFallsBackToGlobal(_, assert_eq)
+    local savedGlobal = _G.AuctionHouseFrameAuctionsTab
+    local fakeTab = { name = "Auctions" }
+    _G.AuctionHouseFrameAuctionsTab = fakeTab
 
-    -- Waiting view: progress is 0, but BusyValue(elapsed=0.5) should give ~0.5
-    local viewWaiting = {
-        state = "waiting",
-        text = "Waiting for the price list (0:30)",
-        progress = 0,
-        elapsed = 0.5,
-        buttonText = "Cancel",
-        buttonEnabled = true,
-    }
-    recorded = {}
-    ScanBar.Draw(widgets, viewWaiting)
-    local waitingValue = nil
-    for _, call in ipairs(recorded) do
-        if call.method == "SetValue" then
-            waitingValue = call.args[1]
-        end
-    end
-    assert_eq(waitingValue ~= nil, true, "SetValue called for waiting view")
-    assert_eq(waitingValue > 0, true,
-        "SetValue called with > 0 (" .. tostring(waitingValue) .. ") for waiting state")
-    assert_eq(waitingValue < 1, true,
-        "SetValue called with < 1 (" .. tostring(waitingValue) .. ") for waiting state")
+    local frameEmpty = { Tabs = {} }
+    local r1 = ScanBar.LastTab(frameEmpty)
+    assert_eq(r1, fakeTab, "LastTab with empty Tabs returns the global tab")
 
-    -- Reading view: must use view.progress directly (0.75 -> 0.75)
-    local viewReading = {
-        state = "reading",
-        text = "Reading prices 384 of 512",
-        progress = 0.75,
-        buttonText = "Cancel",
-        buttonEnabled = true,
-    }
-    recorded = {}
-    ScanBar.Draw(widgets, viewReading)
-    local readingValue = nil
-    for _, call in ipairs(recorded) do
-        if call.method == "SetValue" then
-            readingValue = call.args[1]
-        end
-    end
-    assert_eq(readingValue ~= nil, true, "SetValue called for reading view")
-    assert_eq(readingValue, 0.75,
-        "SetValue uses view.progress (0.75) for reading state, got " .. tostring(readingValue))
+    local frameNoTabs = {}
+    local r2 = ScanBar.LastTab(frameNoTabs)
+    assert_eq(r2, fakeTab, "LastTab without Tabs field returns the global tab")
+
+    _G.AuctionHouseFrameAuctionsTab = savedGlobal
+end
+
+-- test: LastTab returns nil when neither Tabs nor global exists
+function tests.LastTabReturnsNilWithNeither(_, assert_eq)
+    local savedGlobal = _G.AuctionHouseFrameAuctionsTab
+    _G.AuctionHouseFrameAuctionsTab = nil
+
+    local frame = {}
+    local result = ScanBar.LastTab(frame)
+    assert_eq(result, nil, "LastTab returns nil when nothing exists, got " .. tostring(result))
+
+    _G.AuctionHouseFrameAuctionsTab = savedGlobal
 end
 
 -- Re-load ScanBar.lua into a fresh table so the bar closure starts nil.
@@ -417,7 +540,127 @@ local function freshScanBar()
     return freshNs.ScanBar
 end
 
--- test: Show anchors below the tab when AuctionHouseFrameBuyTab exists
+-- test: Show anchors beside the last tab when frame.Tabs has entries
+function tests.ShowAnchorsBesideTab(_, assert_eq)
+    local savedAHFrame = _G.AuctionHouseFrame
+    local savedAHATab = _G.AuctionHouseFrameAuctionsTab
+    local savedCreateFrame = _G.CreateFrame
+    local FreshScanBar = freshScanBar()
+
+    -- A fake tab with geometry
+    local lastTab = {
+        GetHeight = function() return 28 end,
+        GetTop = function() return 580 end,
+        GetBottom = function() return 552 end,
+        GetRight = function() return 300 end,
+    }
+
+    _G.AuctionHouseFrame = {
+        Tabs = { {}, {}, lastTab },
+        GetBottom = function() return 546 end,
+        GetRight = function() return 900 end,
+    }
+    _G.AuctionHouseFrameAuctionsTab = nil
+
+    local setPointCalls = {}
+    local createdFrames = {}
+    local setHeightCalls = {}
+
+    _G.CreateFrame = function(frameType, name, parent, template)
+        local self = {
+            frameType = frameType,
+            name = name,
+            parent = parent,
+            template = template,
+        }
+        createdFrames[#createdFrames + 1] = self
+        self.SetScript = function() end
+        self.SetWidth = function(_, w) self.width = w end
+        self.SetHeight = function(_, h) setHeightCalls[#setHeightCalls + 1] = { frame = self, h = h } end
+        self.SetSize = function() end
+        self.SetPoint = function(_, point, relativeTo, relativePoint, x, y)
+            setPointCalls[#setPointCalls + 1] = {
+                frame = self,
+                point = point,
+                relativeTo = relativeTo,
+                relativePoint = relativePoint,
+                x = x,
+                y = y,
+            }
+            return self
+        end
+        self.Show = function() end
+        self.Hide = function() end
+        self.CreateFontString = function(_, n, l, t)
+            return {
+                SetText = function() end,
+                SetPoint = function() return self end,
+                SetWidth = function() end,
+                SetJustifyH = function() end,
+            }
+        end
+        self.SetStatusBarTexture = function() return self end
+        self.SetMinMaxValues = function() end
+        self.SetValue = function() end
+        self.Enable = function() end
+        self.Disable = function() end
+        self.GetWidth = function() return 200 end
+        self.GetHeight = function() return 28 end
+        return self
+    end
+
+    local ok, err = pcall(FreshScanBar.Show)
+    assert_eq(ok, true, "Show with Tabs does not error: " .. tostring(err))
+
+    -- Find the bar frame (the Frame parented to AuctionHouseFrame)
+    local barFrame = nil
+    for _, f in ipairs(createdFrames) do
+        if f.frameType == "Frame" and f.parent == _G.AuctionHouseFrame then
+            barFrame = f
+            break
+        end
+    end
+    assert_eq(barFrame ~= nil, true, "bar frame was created")
+
+    -- Collect bar frame SetPoint calls
+    local barPoints = {}
+    for _, call in ipairs(setPointCalls) do
+        if call.frame == barFrame then
+            barPoints[#barPoints + 1] = call
+        end
+    end
+
+    -- One SetPoint call: TOPLEFT to the last tab's TOPRIGHT + (4, 0).
+    -- The width, not a second anchor, reaches the frame's right edge.
+    assert_eq(#barPoints, 1,
+        "expected 1 SetPoint call on bar frame, got " .. #barPoints)
+    local topLeft = barPoints[1]
+    assert_eq(topLeft.point, "TOPLEFT", "the anchor is TOPLEFT")
+    assert_eq(topLeft.relativeTo, lastTab, "TOPLEFT anchors to lastTab")
+    assert_eq(topLeft.relativePoint, "TOPRIGHT", "TOPLEFT uses TOPRIGHT of tab")
+    assert_eq(topLeft.x, 4, "TOPLEFT x offset is 4")
+    assert_eq(topLeft.y, 0, "TOPLEFT y offset is 0")
+    assert_eq(barFrame.width, 596, "width runs from the tab (300) plus 4 to the frame edge (900)")
+
+    -- Bar height should match tab height
+    local barHeightCall = nil
+    for _, sh in ipairs(setHeightCalls) do
+        if sh.frame == barFrame then
+            barHeightCall = sh
+            break
+        end
+    end
+    assert_eq(barHeightCall ~= nil, true, "SetHeight was called on bar frame")
+    assert_eq(barHeightCall.h, 28, "bar height matches tab height (28)")
+
+    pcall(function()
+        _G.AuctionHouseFrame = savedAHFrame
+        _G.AuctionHouseFrameAuctionsTab = savedAHATab
+        _G.CreateFrame = savedCreateFrame
+    end)
+end
+
+-- test: Show anchors below the tab when AuctionHouseFrameBuyTab exists and LastTab returns nil
 function tests.ShowAnchorsBelowTab(_, assert_eq)
     local savedAHFrame = _G.AuctionHouseFrame
     local savedBuyTab = _G.AuctionHouseFrameBuyTab
@@ -462,6 +705,7 @@ function tests.ShowAnchorsBelowTab(_, assert_eq)
         self.Show = function() end
         self.Hide = function() end
         self.SetHeight = function() end
+        self.SetSize = function() end
         self.CreateFontString = function(_, n, l, t)
             return {
                 SetText = function() end,
@@ -508,7 +752,7 @@ function tests.ShowAnchorsBelowTab(_, assert_eq)
     end)
 end
 
--- test: Show uses default -2 when AuctionHouseFrameBuyTab is missing
+-- test: Show uses default -2 when AuctionHouseFrameBuyTab is missing and LastTab returns nil
 function tests.ShowUsesDefaultOffsetWithoutTab(_, assert_eq)
     local savedAHFrame = _G.AuctionHouseFrame
     local savedBuyTab = _G.AuctionHouseFrameBuyTab
@@ -544,6 +788,7 @@ function tests.ShowUsesDefaultOffsetWithoutTab(_, assert_eq)
         self.Show = function() end
         self.Hide = function() end
         self.SetHeight = function() end
+        self.SetSize = function() end
         self.CreateFontString = function(_, n, l, t)
             return {
                 SetText = function() end,
@@ -582,6 +827,14 @@ function tests.ShowUsesDefaultOffsetWithoutTab(_, assert_eq)
         _G.AuctionHouseFrameBuyTab = savedBuyTab
         _G.CreateFrame = savedCreateFrame
     end)
+end
+
+-- test: RowWidth spans from the tab's right edge plus the gap to the frame's right edge
+function tests.RowWidthSpansToFrameEdge(_, assert_eq)
+    assert_eq(ScanBar.RowWidth(900, 300), 596, "900 - 300 - 4")
+    assert_eq(ScanBar.RowWidth(nil, 300), 400, "unknown frame edge")
+    assert_eq(ScanBar.RowWidth(900, nil), 400, "unknown tab edge")
+    assert_eq(ScanBar.RowWidth(300, 300), 400, "no room falls back")
 end
 
 return tests
