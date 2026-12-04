@@ -608,6 +608,20 @@ local function testTooltipLinesProgressAndLevel(ns, assert_eq)
     assert_eq(lines[3].b, 0.5, "grey blue for level 9")
 end
 
+-- A quest's objective text can be its whole summary paragraph, so
+-- that line wraps; without it the tooltip grows as wide as the text.
+local function testTooltipLinesObjectiveWraps(ns, assert_eq)
+    local lines = Quests.TooltipLines(
+        { title = "The Warsong Reports", level = 19, inLog = true, zone = "The Barrens" },
+        "Open the Bundle of Reports. Take the Warsong Reports to the Warsong Scout, Warsong Runner, and Warsong Outrider.",
+        false
+    )
+    assert_eq(lines[2].wrap, true, "the objective line wraps")
+    assert_eq(lines[1].wrap, nil, "the title line does not wrap")
+    assert_eq(lines[3].wrap, nil, "the level line does not wrap")
+    assert_eq(lines[4].wrap, nil, "the zone line does not wrap")
+end
+
 local function testTooltipLinesFinishedProgressIsGreen(ns, assert_eq)
     local lines = Quests.TooltipLines(
         { title = "Berry Picking", level = 9, levelColor = { r = 0.5, g = 0.5, b = 0.5 }, inLog = true },
@@ -619,6 +633,7 @@ local function testTooltipLinesFinishedProgressIsGreen(ns, assert_eq)
     assert_eq(lines[2].r, 0.1, "green red when finished")
     assert_eq(lines[2].g, 1, "green green when finished")
     assert_eq(lines[2].b, 0.1, "green blue when finished")
+    assert_eq(lines[2].wrap, true, "a finished objective line wraps too")
 end
 
 local function testTooltipLinesWithoutProgressOrColor(ns, assert_eq)
@@ -1589,8 +1604,8 @@ local function makeHoverTooltip(lines)
                 end,
             }
         end,
-        AddLine = function(_, text, r, g, b)
-            lines[#lines + 1] = { text = text, r = r, g = g, b = b }
+        AddLine = function(_, text, r, g, b, wrap)
+            lines[#lines + 1] = { text = text, r = r, g = g, b = b, wrap = wrap }
         end,
     }
 end
@@ -1691,6 +1706,20 @@ local function testItemTooltipAddsQuestBlock(ns, assert_eq)
         local questID, title = Quests.LastHovered()
         assert_eq(questID, 101, "the hovered quest id is remembered")
         assert_eq(title, "Cloth Quota", "the hovered title is remembered")
+    end)
+end
+
+local function testItemTooltipWrapsObjectiveLine(ns, assert_eq)
+    withTooltipGlobals(function()
+        local lines = {}
+        local tooltip = makeHoverTooltip(lines)
+        _G.GameTooltip = tooltip
+        _G.MehloQuestsDB = { settings = { tooltip = true } }
+        Quests.OnItemTooltip(tooltip, { id = 2320 })
+        assert_eq(lines[3].text, "3/10 Linen Cloth", "the objective line")
+        assert_eq(lines[3].wrap, true, "the objective line is added with wrap on")
+        assert_eq(lines[2].wrap, nil, "the title is added without wrap")
+        assert_eq(lines[6].wrap, nil, "the hint is added without wrap")
     end)
 end
 
@@ -2843,6 +2872,7 @@ return {
     DescribeZoneNotInLog = testDescribeZoneNotInLog,
     LinesProgressLevel = testTooltipLinesProgressAndLevel,
     LinesFinishedGreen = testTooltipLinesFinishedProgressIsGreen,
+    LinesObjectiveWraps = testTooltipLinesObjectiveWraps,
     LinesNoProgressNoColor = testTooltipLinesWithoutProgressOrColor,
     LinesNotInLog = testTooltipLinesNotInLog,
     LinesSeveralQuests = testTooltipLinesForSeveralQuests,
@@ -2877,6 +2907,7 @@ return {
     LoginRegistersSettings = testLoginRegistersSettings,
     PostCallRegistered = testTooltipPostCallIsRegistered,
     ItemTooltipBlock = testItemTooltipAddsQuestBlock,
+    ItemTooltipWrapsObjective = testItemTooltipWrapsObjectiveLine,
     ItemTooltipSettingOff = testItemTooltipSettingOffAddsNothingButRemembers,
     ItemTooltipIgnoresOthers = testItemTooltipIgnoresOtherTooltips,
     ItemTooltipCorruptedSave = testItemTooltipRepairsACorruptedSave,

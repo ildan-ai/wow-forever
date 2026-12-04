@@ -407,10 +407,12 @@ function Quests.TooltipLines(info, objectiveText, objectiveFinished)
         return lines
     end
     if type(objectiveText) == "string" then
+        -- The objective text can be the quest's whole summary paragraph,
+        -- so it wraps: without it the tooltip stretches across the screen.
         if objectiveFinished == true then
-            lines[#lines + 1] = { text = objectiveText, r = 0.1, g = 1, b = 0.1 }
+            lines[#lines + 1] = { text = objectiveText, r = 0.1, g = 1, b = 0.1, wrap = true }
         else
-            lines[#lines + 1] = { text = objectiveText, r = 1, g = 1, b = 1 }
+            lines[#lines + 1] = { text = objectiveText, r = 1, g = 1, b = 1, wrap = true }
         end
     end
     if type(info.level) == "number" then
@@ -765,7 +767,7 @@ local function onItemTooltip(tooltip, data)
         local lines = Quests.TooltipLinesFor(api, questIDs, bindingKey, questsIndex(api), data.id)
         tooltip:AddLine(" ")
         for _, line in ipairs(lines) do
-            tooltip:AddLine(line.text, line.r, line.g, line.b)
+            tooltip:AddLine(line.text, line.r, line.g, line.b, line.wrap)
         end
     end
 end
