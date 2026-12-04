@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Long quest text in an item tooltip now wraps, so the tooltip no longer stretches across the screen.
+
 ## 0.2.0
 
 - Items a quest names only in its text (deliveries like a part to bring, tools like a digging claw) now get the quest tooltip and Ctrl-click waypoint too.

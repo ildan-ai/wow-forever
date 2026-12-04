@@ -2,7 +2,7 @@
 ## Title: Mehlo Quests
 ## Notes: Quest items show their quest, progress and level; Ctrl-click sets a waypoint.
 ## Author: Mehl
-## Version: 0.2.0
+## Version: 0.2.1
 ## SavedVariables: MehloQuestsDB
 ## AddonCompartmentFunc: MehloQuests_OnCompartmentClick
 ## AddonCompartmentFuncOnEnter: MehloQuests_OnCompartmentEnter
