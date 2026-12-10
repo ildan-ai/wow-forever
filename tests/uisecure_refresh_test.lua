@@ -178,4 +178,23 @@ end
 -- Searching is always view-only: it would be driven through the context
 -- path, which the fixture's fake cannot reach, so it is not tested here.
 
+-- The All view draws pooled view-only buttons, so the logged-in
+-- character's bag entry must ask for its own slot's cooldown.
+function tests.AllViewShowsTheCooldownOfABagItem(ns, assert_eq)
+    withFixture(ns, false, false, function()
+        local entry = ns.db.characters["guid-rogue"].bagItems[1]
+        entry.bag, entry.slot = 0, 3
+        local shown = {}
+        ns.Secure.ShowCooldown = function(_, bag, slot)
+            if bag ~= nil then
+                shown[#shown + 1] = { bag, slot }
+            end
+        end
+        ns.UI.SelectView("all")
+        assert_eq(#shown, 1, "one live cooldown asked for")
+        assert_eq(shown[1][1], 0, "the item's bag")
+        assert_eq(shown[1][2], 3, "the item's slot")
+    end)
+end
+
 return tests
