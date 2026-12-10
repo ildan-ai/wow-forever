@@ -88,9 +88,12 @@ function Settings.RegisterCategory()
     -- "Replace bags" checkbox.
     local replaceSetting = _G.Settings.RegisterAddOnSetting(settingsCategory, "MEHLOBAGS_REPLACE_BAGS", "replaceBags", db.settings, VAR_TYPE_BOOLEAN, "Open instead of default bags", false)
     if replaceSetting then
-        _G.Settings.CreateCheckbox(settingsCategory, replaceSetting, "Your bag keys, and opening a mailbox, vendor or bank, show Mehlo Bags for the character you are playing, where you can sell, use and equip. Other characters stay view only. At those stops the default bags close again, and the bag bar buttons still open the default bags.")
+        _G.Settings.CreateCheckbox(settingsCategory, replaceSetting, "Your bag keys, the bag bar buttons, and opening a mailbox, vendor, bank or auction house show Mehlo Bags for the character you are playing, where you can sell, use and equip. Other characters stay view only. Hold Shift and click a bag bar button for the default bags.")
         replaceSetting:SetValueChangedCallback(function()
             scheduleOverrides()
+            if ns.BlizzardBags ~= nil and ns.BlizzardBags.RefreshBar ~= nil then
+                ns.BlizzardBags.RefreshBar()
+            end
             if ns.UI and ns.UI.RefreshIfShown then
                 ns.UI.RefreshIfShown()
             end
