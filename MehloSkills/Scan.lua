@@ -111,6 +111,8 @@ end
 -- and must not replace the class list.
 local GENERAL_TRAINER = (_G.Enum and _G.Enum.TrainerType
     and _G.Enum.TrainerType.General) or 0
+local PET_TRAINER = (_G.Enum and _G.Enum.TrainerType
+    and _G.Enum.TrainerType.Pet) or 3
 
 -- Without the trainer type there is no telling a class trainer from a
 -- profession one, so nothing is saved.
@@ -119,6 +121,13 @@ local function isClassTrainer(api)
         return false
     end
     return api.GetTrainerType() == GENERAL_TRAINER
+end
+
+local function isPetTrainer(api)
+    if not api.GetTrainerType then
+        return false
+    end
+    return api.GetTrainerType() == PET_TRAINER
 end
 
 -- The profession indexes the character has, from GetProfessions' five
@@ -642,6 +651,9 @@ local function buildApi()
     local trainer = _G.C_Trainer or {}
     local specInfo = _G.C_SpecializationInfo or {}
     local traits = _G.C_Traits or {}
+    local petInfo = _G.C_PetInfo or {}
+    local merchant = _G.C_MerchantFrame or {}
+    local item = _G.C_Item or {}
     return {
         UnitGUID = _G.UnitGUID,
         UnitName = _G.UnitName,
@@ -672,7 +684,191 @@ local function buildApi()
         GetRecipeSchematic = tradeSkill.GetRecipeSchematic,
         CraftingReagentBasic = _G.Enum and _G.Enum.CraftingReagentType
             and _G.Enum.CraftingReagentType.Basic,
+        UnitCreatureFamily = _G.UnitCreatureFamily,
+        UnitExists = _G.UnitExists,
+        GetPetTrainingPoints = petInfo.GetPetTrainingPoints,
+        GetPetLoyalty = petInfo.GetPetLoyalty,
+        HasPetSpells = spellBook.HasPetSpells,
+        GetMerchantNumItems = _G.GetMerchantNumItems,
+        GetMerchantItemInfo = _G.GetMerchantItemInfo,
+        GetMerchantItemLink = _G.GetMerchantItemLink,
+        GetMerchantFrameItemInfo = merchant.GetItemInfo,
+        GetItemInfo = item.GetItemInfo,
     }
+end
+
+-- Read the current pet's abilities from the pet spell book. Returns a
+-- list in the same shape Scan.ReadSpells writes; nil means the book was
+-- not ready. Slots that resolve to no numeric spellID (pet commands
+-- such as Attack and Follow) are skipped.
+local function readPetAbilities(api)
+    if not (api.HasPetSpells and api.GetSpellBookItemInfo) then
+        return nil
+    end
+    local count = api.HasPetSpells()
+    if type(count) ~= "number" then
+        return nil
+    end
+    local bank = (api.SpellBookSpellBank and api.SpellBookSpellBank.Pet) or 1
+    local abilities = {}
+    for slot = 1, count do
+        local info = api.GetSpellBookItemInfo(slot, bank)
+        if type(info) ~= "table" then
+            return nil
+        end
+        if type(info.spellID) == "number" then
+            local rank = info.subName
+            if type(rank) ~= "string" or rank == "" then
+                rank = nil
+            end
+            abilities[#abilities + 1] = {
+                spellID = info.spellID,
+                name = info.name,
+                rank = rank,
+                icon = info.iconID,
+            }
+        end
+    end
+    return abilities
+end
+
+-- The key, name and family of the pet that is out, or nil.
+local function currentPet(api)
+    if not (api.UnitExists and api.UnitExists("pet")
+        and api.UnitName and api.UnitCreatureFamily) then
+        return nil
+    end
+    local name = api.UnitName("pet")
+    local family = api.UnitCreatureFamily("pet")
+    if type(name) ~= "string" or type(family) ~= "string" then
+        return nil
+    end
+    return family .. "|" .. name, name, family
+end
+
+-- The hunter pet or warlock minion that is out. Anything the client
+-- does not report keeps what was saved.
+function Scan.UpdatePet(db, api)
+    local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
+    if not record then
+        return nil
+    end
+    if record.class ~= "HUNTER" and record.class ~= "WARLOCK" then
+        return record
+    end
+    local key, name, family = currentPet(api)
+    if not key then
+        return record
+    end
+    if type(record.pets) ~= "table" then
+        record.pets = {}
+    end
+    local pet = record.pets[key]
+    if type(pet) ~= "table" then
+        pet = { name = name, family = family, abilities = {} }
+        record.pets[key] = pet
+    end
+    local level = api.UnitLevel and api.UnitLevel("pet")
+    if type(level) == "number" and level > 0 then
+        pet.level = level
+    end
+    if record.class == "HUNTER" then
+        local loyalty = api.GetPetLoyalty and api.GetPetLoyalty()
+        if type(loyalty) == "string" then
+            pet.loyalty = loyalty
+        end
+        if api.GetPetTrainingPoints then
+            local total, used = api.GetPetTrainingPoints()
+            if type(total) == "number" and type(used) == "number" then
+                pet.points = { total = total, used = used }
+            end
+        end
+    end
+    pet.abilities = readPetAbilities(api) or pet.abilities
+    pet.seen = api.time and api.time() or 0
+    return record
+end
+
+-- The hunter's Beast Training window, which is a trainer of its own
+-- type: the list for the pet that is out. A read that is not complete,
+-- or an empty list, keeps the saved one.
+function Scan.UpdatePetTrainer(db, api)
+    local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
+    if not record then
+        return nil
+    end
+    if not isPetTrainer(api) then
+        return record
+    end
+    local key = currentPet(api)
+    local services, complete = Scan.ReadTrainer(api)
+    if not key or not complete or #services == 0 then
+        return record
+    end
+    record.petTrainer = {
+        seen = api.time and api.time() or 0,
+        pet = key,
+        level = api.UnitLevel and api.UnitLevel("pet") or nil,
+        services = services,
+    }
+    return record
+end
+
+local GRIMOIRE_RANKED = "^Grimoire of (.+) %(Rank (%d+)%)$"
+local GRIMOIRE = "^Grimoire of (.+)$"
+
+-- The vendor's item at an index: its name, icon and copper price.
+local function merchantItem(api, index)
+    if api.GetMerchantFrameItemInfo then
+        local info = api.GetMerchantFrameItemInfo(index)
+        if type(info) == "table" then
+            return info.name, info.texture, info.price
+        end
+        return nil
+    end
+    if api.GetMerchantItemInfo then
+        return api.GetMerchantItemInfo(index)
+    end
+    return nil
+end
+
+-- A demon trainer sells grimoires as a vendor does. Other vendors have
+-- none and change nothing.
+function Scan.UpdateGrimoires(db, api)
+    local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
+    if not record then
+        return nil
+    end
+    if record.class ~= "WARLOCK" or not api.GetMerchantNumItems then
+        return record
+    end
+    local items = {}
+    for index = 1, api.GetMerchantNumItems() or 0 do
+        local name, icon, cost = merchantItem(api, index)
+        if type(name) == "string" then
+            local ability, rank = name:match(GRIMOIRE_RANKED)
+            ability = ability or name:match(GRIMOIRE)
+            if ability then
+                local link = api.GetMerchantItemLink and api.GetMerchantItemLink(index)
+                -- The fifth return is the level the item requires.
+                local level = link and api.GetItemInfo and select(5, api.GetItemInfo(link)) or nil
+                items[#items + 1] = {
+                    name = ability,
+                    rank = tonumber(rank),
+                    level = type(level) == "number" and level or nil,
+                    cost = type(cost) == "number" and cost or nil,
+                    icon = type(icon) == "number" and icon or nil,
+                }
+            end
+        end
+    end
+    if #items > 0 then
+        record.grimoires = {
+            seen = api.time and api.time() or 0,
+            items = items,
+        }
+    end
+    return record
 end
 
 local function currentDB()
@@ -691,6 +887,7 @@ function Scan.RefreshCurrent()
     Scan.UpdateSpells(db, api)
     Scan.UpdateProfessionSkills(db, api)
     Scan.UpdateTalents(db, api)
+    Scan.UpdatePet(db, api)
 end
 
 local SPELL_EVENTS = {
@@ -713,14 +910,19 @@ local REGISTERED_EVENTS = {
     "ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
     "SKILL_LINES_CHANGED",
     "ZONE_CHANGED_NEW_AREA",
+    "UNIT_PET",
+    "UNIT_PET_TRAINING_POINTS",
+    "UNIT_LEVEL",
+    "MERCHANT_SHOW",
+    "MERCHANT_UPDATE",
 }
 
 -- Which records each event refreshes. Spell reads happen whenever the
 -- book changes and on login; the trainer list only while the trainer
 -- window is open; recipes only while a profession window is open.
-local function handleEvent(_, event, addonName)
+local function handleEvent(_, event, arg1)
     if event == "ADDON_LOADED" then
-        if addonName == ADDON_NAME then
+        if arg1 == ADDON_NAME then
             currentDB()
         end
         return
@@ -740,8 +942,11 @@ local function handleEvent(_, event, addonName)
     local api = buildApi()
     if SPELL_EVENTS[event] then
         Scan.UpdateSpells(db, api)
+        Scan.UpdatePet(db, api)
     elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
         Scan.UpdateTrainer(db, api)
+        Scan.UpdatePet(db, api)
+        Scan.UpdatePetTrainer(db, api)
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
         Scan.UpdateProfessionRecipes(db, api)
     elseif event == "SKILL_LINES_CHANGED" then
@@ -750,6 +955,7 @@ local function handleEvent(_, event, addonName)
         Scan.UpdateSpells(db, api)
         Scan.UpdateProfessionSkills(db, api)
         Scan.UpdateTalents(db, api)
+        Scan.UpdatePet(db, api)
     elseif event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE"
         or event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then
         Scan.UpdateTalents(db, api)
@@ -758,17 +964,24 @@ local function handleEvent(_, event, addonName)
         if ns.SkillsUI and ns.SkillsUI.Refresh then
             ns.SkillsUI.Refresh()
         end
+    elseif (event == "UNIT_PET" and arg1 == "player")
+        or (event == "UNIT_LEVEL" and arg1 == "pet")
+        or event == "UNIT_PET_TRAINING_POINTS" then
+        Scan.UpdatePet(db, api)
+    elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
+        Scan.UpdateGrimoires(db, api)
     end
 end
 
--- The talent events may not exist on older clients. The other events
+-- The talent and pet training events may not exist on older clients. The other events
 -- register directly so a real error shows. An unknown event name raises
--- an error; wrap only the talent events in pcall so older clients
+-- an error; wrap only those in pcall so older clients
 -- without them still load.
-local TALENT_EVENTS = {
+local OPTIONAL_EVENTS = {
     TRAIT_CONFIG_UPDATED = true,
     PLAYER_TALENT_UPDATE = true,
     ACTIVE_PLAYER_SPECIALIZATION_CHANGED = true,
+    UNIT_PET_TRAINING_POINTS = true,
 }
 
 -- The frame is the addon's own, so SetScript here never touches a
@@ -778,7 +991,7 @@ if _G.CreateFrame then
     local frame = _G.CreateFrame("Frame")
     for index = 1, #REGISTERED_EVENTS do
         local event = REGISTERED_EVENTS[index]
-        if TALENT_EVENTS[event] then
+        if OPTIONAL_EVENTS[event] then
             pcall(frame.RegisterEvent, frame, event)
         else
             frame:RegisterEvent(event)

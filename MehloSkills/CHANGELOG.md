@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A Pets tab shows each hunter pet and warlock minion, the abilities it knows, and what it can be taught next: Beast Training with its training point costs, or a demon trainer's grimoires.
+
 ## 0.3.0
 
 - Mehlo Skills now saves the zone each character was last in and shows it when you hover that character in the side column.
