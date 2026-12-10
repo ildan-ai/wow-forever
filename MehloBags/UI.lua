@@ -1312,11 +1312,24 @@ local function itemOnLeave()
     end
 end
 
+-- ShowCooldown exists in the full addon; test loaders may load UI.lua
+-- without Secure or with a stub lacking it, so the guard lives here and
+-- the callers stay plain.
+local function showCooldown(button, bag, slot)
+    if ns.Secure and ns.Secure.ShowCooldown then
+        ns.Secure.ShowCooldown(button, bag, slot)
+    end
+end
+
 -- The pool grows on demand; buttons past the current list are hidden, not freed.
 local function acquireItemButton(index)
     local button = itemButtons[index]
     if not button then
         button = CreateFrame("ItemButton", nil, grid)
+        -- The plain ItemButton template has no cooldown child, so one is
+        -- made here; it covers its parent like the template's own.
+        button.Cooldown = CreateFrame("Cooldown", nil, button,
+            "CooldownFrameTemplate")
         button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
         local slotFrame = button:CreateTexture(nil, "BACKGROUND")
         if not slotFrame:SetAtlas(SLOT_ATLAS) then
@@ -1407,6 +1420,7 @@ local function hideItemButtonsFrom(index)
         button.link = nil
         button.tooltipLine = nil
         UI.ApplyOverlays(button, nil)
+        showCooldown(button)
         button:Hide()
     end
 end
@@ -1454,6 +1468,13 @@ local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
             entry.link = link
         end
         UI.ApplyOverlays(button, overlayInfo(entry, quality))
+        -- Own bag entries read the live cooldown; pooled buttons are
+        -- reused, so every other entry must drop any old sweep.
+        if UI.ChecksNewItem(drawingCurrent, entry) then
+            showCooldown(button, entry.bag, entry.slot)
+        else
+            showCooldown(button)
+        end
         button.itemID = entry.itemID
         button.link = entry.link
         button.tooltipLine = entry.tooltipLine
@@ -1477,6 +1498,7 @@ local function drawEmptyButtons(count, startIndex, offsetY, columns, stride, ite
         SetItemButtonCount(button, 0)
         optionalCall(SetItemButtonQuality, button, nil)
         UI.ApplyOverlays(button, nil)
+        showCooldown(button)
         button.itemID = nil
         button.link = nil
         button.tooltipLine = nil

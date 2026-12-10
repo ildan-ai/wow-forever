@@ -3,7 +3,7 @@
 ## Notes: Every character's bags, bank, mail and gold, the mellow way.
 ## Author: Mehl
 ## SavedVariables: MehloBagsDB
-## Version: 0.4.0
+## Version: 0.4.1
 ## AddonCompartmentFunc: MehloBags_OnCompartmentClick
 ## IconTexture: Interface\Icons\INV_Misc_Bag_08
 
