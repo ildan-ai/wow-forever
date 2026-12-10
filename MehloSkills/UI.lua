@@ -1354,11 +1354,16 @@ local function petEntries(record, options)
             end
         end
     end
+    -- Beast Training lists one pet at a time, so its groups name that pet.
+    local trainer = record.class == "HUNTER" and record.petTrainer or nil
+    local trained = trainer and record.pets and record.pets[trainer.pet] or nil
+    local prefix = trained and (trained.name .. ": ") or ""
     local groups = Skills.PetTraining(record, options.query, options.sort)
     for index = 1, #groups do
         local group = groups[index]
         if #group.services > 0 then
-            local title = titleEntry(UI.GroupTitle(group), "pettraining:" .. group.key, options.closed)
+            local title = titleEntry(prefix .. UI.GroupTitle(group), "pettraining:" .. group.key,
+                options.closed)
             entries[#entries + 1] = title
             for serviceIndex = 1, title.closed and 0 or #group.services do
                 local service = group.services[serviceIndex]

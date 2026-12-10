@@ -1797,6 +1797,10 @@ function tests.UpdateGrimoiresReadsADemonTrainer(_, assert_eq)
     assert_eq(items[3].rank, nil, "no rank")
     local record = Scan.UpdateGrimoires(db, grimoireApi({ GetMerchantNumItems = function() return 0 end }))
     assert_eq(#record.grimoires.items, 3, "another vendor changes nothing")
+    Scan.UpdateGrimoires(db, grimoireApi({ GetMerchantFrameItemInfo = function(index)
+        return index == 1 and { name = "Grimoire of Firebolt (Rank 2)" } or nil
+    end }))
+    assert_eq(#record.grimoires.items, 3, "a half filled vendor list changes nothing")
     assert_eq(Scan.UpdateGrimoires(petDB("MAGE"), grimoireApi()).grimoires, nil, "warlocks only")
 end
 

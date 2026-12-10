@@ -2014,13 +2014,13 @@ end
 function tests.PetsViewListsPetsThenTraining(_, assert_eq)
     assert_eq(petLines(PET_HUNTER),
         "Tank (Boar), level 27, 14 points left; Claw/; Odd (Cat); "
-        .. "Can learn now (1)  \194\183  10 points; Bite/10 points; Known (1)", "list")
+        .. "Tank: Can learn now (1)  \194\183  10 points; Bite/10 points; Tank: Known (1)", "list")
     assert_eq(petLines(PET_HUNTER, { query = "bite" }),
-        "Can learn now (1)  \194\183  10 points; Bite/10 points", "search")
+        "Tank: Can learn now (1)  \194\183  10 points; Bite/10 points", "search")
     assert_eq(petLines(PET_HUNTER, { query = "zzz" }), "No pet abilities match \"zzz\".", "no match")
     assert_eq(petLines(PET_HUNTER, { closed = { ["pet:Boar|Tank"] = true, ["pettraining:now"] = true } }),
         "Tank (Boar), level 27, 14 points left; Odd (Cat); "
-        .. "Can learn now (1)  \194\183  10 points; Known (1)", "closed groups")
+        .. "Tank: Can learn now (1)  \194\183  10 points; Tank: Known (1)", "closed groups")
 end
 
 function tests.PetsViewRowKeysAreUnique(_, assert_eq)

@@ -845,21 +845,23 @@ function Scan.UpdateGrimoires(db, api)
     local items = {}
     for index = 1, api.GetMerchantNumItems() or 0 do
         local name, icon, cost = merchantItem(api, index)
-        if type(name) == "string" then
-            local ability, rank = name:match(GRIMOIRE_RANKED)
-            ability = ability or name:match(GRIMOIRE)
-            if ability then
-                local link = api.GetMerchantItemLink and api.GetMerchantItemLink(index)
-                -- The fifth return is the level the item requires.
-                local level = link and api.GetItemInfo and select(5, api.GetItemInfo(link)) or nil
-                items[#items + 1] = {
-                    name = ability,
-                    rank = tonumber(rank),
-                    level = type(level) == "number" and level or nil,
-                    cost = type(cost) == "number" and cost or nil,
-                    icon = type(icon) == "number" and icon or nil,
-                }
-            end
+        -- A missing name means the window is still filling.
+        if type(name) ~= "string" then
+            return record
+        end
+        local ability, rank = name:match(GRIMOIRE_RANKED)
+        ability = ability or name:match(GRIMOIRE)
+        if ability then
+            local link = api.GetMerchantItemLink and api.GetMerchantItemLink(index)
+            -- The fifth return is the level the item requires.
+            local level = link and api.GetItemInfo and select(5, api.GetItemInfo(link)) or nil
+            items[#items + 1] = {
+                name = ability,
+                rank = tonumber(rank),
+                level = type(level) == "number" and level or nil,
+                cost = type(cost) == "number" and cost or nil,
+                icon = type(icon) == "number" and icon or nil,
+            }
         end
     end
     if #items > 0 then
