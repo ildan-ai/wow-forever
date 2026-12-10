@@ -29,6 +29,12 @@ local CLOSE = {
     BANKFRAME_CLOSED = "bank",
 }
 
+-- The Forever client never sends MAIL_CLOSED. Closing a mailbox sends only
+-- the generic hide event, with the mail interaction type as its argument.
+local INTERACTION_HIDE = "PLAYER_INTERACTION_MANAGER_FRAME_HIDE"
+local MAIL_INTERACTION = _G.Enum ~= nil and _G.Enum.PlayerInteractionType ~= nil
+    and _G.Enum.PlayerInteractionType.MailInfo or 17
+
 local EVENTS = {
     "MAIL_SHOW",
     "MERCHANT_SHOW",
@@ -38,6 +44,7 @@ local EVENTS = {
     "BANKFRAME_CLOSED",
     "AUCTION_HOUSE_SHOW",
     "AUCTION_HOUSE_CLOSED",
+    INTERACTION_HIDE,
 }
 
 -- AUCTION_HOUSE_SHOW and AUCTION_HOUSE_CLOSED are registered through pcall,
@@ -110,9 +117,15 @@ end
 
 -- Event wiring: build the context at event time, because the flags must
 -- reflect the moment the interaction happened, not a later one.
-local function handleEvent(_, event)
+local function handleEvent(_, event, interaction)
     if ns.UI == nil then
         return
+    end
+    if event == INTERACTION_HIDE then
+        if interaction ~= MAIL_INTERACTION then
+            return
+        end
+        event = "MAIL_CLOSED"
     end
     -- Every close event lifts the park, no matter whether Plan returns
     -- anything: the player may have closed Mehlo Bags first, or be in

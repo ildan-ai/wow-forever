@@ -85,8 +85,8 @@ local function load(withUI, failOn, blizzardBags)
 end
 
 -- Fire the wiring's OnEvent handler the way WoW would.
-local function fire(handler, event)
-    handler(nil, event)
+local function fire(handler, event, ...)
+    handler(nil, event, ...)
 end
 
 function tests.PlanOpensForTheThreeInteractions(ns, assert_eq)
@@ -170,10 +170,10 @@ function tests.PlanIgnoresOtherEventsAndBadContext(ns, assert_eq)
         "non-table ctx must be nil")
 end
 
-function tests.EventsListsEightEvents(ns, assert_eq)
+function tests.EventsListsNineEvents(ns, assert_eq)
     local mine = load(false)
     local events = mine.Interact.Events()
-    assert_eq(#events, 8, "eight events listed")
+    assert_eq(#events, 9, "nine events listed")
     local seen = {}
     for _, event in ipairs(events) do
         assert_eq(type(event), "string", "event name is a string")
@@ -181,7 +181,8 @@ function tests.EventsListsEightEvents(ns, assert_eq)
     end
     for _, event in ipairs({ "MAIL_SHOW", "MERCHANT_SHOW", "BANKFRAME_OPENED",
                              "MAIL_CLOSED", "MERCHANT_CLOSED", "BANKFRAME_CLOSED",
-                             "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
+                             "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+                             "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
         assert_eq(seen[event], true, event .. " listed")
     end
 end
@@ -404,6 +405,41 @@ function tests.EveryCloseEventUnparksOnAZeroDelay(ns, assert_eq)
         assert_eq(mine.BlizzardBags.unparked[1], close.reason, close.reason .. " unpark reason")
         restoreBagGlobals(saved)
     end
+end
+
+-- The Forever client never sends MAIL_CLOSED: closing a mailbox only sends
+-- the generic hide event with the mail interaction type.
+function tests.MailClosesOnTheInteractionHideEvent(ns, assert_eq)
+    stubCombat(false)
+    local state, saved = stubBagGlobals()
+    local mine, _, handler, recording = load(true, nil, recordingBlizzardBags())
+    mine.UI.openedFor = "mail"
+    fire(handler, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 17)
+    restoreCombat()
+    assert_eq(#recording, 1, "the window is closed")
+    assert_eq(recording[1] and recording[1][1], "CloseFor", "close call")
+    assert_eq(recording[1] and recording[1][2], "mail", "close reason")
+    assert_eq(#state.afterCalls, 1, "one unpark scheduled")
+    if state.afterCalls[1] ~= nil then
+        state.afterCalls[1].fn()
+    end
+    assert_eq(mine.BlizzardBags.unparked[1], "mail", "unpark reason")
+    restoreBagGlobals(saved)
+end
+
+function tests.OtherInteractionHidesDoNothing(ns, assert_eq)
+    stubCombat(false)
+    local state, saved = stubBagGlobals()
+    local mine, _, handler, recording = load(true, nil, recordingBlizzardBags())
+    mine.UI.openedFor = "mail"
+    for _, interaction in ipairs({ 0, 5, 8, 21 }) do
+        fire(handler, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", interaction)
+    end
+    fire(handler, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
+    restoreCombat()
+    assert_eq(#recording, 0, "no close for another interaction")
+    assert_eq(#state.afterCalls, 0, "no unpark for another interaction")
+    restoreBagGlobals(saved)
 end
 
 function tests.UnparkIsDeferredInCombatAndWithoutATimer(ns, assert_eq)

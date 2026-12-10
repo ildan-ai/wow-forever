@@ -4,6 +4,7 @@
 
 - Right-clicking an item no longer shows "MehloBags has been blocked".
 - With "Open instead of default bags" on, the bag bar buttons open Mehlo Bags; hold Shift and click for the default bags.
+- With that setting on, Mehlo Bags now closes when you close a mailbox.
 
 ## 0.3.0
 
