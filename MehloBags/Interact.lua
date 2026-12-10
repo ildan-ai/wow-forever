@@ -2,12 +2,15 @@ local _, ns = ...
 
 -- With the "Open instead of default bags" setting on, opening a mailbox,
 -- vendor, bank or auction house shows Mehlo Bags in place of Blizzard's
--- bags. The addon
--- listens to the interaction events instead of hooking Blizzard's bag
--- functions or registering on Blizzard's bag callbacks, because the events
--- say exactly which interaction happened and have matching close events.
--- After the window opens, one plain public call closes whatever Blizzard
--- opened for the same stop (see scheduleBlizzardClose).
+-- bags. The addon listens to the interaction events instead of hooking
+-- Blizzard's bag functions or registering on Blizzard's bag callbacks,
+-- because the events say exactly which interaction happened and have
+-- matching close events.
+-- After the window opens, Blizzard's bag frames are parked off screen
+-- (see BlizzardBags.lua), because running Blizzard's bag code from addon
+-- code taints Blizzard's bag fields and the game then blocks item right
+-- clicks. On the close event the park is lifted one frame later, so
+-- Blizzard has closed its own bags first.
 
 local Interact = {}
 ns.Interact = Interact
@@ -86,39 +89,22 @@ function Interact.Plan(event, ctx)
     return nil
 end
 
--- Pure: decide whether Blizzard's bags should be closed from the context
--- captured at close time. Returns false for anything that must not act.
-function Interact.ShouldCloseBlizzard(ctx)
-    if type(ctx) ~= "table" then
-        return false
-    end
-    return ctx.replace == true and ctx.inCombat ~= true
-        and ctx.bagsOpen == true and ctx.openedFor ~= nil
-        and ctx.openedFor == ctx.reason
-end
-
 -- The replace setting means Mehlo Bags stands in for Blizzard's bags, so
--- after the window opens one plain public call closes whatever Blizzard
--- opened for the same stop. It runs on the next frame because Blizzard's
--- own handler may open its bags after ours. Nothing is hooked, replaced
--- or SetScript'd. The call is skipped in combat, when the window is no
--- longer the one this stop opened, and when no Blizzard bag is open.
-local function scheduleBlizzardClose(reason)
-    local timer = _G.C_Timer
-    if timer == nil or type(timer.After) ~= "function" then
+-- after the window opens Blizzard's bag frames are parked off screen
+-- instead of being closed through Blizzard's bag functions. Park only
+-- when this addon actually opened the window.
+local function scheduleBlizzardUnpark(reason)
+    if ns.BlizzardBags == nil then
         return
     end
+    local timer = _G.C_Timer
+    if timer == nil or type(timer.After) ~= "function" then
+        ns.BlizzardBags.Unpark(reason)
+        return
+    end
+    -- One frame later, so Blizzard has closed its own bags first.
     timer.After(0, function()
-        local ctx = {
-            replace = ns.db ~= nil and type(ns.db.settings) == "table" and ns.db.settings.replaceBags == true,
-            inCombat = _G.InCombatLockdown ~= nil and _G.InCombatLockdown() == true,
-            openedFor = ns.UI ~= nil and ns.UI.OpenedFor() or nil,
-            reason = reason,
-            bagsOpen = _G.IsAnyBagOpen ~= nil and _G.IsAnyBagOpen() == true,
-        }
-        if Interact.ShouldCloseBlizzard(ctx) and type(_G.CloseAllBags) == "function" then
-            _G.CloseAllBags()
-        end
+        ns.BlizzardBags.Unpark(reason)
     end)
 end
 
@@ -127,6 +113,12 @@ end
 local function handleEvent(_, event)
     if ns.UI == nil then
         return
+    end
+    -- Every close event lifts the park, no matter whether Plan returns
+    -- anything: the player may have closed Mehlo Bags first, or be in
+    -- combat, and Blizzard's bags must be free either way.
+    if CLOSE[event] ~= nil then
+        scheduleBlizzardUnpark(CLOSE[event])
     end
     local ctx = {
         replace = ns.db ~= nil and type(ns.db.settings) == "table" and ns.db.settings.replaceBags == true,
@@ -141,8 +133,8 @@ local function handleEvent(_, event)
     end
     if plan.action == "open" then
         local opened = ns.UI.OpenFor(plan.reason, plan.view)
-        if opened == true then
-            scheduleBlizzardClose(plan.reason)
+        if opened == true and ns.BlizzardBags ~= nil then
+            ns.BlizzardBags.Park(plan.reason)
         end
     elseif plan.action == "close" then
         ns.UI.CloseFor(plan.reason)

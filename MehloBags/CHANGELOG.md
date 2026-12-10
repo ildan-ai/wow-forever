@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Right-clicking an item no longer shows "MehloBags has been blocked".
+- With "Open instead of default bags" on, the bag bar buttons open Mehlo Bags; hold Shift and click for the default bags.
+
 ## 0.3.0
 
 - A new setting, Show keyring, hides the keyring section in the Bags and All tabs. It is on by default; keys still count in tooltips.

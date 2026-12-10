@@ -13,4 +13,5 @@ Tooltip.lua
 Secure.lua
 UI.lua
 Settings.lua
+BlizzardBags.lua
 Interact.lua
