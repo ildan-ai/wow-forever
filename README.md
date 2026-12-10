@@ -12,7 +12,7 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 
 - Blizzard's own frames, templates and art, so everything looks like the stock UI.
 - Blizzard's public APIs and registration points (events, tooltip post-calls, key bindings, the addon compartment) instead of reimplementing what the game does.
-- Never replace or hook Blizzard's functions or frame scripts. That keeps the addons clear of "addon blocked" errors, and a Blizzard update should need little or no change here.
+- Never replace Blizzard's functions or frame scripts, and never call Blizzard's bag functions: that is what caused the "addon blocked" popup in Mehlo Bags before 0.4.0. Where no public registration point exists, an addon may listen after a Blizzard function runs (a secure post-hook). A Blizzard update should need little or no change here.
 
 | Addon | What it does |
 |---|---|
@@ -66,7 +66,7 @@ Each addon is its own download. Install from its CurseForge page (links at the t
 
 ## Contributing
 
-Issues and pull requests are welcome. Sign off each commit (`git commit -s`). Keep to the Mehlo rules at the top of this README: Blizzard's own frames and public APIs, and never replace or hook Blizzard functions or frame scripts.
+Issues and pull requests are welcome. Sign off each commit (`git commit -s`). Keep to the Mehlo rules at the top of this README: Blizzard's own frames and public APIs, and never replace Blizzard functions or frame scripts.
 
 ## Develop
 
