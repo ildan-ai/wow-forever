@@ -18,6 +18,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      addon: ${{ steps.resolve.outputs.addon }}
+      version: ${{ steps.resolve.outputs.version }}
     steps:
       # Pinned by full SHA; the packager reads tags and history, and no credentials may leak to it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,6 +30,7 @@ jobs:
 
       # Resolve the addon from the tag and fail closed before any build or upload.
       - name: Resolve addon and guard
+        id: resolve
         env:
           TAG: ${{ github.ref_name }}
           VARS_JSON: ${{ toJSON(vars) }}
@@ -65,8 +69,21 @@ jobs:
           # Hand the resolved values to later steps through the environment.
           {
             echo "ADDON=$ADDON"
+            echo "VERSION=$TAG_VERSION"
             echo "CF_PROJECT_ID=$project_id"
           } >> "$GITHUB_ENV"
+          # The announce job needs the same values without re-resolving the tag.
+          {
+            echo "addon=$ADDON"
+            echo "version=$TAG_VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+      # A release that cannot be announced stops before the upload, which cannot be undone.
+      - name: Check the announcement
+        env:
+          DISCORD_ANNOUNCE_WEBHOOK: ${{ secrets.DISCORD_ANNOUNCE_WEBHOOK }}
+        run: |
+          python3 tools/support_bot/announce.py --check "$ADDON" "$VERSION"
 
       # Build without credentials and verify the produced zip before uploading.
       - name: Dry run and verify
@@ -80,3 +97,22 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CF_API_KEY }}
         run: |
           bash scripts/package.sh "$ADDON" --upload
+
+  # A separate job so a failed post can be re-run alone, without uploading again.
+  announce:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Pinned by full SHA; no credentials may leak into the announcement run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Announce the release
+        env:
+          ADDON: ${{ needs.release.outputs.addon }}
+          VERSION: ${{ needs.release.outputs.version }}
+          DISCORD_ANNOUNCE_WEBHOOK: ${{ secrets.DISCORD_ANNOUNCE_WEBHOOK }}
+        run: |
+          python3 tools/support_bot/announce.py "$ADDON" "$VERSION"

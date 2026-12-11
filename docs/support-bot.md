@@ -87,20 +87,21 @@ You can also use the Actions page in GitHub and press the "Run workflow" button.
 
 ## Release announcements
 
-To post a release message to Discord, run:
+The `release` workflow posts each release to the Discord announcements channel. It runs `tools/support_bot/announce.py`. Call it by hand like this:
 
 ```sh
-python3 tools/support_bot/announce.py <addon> <version> <curseforge_url>
+python3 tools/support_bot/announce.py MehloBags 0.4.2
 ```
 
-Set the environment variable `DISCORD_ANNOUNCE_WEBHOOK` first. The script is not wired into any workflow yet. Later, the release workflow will add one step like this:
+The script reads the addon's `CHANGELOG.md` and posts the entry for that version. The message names the addon, gives the version's notes, and links the CurseForge page. If the notes are too long for one Discord message, the script drops lines from the end and says "...and more in the changelog."
 
-```yaml
-- name: Announce release
-  run: python3 tools/support_bot/announce.py "$ADDON" "$VERSION" "$URL"
-  env:
-    DISCORD_ANNOUNCE_WEBHOOK: ${{ secrets.DISCORD_ANNOUNCE_WEBHOOK }}
-```
+Secret `DISCORD_ANNOUNCE_WEBHOOK` is required. Without it the script fails with exit code 2 and nothing is sent; the message never contains the webhook.
+
+The workflow refuses to run without the secret, without the version's changelog entry, or with a malformed addon or version. Releases stop before the upload, which cannot be undone.
+
+`announce.py --check <addon> <version>` runs the same checks with the webhook set but sends nothing. The release job runs it before the upload.
+
+The posting runs in a separate `announce` job after the upload. If the post fails, re-run only that job on the Actions page; the addon is not uploaded again.
 
 ## Rate limits and failures
 
