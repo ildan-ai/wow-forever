@@ -86,7 +86,7 @@ class AnnounceTests(unittest.TestCase):
                 "A new version can take a little while to show up.\n" + PAGE_URL,
             )
             self.assertEqual(payload["allowed_mentions"], {"parse": []})
-            self.assertEqual(payload["flags"], 4)
+            self.assertNotIn("flags", payload)
             self.assertNotIn(WEBHOOK, out)
 
     def test_only_the_asked_for_version_is_posted(self):
