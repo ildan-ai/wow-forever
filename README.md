@@ -82,15 +82,16 @@ To release an addon:
 
 1. Raise `## Version` in the addon's `.toc` and add an entry to its `CHANGELOG.md`. Merge to `main`.
 2. Tag the merge commit and push the tag: `git tag MehloBags-v0.2.0` then `git push origin MehloBags-v0.2.0`.
-3. The `release` workflow packages only that addon, verifies the zip, and uploads it to that addon's CurseForge project. The game version comes from the `.toc` interface number (`16001` is client 1.60.1).
+3. The `release` workflow packages only that addon, verifies the zip, and uploads it to that addon's CurseForge project. The game version comes from the `.toc` interface number (`16001` is client 1.60.1). It also posts that version's changelog entry to the Discord announcements channel.
 
 One-time setup, done by the repository owner:
 
 - Create one CurseForge project per addon and an API token.
 - Repository secret `CF_API_KEY`: the CurseForge API token.
+- Repository secret `DISCORD_ANNOUNCE_WEBHOOK`: the Discord webhook for the announcements channel.
 - One repository variable per addon holding its numeric project id: `CF_PROJECT_ID_MEHLOBAGS`, `CF_PROJECT_ID_MEHLOGEAR`, `CF_PROJECT_ID_MEHLOMARKET`, `CF_PROJECT_ID_MEHLOQUESTS`, `CF_PROJECT_ID_MEHLOSKILLS`. A new addon `Mehlo<Thing>` needs `CF_PROJECT_ID_MEHLO<THING>` (upper case) and no workflow change.
 
-The workflow refuses to run when the tag does not match the `.toc` version, the addon folder is missing, the tag is not on `main`, or the project id variable is empty. Nothing secret or numeric lives in the repository.
+The workflow refuses to run when the tag does not match the `.toc` version, the addon folder is missing, the tag is not on `main`, the project id variable is empty, the version has no changelog entry, or the Discord webhook secret is missing. Nothing secret or numeric lives in the repository.
 
 ## License
 

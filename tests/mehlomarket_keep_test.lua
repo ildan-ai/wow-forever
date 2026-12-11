@@ -1204,4 +1204,15 @@ function tests.ReplacementEntryUpdatesSkill(ns, assert_eq)
     assert_eq(verdict.guid, "Player-6925-0123EFGH", "alt guid")
 end
 
+-- The same holder test for a crafting reagent: when the item sits on
+-- the alt, the alt is the character whose verdict is asked for, so the
+-- alt holding the item keeps it instead of being sent their own item.
+function tests.HoldingCharacterKeepsItsReagent(ns, assert_eq)
+    local snapshot = Keep.Snapshot(makeSkillsDB())
+    local verdict = Keep.Verdict(snapshot, 2589,
+        makeCtx({ playerGUID = "Player-6925-0123EFGH" }))
+    assert_eq(verdict.kind, "keep", "the holding alt keeps, not send")
+    assert_eq(verdict.make, "Bolt of Linen Cloth", "keep with crafted name")
+end
+
 return tests

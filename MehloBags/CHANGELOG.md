@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+- Mehlo Market's tooltip advice now knows which character holds the item.
+
+## 0.4.1
+
+- Items on cooldown, such as the Hearthstone, now show the cooldown shading.
+
 ## 0.4.0
 
 - Right-clicking an item no longer shows "MehloBags has been blocked".

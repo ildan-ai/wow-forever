@@ -289,12 +289,40 @@ function Secure.Hide()
     return true
 end
 
--- Filling only writes texture, count, quality and desaturation into
--- existing buttons, which the template allows during combat, so this
--- never checks the lockdown and never touches layout. Filling also
--- keeps the template's new-item and store-item highlight textures
--- hidden. The mixin does the rendering, so nothing here may write the
--- fields it reads.
+-- The cooldown sweep on a button's child frame: the addon fills the
+-- Blizzard template's own buttons, which never set their cooldown, so
+-- without this a used Hearthstone shows no shading. Only reads and the
+-- template-allowed writes happen here; no Show, Hide, SetPoint or
+-- CreateFrame, since this runs in combat.
+function Secure.ShowCooldown(button, bag, slot)
+    if not button or not button.Cooldown then
+        return
+    end
+    local start, duration, enable = 0, 0, 0
+    if bag ~= nil then
+        local container = _G.C_Container
+        if container and container.GetContainerItemCooldown then
+            start, duration, enable =
+                container.GetContainerItemCooldown(bag, slot)
+        end
+    end
+    if _G.CooldownFrame_Set then
+        _G.CooldownFrame_Set(button.Cooldown, start, duration, enable)
+    end
+    -- Like Blizzard's own bags: a cooldown that has not started (a potion
+    -- used in combat) greys the icon instead of sweeping.
+    local tint = duration > 0 and enable == 0 and 0.4 or 1
+    if _G.SetItemButtonTextureVertexColor then
+        _G.SetItemButtonTextureVertexColor(button, tint, tint, tint)
+    end
+end
+
+-- Filling only writes texture, count, quality, desaturation and the
+-- cooldown sweep into existing buttons, which the template allows during
+-- combat, so this never checks the lockdown and never touches layout.
+-- Filling also keeps the template's new-item and store-item highlight
+-- textures hidden. The mixin does the rendering, so nothing here may
+-- write the fields it reads.
 function Secure.Fill(extra)
     local container = _G.C_Container
     local getInfo = container and container.GetContainerItemInfo
@@ -317,6 +345,8 @@ function Secure.Fill(extra)
         if _G.SetItemButtonDesaturated then
             _G.SetItemButtonDesaturated(entry.button, info and info.isLocked)
         end
+        Secure.ShowCooldown(entry.button,
+            info and entry.bag or nil, info and entry.slot or nil)
         hideNewItemTextures(entry.button)
         if extra then
             extra(entry.button, entry.bag, entry.slot, info)

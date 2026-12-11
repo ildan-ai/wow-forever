@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- When you look at another character's items in Mehlo Bags, the advice is now for that character, so it no longer says to send an item to the character already holding it.
+- The advice for an item its holder can use now says "use it" instead of "keep it".
+
 ## 0.4.0
 
 - Mehlo Market no longer scans the auction house by itself. Click Scan prices on the auction house to update prices; a bar shows the progress and Cancel stops it, keeping the prices already read.

@@ -525,6 +525,11 @@ function UI.SearchSections(results)
                     itemID = result.itemID,
                     count = result.count,
                     link = result.link,
+                    -- The guid rides along so a drawn button can name the
+                    -- character whose bags the item sits in; tooltip
+                    -- advice must speak for that character, not the one
+                    -- at the keyboard.
+                    guid = result.guid,
                     tooltipLine = result.name .. " (" .. result.where
                         .. " " .. UI.CountText(result.count) .. ")",
                 }
@@ -1312,11 +1317,24 @@ local function itemOnLeave()
     end
 end
 
+-- ShowCooldown exists in the full addon; test loaders may load UI.lua
+-- without Secure or with a stub lacking it, so the guard lives here and
+-- the callers stay plain.
+local function showCooldown(button, bag, slot)
+    if ns.Secure and ns.Secure.ShowCooldown then
+        ns.Secure.ShowCooldown(button, bag, slot)
+    end
+end
+
 -- The pool grows on demand; buttons past the current list are hidden, not freed.
 local function acquireItemButton(index)
     local button = itemButtons[index]
     if not button then
         button = CreateFrame("ItemButton", nil, grid)
+        -- The plain ItemButton template has no cooldown child, so one is
+        -- made here; it covers its parent like the template's own.
+        button.Cooldown = CreateFrame("Cooldown", nil, button,
+            "CooldownFrameTemplate")
         button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
         local slotFrame = button:CreateTexture(nil, "BACKGROUND")
         if not slotFrame:SetAtlas(SLOT_ATLAS) then
@@ -1405,8 +1423,12 @@ local function hideItemButtonsFrom(index)
         local button = itemButtons[slot]
         button.itemID = nil
         button.link = nil
+        -- A hidden pooled button belongs to no character, so a reused
+        -- one cannot name a holder its next entry never had.
+        button.holderGUID = nil
         button.tooltipLine = nil
         UI.ApplyOverlays(button, nil)
+        showCooldown(button)
         button:Hide()
     end
 end
@@ -1454,8 +1476,20 @@ local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
             entry.link = link
         end
         UI.ApplyOverlays(button, overlayInfo(entry, quality))
+        -- Own bag entries read the live cooldown; pooled buttons are
+        -- reused, so every other entry must drop any old sweep.
+        if UI.ChecksNewItem(drawingCurrent, entry) then
+            showCooldown(button, entry.bag, entry.slot)
+        else
+            showCooldown(button)
+        end
         button.itemID = entry.itemID
         button.link = entry.link
+        -- The holder is the character whose bags the entry came from;
+        -- tooltip advice must speak for that character, not the one at
+        -- the keyboard. selectedEntry (declared above) is the fallback
+        -- for entries that carry no guid of their own.
+        button.holderGUID = entry.guid or (selectedEntry and selectedEntry.guid) or nil
         button.tooltipLine = entry.tooltipLine
         local x, y = UI.GridPosition(localIndex, columns, BUTTON_SIZE, stride, CELL_SIZE)
         button:ClearAllPoints()
@@ -1477,8 +1511,11 @@ local function drawEmptyButtons(count, startIndex, offsetY, columns, stride, ite
         SetItemButtonCount(button, 0)
         optionalCall(SetItemButtonQuality, button, nil)
         UI.ApplyOverlays(button, nil)
+        showCooldown(button)
         button.itemID = nil
         button.link = nil
+        -- An empty slot holds no item, so it names no holder either.
+        button.holderGUID = nil
         button.tooltipLine = nil
         local x, y = UI.GridPosition(itemCount + localIndex, columns, BUTTON_SIZE, stride, CELL_SIZE)
         button:ClearAllPoints()
