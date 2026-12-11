@@ -1945,6 +1945,29 @@ function tests.TheTrainerFilterKeepsTheRowsItHides(_, assert_eq)
     assert_eq(record2.trainer.services[1].subText, "Rank 2", "the fresh row wins")
 end
 
+-- Rank text loads late, so rows are told apart by the level they need.
+function tests.TheTrainerFilterTellsRanksApartWithoutRankText(_, assert_eq)
+    local rows
+    local api = trainerApi({
+        GetTrainerServiceTypeFilter = function(kind) return kind ~= "used" end,
+        GetNumTrainerServices = function() return #rows end,
+        GetTrainerServiceInfo = function(index) return unpack(rows[index]) end,
+        GetTrainerServiceCost = function() return 5 end,
+    })
+    local db = { version = 1, characters = { ["guid-mage"] = { trainer = { services = {
+        { name = "Claw", category = "used", level = 8 },
+        { name = "Bite", subText = "Rank 1", category = "available", level = 1 },
+    } } } } }
+    rows = { { "Claw", "available", 3, 16, "Rank 3" }, { "Bite", "available", 4, 1, "" } }
+    local services = Scan.UpdateTrainer(db, api).trainer.services
+    assert_eq(#services, 3, "the hidden rank stays and no row is doubled")
+    assert_eq(services[3].name .. services[3].level, "Claw8", "the hidden rank, whose text never loaded")
+    rows[2][5] = "Rank 1"
+    services = Scan.UpdateTrainer(db, api).trainer.services
+    assert_eq(#services, 3, "still one row a rank once the text loads")
+    assert_eq(services[2].subText, "Rank 1", "with its rank")
+end
+
 function tests.PetSkillsMergeUnderTheFilterToo(_, assert_eq)
     local db = petDB("HUNTER")
     Scan.UpdatePetSkills(db, petTrainerApi())

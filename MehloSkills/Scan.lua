@@ -144,8 +144,11 @@ end
 
 local SERVICE_KINDS = { "available", "unavailable", "used" }
 
--- Between a name and a rank line; neither can hold it.
-local KEY_SEPARATOR = "\0"
+-- Tells a service's ranks apart by the level they need, because the
+-- rank text can load late. A save drops a level of 0.
+local function rowKey(service)
+    return service.name .. ":" .. (service.level or 0)
+end
 
 local function copyWithoutCategory(service)
     local copy = {}
@@ -172,21 +175,13 @@ local function withHiddenServices(saved, services, api)
     if not next(hidden) then
         return services
     end
-    local names, rows = {}, {}
+    local listed = {}
     for _, service in ipairs(services) do
-        names[service.name] = true
-        rows[service.name .. KEY_SEPARATOR .. (service.subText or "")] = true
+        listed[rowKey(service)] = true
     end
     for _, service in ipairs(saved) do
         local category = service.category
-        local listed
-        if service.subText then
-            listed = rows[service.name .. KEY_SEPARATOR .. service.subText]
-        else
-            -- Its rank text may not have loaded when it was saved.
-            listed = names[service.name]
-        end
-        if not listed then
+        if not listed[rowKey(service)] then
             if category == nil or hidden[category] then
                 services[#services + 1] = service
             elseif category ~= "used" and (hidden.used or hidden.available) then
