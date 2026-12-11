@@ -56,6 +56,8 @@ Open with `/mskills` or the addon menu by the minimap. Spells with ranks, the tr
 
 ![Mehlo Skills Spells view grouped by school with ranks and levels](docs/screenshots/mehlo-skills-spells.png)
 
+![Mehlo Skills Pets view with each minion's abilities and the grimoires to buy next](docs/screenshots/mehlo-skills-pets.png)
+
 ## Support
 
 Open an issue at https://github.com/ildan-ai/wow-forever/issues. Say which addon and its version (shown in the game's AddOns list), what you did, and what you saw. If the game says an addon was blocked, type `/console taintLog 1`, repeat what you did, log out, and attach `Logs/taint.log` from the game folder. Or post in the #support forum on the Mehlo Discord (https://discord.gg/UnXAyBVdT9); posts there become GitHub issues automatically (see [docs/support-bot.md](docs/support-bot.md)).
