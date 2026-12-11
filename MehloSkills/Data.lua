@@ -352,6 +352,18 @@ local function sanitizePetTrainer(source)
     }
 end
 
+-- The last pet trainer NPC's list: { seen, services }, priced in copper.
+local function sanitizePetSkills(source)
+    if type(source) ~= "table" or type(source.seen) ~= "number" then
+        return nil
+    end
+    local services = sanitizeServices(source.services)
+    if #services == 0 then
+        return nil
+    end
+    return { seen = source.seen, services = services }
+end
+
 -- Grimoires: { seen, items = { { name, rank, level, cost, icon } } }.
 local function sanitizeGrimoires(source)
     if type(source) ~= "table" then
@@ -413,6 +425,7 @@ local function sanitizeRecord(record)
     record.talents = sanitizeTalents(record.talents)
     record.pets = sanitizePets(record.pets)
     record.petTrainer = sanitizePetTrainer(record.petTrainer)
+    record.petSkills = sanitizePetSkills(record.petSkills)
     record.grimoires = sanitizeGrimoires(record.grimoires)
     local rb = record.rotationBuild
     if type(rb) ~= "string" or #rb < 1 or #rb > 32 then
@@ -775,12 +788,9 @@ local function abilitiesByName(pets)
     return known
 end
 
--- What pets can be taught, in the same four groups as TrainerGroups. A
--- hunter's list is the last Beast Training window, judged by that one
--- pet: its abilities, level and points, with costs in training points.
--- A warlock's is the last grimoires seen on sale, judged by the
--- character's level and every minion, with costs in copper.
-function Skills.PetTraining(record, query, sort)
+-- The services in four groups, in display order; classify names a
+-- service's group, and points says its cost is in training points.
+local function serviceGroups(services, query, sort, points, classify)
     local groups = {}
     local byKey = {}
     for _, key in ipairs({ "now", "next", "later", "known" }) do
@@ -788,8 +798,41 @@ function Skills.PetTraining(record, query, sort)
         groups[#groups + 1] = group
         byKey[key] = group
     end
+    for index = 1, #services do
+        local service = services[index]
+        if Skills.MatchesSearch(service.name, query) then
+            local rank = service.rank or Skills.RankNumber(service.subText)
+            local group = byKey[classify(service, rank)]
+            group.points = points
+            group.services[#group.services + 1] = {
+                name = service.name,
+                rank = rank,
+                icon = service.icon,
+                level = service.level,
+                cost = service.cost,
+                points = points,
+            }
+            if service.cost then
+                group.cost = group.cost + service.cost
+            else
+                group.missingCost = true
+            end
+        end
+    end
+    for index = 1, #groups do
+        table.sort(groups[index].services, comparator(sort))
+    end
+    return groups
+end
+
+-- What pets can be taught, in the same four groups as TrainerGroups. A
+-- hunter's list is the last Beast Training window, judged by that one
+-- pet: its abilities, level and points, with costs in training points.
+-- A warlock's is the last grimoires seen on sale, judged by the
+-- character's level and every minion, with costs in copper.
+function Skills.PetTraining(record, query, sort)
     if type(record) ~= "table" then
-        return groups
+        return serviceGroups({})
     end
     local services, level, known, pointsLeft = {}, record.level, {}, nil
     local hunter = record.class == "HUNTER"
@@ -803,37 +846,38 @@ function Skills.PetTraining(record, query, sort)
         services = record.grimoires.items
         known = abilitiesByName(Skills.Pets(record))
     end
-    for index = 1, #services do
-        local service = services[index]
-        if Skills.MatchesSearch(service.name, query) then
-            local rank = service.rank or Skills.RankNumber(service.subText)
-            local key = serviceStatus(service, rank, known, level)
-            -- "Available" at the window does not mean affordable: points
-            -- are spent and earned between visits.
-            if key == "now" and pointsLeft and service.cost and service.cost > pointsLeft then
-                key = "next"
-            end
-            local group = byKey[key]
-            group.points = hunter
-            group.services[#group.services + 1] = {
-                name = service.name,
-                rank = rank,
-                icon = service.icon,
-                level = service.level,
-                cost = service.cost,
-                points = hunter,
-            }
-            if service.cost then
-                group.cost = group.cost + service.cost
-            else
-                group.missingCost = true
-            end
+    return serviceGroups(services, query, sort, hunter, function(service, rank)
+        local key = serviceStatus(service, rank, known, level)
+        -- "Available" at the window does not mean affordable: points
+        -- are spent and earned between visits.
+        if key == "now" and pointsLeft and service.cost and service.cost > pointsLeft then
+            key = "next"
+        end
+        return key
+    end)
+end
+
+-- What a pet trainer sells the hunter, in the same four groups, judged
+-- by the hunter's level, with costs in copper. Beast Training lists
+-- every rank the hunter has learned, so a rank it names is known; a
+-- higher rank there does not mean this one was bought.
+function Skills.PetSkillGroups(record, query, sort)
+    if type(record) ~= "table" or record.class ~= "HUNTER" or not record.petSkills then
+        return serviceGroups({})
+    end
+    local learned = {}
+    for _, service in ipairs(record.petTrainer and record.petTrainer.services or {}) do
+        local rank = Skills.RankNumber(service.subText)
+        if rank then
+            learned[service.name .. ":" .. rank] = true
         end
     end
-    for index = 1, #groups do
-        table.sort(groups[index].services, comparator(sort))
-    end
-    return groups
+    return serviceGroups(record.petSkills.services, query, sort, nil, function(service, rank)
+        if rank and learned[service.name .. ":" .. rank] then
+            return "known"
+        end
+        return serviceStatus(service, rank, {}, record.level)
+    end)
 end
 
 -- How many of the profession's recipes are known, and how many the

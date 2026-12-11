@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- The Pets tab now lists the new pet ability ranks a pet trainer sells, with the level and price of each, after you visit one.
+- A trainer visit with the window's filter set no longer forgets the skills it hides.
+
 ## 0.4.0
 
 - A Pets tab shows each hunter pet and warlock minion, the abilities it knows, and what it can be taught next: Beast Training with its training point costs, or a demon trainer's grimoires.

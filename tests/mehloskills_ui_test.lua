@@ -2032,6 +2032,28 @@ function tests.PetsViewRowKeysAreUnique(_, assert_eq)
     end
 end
 
+-- A hunter who has only visited a pet trainer NPC still lists what it
+-- sold, priced in money, not in training points.
+function tests.PetsViewListsThePetTrainersSkills(_, assert_eq)
+    local record = {
+        name = "Arrow", class = "HUNTER", level = 28,
+        petSkills = { seen = 3, services = {
+            { name = "Growl", subText = "Rank 4", category = "available",
+                level = 24, cost = 1600 },
+            { name = "Cower", subText = "Rank 2", category = "used", cost = 0 },
+        } },
+    }
+    assert_eq(petLines(record),
+        "Pet trainer: Can learn now (1)  \194\183  " .. SkillsUI.MoneyText(1600)
+        .. "; Growl/" .. SkillsUI.MoneyText(1600)
+        .. "; Pet trainer: Known (1)", "pet trainer skills, cost in money")
+    local seen = {}
+    for _, entry in ipairs(SkillsUI.ViewEntries(record, "Pets", {})) do
+        assert_eq(seen[entry.key], nil, "unique " .. tostring(entry.key))
+        seen[entry.key] = true
+    end
+end
+
 function tests.PetsViewPricesGrimoiresInMoney(_, assert_eq)
     local record = { name = "Zul", class = "WARLOCK", level = 16, grimoires = { seen = 1, items = {
         { name = "Firebolt", rank = 2, level = 8, cost = 100 } } } }

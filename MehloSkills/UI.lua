@@ -51,7 +51,8 @@ local MARK_OPEN = "Interface\\Buttons\\UI-MinusButton-Up"
 local MARK_CLOSED = "Interface\\Buttons\\UI-PlusButton-Up"
 -- Groups that start closed: long lists that are rarely the point.
 local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true,
-    ["pettraining:later"] = true, ["pettraining:known"] = true }
+    ["pettraining:later"] = true, ["pettraining:known"] = true,
+    ["petskill:later"] = true, ["petskill:known"] = true }
 -- The controls row under the view tabs; it sets the row's height.
 local TAB_SIZE = 24
 local OTHER_GROUP = "No tab"
@@ -1322,7 +1323,8 @@ local function petEntries(record, options)
         return { { message = NO_PETS, grey = true } }, ""
     end
     local pets = Skills.Pets(record)
-    if #pets == 0 and not record.petTrainer and not record.grimoires then
+    if #pets == 0 and not record.petTrainer and not record.grimoires
+        and not record.petSkills then
         return UI.NotRecordedEntries(string.format(how, UI.DisplayName(record))), ""
     end
     local entries = {}
@@ -1369,6 +1371,30 @@ local function petEntries(record, options)
                 local service = group.services[serviceIndex]
                 entries[#entries + 1] = {
                     key = "pettraining:" .. service.name .. ":" .. tostring(service.rank or 0),
+                    icon = service.icon,
+                    name = service.name,
+                    rank = UI.RankLabel(service.rank),
+                    level = UI.LevelLabel(service.level),
+                    right = costText(service.cost, service.points) or "",
+                    ready = group.key == "now",
+                    detail = { kind = "service", service = service, status = group.key },
+                }
+            end
+        end
+    end
+    -- The pet trainer NPC's own list, in the same groups but priced in
+    -- copper, so the cost reads as money.
+    local skillGroups = Skills.PetSkillGroups(record, options.query, options.sort)
+    for index = 1, #skillGroups do
+        local group = skillGroups[index]
+        if #group.services > 0 then
+            local title = titleEntry("Pet trainer: " .. UI.GroupTitle(group),
+                "petskill:" .. group.key, options.closed)
+            entries[#entries + 1] = title
+            for serviceIndex = 1, title.closed and 0 or #group.services do
+                local service = group.services[serviceIndex]
+                entries[#entries + 1] = {
+                    key = "petskill:" .. service.name .. ":" .. tostring(service.rank or 0),
                     icon = service.icon,
                     name = service.name,
                     rank = UI.RankLabel(service.rank),

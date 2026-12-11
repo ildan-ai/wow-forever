@@ -1791,6 +1791,193 @@ function tests.APetTrainerNpcKeepsTheClassTrainer(_, assert_eq)
     assert_eq(#record.trainer.services, #TRAINER_SERVICES, "nor replace the class list")
 end
 
+-- A pet trainer NPC answers like a class trainer but its skill line is
+-- Beast Training; its list is the hunter's pet skills, priced in copper.
+local function petTrainerApi(overrides)
+    return trainerApi(applyOverrides({
+        GetSpellName = function(id) return id == 5149 and "Beast Training" or nil end,
+        GetTrainerServiceSkillLine = function() return "Beast Training" end,
+    }, overrides))
+end
+
+-- The trainer window's check boxes: which kinds the fake window lists.
+local function filteredTrainerApi(shown, overrides)
+    local indexes = {}
+    for index, service in ipairs(TRAINER_SERVICES) do
+        if shown[service.category] then
+            indexes[#indexes + 1] = index
+        end
+    end
+    return trainerApi(applyOverrides({
+        GetTrainerServiceTypeFilter = function(kind) return shown[kind] end,
+        GetNumTrainerServices = function() return #indexes end,
+        GetTrainerServiceInfo = function(position)
+            local service = TRAINER_SERVICES[indexes[position]]
+            if service then
+                return service.name, service.category, service.icon, service.level,
+                    service.subText, "Frost"
+            end
+        end,
+        GetTrainerServiceCost = function(position)
+            local service = TRAINER_SERVICES[indexes[position]]
+            return service and service.cost or nil
+        end,
+    }, overrides))
+end
+
+function tests.APetTrainerNpcSavesPetSkills(_, assert_eq)
+    local db = petDB("HUNTER")
+    local api = petTrainerApi({ time = function() return 3000 end })
+    Scan.UpdateTrainer(db, api)
+    Scan.UpdatePetSkills(db, api)
+    local record = db.characters["guid-mage"]
+    assert_eq(record.petSkills.seen, 3000, "the pet trainer's visit is stamped")
+    assert_eq(record.petSkills.services[1].name, "Polymorph", "the list is saved")
+    assert_eq(record.petSkills.services[1].cost, 4200, "with its copper cost")
+    assert_eq(record.trainer.seen, nil, "the class list is untouched")
+    -- A plain class trainer saves no pet skills.
+    local classTrainer = Scan.UpdatePetSkills(petDB("HUNTER"), trainerApi())
+    assert_eq(classTrainer.petSkills, nil, "a class trainer saves no pet skills")
+end
+
+function tests.PetSkillGroupsJudgeByTheHuntersLevel(_, assert_eq)
+    local record = { class = "HUNTER", level = 28,
+        petSkills = { seen = 5, services = {
+            -- The Beast Training list has Claw Rank 4: the exact rank,
+            -- so it is known.
+            { name = "Claw", subText = "Rank 4", level = 24, cost = 100 },
+            -- Rank 3 there does not make rank 4 known, nor rank 3 rank 2.
+            { name = "Growl", subText = "Rank 4", level = 24, cost = 1600 },
+            { name = "Bite", subText = "Rank 2", level = 20, cost = 800 },
+            -- A higher rank learned does not make this rank known.
+            { name = "Screech", subText = "Rank 2", level = 30, cost = 600 },
+            { name = "Cower", subText = "Rank 1", level = 40, cost = 100 },
+        } },
+        petTrainer = { seen = 4, pet = "Boar|Tank", services = {
+            { name = "Claw", subText = "Rank 4", category = "used" },
+            { name = "Growl", subText = "Rank 3", category = "used" },
+            { name = "Bite", subText = "Rank 3", category = "used" },
+            { name = "Screech", subText = "Rank 4", category = "used" },
+        } } }
+    local groups = Skills.PetSkillGroups(record)
+    assert_eq(groupNames(groups),
+        "now=Bite,Growl next=Screech later=Cower known=Claw", "groups")
+    assert_eq(groups[1].points, nil, "costs are copper, not points")
+    assert_eq(groups[1].cost, 2400, "the copper total")
+    -- A non-hunter and a hunter without a visit have nothing.
+    assert_eq(groupNames(Skills.PetSkillGroups({ class = "MAGE", level = 28,
+        petSkills = record.petSkills })), "now= next= later= known=", "not a hunter")
+    assert_eq(groupNames(Skills.PetSkillGroups({ class = "HUNTER", level = 28 })),
+        "now= next= later= known=", "no visit yet")
+end
+
+function tests.EnsureDBKeepsGoodPetSkillsAndDropsBroken(_, assert_eq)
+    local db = { characters = {
+        good = { class = "HUNTER", petSkills = { seen = 5, services = {
+            { name = "Growl", subText = "Rank 4", category = "available",
+                level = 30, cost = 1600 } } } },
+        noSeen = { petSkills = { services = { { name = "Growl" } } } },
+        empty = { petSkills = { seen = 5, services = {} } },
+        junk = { petSkills = { seen = 5, services = {
+            { name = 7 }, { name = "Growl", cost = "x", level = {} } } } },
+    } }
+    db = Skills.EnsureDB(db)
+    local good = db.characters.good.petSkills
+    assert_eq(good.seen, 5, "a good list survives the load")
+    assert_eq(good.services[1].cost, 1600, "with its cost")
+    assert_eq(db.characters.noSeen.petSkills, nil, "no visit stamp, no list")
+    assert_eq(db.characters.empty.petSkills, nil, "an empty list is no list")
+    assert_eq(#db.characters.junk.petSkills.services, 1, "junk services drop")
+    assert_eq(db.characters.junk.petSkills.services[1].cost, nil, "a bad cost drops")
+end
+
+function tests.TheTrainerFilterKeepsTheRowsItHides(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateTrainer(db, trainerApi())
+    local record = db.characters["guid-mage"]
+    assert_eq(#record.trainer.services, 3, "everything saved with no filter")
+    -- "Used" unticked: the window lists the other two, and the hidden
+    -- saved row stays.
+    Scan.UpdateTrainer(db, filteredTrainerApi(
+        { available = true, unavailable = true }))
+    assert_eq(#record.trainer.services, 3, "the hidden used row stays")
+    assert_eq(record.trainer.services[3].name, "Blink", "at the saved place")
+    -- Nothing hidden: an absent saved row is dropped.
+    Scan.UpdateTrainer(db, trainerApi({
+        GetTrainerServiceTypeFilter = function() return true end,
+        GetNumTrainerServices = function() return 2 end,
+    }))
+    assert_eq(#record.trainer.services, 2, "nothing hidden, nothing kept")
+    -- An available row absent while "used" is hidden has moved on to the
+    -- hidden kind: a copy without a category is kept.
+    local saved = record.trainer.services
+    Scan.UpdateTrainer(db, trainerApi({
+        GetTrainerServiceTypeFilter = function(kind) return kind ~= "used" end,
+        GetNumTrainerServices = function() return 1 end,
+        GetTrainerServiceInfo = function()
+            -- Frostbolt only: Polymorph has moved on, Blink is hidden.
+            local service = TRAINER_SERVICES[2]
+            return service.name, service.category, service.icon, service.level,
+                service.subText, "Frost"
+        end,
+        GetTrainerServiceCost = function() return 9100 end,
+    }))
+    assert_eq(#record.trainer.services, 2, "the moved-on row is kept")
+    assert_eq(record.trainer.services[2].name, "Polymorph", "after the fresh list")
+    assert_eq(record.trainer.services[2].category, nil, "its kind is no longer known")
+    assert_eq(saved[1].category, "available", "the saved row was not mutated")
+    -- A row whose rank had not loaded is not duplicated once it has.
+    local db2 = { version = 1, characters = {} }
+    Scan.UpdateTrainer(db2, trainerApi({
+        GetTrainerServiceInfo = function(index)
+            local service = TRAINER_SERVICES[index]
+            if service then
+                return service.name, service.category, service.icon, service.level,
+                    nil, "Frost"
+            end
+        end,
+    }))
+    local record2 = db2.characters["guid-mage"]
+    assert_eq(record2.trainer.services[1].subText, nil, "the rank was not loaded")
+    Scan.UpdateTrainer(db2, filteredTrainerApi(
+        { available = true, unavailable = true }))
+    assert_eq(#record2.trainer.services, 3, "no duplicate row once the rank loads")
+    assert_eq(record2.trainer.services[1].subText, "Rank 2", "the fresh row wins")
+end
+
+function tests.PetSkillsMergeUnderTheFilterToo(_, assert_eq)
+    local db = petDB("HUNTER")
+    Scan.UpdatePetSkills(db, petTrainerApi())
+    local record = db.characters["guid-mage"]
+    assert_eq(#record.petSkills.services, 3, "the whole list saved")
+    Scan.UpdatePetSkills(db, petTrainerApi({
+        time = function() return 2000 end,
+        GetTrainerServiceTypeFilter = function(kind) return kind ~= "used" end,
+        GetNumTrainerServices = function() return 2 end,
+    }))
+    assert_eq(#record.petSkills.services, 3, "the hidden used row stays")
+    assert_eq(record.petSkills.seen, 2000, "the new visit is stamped")
+end
+
+function tests.AnotherPetsBeastTrainingRowsAreNotMerged(_, assert_eq)
+    local db = petDB("HUNTER")
+    Scan.UpdatePet(db, beastTraining())
+    Scan.UpdatePetTrainer(db, beastTraining())
+    local record = db.characters["guid-mage"]
+    assert_eq(#record.petTrainer.services, 4, "the first pet's list saved")
+    -- Another pet is out, and the window's filter hides "used".
+    local otherPet = beastTraining({ UnitName = function() return "Other" end })
+    Scan.UpdatePet(db, otherPet)
+    Scan.UpdatePetTrainer(db, beastTraining({
+        UnitName = function() return "Other" end,
+        GetTrainerServiceTypeFilter = function(kind) return kind ~= "used" end,
+        GetNumTrainerServices = function() return 3 end,
+    }))
+    assert_eq(record.petTrainer.pet, "Boar|Other", "the other pet's visit")
+    assert_eq(#record.petTrainer.services, 3, "the first pet's rows are not merged")
+    assert_eq(record.petTrainer.services[1].name, "Bite", "only the fresh list")
+end
+
 function tests.UpdatePetTrainerIgnoresAClassTrainer(_, assert_eq)
     local record = Scan.UpdatePetTrainer(petDB("HUNTER"), trainerApi())
     assert_eq(record.petTrainer, nil, "not a pet trainer")
