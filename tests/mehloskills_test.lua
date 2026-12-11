@@ -1729,6 +1729,20 @@ function tests.UpdatePetIgnoresOtherClassesAndNoPet(_, assert_eq)
     assert_eq(Scan.UpdatePet(petDB("HUNTER"), none).pets, nil, "no pet out")
 end
 
+function tests.AWarlockKeepsOneMinionOfEachFamily(_, assert_eq)
+    local function saved(class)
+        local db = petDB(class)
+        Scan.UpdatePet(db, petApi({ UnitName = function() return "Old" end }))
+        Scan.UpdatePet(db, petApi({ UnitCreatureFamily = function() return "Imp" end }))
+        return Scan.UpdatePet(db, petApi()).pets
+    end
+    local minions = saved("WARLOCK")
+    assert_eq(minions["Boar|Old"], nil, "the older minion of the same family is dropped")
+    assert_eq(minions["Boar|Tank"].name, "Tank", "the one that is out is kept")
+    assert_eq(minions["Imp|Tank"].family, "Imp", "another family is kept")
+    assert_eq(saved("HUNTER")["Boar|Old"].name, "Old", "a hunter may keep two of a family")
+end
+
 function tests.UpdatePetWaitsForThePetsName(_, assert_eq)
     local saved = _G.UNKNOWNOBJECT
     _G.UNKNOWNOBJECT = "Unknown"

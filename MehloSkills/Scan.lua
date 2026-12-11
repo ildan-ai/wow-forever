@@ -778,6 +778,14 @@ function Scan.UpdatePet(db, api)
     if type(record.pets) ~= "table" then
         record.pets = {}
     end
+    -- A warlock has one minion of each family; a hunter may stable two.
+    if record.class == "WARLOCK" then
+        for otherKey, other in pairs(record.pets) do
+            if otherKey ~= key and other.family == family then
+                record.pets[otherKey] = nil
+            end
+        end
+    end
     local pet = record.pets[key]
     if type(pet) ~= "table" then
         pet = { name = name, family = family, abilities = {} }
