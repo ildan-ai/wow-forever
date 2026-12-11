@@ -150,6 +150,14 @@ function tests.TimerRereadFillsLateRank(_, assert_eq)
     end)
 end
 
+-- A pet called out is read again once its name and rank text have loaded.
+function tests.APetCalledOutIsReadAgain(_, assert_eq)
+    withClient(function(timers)
+        frameCalls.scripts.OnEvent(nil, "UNIT_PET", "player")
+        assert_eq(#timers, 1, "a later read is scheduled")
+    end)
+end
+
 -- Once the window closed, SPELL_TEXT_UPDATE reads nothing.
 function tests.ClosedTrainerIgnoresSpellTextUpdate(_, assert_eq)
     withClient(function()

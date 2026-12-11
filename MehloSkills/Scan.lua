@@ -754,7 +754,8 @@ local function currentPet(api)
     end
     local name = api.UnitName("pet")
     local family = api.UnitCreatureFamily("pet")
-    if type(name) ~= "string" or type(family) ~= "string" then
+    -- A pet just called out carries the placeholder name until it loads.
+    if type(name) ~= "string" or name == _G.UNKNOWNOBJECT or type(family) ~= "string" then
         return nil
     end
     return family .. "|" .. name, name, family
@@ -908,12 +909,24 @@ end
 
 local trainerOpen = false
 
--- Rank text can arrive after the trainer window opens, so the lists are
--- read again. A closed window reads as empty, which keeps what was saved.
+-- Names and rank text can load after a trainer window opens or a pet is
+-- called out, so both are read again. A closed window reads as empty,
+-- which keeps what was saved.
 local function readTrainers()
     local db, api = currentDB(), buildApi()
     Scan.UpdateTrainer(db, api)
     Scan.UpdatePetTrainer(db, api)
+end
+
+local function readPet()
+    Scan.UpdatePet(currentDB(), buildApi())
+end
+
+local function soon(read)
+    local timer = _G.C_Timer
+    if timer and timer.After then
+        timer.After(1, read)
+    end
 end
 
 local SPELL_EVENTS = {
@@ -989,10 +1002,7 @@ local function handleEvent(_, event, arg1)
         Scan.UpdatePetTrainer(db, api)
         if event == "TRAINER_SHOW" then
             trainerOpen = true
-            local timer = _G.C_Timer
-            if timer and timer.After then
-                timer.After(1, readTrainers)
-            end
+            soon(readTrainers)
         end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
         Scan.UpdateProfessionRecipes(db, api)
@@ -1015,6 +1025,9 @@ local function handleEvent(_, event, arg1)
         or (event == "UNIT_LEVEL" and arg1 == "pet")
         or event == "UNIT_PET_TRAINING_POINTS" then
         Scan.UpdatePet(db, api)
+        if event == "UNIT_PET" then
+            soon(readPet)
+        end
     elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
         Scan.UpdateGrimoires(db, api)
     end

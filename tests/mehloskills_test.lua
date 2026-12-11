@@ -1729,6 +1729,16 @@ function tests.UpdatePetIgnoresOtherClassesAndNoPet(_, assert_eq)
     assert_eq(Scan.UpdatePet(petDB("HUNTER"), none).pets, nil, "no pet out")
 end
 
+function tests.UpdatePetWaitsForThePetsName(_, assert_eq)
+    local saved = _G.UNKNOWNOBJECT
+    _G.UNKNOWNOBJECT = "Unknown"
+    local record = Scan.UpdatePet(petDB("WARLOCK"), petApi({
+        UnitName = function() return "Unknown" end,
+    }))
+    _G.UNKNOWNOBJECT = saved
+    assert_eq(record.pets, nil, "a pet whose name has not loaded is not saved")
+end
+
 function tests.UpdatePetKeepsAbilitiesWhenTheBookIsNotReady(_, assert_eq)
     local db = petDB("HUNTER")
     Scan.UpdatePet(db, petApi())
