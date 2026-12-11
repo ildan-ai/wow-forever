@@ -51,10 +51,16 @@ local function verdictLine(verdict)
     if verdict.kind == "send" then
         return line("Mehlo: send it to " .. verdict.to .. " to make " .. verdict.make, ADVICE_COLOR)
     elseif verdict.kind == "keep" then
-        return line("Mehlo: keep it to make " .. verdict.make, ADVICE_COLOR)
+        return line("Mehlo: use it to make " .. verdict.make, ADVICE_COLOR)
     elseif verdict.kind == "maybe" then
         return line("Mehlo: " .. verdict.name .. " may need this for " .. verdict.prof .. ". Open their profession window to check.", DOUBTFUL)
     elseif verdict.kind == "learnkeep" then
+        -- A holder at or above the required skill can craft from the
+        -- item now, so it says "use it"; one below the skill cannot
+        -- learn the recipe yet, so the item is still only worth keeping.
+        if verdict.ready == true then
+            return line("Mehlo: use it to learn at " .. verdict.prof .. " " .. string.format("%d", verdict.skill), ADVICE_COLOR)
+        end
         return line("Mehlo: keep it to learn at " .. verdict.prof .. " " .. string.format("%d", verdict.skill), ADVICE_COLOR)
     elseif verdict.kind == "learnsend" then
         return line("Mehlo: send it to " .. verdict.to .. " to learn at " .. verdict.prof .. " " .. string.format("%d", verdict.skill), ADVICE_COLOR)
@@ -438,6 +444,27 @@ local function stackCount(tooltip)
     return 1
 end
 
+-- Which character holds the item under the mouse. Mehlo Bags tags its
+-- view-only bag buttons with the guid of the character whose bags the
+-- item sits in, so advice built for one character must not be read off
+-- another. GetOwner may be missing, and a foreign owner frame can
+-- error on the read, so the call and the field read share one pcall
+-- like stackCount and slotBound; anything unreadable falls back to the
+-- character at the keyboard.
+local function holderGUID(tooltip, playerGUID)
+    local ok, holder = pcall(function()
+        local owner = tooltip.GetOwner and tooltip:GetOwner() or nil
+        if type(owner) == "table" then
+            return owner.holderGUID
+        end
+        return nil
+    end)
+    if ok and type(holder) == "string" and holder ~= "" then
+        return holder
+    end
+    return playerGUID
+end
+
 -- The bind labels the tooltip lines can carry, read straight from the
 -- client globals. A global the client does not define is skipped, so a
 -- partial client still yields the labels it has.
@@ -537,6 +564,12 @@ local function onItemTooltip(tooltip, data)
         guid = nil
     end
     local db = currentDB()
+    -- Which character the tooltip item belongs to: Mehlo Bags tags its
+    -- view-only bag buttons with the holder's guid, so the keep and
+    -- recipe advice must judge that character's skills, not the one at
+    -- the keyboard. The disenchant advice below still reads guid on
+    -- purpose: enchanting happens on the character at the keyboard.
+    local holder = holderGUID(tooltip, guid)
     -- The bind state of the item under the mouse. The whole computation
     -- runs inside a pcall, and the slot answer is read inside that
     -- pcall too: a tooltip line the game marks unreadable, or an owner
@@ -564,7 +597,7 @@ local function onItemTooltip(tooltip, data)
         end
         return nil
     end
-    local keepVerdict = Tooltip.KeepVerdict(db, data.id, guid, bind,
+    local keepVerdict = Tooltip.KeepVerdict(db, data.id, holder, bind,
         _G.MehloSkillsDB, _G.MehloBagsDB, itemName)
     if keepVerdict == nil then
         -- No existing Keep verdict: try a recipe verdict.  An existing
@@ -572,7 +605,7 @@ local function onItemTooltip(tooltip, data)
         local ok, _, _, _, _, _, classID = pcall(_G.C_Item.GetItemInfoInstant, data.id)
         if ok and type(classID) == "number" then
             local facts = { classID = classID, itemName = itemName(data.id) }
-            local recipeVerdict = Tooltip.RecipeVerdict(db, data.id, guid, bind,
+            local recipeVerdict = Tooltip.RecipeVerdict(db, data.id, holder, bind,
                 _G.MehloSkillsDB, data.lines, facts)
             if recipeVerdict then
                 keepVerdict = recipeVerdict

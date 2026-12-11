@@ -359,7 +359,7 @@ local function canMailTo(c, playerGUID, snapshot, bind)
     if playerGUID == nil then
         return false
     end
-    -- must share the same faction as the logged-in character
+    -- must share the same faction as the character holding the item
     local cChar = snapshot.characters[c.guid]
     if not cChar then
         return false
@@ -600,7 +600,8 @@ function Keep.Verdict(snapshot, itemID, ctx)
     -- keep wins.
     if keepCandidate then
         -- Compare winner vs player on bestDiff then skill only.
-        -- Name and guid NEVER make a candidate beat the logged-in character.
+        -- Name and guid NEVER make a candidate beat the character
+        -- holding the item.
         local function beatsBDiffSkill(a, b)
             if a.bestDiff ~= b.bestDiff then
                 if a.bestDiff == nil then return false end
@@ -672,8 +673,8 @@ function Keep.Audit(paths, instantFn, nameFn)
     return problems
 end
 
--- Decide whether a recipe item should be kept by the logged-in character
--- to learn, or sent to an alt to learn.  The snapshot must have been
+-- Decide whether a recipe item should be kept by the character holding
+-- it to learn, or sent to an alt to learn.  The snapshot must have been
 -- produced by Keep.Snapshot; req.prof is the profession name; req.skill
 -- is the required skill level; ctx carries playerGUID, bind and
 -- taughtName.
@@ -751,12 +752,15 @@ function Keep.RecipeVerdict(snapshot, req, ctx)
     end
 
     if playerProf then
-        -- The logged-in character has the profession and has not learned
-        -- the recipe: keep it.
+        -- The character holding the item has the profession and has not
+        -- learned the recipe: keep it. ready says whether their skill
+        -- already meets the requirement, so the tooltip can say "use
+        -- it" when the recipe is usable now.
         return {
             kind = "learnkeep",
             prof = req.prof,
             skill = req.skill,
+            ready = playerProf.skill >= req.skill,
         }
     end
 

@@ -7,7 +7,7 @@
 ## AddonCompartmentFuncOnEnter: MehloMarket_OnCompartmentEnter
 ## AddonCompartmentFuncOnLeave: MehloMarket_OnCompartmentLeave
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
-## Version: 0.4.0
+## Version: 0.4.1
 ## OptionalDeps: MehloSkills, MehloBags
 
 Data.lua

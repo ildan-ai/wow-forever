@@ -525,6 +525,11 @@ function UI.SearchSections(results)
                     itemID = result.itemID,
                     count = result.count,
                     link = result.link,
+                    -- The guid rides along so a drawn button can name the
+                    -- character whose bags the item sits in; tooltip
+                    -- advice must speak for that character, not the one
+                    -- at the keyboard.
+                    guid = result.guid,
                     tooltipLine = result.name .. " (" .. result.where
                         .. " " .. UI.CountText(result.count) .. ")",
                 }
@@ -1418,6 +1423,9 @@ local function hideItemButtonsFrom(index)
         local button = itemButtons[slot]
         button.itemID = nil
         button.link = nil
+        -- A hidden pooled button belongs to no character, so a reused
+        -- one cannot name a holder its next entry never had.
+        button.holderGUID = nil
         button.tooltipLine = nil
         UI.ApplyOverlays(button, nil)
         showCooldown(button)
@@ -1477,6 +1485,11 @@ local function drawItemButtons(entries, startIndex, offsetY, columns, stride)
         end
         button.itemID = entry.itemID
         button.link = entry.link
+        -- The holder is the character whose bags the entry came from;
+        -- tooltip advice must speak for that character, not the one at
+        -- the keyboard. selectedEntry (declared above) is the fallback
+        -- for entries that carry no guid of their own.
+        button.holderGUID = entry.guid or (selectedEntry and selectedEntry.guid) or nil
         button.tooltipLine = entry.tooltipLine
         local x, y = UI.GridPosition(localIndex, columns, BUTTON_SIZE, stride, CELL_SIZE)
         button:ClearAllPoints()
@@ -1501,6 +1514,8 @@ local function drawEmptyButtons(count, startIndex, offsetY, columns, stride, ite
         showCooldown(button)
         button.itemID = nil
         button.link = nil
+        -- An empty slot holds no item, so it names no holder either.
+        button.holderGUID = nil
         button.tooltipLine = nil
         local x, y = UI.GridPosition(itemCount + localIndex, columns, BUTTON_SIZE, stride, CELL_SIZE)
         button:ClearAllPoints()
