@@ -114,13 +114,25 @@ local GENERAL_TRAINER = (_G.Enum and _G.Enum.TrainerType
 local PET_TRAINER = (_G.Enum and _G.Enum.TrainerType
     and _G.Enum.TrainerType.Pet) or 3
 
+-- A pet trainer NPC reports the class trainer's type, but files every
+-- skill it sells under Beast Training.
+local BEAST_TRAINING = 5149
+
+local function sellsPetSkills(api)
+    if not (api.GetTrainerServiceSkillLine and api.GetSpellName) then
+        return false
+    end
+    local line = api.GetTrainerServiceSkillLine(1)
+    return line ~= nil and line == api.GetSpellName(BEAST_TRAINING)
+end
+
 -- Without the trainer type there is no telling a class trainer from a
 -- profession one, so nothing is saved.
 local function isClassTrainer(api)
     if not api.GetTrainerType then
         return false
     end
-    return api.GetTrainerType() == GENERAL_TRAINER
+    return api.GetTrainerType() == GENERAL_TRAINER and not sellsPetSkills(api)
 end
 
 local function isPetTrainer(api)
@@ -669,6 +681,8 @@ local function buildApi()
         GetSpellLevelLearned = spell.GetSpellLevelLearned,
         GetTrainerType = trainer.GetTrainerType,
         GetTrainerServiceCost = _G.GetTrainerServiceCost,
+        GetTrainerServiceSkillLine = _G.GetTrainerServiceSkillLine,
+        GetSpellName = spell.GetSpellName,
         GetProfessions = _G.GetProfessions,
         GetProfessionInfo = _G.GetProfessionInfo,
         GetBaseProfessionInfo = tradeSkill.GetBaseProfessionInfo,
@@ -892,6 +906,16 @@ function Scan.RefreshCurrent()
     Scan.UpdatePet(db, api)
 end
 
+local trainerOpen = false
+
+-- Rank text can arrive after the trainer window opens, so the lists are
+-- read again. A closed window reads as empty, which keeps what was saved.
+local function readTrainers()
+    local db, api = currentDB(), buildApi()
+    Scan.UpdateTrainer(db, api)
+    Scan.UpdatePetTrainer(db, api)
+end
+
 local SPELL_EVENTS = {
     SPELLS_CHANGED = true,
     LEARNED_SPELL_IN_SKILL_LINE = true,
@@ -905,6 +929,8 @@ local REGISTERED_EVENTS = {
     "LEARNED_SPELL_IN_SKILL_LINE",
     "TRAINER_SHOW",
     "TRAINER_UPDATE",
+    "TRAINER_CLOSED",
+    "SPELL_TEXT_UPDATE",
     "TRADE_SKILL_SHOW",
     "TRADE_SKILL_LIST_UPDATE",
     "TRAIT_CONFIG_UPDATED",
@@ -923,6 +949,18 @@ local REGISTERED_EVENTS = {
 -- book changes and on login; the trainer list only while the trainer
 -- window is open; recipes only while a profession window is open.
 local function handleEvent(_, event, arg1)
+    -- First, because it fires often and must cost nothing with no
+    -- trainer window open.
+    if event == "SPELL_TEXT_UPDATE" then
+        if trainerOpen then
+            readTrainers()
+        end
+        return
+    end
+    if event == "TRAINER_CLOSED" then
+        trainerOpen = false
+        return
+    end
     if event == "ADDON_LOADED" then
         if arg1 == ADDON_NAME then
             currentDB()
@@ -949,6 +987,13 @@ local function handleEvent(_, event, arg1)
         Scan.UpdateTrainer(db, api)
         Scan.UpdatePet(db, api)
         Scan.UpdatePetTrainer(db, api)
+        if event == "TRAINER_SHOW" then
+            trainerOpen = true
+            local timer = _G.C_Timer
+            if timer and timer.After then
+                timer.After(1, readTrainers)
+            end
+        end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
         Scan.UpdateProfessionRecipes(db, api)
     elseif event == "SKILL_LINES_CHANGED" then
@@ -980,6 +1025,7 @@ end
 -- an error; wrap only those in pcall so older clients
 -- without them still load.
 local OPTIONAL_EVENTS = {
+    SPELL_TEXT_UPDATE = true,
     TRAIT_CONFIG_UPDATED = true,
     PLAYER_TALENT_UPDATE = true,
     ACTIVE_PLAYER_SPECIALIZATION_CHANGED = true,

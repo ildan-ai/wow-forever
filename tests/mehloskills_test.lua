@@ -1751,6 +1751,22 @@ function tests.UpdatePetTrainerKeepsTheClassTrainer(_, assert_eq)
     assert_eq(#record.petTrainer.services, 4, "an empty read keeps it")
 end
 
+function tests.APetTrainerNpcKeepsTheClassTrainer(_, assert_eq)
+    local db = petDB("HUNTER")
+    Scan.UpdateTrainer(db, trainerApi({
+        GetSpellName = function(id) return id == 5149 and "Beast Training" or nil end,
+        GetTrainerServiceSkillLine = function() return "Marksmanship" end,
+    }))
+    local record = Scan.UpdateTrainer(db, trainerApi({
+        time = function() return 3000 end,
+        GetNumTrainerServices = function() return 1 end,
+        GetSpellName = function(id) return id == 5149 and "Beast Training" or nil end,
+        GetTrainerServiceSkillLine = function() return "Beast Training" end,
+    }))
+    assert_eq(record.trainer.seen, 1000, "the pet trainer does not move the stamp")
+    assert_eq(#record.trainer.services, #TRAINER_SERVICES, "nor replace the class list")
+end
+
 function tests.UpdatePetTrainerIgnoresAClassTrainer(_, assert_eq)
     local record = Scan.UpdatePetTrainer(petDB("HUNTER"), trainerApi())
     assert_eq(record.petTrainer, nil, "not a pet trainer")

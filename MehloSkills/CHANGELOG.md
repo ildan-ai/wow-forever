@@ -3,6 +3,8 @@
 ## Unreleased
 
 - A Pets tab shows each hunter pet and warlock minion, the abilities it knows, and what it can be taught next: Beast Training with its training point costs, or a demon trainer's grimoires.
+- Visiting a pet trainer no longer replaces a hunter's class trainer list.
+- Trainer lists no longer miss ranks the game was still loading when the window opened.
 
 ## 0.3.0
 
