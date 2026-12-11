@@ -93,6 +93,18 @@ function Scan.ReadTrainer(api)
             if type(subText) ~= "string" or subText == "" then
                 subText = nil
             end
+            -- The tooltip's id is that rank's spell id; the call is
+            -- marked AllowedWhenUntainted and may return nothing, so a
+            -- throw, nil or a table without a positive numeric id
+            -- leaves spellID out without making the read incomplete.
+            local spellID
+            if type(api.GetTrainerServiceTooltip) == "function" then
+                local ok, tooltip = pcall(api.GetTrainerServiceTooltip, index)
+                if ok and type(tooltip) == "table"
+                    and type(tooltip.id) == "number" and tooltip.id > 0 then
+                    spellID = tooltip.id
+                end
+            end
             services[#services + 1] = {
                 name = name,
                 subText = subText,
@@ -101,6 +113,7 @@ function Scan.ReadTrainer(api)
                 level = type(level) == "number" and level or nil,
                 cost = api.GetTrainerServiceCost
                     and api.GetTrainerServiceCost(index) or nil,
+                spellID = spellID,
             }
         end
     end
@@ -728,6 +741,7 @@ local function buildApi()
         SpellBookSpellBank = _G.Enum and _G.Enum.SpellBookSpellBank,
         GetNumTrainerServices = _G.GetNumTrainerServices,
         GetTrainerServiceInfo = _G.GetTrainerServiceInfo,
+        GetTrainerServiceTooltip = (_G.C_TooltipInfo or {}).GetTrainerService,
         GetSpellLevelLearned = spell.GetSpellLevelLearned,
         GetTrainerType = trainer.GetTrainerType,
         GetTrainerServiceCost = _G.GetTrainerServiceCost,

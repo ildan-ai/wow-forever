@@ -801,6 +801,65 @@ function UI.StripBuildSelected(record)
     return "auto"
 end
 
+-- Stats and description for a detail pane row with a spell id: cast
+-- time and range from GetSpellInfo, description from
+-- GetSpellDescription with the tooltip lines as fallback (the name and
+-- rank text are filtered out of the fallback). Returns stats (list or
+-- nil) and description (string or nil). Shared by spell rows, trainer
+-- services and pet abilities, which all carry a spell id.
+local function spellDetails(spellID, name, rankText, apiInj)
+    -- Stats: cast time and range from the api.
+    local stats = {}
+    if type(apiInj.GetSpellInfo) == "function" then
+        local ok, info = pcall(apiInj.GetSpellInfo, spellID)
+        if ok and type(info) == "table" then
+            if type(info.castTime) == "number" then
+                if info.castTime == 0 then
+                    stats[#stats + 1] = "Instant"
+                else
+                    stats[#stats + 1] = (info.castTime / 1000) .. " sec cast"
+                end
+            end
+            -- Melee and self spells report 0, which is no range to show.
+            if type(info.maxRange) == "number" and info.maxRange > 0 then
+                if type(info.minRange) == "number" and info.minRange > 0 then
+                    stats[#stats + 1] = info.minRange .. " to " .. info.maxRange .. " yd range"
+                else
+                    stats[#stats + 1] = info.maxRange .. " yd range"
+                end
+            end
+        end
+    end
+
+    -- Description from GetSpellDescription, fallback to tooltip lines.
+    local description
+    if type(apiInj.GetSpellDescription) == "function" then
+        local ok, desc = pcall(apiInj.GetSpellDescription, spellID)
+        if ok and type(desc) == "string" and desc ~= "" then
+            description = desc
+        end
+    end
+    if not description and type(apiInj.TooltipLines) == "function" then
+        local ok, lines = pcall(apiInj.TooltipLines, spellID)
+        if ok and type(lines) == "table" then
+            -- Filter: remove lines that are just the name, bare rank text,
+            -- or the exact rank text.
+            local filtered = {}
+            for _, line in ipairs(lines) do
+                if type(line) == "string" and line ~= name
+                    and line ~= rankText
+                    and not string.match(line, "^Rank %d+") then
+                    filtered[#filtered + 1] = line
+                end
+            end
+            if #filtered > 0 then
+                description = table.concat(filtered, "\n")
+            end
+        end
+    end
+    return #stats > 0 and stats or nil, description
+end
+
 -- Detail pane content for a list entry. api is injected:
 --   { GetSpellInfo = fn(spellID) -> { castTime, minRange, maxRange } | nil,
 --     GetSpellDescription = fn(spellID) -> string | nil,
@@ -835,57 +894,8 @@ function UI.DetailFor(entry, record, api)
         end
         local meta = #pieces > 0 and table.concat(pieces, "  ·  ") or nil
 
-        -- Stats: cast time and range from the api.
-        local stats = {}
-        if type(apiInj.GetSpellInfo) == "function" then
-            local ok, info = pcall(apiInj.GetSpellInfo, row.spellID)
-            if ok and type(info) == "table" then
-                if type(info.castTime) == "number" then
-                    if info.castTime == 0 then
-                        stats[#stats + 1] = "Instant"
-                    else
-                        stats[#stats + 1] = (info.castTime / 1000) .. " sec cast"
-                    end
-                end
-                if type(info.minRange) == "number" and type(info.maxRange) == "number" then
-                    if info.minRange > 0 then
-                        stats[#stats + 1] = info.minRange .. " to " .. info.maxRange .. " yd range"
-                    else
-                        stats[#stats + 1] = info.maxRange .. " yd range"
-                    end
-                elseif type(info.maxRange) == "number" then
-                    stats[#stats + 1] = info.maxRange .. " yd range"
-                end
-            end
-        end
-
-        -- Description from GetSpellDescription, fallback to tooltip lines.
-        local description
-        if type(apiInj.GetSpellDescription) == "function" then
-            local ok, desc = pcall(apiInj.GetSpellDescription, row.spellID)
-            if ok and type(desc) == "string" and desc ~= "" then
-                description = desc
-            end
-        end
-        if not description and type(apiInj.TooltipLines) == "function" then
-            local ok, lines = pcall(apiInj.TooltipLines, row.spellID)
-            if ok and type(lines) == "table" then
-                -- Filter: remove lines that are just the name, bare rank text,
-                -- or the exact rank text.
-                local filtered = {}
-                local rankText = UI.RankText(row.rank, row.maxRank)
-                for _, line in ipairs(lines) do
-                    if type(line) == "string" and line ~= row.name
-                        and line ~= rankText
-                        and not string.match(line, "^Rank %d+") then
-                        filtered[#filtered + 1] = line
-                    end
-                end
-                if #filtered > 0 then
-                    description = table.concat(filtered, "\n")
-                end
-            end
-        end
+        -- Stats and description, from the shared spell helper.
+        local stats, description = spellDetails(row.spellID, name, rank, apiInj)
 
         -- Status and cost for spells with a next rank.
         local status
@@ -905,7 +915,7 @@ function UI.DetailFor(entry, record, api)
             name = name,
             rank = rank,
             meta = meta,
-            stats = #stats > 0 and stats or nil,
+            stats = stats,
             description = description,
             status = status,
             cost = cost,
@@ -946,6 +956,14 @@ function UI.DetailFor(entry, record, api)
             status = "Known"
         end
         local cost = costText(service.cost, service.points)
+        -- A service carries its rank's spell id from the trainer
+        -- tooltip, so the pane shows the same stats and description a
+        -- spell row gets. Rows saved before the id was read have none.
+        local stats, description
+        if type(service.spellID) == "number" then
+            local apiInj = type(api) == "table" and api or {}
+            stats, description = spellDetails(service.spellID, name, rank, apiInj)
+        end
         return {
             icon = icon,
             name = name,
@@ -953,16 +971,28 @@ function UI.DetailFor(entry, record, api)
             meta = meta,
             status = status,
             cost = cost,
+            stats = stats,
+            description = description,
             kind = "service",
         }
     end
 
     if kind == "petability" then
         local ability = detail.ability
+        local rank = UI.RankText(Skills.RankNumber(ability.rank))
+        -- Pet abilities carry the spell id they were read with, so the
+        -- pane shows the same stats and description a spell row gets.
+        local stats, description
+        if type(ability.spellID) == "number" then
+            local apiInj = type(api) == "table" and api or {}
+            stats, description = spellDetails(ability.spellID, ability.name, rank, apiInj)
+        end
         return {
             icon = ability.icon,
             name = ability.name,
-            rank = UI.RankText(Skills.RankNumber(ability.rank)),
+            rank = rank,
+            stats = stats,
+            description = description,
             kind = kind,
         }
     end

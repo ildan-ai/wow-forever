@@ -61,6 +61,7 @@ local function sanitizeServices(source)
                     icon = numberAtLeast(entry.icon, 1),
                     level = numberAtLeast(entry.level, 1),
                     cost = numberAtLeast(entry.cost, 0),
+                    spellID = numberAtLeast(entry.spellID, 1),
                 }
             end
         end
@@ -625,6 +626,7 @@ function Skills.TrainerGroups(record, query, sort)
                 icon = service.icon,
                 level = service.level,
                 cost = service.cost,
+                spellID = service.spellID,
                 superseded = (group.key == "known" and isSuperseded(service, rank, known)) or nil,
             }
             if type(service.cost) == "number" then
@@ -810,6 +812,7 @@ local function serviceGroups(services, query, sort, points, classify)
                 icon = service.icon,
                 level = service.level,
                 cost = service.cost,
+                spellID = service.spellID,
                 points = points,
             }
             if service.cost then

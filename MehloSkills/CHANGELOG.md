@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- Trainer rows and pet abilities now show their cost, range and description in the detail pane, like spells do. A trainer row gains them at your next visit to that trainer.
+- The detail pane no longer shows "0 yd range" for melee and self spells.
+
 ## 0.5.0
 
 - The Pets tab now lists the new pet ability ranks a pet trainer sells, with the level and price of each, after you visit one.
