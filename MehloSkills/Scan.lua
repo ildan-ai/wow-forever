@@ -161,9 +161,9 @@ end
 
 -- The trainer lists only the kinds its filter shows, so the saved rows
 -- of a hidden kind are kept after the ones just read. A row missing
--- from a kind that is shown has moved on: if it may have moved to a
--- hidden kind it is kept without a category, and the spell book and
--- level decide where it stands.
+-- from a kind that is shown has moved to a hidden one, unless it was
+-- used: it is kept without a category, and the spell book and level
+-- decide where it stands.
 local function withHiddenServices(saved, services, api)
     if not (saved and api.GetTrainerServiceTypeFilter) then
         return services
@@ -184,7 +184,7 @@ local function withHiddenServices(saved, services, api)
         if not listed[rowKey(service)] then
             if category == nil or hidden[category] then
                 services[#services + 1] = service
-            elseif category ~= "used" and (hidden.used or hidden.available) then
+            elseif category ~= "used" then
                 services[#services + 1] = copyWithoutCategory(service)
             end
         end

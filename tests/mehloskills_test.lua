@@ -1968,6 +1968,20 @@ function tests.TheTrainerFilterTellsRanksApartWithoutRankText(_, assert_eq)
     assert_eq(services[2].subText, "Rank 1", "with its rank")
 end
 
+function tests.TheTrainerFilterKeepsARowThatTurnedUnavailable(_, assert_eq)
+    local db = { version = 1, characters = { ["guid-mage"] = { trainer = { services = {
+        { name = "Claw", subText = "Rank 3", category = "available", level = 16 },
+        { name = "Blink", subText = "Rank 1", category = "used", level = 20 },
+    } } } } }
+    local services = Scan.UpdateTrainer(db, trainerApi({
+        GetTrainerServiceTypeFilter = function(kind) return kind ~= "unavailable" end,
+        GetNumTrainerServices = function() return 1 end,
+    })).trainer.services
+    assert_eq(#services, 2, "a used row that is gone is dropped")
+    assert_eq(services[2].name, "Claw", "the other may be hidden now")
+    assert_eq(services[2].category, nil, "its kind is no longer known")
+end
+
 function tests.PetSkillsMergeUnderTheFilterToo(_, assert_eq)
     local db = petDB("HUNTER")
     Scan.UpdatePetSkills(db, petTrainerApi())
