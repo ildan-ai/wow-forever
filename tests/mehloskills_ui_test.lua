@@ -1182,6 +1182,88 @@ function tests.DetailForTrainerServiceKnown(ns, assert_eq)
     assert_eq(d.cost, "90c", "cost for known spell still shown")
 end
 
+-- One injected api for the detail tests below: the spell id decides
+-- what info it has, the way the client's own api does.
+local detailApi = {
+    GetSpellInfo = function(id)
+        if id == 14918 then return { castTime = 0, maxRange = 5 } end
+        if id == 16827 then return { castTime = 0 } end
+        if id == 30451 then return { castTime = 1500, minRange = 0, maxRange = 30 } end
+        return nil
+    end,
+    GetSpellDescription = function(id)
+        if id == 14918 then return "Taunt the target to attack you." end
+        return nil
+    end,
+    TooltipLines = function(id)
+        if id == 30451 then
+            return { "Arcane Blast", "Hurls a fiery ball." }
+        end
+        return nil
+    end,
+}
+
+function tests.DetailForTrainerServiceWithSpellID(ns, assert_eq)
+    local service = {
+        name = "Growl", icon = 5, rank = 4, level = 24, cost = 10,
+        spellID = 14918,
+    }
+    local entry = {
+        key = "service:Growl:4",
+        detail = { kind = "service", service = service, status = "now" },
+    }
+    local d = SkillsUI.DetailFor(entry, nil, detailApi)
+    assert_eq(d.kind, "service", "service detail kind")
+    assert_eq(d.status, "Ready to train", "status still there")
+    assert_eq(d.cost, "10c", "cost still there")
+    assert_eq(d.stats[1], "Instant", "stats from the injected api")
+    assert_eq(d.stats[2], "5 yd range", "range from the injected api")
+    assert_eq(d.description, "Taunt the target to attack you.",
+        "description from the injected api")
+
+    -- A service saved before the id was read shows no stats or
+    -- description, everything else unchanged.
+    local old = { name = "Growl", icon = 5, rank = 4, level = 24, cost = 10 }
+    d = SkillsUI.DetailFor({ key = "service:Growl:4",
+        detail = { kind = "service", service = old, status = "now" } }, nil, detailApi)
+    assert_eq(d.stats, nil, "no spellID, no stats")
+    assert_eq(d.description, nil, "no spellID, no description")
+    assert_eq(d.status, "Ready to train", "status without a spellID")
+    assert_eq(d.cost, "10c", "cost without a spellID")
+end
+
+function tests.DetailForPetAbilityWithSpellID(ns, assert_eq)
+    local ability = { spellID = 16827, name = "Claw", rank = "Rank 2", icon = 1 }
+    local entry = { key = "pet:Claw", detail = { kind = "petability", ability = ability } }
+    local d = SkillsUI.DetailFor(entry, nil, detailApi)
+    assert_eq(d.kind, "petability", "petability detail kind")
+    assert_eq(d.name, "Claw", "name still there")
+    assert_eq(d.rank, "Rank 2", "rank still there")
+    assert_eq(d.stats[1], "Instant", "stats from the injected api")
+    assert_eq(d.description, nil, "no description without client text")
+
+    -- An ability saved without a spell id (a pet command) shows neither.
+    local command = { name = "Attack", icon = 2 }
+    d = SkillsUI.DetailFor({ key = "pet:Attack",
+        detail = { kind = "petability", ability = command } }, nil, detailApi)
+    assert_eq(d.stats, nil, "no spellID, no stats")
+    assert_eq(d.description, nil, "no spellID, no description")
+end
+
+function tests.DetailForSpellUnchangedByTheSharedHelper(ns, assert_eq)
+    local row = {
+        name = "Arcane Blast", icon = 2, spellID = 30451,
+        rank = nil, maxRank = nil, level = 20,
+        line = "Arcane", passive = nil,
+    }
+    local entry = { key = "spell:Arcane Blast", detail = { kind = "spell", row = row } }
+    local d = SkillsUI.DetailFor(entry, nil, detailApi)
+    assert_eq(d.stats[1], "1.5 sec cast", "cast time as before")
+    assert_eq(d.stats[2], "30 yd range", "range as before")
+    assert_eq(d.description, "Hurls a fiery ball.",
+        "tooltip fallback, name filtered, as before")
+end
+
 function tests.DetailForProfession(ns, assert_eq)
     local profession = {
         icon = 134400,

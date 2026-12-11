@@ -358,6 +358,64 @@ function tests.UnreadableTrainerServiceKeepsOldList(_, assert_eq)
         "the unreadable service is still saved")
 end
 
+-- The trainer tooltip's spell id per service index, as the client's
+-- C_TooltipInfo.GetTrainerService returns it.
+local SERVICE_SPELL_IDS = { 118, 101, 1953 }
+
+local function trainerApiWithTooltips(overrides)
+    return trainerApi(applyOverrides({
+        GetTrainerServiceTooltip = function(index)
+            local id = SERVICE_SPELL_IDS[index]
+            if id then
+                return { id = id, lines = { { leftText = "Instant" } } }
+            end
+        end,
+    }, overrides))
+end
+
+function tests.ReadTrainerSavesTheTooltipSpellID(_, assert_eq)
+    local services, complete = Scan.ReadTrainer(trainerApiWithTooltips())
+    assert_eq(complete, true, "a well read list is complete")
+    assert_eq(services[1].spellID, 118, "the tooltip's id is saved")
+    assert_eq(services[3].spellID, 1953, "the last service's id too")
+
+    -- A tooltip that throws, returns nothing or no numeric id leaves
+    -- spellID out and the read complete.
+    services, complete = Scan.ReadTrainer(trainerApiWithTooltips({
+        GetTrainerServiceTooltip = function(index)
+            if index == 1 then error("tooltip boom") end
+            if index == 2 then return nil end
+            return { id = "junk" }
+        end,
+    }))
+    assert_eq(complete, true, "a bad tooltip does not break the read")
+    assert_eq(services[1].spellID, nil, "a throwing tooltip leaves no spellID")
+    assert_eq(services[2].spellID, nil, "a nil tooltip leaves no spellID")
+    assert_eq(services[3].spellID, nil, "a non-numeric id leaves no spellID")
+
+    -- Without the client call at all nothing is saved either.
+    services, complete = Scan.ReadTrainer(trainerApi())
+    assert_eq(complete, true, "a read without the tooltip call is complete")
+    assert_eq(services[1].spellID, nil, "no tooltip call, no spellID")
+end
+
+function tests.EnsureDBKeepsServiceSpellID(_, assert_eq)
+    local db = Skills.EnsureDB({ characters = { ["guid-mage"] = {
+        name = "Mehl",
+        trainer = { seen = 10, services = {
+            { name = "Polymorph", spellID = 118 },
+            { name = "Frostbolt", spellID = "junk" },
+            { name = "Blink", spellID = 0 },
+        } },
+    } } })
+    local services = db.characters["guid-mage"].trainer.services
+    assert_eq(services[1].spellID, 118, "a numeric spellID survives")
+    assert_eq(services[2].spellID, nil, "a non-number is dropped")
+    assert_eq(services[3].spellID, nil, "zero is dropped")
+    db = Skills.EnsureDB(Skills.EnsureDB(db))
+    assert_eq(db.characters["guid-mage"].trainer.services[1].spellID, 118,
+        "it survives a second load")
+end
 
 function tests.LoadDropsAnOldMisreadTrainerList(_, assert_eq)
     local db = Skills.EnsureDB({ characters = { ["guid-shaman"] = {
@@ -425,6 +483,35 @@ local function trainedRecord()
         },
     }
 end
+
+function tests.GroupRowsCarryServiceSpellID(_, assert_eq)
+    local record = trainedRecord()
+    record.trainer.services[1].spellID = 118
+    record.trainer.services[3].spellID = 101
+    local groups = Skills.TrainerGroups(record)
+    -- Polymorph (available) lands in now, Frostbolt Rank 5 in later.
+    local byName = {}
+    for _, group in ipairs(groups) do
+        for _, service in ipairs(group.services) do
+            byName[service.name .. ":" .. (service.rank or 0)] = service.spellID
+        end
+    end
+    assert_eq(byName["Polymorph:2"], 118, "TrainerGroups carries spellID")
+    assert_eq(byName["Frostbolt:5"], 101, "the later group carries it too")
+
+    -- PetTraining rows carry it as well.
+    local petRecord = {
+        class = "HUNTER", level = 28,
+        petTrainer = { seen = 1, pet = "Boar|Tank", services = {
+            { name = "Growl", subText = "Rank 4", category = "available",
+                level = 24, cost = 10, spellID = 14918 },
+        } },
+    }
+    local petGroups = Skills.PetTraining(petRecord)
+    assert_eq(petGroups[1].services[1].spellID, 14918, "PetTraining carries spellID")
+end
+
+
 
 local function namesIn(services)
     local names = {}
