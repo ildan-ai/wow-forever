@@ -3,7 +3,7 @@
 ## Notes: What every character knows: spells, trainer lists and professions, the mellow way.
 ## Author: Mehl
 ## SavedVariables: MehloSkillsDB
-## Version: 0.4.0
+## Version: 0.5.0
 ## AddonCompartmentFunc: MehloSkills_OnCompartmentClick
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 

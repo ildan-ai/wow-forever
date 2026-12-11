@@ -142,6 +142,56 @@ local function isPetTrainer(api)
     return api.GetTrainerType() == PET_TRAINER
 end
 
+local SERVICE_KINDS = { "available", "unavailable", "used" }
+
+-- Tells a service's ranks apart by the level they need, because the
+-- rank text can load late. A save drops a level of 0.
+local function rowKey(service)
+    return service.name .. ":" .. (service.level or 0)
+end
+
+local function copyWithoutCategory(service)
+    local copy = {}
+    for key, value in pairs(service) do
+        copy[key] = value
+    end
+    copy.category = nil
+    return copy
+end
+
+-- The trainer lists only the kinds its filter shows, so the saved rows
+-- of a hidden kind are kept after the ones just read. A row missing
+-- from a kind that is shown has moved to a hidden one, unless it was
+-- used: it is kept without a category, and the spell book and level
+-- decide where it stands.
+local function withHiddenServices(saved, services, api)
+    if not (saved and api.GetTrainerServiceTypeFilter) then
+        return services
+    end
+    local hidden = {}
+    for _, kind in ipairs(SERVICE_KINDS) do
+        hidden[kind] = not api.GetTrainerServiceTypeFilter(kind) or nil
+    end
+    if not next(hidden) then
+        return services
+    end
+    local listed = {}
+    for _, service in ipairs(services) do
+        listed[rowKey(service)] = true
+    end
+    for _, service in ipairs(saved) do
+        local category = service.category
+        if not listed[rowKey(service)] then
+            if category == nil or hidden[category] then
+                services[#services + 1] = service
+            elseif category ~= "used" then
+                services[#services + 1] = copyWithoutCategory(service)
+            end
+        end
+    end
+    return services
+end
+
 -- The profession indexes the character has, from GetProfessions' five
 -- return values, blanks skipped.
 local function professionIndexes(api)
@@ -582,7 +632,7 @@ function Scan.UpdateTrainer(db, api)
     end
     record.trainer = {
         seen = api.time and api.time() or 0,
-        services = services,
+        services = withHiddenServices(record.trainer.services, services, api),
     }
     return record
 end
@@ -683,6 +733,7 @@ local function buildApi()
         GetTrainerServiceCost = _G.GetTrainerServiceCost,
         GetTrainerServiceSkillLine = _G.GetTrainerServiceSkillLine,
         GetSpellName = spell.GetSpellName,
+        GetTrainerServiceTypeFilter = _G.GetTrainerServiceTypeFilter,
         GetProfessions = _G.GetProfessions,
         GetProfessionInfo = _G.GetProfessionInfo,
         GetBaseProfessionInfo = tradeSkill.GetBaseProfessionInfo,
@@ -828,11 +879,38 @@ function Scan.UpdatePetTrainer(db, api)
     if not key or not complete or #services == 0 then
         return record
     end
+    -- The Beast Training list belongs to one pet, so only its own saved
+    -- rows merge back.
+    local saved = record.petTrainer and record.petTrainer.pet == key
+        and record.petTrainer.services or nil
     record.petTrainer = {
         seen = api.time and api.time() or 0,
         pet = key,
         level = api.UnitLevel and api.UnitLevel("pet") or nil,
-        services = services,
+        services = withHiddenServices(saved, services, api),
+    }
+    return record
+end
+
+-- A pet trainer NPC's list: the ranks a hunter can buy, then teach. A
+-- read that is not complete, or an empty list, keeps the saved one.
+function Scan.UpdatePetSkills(db, api)
+    local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
+    if not record then
+        return nil
+    end
+    if not (api.GetTrainerType and api.GetTrainerType() == GENERAL_TRAINER
+        and sellsPetSkills(api)) then
+        return record
+    end
+    local services, complete = Scan.ReadTrainer(api)
+    if not complete or #services == 0 then
+        return record
+    end
+    local saved = record.petSkills and record.petSkills.services
+    record.petSkills = {
+        seen = api.time and api.time() or 0,
+        services = withHiddenServices(saved, services, api),
     }
     return record
 end
@@ -924,6 +1002,7 @@ local function readTrainers()
     local db, api = currentDB(), buildApi()
     Scan.UpdateTrainer(db, api)
     Scan.UpdatePetTrainer(db, api)
+    Scan.UpdatePetSkills(db, api)
 end
 
 local function readPet()
@@ -1008,6 +1087,7 @@ local function handleEvent(_, event, arg1)
         Scan.UpdateTrainer(db, api)
         Scan.UpdatePet(db, api)
         Scan.UpdatePetTrainer(db, api)
+        Scan.UpdatePetSkills(db, api)
         if event == "TRAINER_SHOW" then
             trainerOpen = true
             soon(readTrainers)
