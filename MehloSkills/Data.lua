@@ -306,6 +306,81 @@ local function sanitizeSettings(source)
     return settings
 end
 
+-- Pets by "Family|Name". A pet without both is dropped, and a character
+-- with none has no pets table.
+local function sanitizePets(source)
+    if type(source) ~= "table" then
+        return nil
+    end
+    local pets = {}
+    for key, pet in pairs(source) do
+        if type(key) == "string" and type(pet) == "table"
+            and type(pet.name) == "string" and type(pet.family) == "string" then
+            local points
+            if type(pet.points) == "table" and type(pet.points.total) == "number"
+                and type(pet.points.used) == "number" then
+                points = { total = pet.points.total, used = pet.points.used }
+            end
+            pets[key] = {
+                name = pet.name,
+                family = pet.family,
+                level = numberAtLeast(pet.level, 1),
+                loyalty = type(pet.loyalty) == "string" and pet.loyalty or nil,
+                points = points,
+                abilities = sanitizeSpells(pet.abilities),
+                seen = type(pet.seen) == "number" and pet.seen or 0,
+            }
+        end
+    end
+    return next(pets) and pets or nil
+end
+
+-- The last Beast Training list: { seen, pet, level, services }.
+local function sanitizePetTrainer(source)
+    if type(source) ~= "table" or type(source.seen) ~= "number" then
+        return nil
+    end
+    local services = sanitizeServices(source.services)
+    if #services == 0 then
+        return nil
+    end
+    return {
+        seen = source.seen,
+        pet = type(source.pet) == "string" and source.pet or nil,
+        level = numberAtLeast(source.level, 1),
+        services = services,
+    }
+end
+
+-- Grimoires: { seen, items = { { name, rank, level, cost, icon } } }.
+local function sanitizeGrimoires(source)
+    if type(source) ~= "table" then
+        return nil
+    end
+    local grimoires = { items = {} }
+    if type(source.seen) == "number" then
+        grimoires.seen = source.seen
+    end
+    if type(source.items) == "table" then
+        for index = 1, #source.items do
+            local entry = source.items[index]
+            if type(entry) == "table" and type(entry.name) == "string" then
+                grimoires.items[#grimoires.items + 1] = {
+                    name = entry.name,
+                    rank = type(entry.rank) == "number" and entry.rank or nil,
+                    level = numberAtLeast(entry.level, 1),
+                    cost = numberAtLeast(entry.cost, 0),
+                    icon = numberAtLeast(entry.icon, 1),
+                }
+            end
+        end
+    end
+    if #grimoires.items == 0 then
+        return nil
+    end
+    return grimoires
+end
+
 local function sanitizeRecord(record)
     if type(record) ~= "table" then
         record = {}
@@ -336,6 +411,9 @@ local function sanitizeRecord(record)
     record.trainer = sanitizeTrainer(record.trainer)
     record.professions = sanitizeProfessions(record.professions)
     record.talents = sanitizeTalents(record.talents)
+    record.pets = sanitizePets(record.pets)
+    record.petTrainer = sanitizePetTrainer(record.petTrainer)
+    record.grimoires = sanitizeGrimoires(record.grimoires)
     local rb = record.rotationBuild
     if type(rb) ~= "string" or #rb < 1 or #rb > 32 then
         record.rotationBuild = nil
@@ -661,6 +739,101 @@ function Skills.NextUnlock(groups)
         end
     end
     return { level = first, count = count, cost = cost, missingCost = missingCost }
+end
+
+-- The character's pets, the most recently seen first, then by name.
+function Skills.Pets(record)
+    local pets = {}
+    local source = type(record) == "table" and record.pets or nil
+    for _, pet in pairs(type(source) == "table" and source or {}) do
+        pets[#pets + 1] = pet
+    end
+    table.sort(pets, function(a, b)
+        if a.seen ~= b.seen then
+            return a.seen > b.seen
+        end
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.family < b.family
+    end)
+    return pets
+end
+
+-- The highest known rank of each ability, across these pets.
+local function abilitiesByName(pets)
+    local known = {}
+    for index = 1, #pets do
+        for _, ability in ipairs(pets[index].abilities) do
+            local rank = Skills.RankNumber(ability.rank)
+            local best = ability.name and known[ability.name]
+            if ability.name and (not best or (rank or 0) > (best.rank or 0)) then
+                known[ability.name] = { rank = rank }
+            end
+        end
+    end
+    return known
+end
+
+-- What pets can be taught, in the same four groups as TrainerGroups. A
+-- hunter's list is the last Beast Training window, judged by that one
+-- pet: its abilities, level and points, with costs in training points.
+-- A warlock's is the last grimoires seen on sale, judged by the
+-- character's level and every minion, with costs in copper.
+function Skills.PetTraining(record, query, sort)
+    local groups = {}
+    local byKey = {}
+    for _, key in ipairs({ "now", "next", "later", "known" }) do
+        local group = { key = key, services = {}, cost = 0, missingCost = false }
+        groups[#groups + 1] = group
+        byKey[key] = group
+    end
+    if type(record) ~= "table" then
+        return groups
+    end
+    local services, level, known, pointsLeft = {}, record.level, {}, nil
+    local hunter = record.class == "HUNTER"
+    if hunter and record.petTrainer then
+        local pet = record.pets and record.pets[record.petTrainer.pet] or nil
+        services = record.petTrainer.services
+        level = pet and pet.level or record.petTrainer.level
+        known = abilitiesByName({ pet })
+        pointsLeft = pet and pet.points and pet.points.total - pet.points.used or nil
+    elseif record.class == "WARLOCK" and record.grimoires then
+        services = record.grimoires.items
+        known = abilitiesByName(Skills.Pets(record))
+    end
+    for index = 1, #services do
+        local service = services[index]
+        if Skills.MatchesSearch(service.name, query) then
+            local rank = service.rank or Skills.RankNumber(service.subText)
+            local key = serviceStatus(service, rank, known, level)
+            -- "Available" at the window does not mean affordable: points
+            -- are spent and earned between visits.
+            if key == "now" and pointsLeft and service.cost and service.cost > pointsLeft then
+                key = "next"
+            end
+            local group = byKey[key]
+            group.points = hunter
+            group.services[#group.services + 1] = {
+                name = service.name,
+                rank = rank,
+                icon = service.icon,
+                level = service.level,
+                cost = service.cost,
+                points = hunter,
+            }
+            if service.cost then
+                group.cost = group.cost + service.cost
+            else
+                group.missingCost = true
+            end
+        end
+    end
+    for index = 1, #groups do
+        table.sort(groups[index].services, comparator(sort))
+    end
+    return groups
 end
 
 -- How many of the profession's recipes are known, and how many the

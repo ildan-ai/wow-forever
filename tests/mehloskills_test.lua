@@ -1652,4 +1652,233 @@ function tests.EnsureDBDropsTableZone(ns, assert_eq)
     assert_eq(db.characters["guid-mage"].zone, nil, "table zone dropped")
 end
 
+-- Pets: the pet that is out, its spell book and what it can be taught.
+local PET_BOOK = {
+    { spellID = 16827, name = "Claw", subName = "Rank 2", iconID = 1 },
+    { name = "Attack" },
+    { spellID = 2649, name = "Growl", subName = "", iconID = 2 },
+}
+
+local function petApi(overrides)
+    return applyOverrides(identityApi({
+        UnitExists = function(unit) return unit == "pet" end,
+        UnitName = function() return "Tank" end,
+        UnitCreatureFamily = function() return "Boar", 5 end,
+        UnitLevel = function(unit) return unit == "pet" and 27 or 28 end,
+        GetPetTrainingPoints = function() return 54, 40 end,
+        GetPetLoyalty = function() return "Submissive" end,
+        HasPetSpells = function() return #PET_BOOK, "PET" end,
+        SpellBookSpellBank = { Player = 0, Pet = 1 },
+        GetSpellBookItemInfo = function(slot, bank) return bank == 1 and PET_BOOK[slot] or nil end,
+    }), overrides)
+end
+
+local function petDB(class)
+    return { characters = { ["guid-mage"] = { class = class, level = 28 } } }
+end
+
+local function beastTraining(overrides)
+    local services = {
+        { "Bite", "available", 3, 16, "Rank 3" },
+        { "Claw", "used", 1, 8, "Rank 2" },
+        { "Cower", "available", 4, 15, "Rank 2" },
+        { "Dash", "unavailable", 5, 30, "Rank 1" },
+    }
+    local costs = { 10, 4, 15, 15 }
+    return petApi(applyOverrides({
+        GetTrainerType = function() return 3 end,
+        GetNumTrainerServices = function() return #services end,
+        GetTrainerServiceInfo = function(index) return unpack(services[index]) end,
+        GetTrainerServiceCost = function(index) return costs[index] end,
+    }, overrides))
+end
+
+local function groupNames(groups)
+    local text = {}
+    for index = 1, #groups do
+        local names = {}
+        for _, service in ipairs(groups[index].services) do
+            names[#names + 1] = service.name
+        end
+        text[index] = groups[index].key .. "=" .. table.concat(names, ",")
+    end
+    return table.concat(text, " ")
+end
+
+function tests.UpdatePetRecordsAHunterPet(_, assert_eq)
+    local db = petDB("HUNTER")
+    local pet = Scan.UpdatePet(db, petApi()).pets["Boar|Tank"]
+    assert_eq(pet.level, 27, "the pet's own level")
+    assert_eq(pet.loyalty, "Submissive", "loyalty")
+    assert_eq(pet.points.total - pet.points.used, 14, "points left")
+    assert_eq(#pet.abilities, 2, "commands are skipped")
+    assert_eq(pet.abilities[1].rank, "Rank 2", "rank")
+    assert_eq(pet.abilities[2].rank, nil, "an empty rank is missing")
+    assert_eq(pet.seen, 500, "seen")
+end
+
+function tests.UpdatePetRecordsAMinionWithoutPoints(_, assert_eq)
+    local pet = Scan.UpdatePet(petDB("WARLOCK"), petApi()).pets["Boar|Tank"]
+    assert_eq(pet.points, nil, "no training points")
+    assert_eq(pet.loyalty, nil, "no loyalty")
+end
+
+function tests.UpdatePetIgnoresOtherClassesAndNoPet(_, assert_eq)
+    assert_eq(Scan.UpdatePet(petDB("MAGE"), petApi()).pets, nil, "mage")
+    local none = petApi({ UnitExists = function() return false end })
+    assert_eq(Scan.UpdatePet(petDB("HUNTER"), none).pets, nil, "no pet out")
+end
+
+function tests.AWarlockKeepsOneMinionOfEachFamily(_, assert_eq)
+    local function saved(class)
+        local db = petDB(class)
+        Scan.UpdatePet(db, petApi({ UnitName = function() return "Old" end }))
+        Scan.UpdatePet(db, petApi({ UnitCreatureFamily = function() return "Imp" end }))
+        return Scan.UpdatePet(db, petApi()).pets
+    end
+    local minions = saved("WARLOCK")
+    assert_eq(minions["Boar|Old"], nil, "the older minion of the same family is dropped")
+    assert_eq(minions["Boar|Tank"].name, "Tank", "the one that is out is kept")
+    assert_eq(minions["Imp|Tank"].family, "Imp", "another family is kept")
+    assert_eq(saved("HUNTER")["Boar|Old"].name, "Old", "a hunter may keep two of a family")
+end
+
+function tests.UpdatePetWaitsForThePetsName(_, assert_eq)
+    local saved = _G.UNKNOWNOBJECT
+    _G.UNKNOWNOBJECT = "Unknown"
+    local record = Scan.UpdatePet(petDB("WARLOCK"), petApi({
+        UnitName = function() return "Unknown" end,
+    }))
+    _G.UNKNOWNOBJECT = saved
+    assert_eq(record.pets, nil, "a pet whose name has not loaded is not saved")
+end
+
+function tests.UpdatePetKeepsAbilitiesWhenTheBookIsNotReady(_, assert_eq)
+    local db = petDB("HUNTER")
+    Scan.UpdatePet(db, petApi())
+    local record = Scan.UpdatePet(db, petApi({ HasPetSpells = function() end }))
+    assert_eq(#record.pets["Boar|Tank"].abilities, 2, "no pet spells reported")
+    record = Scan.UpdatePet(db, petApi({ GetSpellBookItemInfo = function() end }))
+    assert_eq(#record.pets["Boar|Tank"].abilities, 2, "half filled book")
+end
+
+function tests.UpdatePetTrainerKeepsTheClassTrainer(_, assert_eq)
+    local db = petDB("HUNTER")
+    Scan.UpdateTrainer(db, trainerApi())
+    local api = beastTraining()
+    local record = Scan.UpdateTrainer(db, api)
+    Scan.UpdatePetTrainer(db, api)
+    assert_eq(#record.trainer.services, #TRAINER_SERVICES, "class list kept")
+    assert_eq(#record.petTrainer.services, 4, "pet list saved")
+    assert_eq(record.petTrainer.pet, "Boar|Tank", "for the pet that is out")
+    Scan.UpdatePetTrainer(db, beastTraining({ GetNumTrainerServices = function() return 0 end }))
+    assert_eq(#record.petTrainer.services, 4, "an empty read keeps it")
+end
+
+function tests.APetTrainerNpcKeepsTheClassTrainer(_, assert_eq)
+    local db = petDB("HUNTER")
+    Scan.UpdateTrainer(db, trainerApi({
+        GetSpellName = function(id) return id == 5149 and "Beast Training" or nil end,
+        GetTrainerServiceSkillLine = function() return "Marksmanship" end,
+    }))
+    local record = Scan.UpdateTrainer(db, trainerApi({
+        time = function() return 3000 end,
+        GetNumTrainerServices = function() return 1 end,
+        GetSpellName = function(id) return id == 5149 and "Beast Training" or nil end,
+        GetTrainerServiceSkillLine = function() return "Beast Training" end,
+    }))
+    assert_eq(record.trainer.seen, 1000, "the pet trainer does not move the stamp")
+    assert_eq(#record.trainer.services, #TRAINER_SERVICES, "nor replace the class list")
+end
+
+function tests.UpdatePetTrainerIgnoresAClassTrainer(_, assert_eq)
+    local record = Scan.UpdatePetTrainer(petDB("HUNTER"), trainerApi())
+    assert_eq(record.petTrainer, nil, "not a pet trainer")
+end
+
+function tests.PetTrainingGroupsByThePetNotTheHunter(_, assert_eq)
+    local db = petDB("HUNTER")
+    db.characters["guid-mage"].pets = { ["Cat|Other"] = {
+        name = "Other", family = "Cat", level = 60, seen = 9,
+        abilities = { { spellID = 1, name = "Bite", rank = "Rank 8" } },
+    } }
+    Scan.UpdatePet(db, beastTraining())
+    local record = Scan.UpdatePetTrainer(db, beastTraining())
+    local groups = Skills.PetTraining(record)
+    assert_eq(groupNames(groups), "now=Bite next=Cower,Dash later= known=Claw" , "groups")
+    assert_eq(groups[1].points, true, "costs are points")
+    assert_eq(groups[1].cost, 10, "point total")
+    assert_eq(groupNames(Skills.PetTraining(record, "dash")), "now= next=Dash later= known=", "search")
+end
+
+local function grimoireApi(overrides)
+    local items = {
+        { name = "Grimoire of Firebolt (Rank 2)", texture = 1, price = 100 },
+        { name = "Grimoire of Sacrifice (Rank 1)", texture = 2, price = 900 },
+        { name = "Grimoire of Blood Pact", texture = 3, price = 50 },
+        { name = "Soul Shard Bag", texture = 4, price = 5 },
+    }
+    local levels = { 8, 60, 4, 1 }
+    return identityApi(applyOverrides({
+        GetMerchantNumItems = function() return #items end,
+        GetMerchantFrameItemInfo = function(index) return items[index] end,
+        GetMerchantItemLink = function(index) return index end,
+        GetItemInfo = function(index) return "name", "link", 1, 99, levels[index] end,
+    }, overrides))
+end
+
+function tests.UpdateGrimoiresReadsADemonTrainer(_, assert_eq)
+    local db = petDB("WARLOCK")
+    local items = Scan.UpdateGrimoires(db, grimoireApi()).grimoires.items
+    assert_eq(#items, 3, "only grimoires")
+    assert_eq(items[1].name, "Firebolt", "ability")
+    assert_eq(items[1].rank, 2, "rank")
+    assert_eq(items[1].level, 8, "required level, not item level")
+    assert_eq(items[3].rank, nil, "no rank")
+    local record = Scan.UpdateGrimoires(db, grimoireApi({ GetMerchantNumItems = function() return 0 end }))
+    assert_eq(#record.grimoires.items, 3, "another vendor changes nothing")
+    Scan.UpdateGrimoires(db, grimoireApi({ GetMerchantFrameItemInfo = function(index)
+        return index == 1 and { name = "Grimoire of Firebolt (Rank 2)" } or nil
+    end }))
+    assert_eq(#record.grimoires.items, 3, "a half filled vendor list changes nothing")
+    assert_eq(Scan.UpdateGrimoires(petDB("MAGE"), grimoireApi()).grimoires, nil, "warlocks only")
+end
+
+function tests.UpdateGrimoiresReadsTheOlderVendorCall(_, assert_eq)
+    local record = Scan.UpdateGrimoires(petDB("WARLOCK"), identityApi({
+        GetMerchantNumItems = function() return 1 end,
+        GetMerchantItemInfo = function() return "Grimoire of Firebolt (Rank 2)", 7, 100 end,
+    }))
+    assert_eq(record.grimoires.items[1].cost, 100, "price")
+    assert_eq(record.grimoires.items[1].icon, 7, "icon")
+end
+
+function tests.PetTrainingGroupsGrimoires(_, assert_eq)
+    local db = petDB("WARLOCK")
+    local record = Scan.UpdateGrimoires(db, grimoireApi())
+    record.pets = { ["Imp|Zik"] = { name = "Zik", family = "Imp", seen = 1,
+        abilities = { { spellID = 1, name = "Firebolt", rank = "Rank 2" } } } }
+    local groups = Skills.PetTraining(record)
+    assert_eq(groupNames(groups), "now=Blood Pact next= later=Sacrifice known=Firebolt", "groups")
+    assert_eq(groups[1].points, false, "costs are copper")
+end
+
+function tests.EnsureDBKeepsPetsAndDropsDamage(_, assert_eq)
+    local db = petDB("HUNTER")
+    Scan.UpdatePet(db, beastTraining())
+    local record = Scan.UpdatePetTrainer(db, beastTraining())
+    record.pets["bad"] = { name = "x" }
+    record.pets["Cat|Odd"] = { name = "Odd", family = "Cat", level = "x", points = { total = 1 }, seen = "x" }
+    Skills.EnsureDB(db)
+    assert_eq(record.pets["Boar|Tank"].points.used, 40, "pet kept")
+    assert_eq(record.petTrainer.services[1].name, "Bite", "training kept")
+    assert_eq(record.pets["bad"], nil, "no family")
+    assert_eq(record.pets["Cat|Odd"].level, nil, "bad level")
+    assert_eq(record.pets["Cat|Odd"].points, nil, "bad points")
+    assert_eq(Skills.Pets(record)[1].name, "Tank", "latest first")
+    local old = { characters = { old = { class = "MAGE" } } }
+    Skills.EnsureDB(old)
+    assert_eq(old.characters.old.pets, nil, "an old save gains nothing")
+end
+
 return tests

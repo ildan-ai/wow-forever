@@ -50,7 +50,8 @@ local TITLE_MARK_SIZE = 14
 local MARK_OPEN = "Interface\\Buttons\\UI-MinusButton-Up"
 local MARK_CLOSED = "Interface\\Buttons\\UI-PlusButton-Up"
 -- Groups that start closed: long lists that are rarely the point.
-local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true }
+local CLOSED_BY_DEFAULT = { ["trainer:later"] = true, ["trainer:known"] = true,
+    ["pettraining:later"] = true, ["pettraining:known"] = true }
 -- The controls row under the view tabs; it sets the row's height.
 local TAB_SIZE = 24
 local OTHER_GROUP = "No tab"
@@ -64,11 +65,16 @@ local HEADER_SEPARATOR = " · "
 -- Between the parts of a group title or a summary.
 local PART_SEPARATOR = "  ·  "
 
-local VIEWS = { "Spells", "Trainer", "Professions" }
+local VIEWS = { "Spells", "Trainer", "Professions", "Pets" }
 local NOT_RECORDED = "Not recorded yet."
 local SPELLS_HOW = "Log in on %s."
 local TRAINER_HOW = "Talk to your class trainer on %s."
 local PROFESSIONS_HOW = "Open each profession window on %s."
+local PETS_HOW = {
+    HUNTER = "Call your pet, then open Beast Training once, on %s.",
+    WARLOCK = "Summon each minion once, and visit a demon trainer, on %s.",
+}
+local NO_PETS = "Only hunters and warlocks have pets."
 local NO_MATCH_FORMAT = "No %s match \"%s\"."
 local NOTHING_TO_TRAIN = "Nothing to train right now"
 local LAST_SEEN_FORMAT = "%Y-%m-%d %H:%M"
@@ -239,8 +245,18 @@ end
 -- A group's total cost text, with a "+" when a service in it had no
 -- cost, so a partial sum never reads as the whole one. Nothing is
 -- offered when the group had no cost to show.
+local function costText(cost, points)
+    if not points then
+        return UI.MoneyText(cost)
+    end
+    if type(cost) ~= "number" or cost <= 0 then
+        return nil
+    end
+    return cost .. (cost == 1 and " point" or " points")
+end
+
 local function groupCostText(group)
-    local text = UI.MoneyText(group.cost)
+    local text = costText(group.cost, group.points)
     if not text then
         return nil
     end
@@ -599,6 +615,8 @@ function UI.EmptyDetailText(view)
         return "Select a skill."
     elseif view == "Professions" then
         return "Select a profession."
+    elseif view == "Pets" then
+        return "Select a pet ability."
     end
     return "Select a spell."
 end
@@ -926,7 +944,7 @@ function UI.DetailFor(entry, record, api)
         elseif statusKey == "known" then
             status = "Known"
         end
-        local cost = UI.MoneyText(service.cost)
+        local cost = costText(service.cost, service.points)
         return {
             icon = icon,
             name = name,
@@ -935,6 +953,16 @@ function UI.DetailFor(entry, record, api)
             status = status,
             cost = cost,
             kind = "service",
+        }
+    end
+
+    if kind == "petability" then
+        local ability = detail.ability
+        return {
+            icon = ability.icon,
+            name = ability.name,
+            rank = UI.RankText(Skills.RankNumber(ability.rank)),
+            kind = kind,
         }
     end
 
@@ -1274,6 +1302,90 @@ local function professionEntries(record, options)
     return entries, ""
 end
 
+-- A pet's title: its name and family, its level, and for a hunter's pet
+-- the training points it has left.
+local function petTitle(pet)
+    local text = pet.name .. " (" .. pet.family .. ")"
+    if pet.level then
+        text = text .. ", level " .. pet.level
+    end
+    if pet.points then
+        local left = pet.points.total - pet.points.used
+        text = text .. ", " .. left .. (left == 1 and " point left" or " points left")
+    end
+    return text
+end
+
+local function petEntries(record, options)
+    local how = type(record) == "table" and PETS_HOW[record.class] or nil
+    if not how then
+        return { { message = NO_PETS, grey = true } }, ""
+    end
+    local pets = Skills.Pets(record)
+    if #pets == 0 and not record.petTrainer and not record.grimoires then
+        return UI.NotRecordedEntries(string.format(how, UI.DisplayName(record))), ""
+    end
+    local entries = {}
+    for index = 1, #pets do
+        local pet = pets[index]
+        local key = "pet:" .. pet.family .. "|" .. pet.name
+        local rows = {}
+        for abilityIndex = 1, #pet.abilities do
+            local ability = pet.abilities[abilityIndex]
+            if ability.name and Skills.MatchesSearch(ability.name, options.query) then
+                rows[#rows + 1] = {
+                    key = key .. ":" .. ability.spellID,
+                    icon = ability.icon,
+                    name = ability.name,
+                    spellID = ability.spellID,
+                    rank = UI.RankLabel(Skills.RankNumber(ability.rank)),
+                    level = "",
+                    right = "",
+                    detail = { kind = "petability", ability = ability },
+                }
+            end
+        end
+        -- While searching, a pet with nothing that matches is left out.
+        if #rows > 0 or options.query == "" then
+            local title = titleEntry(petTitle(pet), key, options.closed)
+            entries[#entries + 1] = title
+            for rowIndex = 1, title.closed and 0 or #rows do
+                entries[#entries + 1] = rows[rowIndex]
+            end
+        end
+    end
+    -- Beast Training lists one pet at a time, so its groups name that pet.
+    local trainer = record.class == "HUNTER" and record.petTrainer or nil
+    local trained = trainer and record.pets and record.pets[trainer.pet] or nil
+    local prefix = trained and (trained.name .. ": ") or ""
+    local groups = Skills.PetTraining(record, options.query, options.sort)
+    for index = 1, #groups do
+        local group = groups[index]
+        if #group.services > 0 then
+            local title = titleEntry(prefix .. UI.GroupTitle(group), "pettraining:" .. group.key,
+                options.closed)
+            entries[#entries + 1] = title
+            for serviceIndex = 1, title.closed and 0 or #group.services do
+                local service = group.services[serviceIndex]
+                entries[#entries + 1] = {
+                    key = "pettraining:" .. service.name .. ":" .. tostring(service.rank or 0),
+                    icon = service.icon,
+                    name = service.name,
+                    rank = UI.RankLabel(service.rank),
+                    level = UI.LevelLabel(service.level),
+                    right = costText(service.cost, service.points) or "",
+                    ready = group.key == "now",
+                    detail = { kind = "service", service = service, status = group.key },
+                }
+            end
+        end
+    end
+    if #entries == 0 then
+        return noMatch(options.query, "pet abilities"), ""
+    end
+    return entries, ""
+end
+
 -- What a view draws for a character: a list of entries and the summary
 -- line above it. An entry is a group title ({ title, key, closed }), a
 -- placeholder line ({ message, grey }) or a row ({ icon, name, rank,
@@ -1295,6 +1407,8 @@ function UI.ViewEntries(record, view, options)
         return trainerEntries(record, resolved)
     elseif view == "Professions" then
         return professionEntries(record, resolved)
+    elseif view == "Pets" then
+        return petEntries(record, resolved)
     end
     return spellEntries(record, resolved)
 end
@@ -2214,7 +2328,7 @@ local function settings()
 end
 
 -- The controls row: the group button shows on the Spells view only and
--- the sort dropdown on Spells and Trainer.
+-- the sort dropdown on every view but Professions.
 local function refreshControls()
     local record = selectedEntry and selectedEntry.record or nil
     local lines = selectedView == "Spells" and Skills.SpellLines(record) or {}

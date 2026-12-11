@@ -1988,4 +1988,71 @@ function tests.RowZoneLineReturnsNilForNilRecord(ns, assert_eq)
     assert_eq(SkillsUI.RowZoneLine(nil), nil, "nil record returns nil")
 end
 
+-- The Pets view.
+local PET_HUNTER = {
+    name = "Arrow", class = "HUNTER", level = 28,
+    pets = {
+        ["Boar|Tank"] = { name = "Tank", family = "Boar", level = 27, seen = 2,
+            points = { total = 54, used = 40 },
+            abilities = { { spellID = 16827, name = "Claw", rank = "Rank 2", icon = 1 } } },
+        ["Cat|Odd"] = { name = "Odd", family = "Cat", seen = 1, abilities = {} },
+    },
+    petTrainer = { seen = 1, pet = "Boar|Tank", level = 27, services = {
+        { name = "Bite", subText = "Rank 3", category = "available", level = 16, cost = 10 },
+        { name = "Claw", subText = "Rank 2", category = "used", level = 8, cost = 4 },
+    } },
+}
+
+local function petLines(record, options)
+    local lines = {}
+    for _, entry in ipairs((SkillsUI.ViewEntries(record, "Pets", options))) do
+        lines[#lines + 1] = entry.title or entry.message or (entry.name .. "/" .. entry.right)
+    end
+    return table.concat(lines, "; ")
+end
+
+function tests.PetsViewListsPetsThenTraining(_, assert_eq)
+    assert_eq(petLines(PET_HUNTER),
+        "Tank (Boar), level 27, 14 points left; Claw/; Odd (Cat); "
+        .. "Tank: Can learn now (1)  \194\183  10 points; Bite/10 points; Tank: Known (1)", "list")
+    assert_eq(petLines(PET_HUNTER, { query = "bite" }),
+        "Tank: Can learn now (1)  \194\183  10 points; Bite/10 points", "search")
+    assert_eq(petLines(PET_HUNTER, { query = "zzz" }), "No pet abilities match \"zzz\".", "no match")
+    assert_eq(petLines(PET_HUNTER, { closed = { ["pet:Boar|Tank"] = true, ["pettraining:now"] = true } }),
+        "Tank (Boar), level 27, 14 points left; Odd (Cat); "
+        .. "Tank: Can learn now (1)  \194\183  10 points; Tank: Known (1)", "closed groups")
+end
+
+function tests.PetsViewRowKeysAreUnique(_, assert_eq)
+    local seen = {}
+    local entries = SkillsUI.ViewEntries(PET_HUNTER, "Pets", { closed = { ["pettraining:known"] = false } })
+    for _, entry in ipairs(entries) do
+        assert_eq(seen[entry.key], nil, "unique " .. tostring(entry.key))
+        seen[entry.key] = true
+    end
+end
+
+function tests.PetsViewPricesGrimoiresInMoney(_, assert_eq)
+    local record = { name = "Zul", class = "WARLOCK", level = 16, grimoires = { seen = 1, items = {
+        { name = "Firebolt", rank = 2, level = 8, cost = 100 } } } }
+    assert_eq(petLines(record), "Can learn now (1)  \194\183  " .. SkillsUI.MoneyText(100)
+        .. "; Firebolt/" .. SkillsUI.MoneyText(100), "copper")
+end
+
+function tests.PetsViewMessages(_, assert_eq)
+    assert_eq(petLines({ name = "Mehl", class = "MAGE" }), "Only hunters and warlocks have pets.", "mage")
+    assert_eq(petLines({ name = "Mehl", class = "HUNTER" }):find("Beast Training", 1, true) ~= nil, true, "hunter")
+    assert_eq(petLines({ name = "Mehl", class = "WARLOCK" }):find("demon trainer", 1, true) ~= nil, true, "warlock")
+    assert_eq(SkillsUI.EmptyDetailText("Pets"), "Select a pet ability.", "detail hint")
+end
+
+function tests.PetsViewDetail(_, assert_eq)
+    local entries = SkillsUI.ViewEntries(PET_HUNTER, "Pets", {})
+    local ability = SkillsUI.DetailFor(entries[2], PET_HUNTER, {})
+    assert_eq(ability.name .. " " .. ability.rank, "Claw Rank 2", "ability")
+    local service = SkillsUI.DetailFor(entries[5], PET_HUNTER, {})
+    assert_eq(service.cost, "10 points", "points, not money")
+    assert_eq(service.status, "Ready to train", "status")
+end
+
 return tests
