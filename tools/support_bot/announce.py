@@ -6,17 +6,21 @@ never printed or included in an error message.
 
 import json
 import os
+import pathlib
 import re
 import sys
 import time
 import urllib.error
 import urllib.request
 
-WEBHOOK_RE = re.compile(r"^https://discord\.com/api/webhooks/[0-9]{1,25}/[A-Za-z0-9_-]+$")
-ADDON_RE = re.compile(r"^[A-Za-z0-9 ._-]{1,50}$")
-VERSION_RE = re.compile(r"^v?[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$")
+WEBHOOK_RE = re.compile(r"https://discord\.com/api/webhooks/[0-9]{1,25}/[A-Za-z0-9_-]+\Z")
+# \Z so a trailing newline is refused, not trimmed away like $ would allow.
+ADDON_RE = re.compile(r"Mehlo[A-Za-z]+\Z")
+VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
 USER_AGENT = "DiscordBot (https://github.com/ildan-ai/wow-forever, 1)"
-CURSEFORGE_PREFIX = "https://www.curseforge.com/"
+# Discord refuses any content over this length.
+MAX_CONTENT = 2000
+TRUNCATED_LINE = "...and more in the changelog."
 
 
 def default_send(method, url, headers, data):
@@ -27,19 +31,6 @@ def default_send(method, url, headers, data):
             return response.status, dict(response.headers.items()), response.read()
     except urllib.error.HTTPError as error:
         return error.code, dict(error.headers.items()), error.read()
-
-
-def validate(webhook, addon, version, url):
-    """Return None when all fields are valid, else a short message naming the field."""
-    if not WEBHOOK_RE.match(webhook):
-        return "invalid webhook"
-    if not ADDON_RE.match(addon):
-        return "invalid addon"
-    if not VERSION_RE.match(version):
-        return "invalid version"
-    if not url.startswith(CURSEFORGE_PREFIX) or any(ch.isspace() for ch in url):
-        return "invalid url"
-    return None
 
 
 def retry_after_seconds(body):
@@ -56,10 +47,56 @@ def retry_after_seconds(body):
     return float(value)
 
 
-def announce(addon, version, url, webhook, send, sleep):
+def release_notes(text, version):
+    """Changelog body under the exact heading "## <version>", stripped, or None."""
+    heading = f"## {version}"
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if line != heading:
+            continue
+        body = []
+        for line in lines[index + 1:]:
+            if line.startswith("## "):
+                break
+            body.append(line)
+        notes = "\n".join(body).strip()
+        return notes or None
+    return None
+
+
+def release_message(addon, version, notes):
+    """The full Discord message for one release, at most 2000 characters."""
+    display = "Mehlo " + addon[5:]
+    page = "https://www.curseforge.com/wow/addons/mehlo-" + addon[5:].lower()
+
+    def build(body):
+        return (
+            f"**{display} {version}** is out.\n\n"
+            f"{body}\n\n"
+            "Update in the CurseForge app, or grab it here. "
+            f"A new version can take a little while to show up.\n{page}"
+        )
+
+    lines = notes.splitlines()
+    full = build("\n".join(lines))
+    if len(full) <= MAX_CONTENT:
+        return full
+    # Drop whole lines from the end until the shortened notes fit.
+    while lines:
+        lines = lines[:-1]
+        body = "\n".join(lines + [TRUNCATED_LINE])
+        if len(build(body)) <= MAX_CONTENT:
+            return build(body)
+    return build(TRUNCATED_LINE)
+
+
+def announce(addon, version, notes, webhook, send, sleep):
     """Post the release message. Returns an exit code."""
-    text = f"{addon} {version} is out: {url}"
-    payload = {"content": text, "allowed_mentions": {"parse": []}, "flags": 4}
+    payload = {
+        "content": release_message(addon, version, notes),
+        "allowed_mentions": {"parse": []},
+        "flags": 4,
+    }
     headers = {
         "User-Agent": USER_AGENT,
         "Content-Type": "application/json",
@@ -89,24 +126,48 @@ def announce(addon, version, url, webhook, send, sleep):
     return 1
 
 
-def main(argv=None, env=None, send=None, sleep=time.sleep):
-    """One release announcement. Exit 0 ok or unconfigured, 1 send failure, 2 bad input."""
+def main(argv=None, env=None, send=None, sleep=time.sleep, root=None):
+    """One release announcement. Exit 0 ok, 1 send failure, 2 bad input or missing notes."""
     argv = sys.argv[1:] if argv is None else argv
     env = os.environ if env is None else env
     send = default_send if send is None else send
-    if len(argv) != 3:
-        print("usage: announce.py <addon> <version> <curseforge_url>")
+    root = pathlib.Path(__file__).resolve().parents[2] if root is None else pathlib.Path(root)
+    check = False
+    if argv and argv[0] == "--check":
+        check = True
+        argv = argv[1:]
+    if len(argv) != 2:
+        print("usage: announce.py [--check] <addon> <version>")
         return 2
-    addon, version, url = argv
+    addon, version = argv
+    # Validate the arguments before touching the file system.
+    if ADDON_RE.fullmatch(addon) is None:
+        print("invalid addon")
+        return 2
+    if VERSION_RE.fullmatch(version) is None:
+        print("invalid version")
+        return 2
+    try:
+        text = (root / addon / "CHANGELOG.md").read_text(encoding="utf-8")
+    except OSError:
+        print(f"no changelog entry for {addon} {version}")
+        return 2
+    notes = release_notes(text, version)
+    if notes is None:
+        print(f"no changelog entry for {addon} {version}")
+        return 2
     webhook = env.get("DISCORD_ANNOUNCE_WEBHOOK", "").strip()
+    # A release must be announced; an unset webhook is a failure, not a silent skip.
     if not webhook:
-        print("announce not configured: nothing to do")
-        return 0
-    problem = validate(webhook, addon, version, url)
-    if problem is not None:
-        print(problem)
+        print("DISCORD_ANNOUNCE_WEBHOOK is not set")
         return 2
-    return announce(addon, version, url, webhook, send, sleep)
+    if WEBHOOK_RE.fullmatch(webhook) is None:
+        print("invalid webhook")
+        return 2
+    if check:
+        print("announcement ready")
+        return 0
+    return announce(addon, version, notes, webhook, send, sleep)
 
 
 if __name__ == "__main__":
