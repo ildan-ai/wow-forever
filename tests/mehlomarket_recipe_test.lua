@@ -97,7 +97,10 @@ local function withHandler(specFn, skillDB)
         local function note(kind, ...) calls[#calls + 1] = { kind = kind, args = { ... } } end
         _G.GameTooltip = { AddLine = function(_, ...) note("AddLine", ...) end,
             AddDoubleLine = function(_, ...) note("AddDoubleLine", ...) end,
-            GetOwner = function() return nil end }
+            -- The owner starts nil and a test can set state.owner to a
+            -- table; Mehlo Bags tags real owners with the guid of the
+            -- character whose item the tooltip shows.
+            GetOwner = function() return state.owner end }
         -- C_Item.GetItemInfo returns itemName as first value, then nil,
         -- then quality at pos 3, itemLevel at pos 4, equipLoc at pos 9,
         -- sellPrice at pos 11 -- same positions as before.
@@ -151,12 +154,13 @@ function tests.RecipeLearnKeepLoggedInChar(ns, assert_eq)
     end)
 end
 
--- Case 2: Logged-in char has Alchemy 150, not learned: same keep.
+-- Case 2: Logged-in char has Alchemy 150, not learned: skill meets the
+-- requirement, so the holder can use it now.
 function tests.RecipeLearnKeepLoggedInHighSkill(ns, assert_eq)
     withHandler(function(run)
         local calls = run({ id = 3830, lines = recipeLines() })
         local list = texts(calls)
-        assert_eq(has(list, "keep it to learn at Alchemy 110"), true)
+        assert_eq(has(list, "use it to learn at Alchemy 110"), true)
     end, function()
         local db = baseDB(); db.characters[ME].professions.Alchemy.skill = 150; return db
     end)
@@ -673,6 +677,55 @@ function tests.RecipeLearnTwoAltsHigherSkillLearnedLowerSkillChosen(ns, assert_e
         db.characters[A1].professions.Alchemy.recipes = {
             { learned = true, recipeID = 9999, name = "Minor Magic Resistance Potion" } }
         return db
+    end)
+end
+
+-- The tooltip owner carries the holder's guid: the advice judges the
+-- character holding the item, not the one at the keyboard. Here the
+-- logged-in character has no Alchemy, but the holder (Bobby) does at
+-- 150, above the requirement, so the line says "use it" and never
+-- suggests sending the item to the character already holding it.
+function tests.RecipeLearnKeepJudgesHolderNotLoggedIn(ns, assert_eq)
+    withHandler(function(run, state)
+        state.owner = { holderGUID = A1 }
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "use it to learn at Alchemy 110"), true)
+        assert_eq(has(list, "send it to"), false)
+    end, function()
+        local db = baseDB(); db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }; return db
+    end)
+end
+
+-- The same world without the holder field: the tooltip behaves as the
+-- logged-in character, who has no Alchemy, so the recipe is sent to an
+-- alt.
+function tests.RecipeLearnWithoutHolderFieldUsesLoggedIn(ns, assert_eq)
+    withHandler(function(run, state)
+        state.owner = { something = 1 }
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "send it to Bobby to learn at Alchemy 110"), true)
+    end, function()
+        local db = baseDB(); db.characters[ME].professions = { Tailoring = { skill = 50, max = 150, recipes = {} } }; return db
+    end)
+end
+
+-- An owner whose holderGUID read raises still draws the tooltip and
+-- behaves as the logged-in character (Alchemy 81, below the
+-- requirement), so the recipe is kept.
+function tests.RecipeLearnErroringOwnerFallsBackToLoggedIn(ns, assert_eq)
+    withHandler(function(run, state)
+        state.owner = setmetatable({}, {
+            __index = function(_, key)
+                if key == "holderGUID" then error("broken owner", 0) end
+                return nil
+            end,
+        })
+        local calls = run({ id = 3830, lines = recipeLines() })
+        local list = texts(calls)
+        assert_eq(has(list, "keep it to learn at Alchemy 110"), true)
+        assert_eq(has(list, "Vendor:"), true)
     end)
 end
 

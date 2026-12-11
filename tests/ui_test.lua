@@ -1609,4 +1609,81 @@ function tests.UIBagsViewBlanksLeftoverTitlesAfterAllView(ns, assert_eq)
     assert(ok, err)
 end
 
+-- Search sections carry the guid of the character holding each item,
+-- so a drawn button can name its holder for the tooltip advice.
+function tests.SearchSectionsEntriesCarryGuid(ns, assert_eq)
+    local sections = ns.UI.SearchSections({
+        { guid = "guid-rogue", name = "Mehl", itemID = 2581, count = 33,
+            link = "[Heavy Linen Bandage]", where = "bags" },
+        { guid = "guid-mage", name = "Om", itemID = 2589, count = 2,
+            link = "[Linen Cloth]", where = "mail" },
+    })
+    assert_eq(#sections, 2, "one section per place with results")
+    assert_eq(sections[1].entries[1].guid, "guid-rogue", "bags entry carries its holder guid")
+    assert_eq(sections[2].entries[1].guid, "guid-mage", "mail entry carries its holder guid")
+end
+
+-- Runs after the Toggle test (names sort), so the frame already exists.
+-- The full UI drawn: a view-only pooled item button names the selected
+-- character as its holder, and a button hidden on a later draw belongs
+-- to no character any more.
+function tests.UIDrawnItemButtonsCarryHolderGUID(ns, assert_eq)
+    -- All pooled item buttons are the same fake frame, so holderGUID can only
+    -- be observed at the moment Show/Hide is called, before a later draw or
+    -- hide clears it on the shared object.
+    local hiddenCount = 0
+    local sawHolder = false
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    local savedDb = ns.db
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    -- The logged-in character is not the one whose bags are drawn, so the
+    -- pooled button is a view-only one and names the character it shows.
+    _G.UnitGUID = function() return "guid-mage" end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    rawset(fakeFrame, "Show", function(self)
+        if rawget(self, "holderGUID") == "guid-rogue" then
+            sawHolder = true
+        end
+    end)
+    rawset(fakeFrame, "Hide", function(self)
+        hiddenCount = hiddenCount + 1
+    end)
+    ns.db = { version = 1, characters = { ["guid-rogue"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        bags = { [2581] = 33 }, bank = {}, mail = {}, equipped = {},
+        bagItems = { { itemID = 2581, count = 33, link = "[Heavy Linen Bandage]" } },
+        bankItems = {}, mailItems = {},
+    } } }
+    local ok, err = pcall(function()
+        ns.UI.Refresh()
+        assert_eq(sawHolder, true,
+            "a drawn button names the selected character as its holder")
+        -- Empty the bags and draw again: the pooled button is hidden and
+        -- must forget the holder it named. The shared fake was already
+        -- cleared by the first Refresh hiding surplus pool slots, so plant
+        -- a leftover holder to simulate a button that was left holding one.
+        ns.db.characters["guid-rogue"].bagItems = {}
+        rawset(fakeFrame, "holderGUID", "guid-rogue")
+        hiddenCount = 0
+        ns.UI.Refresh()
+        assert(hiddenCount >= 1, "the pooled button was hidden on the empty draw")
+        assert_eq(rawget(fakeFrame, "holderGUID"), nil, "a hidden button names no holder")
+    end)
+    rawset(fakeFrame, "Show", nil)
+    rawset(fakeFrame, "Hide", nil)
+    rawset(fakeFrame, "holderGUID", nil)
+    for name, value in pairs(saved) do _G[name] = value end
+    ns.db = savedDb
+    if not ok then error(err, 0) end
+end
+
 return tests

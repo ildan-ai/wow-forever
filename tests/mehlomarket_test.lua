@@ -2090,8 +2090,8 @@ function tests.KeepKeepWordingExact(ns, assert_eq)
     local lines = Tooltip.MarketLines(db, 2589, info, now, nil, nil, nil,
         { keep = verdict })
     local last = lines[#lines]
-    assert_eq(last.text, "Mehlo: keep it to make Bolt of Linen Cloth",
-        "keep verdict uses the exact wording")
+    assert_eq(last.text, "Mehlo: use it to make Bolt of Linen Cloth",
+        "a keep verdict for the holder reads as use")
     assert_eq(last.r, 1, "keep verdict uses ADVICE red")
     assert_eq(last.g, 0.82, "keep verdict uses ADVICE green")
     assert_eq(last.b, 0, "keep verdict uses ADVICE blue")

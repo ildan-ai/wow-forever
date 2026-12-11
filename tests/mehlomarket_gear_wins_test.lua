@@ -142,7 +142,7 @@ end
 
 function tests.MarketLinesGearUpgradeKeepsKeepVerdict(ns, assert_eq)
     local cases = {
-        { kind = "keep", make = "Elixir", text = "Mehlo: keep it to make Elixir" },
+        { kind = "keep", make = "Elixir", text = "Mehlo: use it to make Elixir" },
         { kind = "send", to = "Alt", make = "Elixir",
             text = "Mehlo: send it to Alt to make Elixir" },
         { kind = "maybe", name = "Alt", prof = "Alchemy",
