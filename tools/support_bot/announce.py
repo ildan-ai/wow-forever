@@ -95,7 +95,6 @@ def announce(addon, version, notes, webhook, send, sleep):
     payload = {
         "content": release_message(addon, version, notes),
         "allowed_mentions": {"parse": []},
-        "flags": 4,
     }
     headers = {
         "User-Agent": USER_AGENT,
