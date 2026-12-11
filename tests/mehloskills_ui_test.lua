@@ -1203,6 +1203,16 @@ local detailApi = {
     end,
 }
 
+-- Melee and self spells report a range of 0, which says nothing.
+function tests.DetailLeavesOutARangeOfZero(_, assert_eq)
+    local entry = { detail = { kind = "petability", ability = { name = "Growl", spellID = 14918 } } }
+    local d = SkillsUI.DetailFor(entry, nil, {
+        GetSpellInfo = function() return { castTime = 0, minRange = 0, maxRange = 0 } end,
+    })
+    assert_eq(#d.stats, 1, "only the cast time")
+    assert_eq(d.stats[1], "Instant", "cast time kept")
+end
+
 function tests.DetailForTrainerServiceWithSpellID(ns, assert_eq)
     local service = {
         name = "Growl", icon = 5, rank = 4, level = 24, cost = 10,

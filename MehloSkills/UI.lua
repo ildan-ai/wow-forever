@@ -820,14 +820,13 @@ local function spellDetails(spellID, name, rankText, apiInj)
                     stats[#stats + 1] = (info.castTime / 1000) .. " sec cast"
                 end
             end
-            if type(info.minRange) == "number" and type(info.maxRange) == "number" then
-                if info.minRange > 0 then
+            -- Melee and self spells report 0, which is no range to show.
+            if type(info.maxRange) == "number" and info.maxRange > 0 then
+                if type(info.minRange) == "number" and info.minRange > 0 then
                     stats[#stats + 1] = info.minRange .. " to " .. info.maxRange .. " yd range"
                 else
                     stats[#stats + 1] = info.maxRange .. " yd range"
                 end
-            elseif type(info.maxRange) == "number" then
-                stats[#stats + 1] = info.maxRange .. " yd range"
             end
         end
     end

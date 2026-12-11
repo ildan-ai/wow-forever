@@ -5,6 +5,7 @@
 - The Pets tab now lists the new pet ability ranks a pet trainer sells, with the level and price of each, after you visit one.
 - A trainer visit with the window's filter set no longer forgets the skills it hides.
 - Trainer rows and pet abilities now show their cost, range and description in the detail pane, like spells do. A trainer row gains them at your next visit to that trainer.
+- The detail pane no longer shows "0 yd range" for melee and self spells.
 
 ## 0.4.0
 
