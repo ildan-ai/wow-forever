@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- With "Open instead of default bags" on, Blizzard's bags no longer appear at a bank, mailbox, vendor or auction house when Mehlo Bags is already open.
+
 ## 0.4.2
 
 - Mehlo Market's tooltip advice now knows which character holds the item.
