@@ -60,8 +60,8 @@ function tests.WeightsRowsAreNonNegativeNumbers(ns, assert_eq)
             end
         end
     end
-    assert_eq(rowCount, 23,
-        "exactly twenty-three rows ship across all classes, got " .. rowCount)
+    assert_eq(rowCount, 28,
+        "exactly twenty-eight rows ship across all classes, got " .. rowCount)
 end
 
 -- 3: The 22 keys every shipped row must list.
@@ -189,6 +189,231 @@ function tests.WeightsRogueLevelingJudgeUpgrade(ns, assert_eq)
     local v = Gear.Judge(api, record, legs)
     assert_eq(type(v), "table", "level 17 Rogue gets a verdict")
     assert_eq(v.verdict, "upgrade", "level 17 Rogue sees an upgrade")
+end
+
+-- The Shadow Priest leveling row: identity at 17, endgame identity at 60,
+-- and the owner-ruled stat order.
+function tests.WeightsShadowLevelingRow(ns, assert_eq)
+    assert_eq(Weights.Row("PRIEST", 3, 17),
+        Weights.CLASSES.PRIEST.trees[3].leveling,
+        "Row(PRIEST, 3, 17) is the Shadow leveling tree row")
+    assert_eq(Weights.Row("PRIEST", 3, 60),
+        Weights.CLASSES.PRIEST.trees[3].endgame,
+        "Row(PRIEST, 3, 60) is still the Shadow endgame tree row")
+
+    -- Intellect = Spell Power = Spell Damage > Stamina = Spirit > armor.
+    local row = Weights.CLASSES.PRIEST.trees[3].leveling
+    assert_eq(row["ITEM_MOD_INTELLECT_SHORT"], row["ITEM_MOD_SPELL_POWER_SHORT"],
+        "Shadow leveling Intellect = Spell Power")
+    assert_eq(row["ITEM_MOD_SPELL_POWER_SHORT"], row["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"],
+        "Shadow leveling Spell Power = Spell Damage")
+    assert_eq(row["ITEM_MOD_INTELLECT_SHORT"] > row["ITEM_MOD_STAMINA_SHORT"], true,
+        "Shadow leveling Intellect > Stamina")
+    assert_eq(row["ITEM_MOD_STAMINA_SHORT"], row["ITEM_MOD_SPIRIT_SHORT"],
+        "Shadow leveling Stamina = Spirit")
+    assert_eq(row["ITEM_MOD_STAMINA_SHORT"] > row["RESISTANCE0_NAME"], true,
+        "Shadow leveling Stamina > armor")
+end
+
+-- The judge speaks for a leveling Shadow Priest: a level 17 Shadow Priest
+-- wearing cloth legs with 40 armor, offered cloth legs with the same armor
+-- plus 3 Intellect, sees an upgrade.
+function tests.WeightsShadowLevelingJudgeUpgrade(ns, assert_eq)
+    local wornSlots = { [7] = F.slot(9001, "[Worn]", "INVTYPE_LEGS") }
+    local record = F.record("PRIEST", 17, wornSlots, { spec = 3, specPoints = 17 })
+    local legs = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        equipLoc = "INVTYPE_LEGS", classID = 4, subclassID = 1,
+    }
+    local api = F.api({
+        ["[Cand]"] = { stats = {
+            ["ITEM_MOD_INTELLECT_SHORT"] = 3, ["RESISTANCE0_NAME"] = 40 } },
+        ["[Worn]"] = { stats = { ["RESISTANCE0_NAME"] = 40 } },
+    })
+    local v = Gear.Judge(api, record, legs)
+    assert_eq(type(v), "table", "level 17 Shadow Priest gets a verdict")
+    assert_eq(v.verdict, "upgrade", "level 17 Shadow Priest sees an upgrade")
+end
+
+-- The Arms Warrior leveling row: identity at 17, and the owner-ruled stat
+-- order.
+function tests.WeightsArmsWarriorLevelingRow(ns, assert_eq)
+    assert_eq(Weights.Row("WARRIOR", 1, 17),
+        Weights.CLASSES.WARRIOR.trees[1].leveling,
+        "Row(WARRIOR, 1, 17) is the Arms leveling tree row")
+
+    -- Weapon DPS > Strength = Attack Power > Stamina > Agility > armor.
+    local row = Weights.CLASSES.WARRIOR.trees[1].leveling
+    assert_eq(row["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] > row["ITEM_MOD_STRENGTH_SHORT"], true,
+        "Arms leveling weapon DPS > Strength")
+    assert_eq(row["ITEM_MOD_STRENGTH_SHORT"], row["ITEM_MOD_ATTACK_POWER_SHORT"],
+        "Arms leveling Strength = Attack Power")
+    assert_eq(row["ITEM_MOD_STRENGTH_SHORT"] > row["ITEM_MOD_STAMINA_SHORT"], true,
+        "Arms leveling Strength > Stamina")
+    assert_eq(row["ITEM_MOD_STAMINA_SHORT"] > row["ITEM_MOD_AGILITY_SHORT"], true,
+        "Arms leveling Stamina > Agility")
+    assert_eq(row["ITEM_MOD_AGILITY_SHORT"] > row["RESISTANCE0_NAME"], true,
+        "Arms leveling Agility > armor")
+end
+
+-- The judge speaks for a leveling Arms Warrior: a level 17 Arms Warrior
+-- wearing leather legs with 40 armor, offered leather legs with the same
+-- armor plus 3 Strength, sees an upgrade.
+function tests.WeightsArmsWarriorLevelingJudgeUpgrade(ns, assert_eq)
+    local wornSlots = { [7] = F.slot(9001, "[Worn]", "INVTYPE_LEGS") }
+    local record = F.record("WARRIOR", 17, wornSlots, { spec = 1, specPoints = 17 })
+    local legs = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        equipLoc = "INVTYPE_LEGS", classID = 4, subclassID = 2,
+    }
+    local api = F.api({
+        ["[Cand]"] = { stats = {
+            ["ITEM_MOD_STRENGTH_SHORT"] = 3, ["RESISTANCE0_NAME"] = 40 } },
+        ["[Worn]"] = { stats = { ["RESISTANCE0_NAME"] = 40 } },
+    })
+    local v = Gear.Judge(api, record, legs)
+    assert_eq(type(v), "table", "level 17 Arms Warrior gets a verdict")
+    assert_eq(v.verdict, "upgrade", "level 17 Arms Warrior sees an upgrade")
+end
+
+-- The Retribution Paladin leveling row: identity at 17, endgame identity
+-- at 60, and the owner-ruled stat order.
+function tests.WeightsRetributionPaladinLevelingRow(ns, assert_eq)
+    assert_eq(Weights.Row("PALADIN", 3, 17),
+        Weights.CLASSES.PALADIN.trees[3].leveling,
+        "Row(PALADIN, 3, 17) is the Retribution leveling tree row")
+    assert_eq(Weights.Row("PALADIN", 3, 60),
+        Weights.CLASSES.PALADIN.trees[3].endgame,
+        "Row(PALADIN, 3, 60) is still the Retribution endgame tree row")
+
+    -- Strength = Attack Power > Stamina > Spell Power = Spell Damage >
+    -- Intellect > armor.
+    local row = Weights.CLASSES.PALADIN.trees[3].leveling
+    assert_eq(row["ITEM_MOD_STRENGTH_SHORT"], row["ITEM_MOD_ATTACK_POWER_SHORT"],
+        "Retribution leveling Strength = Attack Power")
+    assert_eq(row["ITEM_MOD_STRENGTH_SHORT"] > row["ITEM_MOD_STAMINA_SHORT"], true,
+        "Retribution leveling Strength > Stamina")
+    assert_eq(row["ITEM_MOD_STAMINA_SHORT"] > row["ITEM_MOD_SPELL_POWER_SHORT"], true,
+        "Retribution leveling Stamina > Spell Power")
+    assert_eq(row["ITEM_MOD_SPELL_POWER_SHORT"], row["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"],
+        "Retribution leveling Spell Power = Spell Damage")
+    assert_eq(row["ITEM_MOD_SPELL_POWER_SHORT"] > row["ITEM_MOD_INTELLECT_SHORT"], true,
+        "Retribution leveling Spell Power > Intellect")
+    assert_eq(row["ITEM_MOD_INTELLECT_SHORT"] > row["RESISTANCE0_NAME"], true,
+        "Retribution leveling Intellect > armor")
+end
+
+-- The judge speaks for a leveling Retribution Paladin: a level 17
+-- Retribution Paladin wearing leather legs with 40 armor, offered leather
+-- legs with the same armor plus 3 Strength, sees an upgrade.
+function tests.WeightsRetributionPaladinLevelingJudgeUpgrade(ns, assert_eq)
+    local wornSlots = { [7] = F.slot(9001, "[Worn]", "INVTYPE_LEGS") }
+    local record = F.record("PALADIN", 17, wornSlots, { spec = 3, specPoints = 17 })
+    local legs = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        equipLoc = "INVTYPE_LEGS", classID = 4, subclassID = 2,
+    }
+    local api = F.api({
+        ["[Cand]"] = { stats = {
+            ["ITEM_MOD_STRENGTH_SHORT"] = 3, ["RESISTANCE0_NAME"] = 40 } },
+        ["[Worn]"] = { stats = { ["RESISTANCE0_NAME"] = 40 } },
+    })
+    local v = Gear.Judge(api, record, legs)
+    assert_eq(type(v), "table", "level 17 Retribution Paladin gets a verdict")
+    assert_eq(v.verdict, "upgrade", "level 17 Retribution Paladin sees an upgrade")
+end
+
+-- The Feral Druid leveling row: identity at 17, and the owner-ruled stat
+-- order.
+function tests.WeightsFeralDruidLevelingRow(ns, assert_eq)
+    assert_eq(Weights.Row("DRUID", 2, 17),
+        Weights.CLASSES.DRUID.trees[2].leveling,
+        "Row(DRUID, 2, 17) is the Feral leveling tree row")
+
+    -- Strength = Agility = Attack Power = feral Attack Power > Stamina =
+    -- Intellect = Spirit > armor; weapon DPS weighs 0.
+    local row = Weights.CLASSES.DRUID.trees[2].leveling
+    assert_eq(row["ITEM_MOD_STRENGTH_SHORT"], row["ITEM_MOD_AGILITY_SHORT"],
+        "Feral leveling Strength = Agility")
+    assert_eq(row["ITEM_MOD_AGILITY_SHORT"], row["ITEM_MOD_ATTACK_POWER_SHORT"],
+        "Feral leveling Agility = Attack Power")
+    assert_eq(row["ITEM_MOD_ATTACK_POWER_SHORT"], row["ITEM_MOD_FERAL_ATTACK_POWER_SHORT"],
+        "Feral leveling Attack Power = feral Attack Power")
+    assert_eq(row["ITEM_MOD_STRENGTH_SHORT"] > row["ITEM_MOD_STAMINA_SHORT"], true,
+        "Feral leveling Strength > Stamina")
+    assert_eq(row["ITEM_MOD_STAMINA_SHORT"], row["ITEM_MOD_INTELLECT_SHORT"],
+        "Feral leveling Stamina = Intellect")
+    assert_eq(row["ITEM_MOD_INTELLECT_SHORT"], row["ITEM_MOD_SPIRIT_SHORT"],
+        "Feral leveling Intellect = Spirit")
+    assert_eq(row["ITEM_MOD_STAMINA_SHORT"] > row["RESISTANCE0_NAME"], true,
+        "Feral leveling Stamina > armor")
+    assert_eq(row["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"], 0,
+        "Feral leveling weapon DPS weighs 0")
+end
+
+-- The judge speaks for a leveling Feral Druid: a level 17 Feral Druid
+-- wearing leather legs with 40 armor, offered leather legs with the same
+-- armor plus 3 Agility, sees an upgrade.
+function tests.WeightsFeralDruidLevelingJudgeUpgrade(ns, assert_eq)
+    local wornSlots = { [7] = F.slot(9001, "[Worn]", "INVTYPE_LEGS") }
+    local record = F.record("DRUID", 17, wornSlots, { spec = 2, specPoints = 17 })
+    local legs = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        equipLoc = "INVTYPE_LEGS", classID = 4, subclassID = 2,
+    }
+    local api = F.api({
+        ["[Cand]"] = { stats = {
+            ["ITEM_MOD_AGILITY_SHORT"] = 3, ["RESISTANCE0_NAME"] = 40 } },
+        ["[Worn]"] = { stats = { ["RESISTANCE0_NAME"] = 40 } },
+    })
+    local v = Gear.Judge(api, record, legs)
+    assert_eq(type(v), "table", "level 17 Feral Druid gets a verdict")
+    assert_eq(v.verdict, "upgrade", "level 17 Feral Druid sees an upgrade")
+end
+
+-- The Enhancement Shaman leveling row: identity at 17, and the owner-ruled
+-- stat order.
+function tests.WeightsEnhancementShamanLevelingRow(ns, assert_eq)
+    assert_eq(Weights.Row("SHAMAN", 2, 17),
+        Weights.CLASSES.SHAMAN.trees[2].leveling,
+        "Row(SHAMAN, 2, 17) is the Enhancement leveling tree row")
+
+    -- Hit > Strength > Intellect > Crit > Spell Damage > Agility > Stamina.
+    local row = Weights.CLASSES.SHAMAN.trees[2].leveling
+    assert_eq(row["ITEM_MOD_HIT_RATING_SHORT"] > row["ITEM_MOD_STRENGTH_SHORT"], true,
+        "Enhancement leveling Hit > Strength")
+    assert_eq(row["ITEM_MOD_STRENGTH_SHORT"] > row["ITEM_MOD_INTELLECT_SHORT"], true,
+        "Enhancement leveling Strength > Intellect")
+    assert_eq(row["ITEM_MOD_INTELLECT_SHORT"] > row["ITEM_MOD_CRIT_RATING_SHORT"], true,
+        "Enhancement leveling Intellect > Crit")
+    assert_eq(row["ITEM_MOD_CRIT_RATING_SHORT"] > row["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"], true,
+        "Enhancement leveling Crit > Spell Damage")
+    assert_eq(row["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] > row["ITEM_MOD_AGILITY_SHORT"], true,
+        "Enhancement leveling Spell Damage > Agility")
+    assert_eq(row["ITEM_MOD_AGILITY_SHORT"] > row["ITEM_MOD_STAMINA_SHORT"], true,
+        "Enhancement leveling Agility > Stamina")
+end
+
+-- The judge speaks for a leveling Enhancement Shaman: a level 17
+-- Enhancement Shaman wearing leather legs with 40 armor, offered leather
+-- legs with the same armor plus 3 Strength, sees an upgrade.  Strength, the
+-- second stat, because the fixture has no tooltip format for Hit and the
+-- judge needs every known stat on a tooltip line.
+function tests.WeightsEnhancementShamanLevelingJudgeUpgrade(ns, assert_eq)
+    local wornSlots = { [7] = F.slot(9001, "[Worn]", "INVTYPE_LEGS") }
+    local record = F.record("SHAMAN", 17, wornSlots, { spec = 2, specPoints = 17 })
+    local legs = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        equipLoc = "INVTYPE_LEGS", classID = 4, subclassID = 2,
+    }
+    local api = F.api({
+        ["[Cand]"] = { stats = {
+            ["ITEM_MOD_STRENGTH_SHORT"] = 3, ["RESISTANCE0_NAME"] = 40 } },
+        ["[Worn]"] = { stats = { ["RESISTANCE0_NAME"] = 40 } },
+    })
+    local v = Gear.Judge(api, record, legs)
+    assert_eq(type(v), "table", "level 17 Enhancement Shaman gets a verdict")
+    assert_eq(v.verdict, "upgrade", "level 17 Enhancement Shaman sees an upgrade")
 end
 
 -- 5: IsKnown returns correct answers.

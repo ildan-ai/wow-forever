@@ -56,6 +56,9 @@ Weights.NEUTRAL_KEYS = {
 -- and the like) are our own tie-breakers, all set below the second agreed
 -- stat, so that giving up armor or Stamina still costs score.  Ranged
 -- weapon DPS in the Beast Mastery row is an agreed stat, not a tie-breaker.
+-- Melee weapon DPS in the Rogue, Retribution and Enhancement leveling rows is
+-- not a tie-breaker either: the owner ruled it heavy, because melee damage
+-- while leveling comes mostly from the weapon.
 
 -- Shadow Priest at 60: Hit, then spell damage, then crit; then Intellect,
 -- then Spirit.  Rests on Warcraft Tavern, Icy Veins and wow.gg (counted as
@@ -220,8 +223,8 @@ local ROGUE_ENDGAME = {
 -- and Strength.  An owner exception to the three-publisher bar: only the
 -- Warcraft Tavern Forever leveling guide ranks leveling stats for this
 -- ruleset, and it gives this order for every build.  Hit matters little
--- against same level mobs while leveling; weapon DPS is weighted as in the
--- endgame row.
+-- against same level mobs while leveling.  Weapon DPS is weighted as in the
+-- endgame row by owner ruling, though the guide does not list it.
 local ROGUE_LEVELING = {
     ["ITEM_MOD_CRIT_RATING_SHORT"] = 2.0,
     ["ITEM_MOD_AGILITY_SHORT"] = 1.8,
@@ -232,6 +235,97 @@ local ROGUE_LEVELING = {
     ["RESISTANCE0_NAME"] = 0.03,
     ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
     ["RANGED_DPS"] = 1,
+}
+
+-- Shadow Priest below 60: Intellect and spell damage first, then Stamina
+-- and Spirit.  An owner exception to the three-publisher bar: only the
+-- Warcraft Tavern Forever leveling guide ranks leveling stats for this
+-- spec on this ruleset.  Intellect ties spell damage as the guide lists
+-- them on one line.
+local SHADOW_LEVELING = {
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 2.0,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 2.0,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 2.0,
+    ["ITEM_MOD_STAMINA_SHORT"] = 1.0,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 1.0,
+    ["ITEM_MOD_MANA_REGENERATION_SHORT"] = 0.5,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.005,
+    ["RANGED_DPS"] = 1.0,
+}
+
+-- Arms Warrior below 60: weapon DPS, then Strength and Attack Power, then
+-- Stamina, then Agility.  An owner exception to the three-publisher bar:
+-- only the Warcraft Tavern Forever leveling guide ranks leveling stats for
+-- this spec on this ruleset.  Weapon DPS is weighted as in the Rogue rows.
+local ARMS_WARRIOR_LEVELING = {
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 1.8,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 1.8,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.6,
+    ["ITEM_MOD_AGILITY_SHORT"] = 0.4,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.3,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.03,
+    ["RANGED_DPS"] = 1,
+}
+
+-- Retribution Paladin below 60: Strength and Attack Power, then Stamina,
+-- then spell power, then Intellect.  An owner exception to the
+-- three-publisher bar: only the Warcraft Tavern Forever leveling guide
+-- ranks leveling stats for this spec on this ruleset.  Weapon DPS is
+-- weighted as in the Rogue rows by owner ruling, though the guide does not
+-- list it.
+local RETRIBUTION_PALADIN_LEVELING = {
+    ["ITEM_MOD_STRENGTH_SHORT"] = 1.8,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 1.8,
+    ["ITEM_MOD_STAMINA_SHORT"] = 1.0,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 0.8,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 0.8,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 0.6,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.3,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.03,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
+}
+
+-- Feral Druid below 60: Strength, Agility and Attack Power first (feral
+-- attack power counts as attack power), then Stamina, Intellect and Spirit.
+-- An owner exception to the three-publisher bar: only the Warcraft Tavern
+-- Forever leveling guide ranks leveling stats for this spec on this
+-- ruleset.  Weapon DPS weighs 0 because feral forms ignore it.
+local FERAL_DRUID_LEVELING = {
+    ["ITEM_MOD_STRENGTH_SHORT"] = 1.8,
+    ["ITEM_MOD_AGILITY_SHORT"] = 1.8,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 1.8,
+    ["ITEM_MOD_FERAL_ATTACK_POWER_SHORT"] = 1.8,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.8,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 0.8,
+    ["ITEM_MOD_SPIRIT_SHORT"] = 0.8,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.4,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.03,
+}
+
+-- Enhancement Shaman below 60: Hit, then Strength, then Intellect, then
+-- crit, then spell damage, then Agility.  An owner exception to the
+-- three-publisher bar: only the Warcraft Tavern Forever leveling guide
+-- ranks leveling stats for this spec on this ruleset.  Expertise has no
+-- stat key yet, so it is not weighted.  Weapon DPS is weighted as in the
+-- Rogue rows by owner ruling, though the guide does not list it.
+local ENHANCEMENT_SHAMAN_LEVELING = {
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 1.8,
+    ["ITEM_MOD_INTELLECT_SHORT"] = 1.0,
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 0.9,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.9,
+    ["ITEM_MOD_SPELL_POWER_SHORT"] = 0.8,
+    ["ITEM_MOD_SPELL_DAMAGE_DONE_SHORT"] = 0.8,
+    ["ITEM_MOD_AGILITY_SHORT"] = 0.7,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.5,
+    ["RESISTANCE0_NAME"] = 0.03,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
 }
 
 -- Elemental Shaman at 60: Hit and spell power are the top two; only two
@@ -384,16 +478,23 @@ local PRIEST_DISCIPLINE_ENDGAME_ROW = defaultRow(PRIEST_DISCIPLINE_ENDGAME)
 local PRIEST_HOLY_ENDGAME_ROW = defaultRow(PRIEST_HOLY_ENDGAME)
 local WARLOCK_LEVELING_ROW = defaultRow(WARLOCK_LEVELING)
 local ELEMENTAL_SHAMAN_LEVELING_ROW = defaultRow(ELEMENTAL_SHAMAN_LEVELING)
+local SHADOW_LEVELING_ROW = defaultRow(SHADOW_LEVELING)
+local ARMS_WARRIOR_LEVELING_ROW = defaultRow(ARMS_WARRIOR_LEVELING)
+local RETRIBUTION_PALADIN_LEVELING_ROW = defaultRow(RETRIBUTION_PALADIN_LEVELING)
+local FERAL_DRUID_LEVELING_ROW = defaultRow(FERAL_DRUID_LEVELING)
+local ENHANCEMENT_SHAMAN_LEVELING_ROW = defaultRow(ENHANCEMENT_SHAMAN_LEVELING)
 
 -- A tree and level band with no row here has no verdict: a row ships only
 -- where three or more independent publishers agree on the top two stats, or
--- where the owner ruled an exception (Rogue, see its rows).
+-- where the owner ruled an exception (the Rogue rows and the owner-ruled
+-- leveling rows for Shadow, Arms, Retribution, Feral and Enhancement).
 -- Every class is switched on; a class with no rows here (none yet for one of them) stays quiet.
 Weights.CLASSES = {
     WARRIOR = {
         verified = true,
         dualWield = true,
         trees = {
+            [1] = { leveling = ARMS_WARRIOR_LEVELING_ROW },
             [3] = { endgame = WARRIOR_PROTECTION_ENDGAME_ROW },
         },
     },
@@ -402,7 +503,8 @@ Weights.CLASSES = {
         dualWield = false,
         trees = {
             [2] = { endgame = PROTECTION_PALADIN_ENDGAME_ROW },
-            [3] = { endgame = RETRIBUTION_PALADIN_ENDGAME_ROW },
+            [3] = { endgame = RETRIBUTION_PALADIN_ENDGAME_ROW,
+                    leveling = RETRIBUTION_PALADIN_LEVELING_ROW },
         },
     },
     HUNTER = {
@@ -427,7 +529,7 @@ Weights.CLASSES = {
         trees = {
             [1] = { endgame = PRIEST_DISCIPLINE_ENDGAME_ROW },
             [2] = { endgame = PRIEST_HOLY_ENDGAME_ROW },
-            [3] = { endgame = SHADOW_ENDGAME_ROW },
+            [3] = { endgame = SHADOW_ENDGAME_ROW, leveling = SHADOW_LEVELING_ROW },
         },
     },
     -- Shamans cannot dual wield on Forever.
@@ -436,6 +538,7 @@ Weights.CLASSES = {
         dualWield = false,
         trees = {
             [1] = { endgame = ELEMENTAL_SHAMAN_ENDGAME_ROW, leveling = ELEMENTAL_SHAMAN_LEVELING_ROW },
+            [2] = { leveling = ENHANCEMENT_SHAMAN_LEVELING_ROW },
             [3] = { endgame = RESTORATION_SHAMAN_ENDGAME_ROW },
         },
     },
@@ -461,6 +564,7 @@ Weights.CLASSES = {
         verified = true,
         dualWield = false,
         trees = {
+            [2] = { leveling = FERAL_DRUID_LEVELING_ROW },
             [3] = { endgame = RESTORATION_DRUID_ENDGAME_ROW },
         },
     },
@@ -726,8 +830,8 @@ end
 local AGREEMENTS = setmetatable({}, { __mode = "k" })
 
 -- Registers agreement data for a row table.  Called right after building
--- each row.  depth is the number of individual stats in top (1, 2 or 3);
--- top is an ordered list of stat keys (strings) or tables of tying keys.
+-- each row.  depth is the number of individual stats in top; top is an
+-- ordered list of stat keys (strings) or tables of tying keys.
 local function agreed(row, depth, top)
     AGREEMENTS[row] = { depth = depth, top = top }
 end
@@ -768,6 +872,23 @@ agreed(WARLOCK_LEVELING_ROW, 1,
     { "ITEM_MOD_SPELL_POWER_SHORT" })
 agreed(ELEMENTAL_SHAMAN_LEVELING_ROW, 1,
     { "ITEM_MOD_SPELL_POWER_SHORT" })
+-- Owner exception, not a three-publisher agreement.
+agreed(SHADOW_LEVELING_ROW, 5,
+    { { "ITEM_MOD_INTELLECT_SHORT", "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" },
+      { "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_SPIRIT_SHORT" } })
+-- Owner exception, not a three-publisher agreement.
+agreed(ARMS_WARRIOR_LEVELING_ROW, 3,
+    { "ITEM_MOD_DAMAGE_PER_SECOND_SHORT", { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT" } })
+-- Owner exception, not a three-publisher agreement.
+agreed(RETRIBUTION_PALADIN_LEVELING_ROW, 3,
+    { { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT" }, "ITEM_MOD_STAMINA_SHORT" })
+-- Owner exception, not a three-publisher agreement.
+agreed(FERAL_DRUID_LEVELING_ROW, 7,
+    { { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT", "ITEM_MOD_FERAL_ATTACK_POWER_SHORT" },
+      { "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_INTELLECT_SHORT", "ITEM_MOD_SPIRIT_SHORT" } })
+-- Owner exception, not a three-publisher agreement.
+agreed(ENHANCEMENT_SHAMAN_LEVELING_ROW, 2,
+    { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_STRENGTH_SHORT" })
 
 -- Returns agreement data for a row, or nil if the row has no data.
 function Weights.Agreement(row)

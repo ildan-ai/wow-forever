@@ -3,6 +3,7 @@
 ## 0.5.0
 
 - Rogues now get upgrade verdicts while leveling, weighted Crit, then Agility, then Attack Power and Strength. Only one guide ranks leveling stats for Rogues on Forever, so this order is our call.
+- Shadow Priests, Arms Warriors, Retribution Paladins, Feral Druids and Enhancement Shamans now get upgrade verdicts while leveling, in the stat order of the Warcraft Tavern Forever leveling guides.
 
 ## 0.4.0
 

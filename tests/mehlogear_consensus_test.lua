@@ -23,6 +23,8 @@ local S = {
     DEF = "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT",
     DPS = "ITEM_MOD_DAMAGE_PER_SECOND_SHORT",
     STR = "ITEM_MOD_STRENGTH_SHORT",
+    AP = "ITEM_MOD_ATTACK_POWER_SHORT",
+    FAP = "ITEM_MOD_FERAL_ATTACK_POWER_SHORT",
 }
 
 local ALL_NINE = {
@@ -35,9 +37,15 @@ local ALL_NINE = {
 local BAND_LEVEL = { leveling = 59, endgame = 60 }
 
 -- Owner rulings to the three-publisher bar, keyed by row: the Rogue endgame
--- rows and the Rogue leveling rows.
+-- rows, the Rogue leveling rows, and the Shadow, Arms, Retribution, Feral
+-- and Enhancement leveling rows.
 local ROGUE_EXCEPTION = "Owner ruling: Hit > Agility > Crit with weapon damage and Expertise set aside; no three-publisher agreement"
 local ROGUE_LEVELING_EXCEPTION = "Owner ruling: Crit > Agility > Attack Power and Strength while leveling; only one guide ranks leveling stats for Rogues on this ruleset"
+local SHADOW_LEVELING_EXCEPTION = "Owner ruling: Intellect, Spell Power and Spell Damage > Stamina and Spirit while leveling; only one guide ranks leveling stats for Shadow Priests on this ruleset"
+local ARMS_LEVELING_EXCEPTION = "Owner ruling: weapon DPS > Strength and Attack Power > Stamina > Agility while leveling; only one guide ranks leveling stats for Arms Warriors on this ruleset"
+local RETRIBUTION_LEVELING_EXCEPTION = "Owner ruling: Strength and Attack Power > Stamina > Spell Power > Intellect while leveling; only one guide ranks leveling stats for Retribution Paladins on this ruleset"
+local FERAL_LEVELING_EXCEPTION = "Owner ruling: Strength, Agility and Attack Power > Stamina, Intellect and Spirit while leveling; only one guide ranks leveling stats for Feral Druids on this ruleset"
+local ENHANCEMENT_LEVELING_EXCEPTION = "Owner ruling: Hit > Strength > Intellect > Crit while leveling; only one guide ranks leveling stats for Enhancement Shamans on this ruleset"
 local OWNER_EXCEPTION_ROWS = {
     ["ROGUE:1:endgame"] = ROGUE_EXCEPTION,
     ["ROGUE:2:endgame"] = ROGUE_EXCEPTION,
@@ -45,6 +53,11 @@ local OWNER_EXCEPTION_ROWS = {
     ["ROGUE:1:leveling"] = ROGUE_LEVELING_EXCEPTION,
     ["ROGUE:2:leveling"] = ROGUE_LEVELING_EXCEPTION,
     ["ROGUE:3:leveling"] = ROGUE_LEVELING_EXCEPTION,
+    ["PRIEST:3:leveling"] = SHADOW_LEVELING_EXCEPTION,
+    ["WARRIOR:1:leveling"] = ARMS_LEVELING_EXCEPTION,
+    ["PALADIN:3:leveling"] = RETRIBUTION_LEVELING_EXCEPTION,
+    ["DRUID:2:leveling"] = FERAL_LEVELING_EXCEPTION,
+    ["SHAMAN:2:leveling"] = ENHANCEMENT_LEVELING_EXCEPTION,
 }
 
 local PINNED = {
@@ -212,6 +225,51 @@ local PINNED = {
         exception = ROGUE_LEVELING_EXCEPTION,
         positive = { S.AGI },
     },
+    ["PRIEST:3:leveling"] = {
+        tiers = { { S.INT, S.SP, S.SPD }, { S.STA, S.SPI } },
+        depth = 5,
+        top = { { S.INT, S.SP, S.SPD }, { S.STA, S.SPI } },
+        zeros = { [S.SPH] = true },
+        publishers = { "Warcraft Tavern" },
+        exception = SHADOW_LEVELING_EXCEPTION,
+        positive = { S.INT },
+    },
+    ["WARRIOR:1:leveling"] = {
+        tiers = { { S.DPS }, { S.STR, S.AP } },
+        depth = 3,
+        top = { S.DPS, { S.STR, S.AP } },
+        zeros = {},
+        publishers = { "Warcraft Tavern" },
+        exception = ARMS_LEVELING_EXCEPTION,
+        positive = { S.STR },
+    },
+    ["PALADIN:3:leveling"] = {
+        tiers = { { S.STR, S.AP }, { S.STA } },
+        depth = 3,
+        top = { { S.STR, S.AP }, S.STA },
+        zeros = {},
+        publishers = { "Warcraft Tavern" },
+        exception = RETRIBUTION_LEVELING_EXCEPTION,
+        positive = { S.STR },
+    },
+    ["DRUID:2:leveling"] = {
+        tiers = { { S.STR, S.AGI, S.AP, S.FAP }, { S.STA, S.INT, S.SPI } },
+        depth = 7,
+        top = { { S.STR, S.AGI, S.AP, S.FAP }, { S.STA, S.INT, S.SPI } },
+        zeros = { [S.DPS] = true },
+        publishers = { "Warcraft Tavern" },
+        exception = FERAL_LEVELING_EXCEPTION,
+        positive = { S.AGI },
+    },
+    ["SHAMAN:2:leveling"] = {
+        tiers = { { S.HIT }, { S.STR } },
+        depth = 2,
+        top = { S.HIT, S.STR },
+        zeros = {},
+        publishers = { "Warcraft Tavern" },
+        exception = ENHANCEMENT_LEVELING_EXCEPTION,
+        positive = { S.HIT },
+    },
 }
 
 local tests = {}
@@ -372,8 +430,9 @@ function tests.ConsensusBandSwitchesAtSixty(_, assert_eq)
         "HUNTER 1 has a leveling row at 59")
     assert_eq(Weights.Row("HUNTER", 1, 60), nil,
         "HUNTER 1 has no endgame row at 60")
-    assert_eq(Weights.Row("PRIEST", 3, 59), nil,
-        "PRIEST 3 has no leveling row at 59")
+    -- PRIEST 3 now has a leveling row at 59 and keeps its endgame row.
+    assert_eq(type(Weights.Row("PRIEST", 3, 59)), "table",
+        "PRIEST 3 has a leveling row at 59")
     assert_eq(type(Weights.Row("PRIEST", 3, 60)), "table",
         "PRIEST 3 has an endgame row at 60")
     assert_eq(type(Weights.Row("PRIEST", 3, 70)), "table",
@@ -519,12 +578,12 @@ function tests.ConsensusJudgeSilentWhereNoRow(_, assert_eq)
             "WARLOCK spec 1 level 60 has no row, no verdict")
     end)
 
-    -- PRIEST spec 3 at 59: the Shadow row only exists in the endgame band.
+    -- PRIEST spec 3 at 59 now has a leveling row, gets a verdict.
     withVerifiedDirect(Gear, "PRIEST", function()
         local record = F.record("PRIEST", 59, {}, { spec = 3, specPoints = 59 })
         local api = F.api({ ["[Cand]"] = { stats = clothStats } })
-        assert_eq(Gear.Judge(api, record, chest(1)), nil,
-            "PRIEST spec 3 level 59 has no row, no verdict")
+        assert_eq(type(Gear.Judge(api, record, chest(1))), "table",
+            "PRIEST spec 3 level 59 now has a row, gets a verdict")
     end)
 
     -- HUNTER spec 1 at 60: the Beast Mastery row only exists while leveling.
@@ -754,14 +813,14 @@ function tests.ConsensusEveryRowRestsOnThreePublishers(_, assert_eq)
         assert_eq(type(publishers), "table",
             key .. " records a publishers list")
         local exception = type(pinned.exception) == "string" and pinned.exception ~= ""
-        -- The owner ruled exceptions, for the three Rogue rows at 60 and
-        -- the three Rogue leveling rows; any other row, or any other reason
-        -- text, fails here.
+        -- The owner ruled exceptions, for the three Rogue rows at 60,
+        -- the Rogue leveling rows and the five new leveling rows; any
+        -- other row, or any other reason text, fails here.
         if exception then
             assert_eq(OWNER_EXCEPTION_ROWS[key] ~= nil, true,
-                key .. " names an owner exception, which only the Rogue rows may")
+                key .. " names an owner exception, which only the listed rows may")
             assert_eq(pinned.exception, OWNER_EXCEPTION_ROWS[key],
-                key .. " names the approved Rogue exception")
+                key .. " names its approved owner exception")
         end
         assert_eq(#publishers >= 3 or exception, true,
             key .. " rests on at least three publishers or an owner exception (has "
