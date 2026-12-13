@@ -9,8 +9,8 @@ local _, ns = ...
 -- After the window opens, Blizzard's bag frames are parked off screen
 -- (see BlizzardBags.lua), because running Blizzard's bag code from addon
 -- code taints Blizzard's bag fields and the game then blocks item right
--- clicks. On the close event the park is lifted one frame later, so
--- Blizzard has closed its own bags first.
+-- clicks; an already open window parks them too. On the close event the
+-- park is lifted one frame later, so Blizzard has closed its own bags first.
 
 local Interact = {}
 ns.Interact = Interact
@@ -76,7 +76,12 @@ function Interact.Plan(event, ctx)
     if open then
         -- Only the boolean true counts: a truthy string must not open.
         if ctx.replace == true and ctx.available == true
-            and ctx.inCombat ~= true and ctx.shown ~= true then
+            and ctx.inCombat ~= true then
+            -- An already open window still parks Blizzard's bags: the
+            -- player opened it themselves, so only the park runs.
+            if ctx.shown == true then
+                return { action = "park", reason = open.reason }
+            end
             return { action = "open", reason = open.reason, view = open.view }
         end
         return nil
@@ -147,6 +152,12 @@ local function handleEvent(_, event, interaction)
     if plan.action == "open" then
         local opened = ns.UI.OpenFor(plan.reason, plan.view)
         if opened == true and ns.BlizzardBags ~= nil then
+            ns.BlizzardBags.Park(plan.reason)
+        end
+    elseif plan.action == "park" then
+        -- The player opened the window themselves, so openedFor stays
+        -- whatever it was and the close event must not close it.
+        if ns.BlizzardBags ~= nil then
             ns.BlizzardBags.Park(plan.reason)
         end
     elseif plan.action == "close" then

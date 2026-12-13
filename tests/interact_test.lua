@@ -121,14 +121,37 @@ function tests.PlanNeedsTheSettingAndTheSecureLayer(ns, assert_eq)
         "missing replace and available must not open")
 end
 
-function tests.PlanNeverOpensInCombatOrOverAnOpenWindow(ns, assert_eq)
+function tests.PlanNeverOpensInCombat(ns, assert_eq)
     local mine = load(false)
     local ctx = { replace = true, available = true, inCombat = true, shown = false }
     assert_eq(mine.Interact.Plan("MERCHANT_SHOW", ctx), nil,
         "combat must not open")
-    ctx = { replace = true, available = true, inCombat = false, shown = true }
-    assert_eq(mine.Interact.Plan("BANKFRAME_OPENED", ctx), nil,
-        "already shown must not open")
+end
+
+function tests.PlanParksOverAnOpenWindow(ns, assert_eq)
+    local mine = load(false)
+    local ctx = { replace = true, available = true, inCombat = false, shown = true }
+    local plan = mine.Interact.Plan("MAIL_SHOW", ctx)
+    assert_eq(plan.action, "park", "mailbox parks over an open window")
+    assert_eq(plan.reason, "mail", "mailbox park reason")
+    plan = mine.Interact.Plan("MERCHANT_SHOW", ctx)
+    assert_eq(plan.action, "park", "vendor parks over an open window")
+    assert_eq(plan.reason, "merchant", "vendor park reason")
+    plan = mine.Interact.Plan("BANKFRAME_OPENED", ctx)
+    assert_eq(plan.action, "park", "bank parks over an open window")
+    assert_eq(plan.reason, "bank", "bank park reason")
+    plan = mine.Interact.Plan("AUCTION_HOUSE_SHOW", ctx)
+    assert_eq(plan.action, "park", "auction parks over an open window")
+    assert_eq(plan.reason, "auction", "auction park reason")
+    assert_eq(mine.Interact.Plan("MAIL_SHOW",
+        { replace = true, available = true, inCombat = true, shown = true }),
+        nil, "combat must not park")
+    assert_eq(mine.Interact.Plan("MAIL_SHOW",
+        { replace = false, available = true, inCombat = false, shown = true }),
+        nil, "replace off must not park")
+    assert_eq(mine.Interact.Plan("MAIL_SHOW",
+        { replace = true, available = false, inCombat = false, shown = true }),
+        nil, "unavailable must not park")
 end
 
 function tests.PlanClosesOnlyWhatItOpened(ns, assert_eq)
@@ -201,94 +224,6 @@ function tests.WiringRegistersEveryEvent(ns, assert_eq)
     end
 end
 
-function tests.HandlerOpensTheWindowForAMailbox(ns, assert_eq)
-    stubCombat(false)
-    local mine, _, handler, recording = load(true)
-    mine.UI.shown = false
-    fire(handler, "MAIL_SHOW")
-    restoreCombat()
-    assert_eq(#recording, 1, "exactly one call recorded")
-    assert_eq(recording[1][1], "OpenFor", "open call")
-    assert_eq(recording[1][2], "mail", "mailbox reason")
-    assert_eq(recording[1][3], "Bags", "bags view")
-end
-
-function tests.HandlerOpensTheBagsViewAtTheBank(ns, assert_eq)
-    stubCombat(false)
-    local mine, _, handler, recording = load(true)
-    mine.UI.shown = false
-    fire(handler, "BANKFRAME_OPENED")
-    restoreCombat()
-    assert_eq(#recording, 1, "exactly one call recorded")
-    assert_eq(recording[1][1], "OpenFor", "open call")
-    assert_eq(recording[1][2], "bank", "bank reason")
-    assert_eq(recording[1][3], "Bags", "bank opens on the bags view")
-end
-
-function tests.HandlerDoesNothingWithTheSettingOff(ns, assert_eq)
-    stubCombat(false)
-    local mine, _, handler, recording = load(true)
-    mine.db.settings.replaceBags = false
-    fire(handler, "MAIL_SHOW")
-    fire(handler, "BANKFRAME_OPENED")
-    restoreCombat()
-    assert_eq(#recording, 0, "setting off records nothing")
-end
-
-function tests.HandlerDoesNothingInCombat(ns, assert_eq)
-    stubCombat(true)
-    local mine, _, handler, recording = load(true)
-    fire(handler, "MAIL_SHOW")
-    fire(handler, "MERCHANT_SHOW")
-    restoreCombat()
-    assert_eq(#recording, 0, "combat records nothing")
-end
-
-function tests.HandlerDoesNothingWhenTheWindowIsAlreadyShown(ns, assert_eq)
-    stubCombat(false)
-    local mine, _, handler, recording = load(true)
-    mine.UI.shown = true
-    fire(handler, "MAIL_SHOW")
-    restoreCombat()
-    assert_eq(#recording, 0, "already shown records nothing")
-end
-
-function tests.HandlerClosesOnlyItsOwnOpen(ns, assert_eq)
-    stubCombat(false)
-    local mine, _, handler, recording = load(true)
-    mine.UI.openedFor = "mail"
-    fire(handler, "MAIL_CLOSED")
-    assert_eq(#recording, 1, "own open is closed")
-    assert_eq(recording[1][1], "CloseFor", "close call")
-    assert_eq(recording[1][2], "mail", "close reason")
-    fire(handler, "MERCHANT_CLOSED")
-    assert_eq(#recording, 1, "another reason records nothing")
-    mine.UI.openedFor = nil
-    fire(handler, "MAIL_CLOSED")
-    assert_eq(#recording, 1, "no tracked open records nothing")
-    restoreCombat()
-end
-
-function tests.HandlerClosesLaterInCombat(ns, assert_eq)
-    stubCombat(true)
-    local mine, _, handler, recording = load(true)
-    mine.UI.openedFor = "mail"
-    fire(handler, "MAIL_CLOSED")
-    restoreCombat()
-    assert_eq(#recording, 1, "exactly one call recorded")
-    assert_eq(recording[1][1], "CloseWhenOutOfCombat", "deferred close call")
-    assert_eq(recording[1][2], "mail", "deferred close reason")
-end
-
-function tests.HandlerSurvivesMissingUI(ns, assert_eq)
-    stubCombat(false)
-    local mine, _, handler = load(false)
-    mine.UI = nil
-    local ok, err = pcall(fire, handler, "MAIL_SHOW")
-    restoreCombat()
-    assert_eq(ok, true, "no error without a UI: " .. tostring(err))
-end
-
 -- Stubs for the Blizzard-side bag globals: CloseAllBags and IsAnyBagOpen
 -- count their calls, and C_Timer.After records its callbacks in afterCalls
 -- as { delay = ..., fn = ... }.
@@ -332,6 +267,103 @@ local function recordingBlizzardBags()
     end
     return bags
 end
+
+function tests.HandlerOpensTheWindowForAMailbox(ns, assert_eq)
+    stubCombat(false)
+    local mine, _, handler, recording = load(true)
+    mine.UI.shown = false
+    fire(handler, "MAIL_SHOW")
+    restoreCombat()
+    assert_eq(#recording, 1, "exactly one call recorded")
+    assert_eq(recording[1][1], "OpenFor", "open call")
+    assert_eq(recording[1][2], "mail", "mailbox reason")
+    assert_eq(recording[1][3], "Bags", "bags view")
+end
+
+function tests.HandlerOpensTheBagsViewAtTheBank(ns, assert_eq)
+    stubCombat(false)
+    local mine, _, handler, recording = load(true)
+    mine.UI.shown = false
+    fire(handler, "BANKFRAME_OPENED")
+    restoreCombat()
+    assert_eq(#recording, 1, "exactly one call recorded")
+    assert_eq(recording[1][1], "OpenFor", "open call")
+    assert_eq(recording[1][2], "bank", "bank reason")
+    assert_eq(recording[1][3], "Bags", "bank opens on the bags view")
+end
+
+function tests.HandlerDoesNothingWithTheSettingOff(ns, assert_eq)
+    stubCombat(false)
+    local mine, _, handler, recording = load(true)
+    mine.db.settings.replaceBags = false
+    fire(handler, "MAIL_SHOW")
+    fire(handler, "BANKFRAME_OPENED")
+    restoreCombat()
+    assert_eq(#recording, 0, "setting off records nothing")
+end
+
+function tests.HandlerDoesNothingInCombat(ns, assert_eq)
+    stubCombat(true)
+    local mine, _, handler, recording = load(true)
+    fire(handler, "MAIL_SHOW")
+    fire(handler, "MERCHANT_SHOW")
+    restoreCombat()
+    assert_eq(#recording, 0, "combat records nothing")
+end
+
+function tests.HandlerParksWhenTheWindowIsAlreadyShown(ns, assert_eq)
+    stubCombat(false)
+    local state, saved = stubBagGlobals()
+    local mine, _, handler, recording = load(true, nil, recordingBlizzardBags())
+    mine.UI.shown = true
+    fire(handler, "MAIL_SHOW")
+    restoreCombat()
+    assert_eq(#recording, 0, "already shown records no OpenFor")
+    assert_eq(#mine.BlizzardBags.parked, 1, "already shown parks once")
+    assert_eq(mine.BlizzardBags.parked[1], "mail", "park reason")
+    -- The player opened the window, so the close event must not close it.
+    mine.UI.openedFor = nil
+    fire(handler, "MAIL_CLOSED")
+    assert_eq(#recording, 0, "unowned close records nothing")
+    restoreBagGlobals(saved)
+end
+
+function tests.HandlerClosesOnlyItsOwnOpen(ns, assert_eq)
+    stubCombat(false)
+    local mine, _, handler, recording = load(true)
+    mine.UI.openedFor = "mail"
+    fire(handler, "MAIL_CLOSED")
+    assert_eq(#recording, 1, "own open is closed")
+    assert_eq(recording[1][1], "CloseFor", "close call")
+    assert_eq(recording[1][2], "mail", "close reason")
+    fire(handler, "MERCHANT_CLOSED")
+    assert_eq(#recording, 1, "another reason records nothing")
+    mine.UI.openedFor = nil
+    fire(handler, "MAIL_CLOSED")
+    assert_eq(#recording, 1, "no tracked open records nothing")
+    restoreCombat()
+end
+
+function tests.HandlerClosesLaterInCombat(ns, assert_eq)
+    stubCombat(true)
+    local mine, _, handler, recording = load(true)
+    mine.UI.openedFor = "mail"
+    fire(handler, "MAIL_CLOSED")
+    restoreCombat()
+    assert_eq(#recording, 1, "exactly one call recorded")
+    assert_eq(recording[1][1], "CloseWhenOutOfCombat", "deferred close call")
+    assert_eq(recording[1][2], "mail", "deferred close reason")
+end
+
+function tests.HandlerSurvivesMissingUI(ns, assert_eq)
+    stubCombat(false)
+    local mine, _, handler = load(false)
+    mine.UI = nil
+    local ok, err = pcall(fire, handler, "MAIL_SHOW")
+    restoreCombat()
+    assert_eq(ok, true, "no error without a UI: " .. tostring(err))
+end
+
 
 -- Interact must never call Blizzard's bag functions: running Blizzard's
 -- bag code from addon code taints Blizzard's bag fields.
@@ -475,9 +507,10 @@ function tests.PlanDoesNotOpenAtTheAuctionHouseWhenBlocked(ns, assert_eq)
     assert_eq(mine.Interact.Plan("AUCTION_HOUSE_SHOW",
         { replace = true, available = true, inCombat = true, shown = false }),
         nil, "combat must not open")
-    assert_eq(mine.Interact.Plan("AUCTION_HOUSE_SHOW",
-        { replace = true, available = true, inCombat = false, shown = true }),
-        nil, "already shown must not open")
+    local parked = mine.Interact.Plan("AUCTION_HOUSE_SHOW",
+        { replace = true, available = true, inCombat = false, shown = true })
+    assert_eq(parked.action, "park", "already shown parks")
+    assert_eq(parked.reason, "auction", "already shown park reason")
     assert_eq(mine.Interact.Plan("AUCTION_HOUSE_SHOW",
         { replace = true, available = false, inCombat = false, shown = false }),
         nil, "unavailable must not open")
