@@ -157,7 +157,7 @@ function tests.WeightsRogueLevelingRow(ns, assert_eq)
         Weights.CLASSES.ROGUE.trees[1].endgame,
         "Row(ROGUE, 1, 60) is still the Rogue endgame tree row")
 
-    -- Crit > Agility > Attack Power = Strength > Stamina.
+    -- Crit > Agility > Attack Power = Strength > Stamina > Hit.
     local row = Weights.CLASSES.ROGUE.trees[2].leveling
     assert_eq(row["ITEM_MOD_CRIT_RATING_SHORT"] > row["ITEM_MOD_AGILITY_SHORT"], true,
         "Rogue leveling Crit > Agility")
@@ -167,11 +167,13 @@ function tests.WeightsRogueLevelingRow(ns, assert_eq)
         "Rogue leveling Attack Power = Strength")
     assert_eq(row["ITEM_MOD_ATTACK_POWER_SHORT"] > row["ITEM_MOD_STAMINA_SHORT"], true,
         "Rogue leveling Attack Power > Stamina")
+    assert_eq(row["ITEM_MOD_STAMINA_SHORT"] > row["ITEM_MOD_HIT_RATING_SHORT"], true,
+        "Rogue leveling Stamina > Hit")
 end
 
 -- 6: The judge speaks for a leveling Rogue: a level 17 Rogue (spec 2)
--- wearing legs with no stats and 40 armor, offered legs with +3 Agility
--- and 50 armor, sees an upgrade.  Rogues have a leveling row.
+-- wearing legs with 40 armor, offered legs with the same armor plus
+-- 3 Agility, sees an upgrade, so Agility alone carries the verdict.
 function tests.WeightsRogueLevelingJudgeUpgrade(ns, assert_eq)
     local wornSlots = { [7] = F.slot(9001, "[Worn]", "INVTYPE_LEGS") }
     local record = F.record("ROGUE", 17, wornSlots, { spec = 2, specPoints = 17 })
@@ -181,7 +183,7 @@ function tests.WeightsRogueLevelingJudgeUpgrade(ns, assert_eq)
     }
     local api = F.api({
         ["[Cand]"] = { stats = {
-            ["ITEM_MOD_AGILITY_SHORT"] = 3, ["RESISTANCE0_NAME"] = 50 } },
+            ["ITEM_MOD_AGILITY_SHORT"] = 3, ["RESISTANCE0_NAME"] = 40 } },
         ["[Worn]"] = { stats = { ["RESISTANCE0_NAME"] = 40 } },
     })
     local v = Gear.Judge(api, record, legs)
