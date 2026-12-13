@@ -201,8 +201,7 @@ local RETRIBUTION_PALADIN_ENDGAME = {
 -- outright; Icy Veins puts weapon damage between Agility and crit; Conquest
 -- Capped and Method lead with weapon damage and group Hit with Expertise;
 -- wow.gg leads with Expertise).  Expertise has
--- no stat key yet.  Below 60 there is no row: leveling guides say Hit does
--- not matter.  Weapon DPS is weighted per point of DPS as in the
+-- no stat key yet.  Weapon DPS is weighted per point of DPS as in the
 -- Retribution row; only weapons carry it, and Conquest Capped and Method
 -- rank weapon damage first.
 local ROGUE_ENDGAME = {
@@ -212,6 +211,24 @@ local ROGUE_ENDGAME = {
     ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.5,
     ["ITEM_MOD_STRENGTH_SHORT"] = 0.5,
     ["ITEM_MOD_STAMINA_SHORT"] = 0.3,
+    ["RESISTANCE0_NAME"] = 0.03,
+    ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
+    ["RANGED_DPS"] = 1,
+}
+
+-- Rogue, all three trees, below 60: Crit, then Agility, then Attack Power
+-- and Strength.  An owner exception to the three-publisher bar: only the
+-- Warcraft Tavern Forever leveling guide ranks leveling stats for this
+-- ruleset, and it gives this order for every build.  Hit matters little
+-- against same level mobs while leveling; weapon DPS is weighted as in the
+-- endgame row.
+local ROGUE_LEVELING = {
+    ["ITEM_MOD_CRIT_RATING_SHORT"] = 2.0,
+    ["ITEM_MOD_AGILITY_SHORT"] = 1.8,
+    ["ITEM_MOD_ATTACK_POWER_SHORT"] = 0.9,
+    ["ITEM_MOD_STRENGTH_SHORT"] = 0.9,
+    ["ITEM_MOD_STAMINA_SHORT"] = 0.5,
+    ["ITEM_MOD_HIT_RATING_SHORT"] = 0.4,
     ["RESISTANCE0_NAME"] = 0.03,
     ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 14,
     ["RANGED_DPS"] = 1,
@@ -360,6 +377,7 @@ local MAGE_LEVELING_ARCANE_ROW = defaultRow(MAGE_LEVELING_ARCANE)
 local PROTECTION_PALADIN_ENDGAME_ROW = defaultRow(PROTECTION_PALADIN_ENDGAME)
 local RETRIBUTION_PALADIN_ENDGAME_ROW = defaultRow(RETRIBUTION_PALADIN_ENDGAME)
 local ROGUE_ENDGAME_ROW = defaultRow(ROGUE_ENDGAME)
+local ROGUE_LEVELING_ROW = defaultRow(ROGUE_LEVELING)
 local ELEMENTAL_SHAMAN_ENDGAME_ROW = defaultRow(ELEMENTAL_SHAMAN_ENDGAME)
 local WARRIOR_PROTECTION_ENDGAME_ROW = defaultRow(WARRIOR_PROTECTION_ENDGAME)
 local PRIEST_DISCIPLINE_ENDGAME_ROW = defaultRow(PRIEST_DISCIPLINE_ENDGAME)
@@ -369,7 +387,7 @@ local ELEMENTAL_SHAMAN_LEVELING_ROW = defaultRow(ELEMENTAL_SHAMAN_LEVELING)
 
 -- A tree and level band with no row here has no verdict: a row ships only
 -- where three or more independent publishers agree on the top two stats, or
--- where the owner ruled an exception (Rogue, see its row).
+-- where the owner ruled an exception (Rogue, see its rows).
 -- Every class is switched on; a class with no rows here (none yet for one of them) stays quiet.
 Weights.CLASSES = {
     WARRIOR = {
@@ -398,9 +416,9 @@ Weights.CLASSES = {
         verified = true,
         dualWield = true,
         trees = {
-            [1] = { endgame = ROGUE_ENDGAME_ROW },
-            [2] = { endgame = ROGUE_ENDGAME_ROW },
-            [3] = { endgame = ROGUE_ENDGAME_ROW },
+            [1] = { endgame = ROGUE_ENDGAME_ROW, leveling = ROGUE_LEVELING_ROW },
+            [2] = { endgame = ROGUE_ENDGAME_ROW, leveling = ROGUE_LEVELING_ROW },
+            [3] = { endgame = ROGUE_ENDGAME_ROW, leveling = ROGUE_LEVELING_ROW },
         },
     },
     PRIEST = {
@@ -734,6 +752,9 @@ agreed(RETRIBUTION_PALADIN_ENDGAME_ROW, 2,
 -- Owner exception, not a three-publisher agreement.
 agreed(ROGUE_ENDGAME_ROW, 3,
     { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_CRIT_RATING_SHORT" })
+-- Owner exception, not a three-publisher agreement.
+agreed(ROGUE_LEVELING_ROW, 2,
+    { "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_AGILITY_SHORT" })
 agreed(ELEMENTAL_SHAMAN_ENDGAME_ROW, 2,
     { { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" } })
 -- New depth 1 rows.

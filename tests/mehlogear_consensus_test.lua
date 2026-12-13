@@ -34,12 +34,17 @@ local ALL_NINE = {
 -- it the endgame row.
 local BAND_LEVEL = { leveling = 59, endgame = 60 }
 
--- The one owner exception to the three-publisher bar, and the rows it covers.
+-- Owner rulings to the three-publisher bar, keyed by row: the Rogue endgame
+-- rows and the Rogue leveling rows.
 local ROGUE_EXCEPTION = "Owner ruling: Hit > Agility > Crit with weapon damage and Expertise set aside; no three-publisher agreement"
+local ROGUE_LEVELING_EXCEPTION = "Owner ruling: Crit > Agility > Attack Power and Strength while leveling; only one guide ranks leveling stats for Rogues on this ruleset"
 local OWNER_EXCEPTION_ROWS = {
-    ["ROGUE:1:endgame"] = true,
-    ["ROGUE:2:endgame"] = true,
-    ["ROGUE:3:endgame"] = true,
+    ["ROGUE:1:endgame"] = ROGUE_EXCEPTION,
+    ["ROGUE:2:endgame"] = ROGUE_EXCEPTION,
+    ["ROGUE:3:endgame"] = ROGUE_EXCEPTION,
+    ["ROGUE:1:leveling"] = ROGUE_LEVELING_EXCEPTION,
+    ["ROGUE:2:leveling"] = ROGUE_LEVELING_EXCEPTION,
+    ["ROGUE:3:leveling"] = ROGUE_LEVELING_EXCEPTION,
 }
 
 local PINNED = {
@@ -178,6 +183,33 @@ local PINNED = {
         zeros = {},
         publishers = { "Ranked Boost" },
         exception = ROGUE_EXCEPTION,
+        positive = { S.AGI },
+    },
+    ["ROGUE:1:leveling"] = {
+        tiers = { { S.CRIT }, { S.AGI } },
+        depth = 2,
+        top = { S.CRIT, S.AGI },
+        zeros = {},
+        publishers = { "Warcraft Tavern" },
+        exception = ROGUE_LEVELING_EXCEPTION,
+        positive = { S.AGI },
+    },
+    ["ROGUE:2:leveling"] = {
+        tiers = { { S.CRIT }, { S.AGI } },
+        depth = 2,
+        top = { S.CRIT, S.AGI },
+        zeros = {},
+        publishers = { "Warcraft Tavern" },
+        exception = ROGUE_LEVELING_EXCEPTION,
+        positive = { S.AGI },
+    },
+    ["ROGUE:3:leveling"] = {
+        tiers = { { S.CRIT }, { S.AGI } },
+        depth = 2,
+        top = { S.CRIT, S.AGI },
+        zeros = {},
+        publishers = { "Warcraft Tavern" },
+        exception = ROGUE_LEVELING_EXCEPTION,
         positive = { S.AGI },
     },
 }
@@ -388,19 +420,19 @@ function tests.ConsensusBandSwitchesAtSixty(_, assert_eq)
     assert_eq(Weights.Row("DRUID", 2, 60), nil,
         "DRUID 2 has no endgame row at 60")
 
-    -- ROGUE 1, 2 and 3 have no leveling row at 59 and a table at 60.
-    assert_eq(Weights.Row("ROGUE", 1, 59), nil,
-        "ROGUE 1 has no leveling row at 59")
+    -- ROGUE 1, 2 and 3 now have a leveling row at 59 and a table at 60.
+    assert_eq(type(Weights.Row("ROGUE", 1, 59)), "table",
+        "ROGUE 1 has a leveling row at 59")
     assert_eq(type(Weights.Row("ROGUE", 1, 60)), "table",
         "ROGUE 1 has an endgame row at 60")
     assert_eq(type(Weights.Row("ROGUE", 1, 70)), "table",
         "ROGUE 1 keeps the endgame row above 60")
-    assert_eq(Weights.Row("ROGUE", 2, 59), nil,
-        "ROGUE 2 has no leveling row at 59")
+    assert_eq(type(Weights.Row("ROGUE", 2, 59)), "table",
+        "ROGUE 2 has a leveling row at 59")
     assert_eq(type(Weights.Row("ROGUE", 2, 60)), "table",
         "ROGUE 2 has an endgame row at 60")
-    assert_eq(Weights.Row("ROGUE", 3, 59), nil,
-        "ROGUE 3 has no leveling row at 59")
+    assert_eq(type(Weights.Row("ROGUE", 3, 59)), "table",
+        "ROGUE 3 has a leveling row at 59")
     assert_eq(type(Weights.Row("ROGUE", 3, 60)), "table",
         "ROGUE 3 has an endgame row at 60")
 end
@@ -551,12 +583,12 @@ function tests.ConsensusJudgeSilentWhereNoRow(_, assert_eq)
             "DRUID spec 3 level 59 has no row, no verdict")
     end)
 
-    -- ROGUE spec 1 level 59 has no row, no verdict.
+    -- ROGUE spec 1 level 59 now has a leveling row, gets a verdict.
     withVerifiedDirect(Gear, "ROGUE", function()
         local record = F.record("ROGUE", 59, {}, { spec = 1, specPoints = 59 })
         local api = F.api({ ["[Cand]"] = { stats = agiStats } })
-        assert_eq(Gear.Judge(api, record, chest(2)), nil,
-            "ROGUE spec 1 level 59 has no row, no verdict")
+        assert_eq(type(Gear.Judge(api, record, chest(2))), "table",
+            "ROGUE spec 1 level 59 now has a row, gets a verdict")
     end)
 end
 
@@ -722,12 +754,13 @@ function tests.ConsensusEveryRowRestsOnThreePublishers(_, assert_eq)
         assert_eq(type(publishers), "table",
             key .. " records a publishers list")
         local exception = type(pinned.exception) == "string" and pinned.exception ~= ""
-        -- The owner ruled one exception, for the three Rogue rows at 60;
-        -- any other row, or any other reason text, fails here.
+        -- The owner ruled exceptions, for the three Rogue rows at 60 and
+        -- the three Rogue leveling rows; any other row, or any other reason
+        -- text, fails here.
         if exception then
-            assert_eq(OWNER_EXCEPTION_ROWS[key] == true, true,
-                key .. " names an owner exception, which only the Rogue level 60 rows may")
-            assert_eq(pinned.exception, ROGUE_EXCEPTION,
+            assert_eq(OWNER_EXCEPTION_ROWS[key] ~= nil, true,
+                key .. " names an owner exception, which only the Rogue rows may")
+            assert_eq(pinned.exception, OWNER_EXCEPTION_ROWS[key],
                 key .. " names the approved Rogue exception")
         end
         assert_eq(#publishers >= 3 or exception, true,
