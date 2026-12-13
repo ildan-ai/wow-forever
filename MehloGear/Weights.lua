@@ -56,6 +56,9 @@ Weights.NEUTRAL_KEYS = {
 -- and the like) are our own tie-breakers, all set below the second agreed
 -- stat, so that giving up armor or Stamina still costs score.  Ranged
 -- weapon DPS in the Beast Mastery row is an agreed stat, not a tie-breaker.
+-- Melee weapon DPS in the Rogue, Retribution and Enhancement leveling rows is
+-- not a tie-breaker either: the owner ruled it heavy, because melee damage
+-- while leveling comes mostly from the weapon.
 
 -- Shadow Priest at 60: Hit, then spell damage, then crit; then Intellect,
 -- then Spirit.  Rests on Warcraft Tavern, Icy Veins and wow.gg (counted as
@@ -220,8 +223,8 @@ local ROGUE_ENDGAME = {
 -- and Strength.  An owner exception to the three-publisher bar: only the
 -- Warcraft Tavern Forever leveling guide ranks leveling stats for this
 -- ruleset, and it gives this order for every build.  Hit matters little
--- against same level mobs while leveling; weapon DPS is weighted as in the
--- endgame row.
+-- against same level mobs while leveling.  Weapon DPS is weighted as in the
+-- endgame row by owner ruling, though the guide does not list it.
 local ROGUE_LEVELING = {
     ["ITEM_MOD_CRIT_RATING_SHORT"] = 2.0,
     ["ITEM_MOD_AGILITY_SHORT"] = 1.8,
@@ -272,7 +275,8 @@ local ARMS_WARRIOR_LEVELING = {
 -- then spell power, then Intellect.  An owner exception to the
 -- three-publisher bar: only the Warcraft Tavern Forever leveling guide
 -- ranks leveling stats for this spec on this ruleset.  Weapon DPS is
--- weighted as in the Rogue rows.
+-- weighted as in the Rogue rows by owner ruling, though the guide does not
+-- list it.
 local RETRIBUTION_PALADIN_LEVELING = {
     ["ITEM_MOD_STRENGTH_SHORT"] = 1.8,
     ["ITEM_MOD_ATTACK_POWER_SHORT"] = 1.8,
@@ -308,8 +312,8 @@ local FERAL_DRUID_LEVELING = {
 -- crit, then spell damage, then Agility.  An owner exception to the
 -- three-publisher bar: only the Warcraft Tavern Forever leveling guide
 -- ranks leveling stats for this spec on this ruleset.  Expertise has no
--- stat key yet, so it is not weighted; weapon DPS is weighted as in the
--- Rogue rows.
+-- stat key yet, so it is not weighted.  Weapon DPS is weighted as in the
+-- Rogue rows by owner ruling, though the guide does not list it.
 local ENHANCEMENT_SHAMAN_LEVELING = {
     ["ITEM_MOD_HIT_RATING_SHORT"] = 2.0,
     ["ITEM_MOD_STRENGTH_SHORT"] = 1.8,
