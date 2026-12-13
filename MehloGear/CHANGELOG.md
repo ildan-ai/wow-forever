@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Rogues now get upgrade verdicts while leveling, weighted Crit, then Agility, then Attack Power and Strength. Only one guide ranks leveling stats for Rogues on Forever, so this order is our call.
+
 ## 0.4.0
 
 - Restoration Druids at level 60 now get upgrade verdicts. Balance and Feral Druids still have no agreed weights, so Gear stays quiet for them.

@@ -60,8 +60,8 @@ function tests.WeightsRowsAreNonNegativeNumbers(ns, assert_eq)
             end
         end
     end
-    assert_eq(rowCount, 20,
-        "exactly twenty rows ship across all classes, got " .. rowCount)
+    assert_eq(rowCount, 23,
+        "exactly twenty-three rows ship across all classes, got " .. rowCount)
 end
 
 -- 3: The 22 keys every shipped row must list.
@@ -143,6 +143,52 @@ function tests.WeightsRowPicksTheTree(ns, assert_eq)
         "Row(WARRIOR, nil, 60) is nil (nil tree)")
     assert_eq(Weights.Row("NOPE", 1, 60), nil,
         "Row(NOPE, 1, 60) is nil")
+end
+
+-- 5: The Rogue leveling row: identity for all three trees, endgame identity
+-- at 60, and the owner-ruled stat order.
+function tests.WeightsRogueLevelingRow(ns, assert_eq)
+    for t = 1, 3 do
+        assert_eq(Weights.Row("ROGUE", t, 17),
+            Weights.CLASSES.ROGUE.trees[t].leveling,
+            "Row(ROGUE, " .. t .. ", 17) is the Rogue leveling tree row")
+    end
+    assert_eq(Weights.Row("ROGUE", 1, 60),
+        Weights.CLASSES.ROGUE.trees[1].endgame,
+        "Row(ROGUE, 1, 60) is still the Rogue endgame tree row")
+
+    -- Crit > Agility > Attack Power = Strength > Stamina > Hit.
+    local row = Weights.CLASSES.ROGUE.trees[2].leveling
+    assert_eq(row["ITEM_MOD_CRIT_RATING_SHORT"] > row["ITEM_MOD_AGILITY_SHORT"], true,
+        "Rogue leveling Crit > Agility")
+    assert_eq(row["ITEM_MOD_AGILITY_SHORT"] > row["ITEM_MOD_ATTACK_POWER_SHORT"], true,
+        "Rogue leveling Agility > Attack Power")
+    assert_eq(row["ITEM_MOD_ATTACK_POWER_SHORT"], row["ITEM_MOD_STRENGTH_SHORT"],
+        "Rogue leveling Attack Power = Strength")
+    assert_eq(row["ITEM_MOD_ATTACK_POWER_SHORT"] > row["ITEM_MOD_STAMINA_SHORT"], true,
+        "Rogue leveling Attack Power > Stamina")
+    assert_eq(row["ITEM_MOD_STAMINA_SHORT"] > row["ITEM_MOD_HIT_RATING_SHORT"], true,
+        "Rogue leveling Stamina > Hit")
+end
+
+-- 6: The judge speaks for a leveling Rogue: a level 17 Rogue (spec 2)
+-- wearing legs with 40 armor, offered legs with the same armor plus
+-- 3 Agility, sees an upgrade, so Agility alone carries the verdict.
+function tests.WeightsRogueLevelingJudgeUpgrade(ns, assert_eq)
+    local wornSlots = { [7] = F.slot(9001, "[Worn]", "INVTYPE_LEGS") }
+    local record = F.record("ROGUE", 17, wornSlots, { spec = 2, specPoints = 17 })
+    local legs = {
+        itemID = 9002, link = "[Cand]", itemLevel = 20,
+        equipLoc = "INVTYPE_LEGS", classID = 4, subclassID = 2,
+    }
+    local api = F.api({
+        ["[Cand]"] = { stats = {
+            ["ITEM_MOD_AGILITY_SHORT"] = 3, ["RESISTANCE0_NAME"] = 40 } },
+        ["[Worn]"] = { stats = { ["RESISTANCE0_NAME"] = 40 } },
+    })
+    local v = Gear.Judge(api, record, legs)
+    assert_eq(type(v), "table", "level 17 Rogue gets a verdict")
+    assert_eq(v.verdict, "upgrade", "level 17 Rogue sees an upgrade")
 end
 
 -- 5: IsKnown returns correct answers.
