@@ -307,9 +307,9 @@ function UI.AgeText(record, isCurrent, now)
 end
 
 -- The header line for a record: the display name wrapped for coloring,
--- then the level (only when one was read) and the record's age, both
--- wrapped grey. The wrappers default to passing the text through, so a
--- plain line needs no client.
+-- then the level (only when one was read) wrapped grey. The wrappers
+-- default to passing the text through, so a plain line needs no client;
+-- the age moved to the second line.
 function UI.HeaderLine(record, isCurrent, now, wrapName, wrapGrey)
     if type(record) ~= "table" then
         return ""
@@ -320,8 +320,10 @@ function UI.HeaderLine(record, isCurrent, now, wrapName, wrapGrey)
     if type(record.level) == "number" and record.level > 0 then
         level = HEADER_LINE_SEPARATOR .. "Level " .. record.level
     end
-    local rest = level .. HEADER_LINE_SEPARATOR .. UI.AgeText(record, isCurrent, now)
-    return wrapName(UI.DisplayName(record)) .. wrapGrey(rest)
+    if level == "" then
+        return wrapName(UI.DisplayName(record))
+    end
+    return wrapName(UI.DisplayName(record)) .. wrapGrey(level)
 end
 
 -- Where a slot sits on the sheet: its column ("left", "right" or
@@ -585,6 +587,42 @@ end
 local function isFinite(value)
     return type(value) == "number" and value == value
         and value ~= math.huge and value ~= -math.huge
+end
+
+-- The muted second line: the talent build, then the context (this
+-- character, or how old the record is), or the context alone when no
+-- build is known.
+function UI.SubLine(buildLine, record, isCurrent, now)
+    local build = type(buildLine) == "string" and buildLine or ""
+    if type(record) ~= "table" then
+        return build
+    end
+    local context = UI.AgeText(record, isCurrent, now)
+    if build == "" then
+        return context
+    end
+    return build .. HEADER_LINE_SEPARATOR .. context
+end
+
+-- The fonts the name line may use, largest first.
+UI.HEADER_FONTS = { "GameFontHighlightLarge", "GameFontHighlight", "GameFontHighlightSmall" }
+
+-- The first font whose measured line fits the room; the first font when
+-- the room or a measurement is unusable, the last when none fits.
+function UI.FitFont(fonts, available, measure)
+    if not isFinite(available) or available <= 0 then
+        return fonts[1]
+    end
+    for index = 1, #fonts do
+        local width = measure(fonts[index])
+        if type(width) ~= "number" then
+            return fonts[1]
+        end
+        if width <= available then
+            return fonts[index]
+        end
+    end
+    return fonts[#fonts]
 end
 
 -- The hover line with the zone a character was last in; nil when none is
@@ -1183,6 +1221,15 @@ local function refreshHeader()
     local isCurrent = selectedEntry ~= nil and selectedEntry.unrecorded ~= true and selectedEntry.guid == currentGuid()
     local now = _G.time and _G.time() or 0
     headerText:SetText(UI.HeaderLine(record, isCurrent, now, classWrap(record), grayWrap))
+    -- The name line steps down a font rather than clip the level; the room
+    -- is the sheet's width less both side margins.
+    local sheetWidth = sheetInset and numericGetter(sheetInset, "GetWidth") or nil
+    local room = sheetWidth and (sheetWidth - 2 * SLOT_EDGE) or nil
+    local font = UI.FitFont(UI.HEADER_FONTS, room, function(candidate)
+        headerText:SetFontObject(candidate)
+        return numericGetter(headerText, "GetStringWidth")
+    end)
+    headerText:SetFontObject(font)
     local atlasName = record and GetClassAtlas
         and GetClassAtlas(record.class or "UNKNOWN") or nil
     local portrait = frame.PortraitContainer and frame.PortraitContainer.portrait or nil
@@ -1289,7 +1336,9 @@ local function refreshSheet()
         live = ns.Scan.LiveStats()
     end
     local model = UI.SheetModel(selectedEntry, isCurrent, live, collapsed, _G.date)
-    buildText:SetText(model.buildLine)
+    local record = selectedEntry and selectedEntry.record or nil
+    buildText:SetText(UI.SubLine(model.buildLine, record, isCurrent,
+        _G.time and _G.time() or 0))
     priorityText:SetText(model.priorityLine)
     statsFooter:SetText(model.footer)
     local y = 0
@@ -1531,6 +1580,8 @@ local function buildFrame()
     sheet:SetPoint("TOPLEFT", inset, "TOPLEFT", 0, 0)
     sheet:SetPoint("BOTTOMRIGHT", statsPane, "BOTTOMLEFT", -STATS_GAP, -STATS_MARGIN)
     sheetInset = sheet
+    -- A resize re-fits the name line.
+    sheet:SetScript("OnSizeChanged", function() if frame and frame:IsShown() then refreshHeader() end end)
 
     -- The character column fills the window's left side under the portrait.
     sidebarScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Characters", frame, "UIPanelScrollFrameTemplate")
@@ -1560,8 +1611,9 @@ local function buildFrame()
     headerText:SetWordWrap(false)
     headerText:SetMaxLines(1)
 
-    -- The build line (tree names with points) sits under the header line,
-    -- muted against the larger name line above it.
+    -- The build line (tree names with points) sits under the header line:
+    -- it carries the build and the context, muted against the larger name
+    -- line above it.
     buildText = sheet:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     buildText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, UI.BuildLineTop())
     buildText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, UI.BuildLineTop())
