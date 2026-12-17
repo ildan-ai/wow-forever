@@ -742,6 +742,15 @@ local function scheduleStats(delay)
     end
 end
 
+-- The stash scan needs the same character data the sheet records, so
+-- every event that changes the character record asks Stash for a
+-- re-run. A missing or half-loaded Stash must not raise.
+local function requestStash()
+    if ns.Stash and ns.Stash.Request then
+        ns.Stash.Request()
+    end
+end
+
 -- Gear can be unreadable right as the world opens, so identity and the
 -- full slot read wait a second when the timer API exists, and run at
 -- once when it does not.
@@ -752,6 +761,7 @@ local function readSoon()
         Scan.UpdateCharacter(db, api, { identity = true, slots = true })
         Scan.UpdateSpec(db, api)
         scheduleStats(2)
+        requestStash()
     end
     local timer = _G.C_Timer
     if timer and timer.After then
@@ -787,12 +797,14 @@ local function handleEvent(_, event, arg1)
     if event == "PLAYER_EQUIPMENT_CHANGED" then
         Scan.UpdateSlot(currentDB(), buildApi(), arg1)
         scheduleStats(1)
+        requestStash()
         return
     end
     if event == "ITEM_DATA_LOAD_RESULT" then
         if pending[arg1] then
             pending[arg1] = nil
             Scan.UpdateCharacter(currentDB(), buildApi(), { slots = true })
+            requestStash()
         end
         return
     end
@@ -801,6 +813,7 @@ local function handleEvent(_, event, arg1)
     if event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE" then
         Scan.UpdateSpec(currentDB(), buildApi(), true)
         scheduleStats(1)
+        requestStash()
         return
     end
     if event == "PLAYER_LEVEL_UP" then
@@ -810,6 +823,7 @@ local function handleEvent(_, event, arg1)
             -- The tree does not change on a ding. A good read stamps specLevel with the new level so the judge keeps the tree; a failed read leaves the saved spec, and the judge then falls back to the default row. Only when a saved record exists, because UpdateSpec would create one.
             Scan.UpdateSpec(db, api, false)
             scheduleStats(1)
+            requestStash()
         end
         return
     end

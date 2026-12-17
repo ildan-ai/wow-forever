@@ -539,6 +539,11 @@ local function onItemTooltip(tooltip, data)
     end
 end
 
+-- Shared with the Gear stash index, which judges stored items the same way the hover does.
+Tooltip.ServerId = serverId
+Tooltip.JudgeAtOrAhead = judgeAtOrAhead
+Tooltip.JudgeApi = judgeApi
+
 Tooltip.OnItemTooltip = onItemTooltip
 
 -- The global is the very function the table exposes, set once at load so
