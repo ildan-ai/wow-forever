@@ -455,11 +455,23 @@ function Market.AgeText(now, seen)
     return math.floor(age / 86400) .. "d ago"
 end
 
+-- The faction auction houses keep 5 percent of a sale, so a buyout nets
+-- the player 95 percent of its price. Advice compares what lands in the
+-- player's pocket, so it uses the net price; the displayed price lines
+-- stay raw. Deposits and neutral auction houses (a larger cut) are not
+-- modeled.
+local AUCTION_HOUSE_CUT_PERCENT = 5
+
 -- The advice for one item: the best of what is known, with the winning
 -- value. Vendor is always in if its price is known, auction only when a
--- recent price was passed, disenchant only when canDisenchant. Ties
--- prefer vendor (the simplest move), then auction.
+-- recent price was passed, disenchant only when canDisenchant. The
+-- auction price is compared and returned as the net price after the
+-- auction house cut. Ties prefer vendor (the simplest move), then
+-- auction.
 function Market.Advise(vendor, auction, disenchant, canDisenchant)
+    if auction ~= nil then
+        auction = math.floor(auction * (100 - AUCTION_HOUSE_CUT_PERCENT) / 100)
+    end
     if canDisenchant ~= true then
         disenchant = nil
     end
