@@ -200,3 +200,194 @@ function Sheet.StatsFooter(stats, live, dateFn)
     local formatDate = dateFn or date
     return "Stats as of " .. formatDate("%Y-%m-%d %H:%M", stats.capturedAt) .. suffix
 end
+
+-- Layout metrics for the panel rows: every stat line is one row high and
+-- every group header a little taller.
+Sheet.ROW_HEIGHT = 14
+Sheet.HEADER_HEIGHT = 18
+
+-- The stat rows grouped the way the panel shows them, top to bottom.
+Sheet.GROUPS = {
+    { id = "BASE", title = "Base", keys = {
+        "STRENGTH", "AGILITY", "STAMINA", "INTELLECT", "SPIRIT" } },
+    { id = "MELEE", title = "Melee", keys = {
+        "MELEE_AP", "MELEE_CRIT", "MELEE_HIT", "EXPERTISE" } },
+    { id = "RANGED", title = "Ranged", keys = {
+        "RANGED_AP", "RANGED_CRIT", "RANGED_HIT" } },
+    { id = "SPELL", title = "Spell", keys = {
+        "SPELL_DAMAGE", "SPELL_HEALING", "SPELL_CRIT", "SPELL_HIT",
+        "MANA_REGEN" } },
+    { id = "DEFENSE", title = "Defense", keys = {
+        "ARMOR", "DEFENSE", "DODGE", "PARRY", "BLOCK" } },
+    { id = "RESISTANCES", title = "Resistances", keys = {
+        "RES_HOLY", "RES_FIRE", "RES_NATURE", "RES_FROST", "RES_SHADOW",
+        "RES_ARCANE" } },
+}
+
+-- The display label for each stat row.
+local LABELS = {
+    STRENGTH = "Strength",
+    AGILITY = "Agility",
+    STAMINA = "Stamina",
+    INTELLECT = "Intellect",
+    SPIRIT = "Spirit",
+    MELEE_AP = "Attack power",
+    MELEE_CRIT = "Crit chance",
+    MELEE_HIT = "Hit chance",
+    EXPERTISE = "Expertise",
+    RANGED_AP = "Attack power",
+    RANGED_CRIT = "Crit chance",
+    RANGED_HIT = "Hit chance",
+    SPELL_DAMAGE = "Bonus damage",
+    SPELL_HEALING = "Bonus healing",
+    SPELL_CRIT = "Crit chance",
+    SPELL_HIT = "Hit chance",
+    MANA_REGEN = "Mana per 5 sec",
+    ARMOR = "Armor",
+    DEFENSE = "Defense",
+    DODGE = "Dodge",
+    PARRY = "Parry",
+    BLOCK = "Block",
+    RES_HOLY = "Holy",
+    RES_FIRE = "Fire",
+    RES_NATURE = "Nature",
+    RES_FROST = "Frost",
+    RES_SHADOW = "Shadow",
+    RES_ARCANE = "Arcane",
+}
+
+-- Turns a list of class names into a membership set.
+local function set(list)
+    local s = {}
+    for _, v in ipairs(list) do
+        s[v] = true
+    end
+    return s
+end
+
+-- Which classes see which rows; a key absent from CLASS_ROWS shows for
+-- every class.
+local MELEE_CLASSES = set({ "WARRIOR", "ROGUE", "HUNTER", "PALADIN",
+    "SHAMAN", "DRUID" })
+local RANGED_CLASSES = set({ "WARRIOR", "ROGUE", "HUNTER" })
+local CASTER_CLASSES = set({ "MAGE", "PRIEST", "WARLOCK", "PALADIN",
+    "SHAMAN", "DRUID" })
+local MANA_CLASSES = set({ "HUNTER", "PALADIN", "SHAMAN", "DRUID",
+    "MAGE", "PRIEST", "WARLOCK" })
+local PARRY_CLASSES = set({ "WARRIOR", "ROGUE", "HUNTER", "PALADIN",
+    "SHAMAN" })
+local BLOCK_CLASSES = set({ "WARRIOR", "PALADIN", "SHAMAN" })
+
+local CLASS_ROWS = {
+    MELEE_AP = MELEE_CLASSES,
+    MELEE_CRIT = MELEE_CLASSES,
+    MELEE_HIT = MELEE_CLASSES,
+    EXPERTISE = MELEE_CLASSES,
+    RANGED_AP = RANGED_CLASSES,
+    RANGED_CRIT = RANGED_CLASSES,
+    RANGED_HIT = RANGED_CLASSES,
+    SPELL_DAMAGE = CASTER_CLASSES,
+    SPELL_HEALING = CASTER_CLASSES,
+    SPELL_CRIT = CASTER_CLASSES,
+    SPELL_HIT = CASTER_CLASSES,
+    MANA_REGEN = MANA_CLASSES,
+    PARRY = PARRY_CLASSES,
+    BLOCK = BLOCK_CLASSES,
+}
+
+-- Keys shown as percentages.
+local PERCENT_KEYS = set({ "MELEE_CRIT", "MELEE_HIT", "RANGED_CRIT",
+    "RANGED_HIT", "SPELL_CRIT", "SPELL_HIT", "DODGE", "PARRY", "BLOCK" })
+
+-- Keys that only exist in their buffed form, so a buffed capture marks
+-- them rather than claiming the value is unbuffed.
+local MARKER_KEYS = set({ "MELEE_CRIT", "MELEE_HIT", "RANGED_CRIT",
+    "RANGED_HIT", "SPELL_CRIT", "SPELL_HIT", "DODGE", "PARRY", "BLOCK" })
+
+-- Formats one stat value, adding the buff marker where the row only has
+-- a buffed reading to show.
+local function rowText(key, row, buffs)
+    local text
+    if PERCENT_KEYS[key] then
+        text = string.format("%.2f%%", row.value)
+    else
+        text = string.format("%d", math.floor(row.value + 0.5))
+    end
+    if buffs == true then
+        if MARKER_KEYS[key] then
+            text = text .. "*"
+        elseif key == "ARMOR" and type(row.pos) == "number" and row.pos > 0 then
+            text = text .. "*"
+        end
+    end
+    return text
+end
+
+-- The panel rows for one snapshot: group headers and their stat lines,
+-- skipping rows that do not apply to the class or carry no value.
+function Sheet.Rows(class, stats, collapsed, highlight)
+    if type(stats) ~= "table" or type(stats.rows) ~= "table" then
+        return {}
+    end
+    if type(collapsed) ~= "table" then
+        collapsed = {}
+    end
+    if type(highlight) ~= "table" then
+        highlight = {}
+    end
+    local out = {}
+    for _, group in ipairs(Sheet.GROUPS) do
+        local visible = {}
+        for _, key in ipairs(group.keys) do
+            local classes = CLASS_ROWS[key]
+            if classes == nil or classes[class] then
+                local row = stats.rows[key]
+                if type(row) == "table" and type(row.value) == "number"
+                    and not (key == "BLOCK" and row.value == 0) then
+                    visible[#visible + 1] = key
+                end
+            end
+        end
+        if #visible > 0 then
+            out[#out + 1] = {
+                kind = "header",
+                group = group.id,
+                title = group.title,
+                collapsed = collapsed[group.id] == true,
+            }
+            if collapsed[group.id] ~= true then
+                for _, key in ipairs(visible) do
+                    local row = stats.rows[key]
+                    local tint
+                    if type(row.pos) == "number" and row.pos > 0 then
+                        tint = "good"
+                    elseif type(row.neg) == "number" and row.neg < 0 then
+                        tint = "bad"
+                    end
+                    out[#out + 1] = {
+                        kind = "stat",
+                        key = key,
+                        label = LABELS[key],
+                        text = rowText(key, row, stats.buffs),
+                        highlight = highlight[key] == true,
+                        tint = tint,
+                    }
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- The total panel height for a row list: headers are taller than stat rows.
+function Sheet.ContentHeight(rows)
+    local total = 0
+    for _, entry in ipairs(rows) do
+        if entry.kind == "header" then
+            total = total + Sheet.HEADER_HEIGHT
+        else
+            total = total + Sheet.ROW_HEIGHT
+        end
+    end
+    return total
+end
