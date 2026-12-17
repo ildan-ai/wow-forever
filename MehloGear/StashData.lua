@@ -92,6 +92,7 @@ function StashData.Holdings(bagsDB)
         if type(guid) == "string" and type(record) == "table" then
             local char = {
                 lastSeen = type(record.lastSeen) == "number" and record.lastSeen > 0 and record.lastSeen or nil,
+                bankScannedAt = type(record.bankScannedAt) == "number" and record.bankScannedAt > 0 and record.bankScannedAt or nil,
                 items = {},
             }
             if type(record.bagItems) == "table" then

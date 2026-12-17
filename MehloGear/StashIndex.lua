@@ -326,6 +326,11 @@ function StashIndex.ForTarget(ctx, target, targets)
                                         and ctx.now >= holding.lastSeen then
                                         age = ctx.now - holding.lastSeen
                                     end
+                                    local bankAge = nil
+                                    if item.place == "bank" and type(holding.bankScannedAt) == "number"
+                                        and ctx.now >= holding.bankScannedAt then
+                                        bankAge = ctx.now - holding.bankScannedAt
+                                    end
                                     file(result, verdict.slot, {
                                         kind = "stash",
                                         itemID = item.itemID,
@@ -337,6 +342,7 @@ function StashIndex.ForTarget(ctx, target, targets)
                                         place = item.place,
                                         carried = isTarget,
                                         age = age,
+                                        bankAge = bankAge,
                                     })
                                 end
                             end
