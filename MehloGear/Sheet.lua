@@ -116,17 +116,34 @@ local function statLabel(key)
     return key
 end
 
+-- The tree the verdicts would use: a talent read taken at a lower level than
+-- the character has now (a failed re-read after a level up) is stale, and the
+-- sheet stays silent about priority rather than describe the wrong tree.
+local function activeSpec(record)
+    if type(record.spec) ~= "number" then
+        return nil
+    end
+    if type(record.specLevel) == "number" and type(record.level) == "number"
+        and record.specLevel < record.level then
+        return nil
+    end
+    return record.spec
+end
+
 -- The agreed priority as one readable line, and whether the owner (not three
 -- publishers) ruled it.  Tied stats collapse into one "a = b" entry, with
 -- duplicate names dropped so aliases like feral attack power do not repeat.
 function Sheet.PriorityLine(record)
-    if type(record) ~= "table" or type(record.class) ~= "string"
-        or type(record.spec) ~= "number" then
+    if type(record) ~= "table" or type(record.class) ~= "string" then
+        return nil, nil
+    end
+    local spec = activeSpec(record)
+    if not spec then
         return nil, nil
     end
     local treeName = Sheet.TreeName(record) or "this tree"
     local W = Gear.Weights
-    local row = W.Row(record.class, record.spec, record.level)
+    local row = W.Row(record.class, spec, record.level)
     local ag = row and W.Agreement(row)
     if type(ag) ~= "table" or type(ag.top) ~= "table" or #ag.top == 0 then
         return "No agreed priority for " .. treeName .. " yet", nil
@@ -160,12 +177,15 @@ end
 -- is no agreed priority to show; unknown stat keys add nothing.
 function Sheet.HighlightKeys(record)
     local set = {}
-    if type(record) ~= "table" or type(record.class) ~= "string"
-        or type(record.spec) ~= "number" then
+    if type(record) ~= "table" or type(record.class) ~= "string" then
+        return set
+    end
+    local spec = activeSpec(record)
+    if not spec then
         return set
     end
     local W = Gear.Weights
-    local row = W.Row(record.class, record.spec, record.level)
+    local row = W.Row(record.class, spec, record.level)
     local ag = row and W.Agreement(row)
     if type(ag) ~= "table" or type(ag.top) ~= "table" or #ag.top == 0 then
         return set
@@ -358,10 +378,12 @@ function Sheet.Rows(class, stats, collapsed, highlight)
             if collapsed[group.id] ~= true then
                 for _, key in ipairs(visible) do
                     local row = stats.rows[key]
+                    local net = (type(row.pos) == "number" and row.pos or 0)
+                        + (type(row.neg) == "number" and row.neg or 0)
                     local tint
-                    if type(row.pos) == "number" and row.pos > 0 then
+                    if net > 0 then
                         tint = "good"
-                    elseif type(row.neg) == "number" and row.neg < 0 then
+                    elseif net < 0 then
                         tint = "bad"
                     end
                     out[#out + 1] = {
