@@ -1250,6 +1250,22 @@ end
 
 -- Draws the build line, the priority line and the stats pane for the
 -- selected character from UI.SheetModel.
+-- Paints a texture with a stock atlas, or with a plain colour when the
+-- client does not know the atlas, so a missing art name never raises.
+local function paintTexture(texture, atlas, r, g, b, a)
+    local painted = false
+    local getInfo = _G.C_Texture and _G.C_Texture.GetAtlasInfo
+    if atlas and type(texture.SetAtlas) == "function" and type(getInfo) == "function" then
+        local okInfo, info = pcall(getInfo, atlas)
+        if okInfo and info then
+            painted = pcall(texture.SetAtlas, texture, atlas)
+        end
+    end
+    if not painted then
+        texture:SetColorTexture(r, g, b, a)
+    end
+end
+
 local function refreshSheet()
     if not statsChild then
         return
@@ -1274,10 +1290,17 @@ local function refreshSheet()
         local button = statsRows[index]
         if not button then
             button = CreateFrame("Button", nil, statsChild)
-            button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            button.label:SetPoint("LEFT", button, "LEFT", 2, 0)
-            button.value = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            button.value:SetPoint("RIGHT", button, "RIGHT", -2, 0)
+            button.background = button:CreateTexture(nil, "BACKGROUND")
+            button.background:SetAllPoints(button)
+            button.arrow = button:CreateTexture(nil, "ARTWORK")
+            button.arrow:SetSize(14, 14)
+            button.arrow:SetPoint("LEFT", button, "LEFT", 8, 0)
+            button.title = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            button.title:SetPoint("CENTER", button, "CENTER", 0, 1)
+            button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            button.label:SetPoint("LEFT", button, "LEFT", 11, 0)
+            button.value = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            button.value:SetPoint("RIGHT", button, "RIGHT", -8, 0)
             button:SetScript("OnClick", function(self)
                 if self.group and type(ns.db) == "table" and type(ns.db.settings) == "table" then
                     local saved = ns.db.settings.statsCollapsed
@@ -1298,18 +1321,33 @@ local function refreshSheet()
         button:SetHeight(height)
         if entry.kind == "header" then
             button.group = entry.group
-            button.label:SetText((entry.collapsed and "+ " or "- ") .. entry.title)
-            button.label:SetTextColor(1, 0.82, 0)
-            button.value:SetText("")
+            paintTexture(button.background, "UI-Character-Info-Title", 0.12, 0.1, 0.05, 0.9)
+            button.background:Show()
+            button.arrow:SetTexture(UI.HeaderArrowTexture(entry.arrow))
+            button.arrow:Show()
+            button.title:SetText(entry.title)
+            button.title:Show()
+            button.label:Hide()
+            button.value:Hide()
         else
             button.group = nil
+            button.arrow:Hide()
+            button.title:Hide()
+            if entry.stripe then
+                paintTexture(button.background, "UI-Character-Info-Line-Bounce", 1, 1, 1, 0.06)
+                button.background:Show()
+            else
+                button.background:Hide()
+            end
             button.label:SetText(entry.label)
+            button.label:Show()
             if entry.highlight then
                 button.label:SetTextColor(1, 0.82, 0)
             else
                 button.label:SetTextColor(0.8, 0.8, 0.8)
             end
             button.value:SetText(entry.text)
+            button.value:Show()
             if entry.tint == "good" then
                 button.value:SetTextColor(0.1, 1, 0.1)
             elseif entry.tint == "bad" then
@@ -1406,7 +1444,7 @@ local function buildModel(sheet)
         return
     end
     model:SetPoint("TOPLEFT", sheet, "TOPLEFT", rect.left, rect.top)
-    model:SetPoint("BOTTOMRIGHT", sheet, "TOPRIGHT", -rect.left, rect.bottom)
+    model:SetPoint("BOTTOMRIGHT", sheet, "BOTTOMRIGHT", -rect.left, rect.bottom)
     model:Hide()
     modelFrame = model
 end
@@ -1468,22 +1506,22 @@ local function buildFrame()
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     frame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 
-    -- The Inset holds the character sheet and the sidebar. A child frame
-    -- ("sheet") contains the header, level line, empty text and all slot
-    -- buttons, centred vertically so a tall window never leaves empty space
-    -- at the top. The fixed height matches the content, and LEFT/RIGHT
-    -- anchors on the vertical midline keep it centred.
+    -- The Inset holds the character sheet and the sidebar. The stats pane
+    -- hangs off the inset's right edge and the sheet fills the rest, both
+    -- anchored top and bottom to the inset so a taller or wider window
+    -- gives the extra room to the model and to the stats list. The slot
+    -- buttons keep their size.
     local inset = frame.Inset
     UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
 
     statsPane = CreateFrame("Frame", nil, inset)
-    statsPane:SetPoint("RIGHT", inset, "RIGHT", -STATS_EDGE, 0)
-    statsPane:SetSize(STATS_WIDTH, UI.SheetHeight())
+    statsPane:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -STATS_EDGE, -STATS_MARGIN)
+    statsPane:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -STATS_EDGE, STATS_MARGIN)
+    statsPane:SetWidth(STATS_WIDTH)
 
     local sheet = CreateFrame("Frame", nil, inset)
-    sheet:SetPoint("LEFT", inset, "LEFT", 0, 0)
-    sheet:SetPoint("RIGHT", statsPane, "LEFT", -STATS_GAP, 0)
-    sheet:SetHeight(UI.SheetHeight())
+    sheet:SetPoint("TOPLEFT", inset, "TOPLEFT", 0, 0)
+    sheet:SetPoint("BOTTOMRIGHT", statsPane, "BOTTOMLEFT", -STATS_GAP, -STATS_MARGIN)
     sheetInset = sheet
 
     -- The character column fills the window's left side under the portrait.
@@ -1503,19 +1541,20 @@ local function buildFrame()
     fitSidebarChild()
 
     -- The character header line takes the top of the sheet, under the
-    -- window title. The narrower sheet leaves little room for the line,
-    -- so both anchors stop at SLOT_EDGE from the sheet's edges and the
-    -- text is kept to a single centred line: a long name ends in "..."
-    -- instead of running out of the window.
-    headerText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    -- window title. The name line is the largest text and the build line
+    -- under it is muted, so both anchors stop at SLOT_EDGE from the
+    -- sheet's edges and the text is kept to a single centred line: a long
+    -- name ends in "..." instead of running out of the window.
+    headerText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
     headerText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, -8)
     headerText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, -8)
     headerText:SetJustifyH("CENTER")
     headerText:SetWordWrap(false)
     headerText:SetMaxLines(1)
 
-    -- The build line (tree names with points) sits under the header line.
-    buildText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    -- The build line (tree names with points) sits under the header line,
+    -- muted against the larger name line above it.
+    buildText = sheet:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     buildText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, UI.BuildLineTop())
     buildText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, UI.BuildLineTop())
     buildText:SetJustifyH("CENTER")
@@ -1523,8 +1562,8 @@ local function buildFrame()
     buildText:SetMaxLines(1)
 
     -- The average item level sits between the two slot columns.
-    averageText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    averageText:SetPoint("TOP", sheet, "TOP", 0, SLOTS_TOP - 8)
+    averageText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    averageText:SetPoint("TOP", sheet, "TOP", 0, SLOTS_TOP - 4)
     -- The model goes in before the slot buttons so the slots draw above it.
     buildModel(sheet)
 
@@ -1551,20 +1590,21 @@ local function buildFrame()
     -- The stat priority sits under the weapon row, up to two lines.
     local priorityRect = UI.PriorityRect()
     priorityText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    priorityText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, priorityRect.top)
-    priorityText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, priorityRect.top)
+    priorityText:SetPoint("BOTTOMLEFT", sheet, "BOTTOMLEFT", SLOT_EDGE, priorityRect.bottom)
+    priorityText:SetPoint("BOTTOMRIGHT", sheet, "BOTTOMRIGHT", -SLOT_EDGE, priorityRect.bottom)
     priorityText:SetHeight(priorityRect.height)
     priorityText:SetJustifyH("CENTER")
     priorityText:SetJustifyV("TOP")
     priorityText:SetMaxLines(2)
 
-    -- The stats column scrolls when the window is short; groups collapse by
+    -- The stats column scrolls when the window is short; the pane's scroll
+    -- viewport grows with the window, and groups collapse by
     -- clicking their header (saved in settings.statsCollapsed).
     statsScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Stats", statsPane, "UIPanelScrollFrameTemplate")
     statsScroll:SetPoint("TOPLEFT", statsPane, "TOPLEFT", 0, -4)
     statsScroll:SetPoint("BOTTOMRIGHT", statsPane, "BOTTOMRIGHT", -SIDEBAR_SCROLLBAR, 20)
     statsChild = CreateFrame("Frame", nil, statsScroll)
-    statsChild:SetSize(STATS_WIDTH - SIDEBAR_SCROLLBAR, 1)
+    statsChild:SetSize(UI.StatsRowWidth(), 1)
     statsScroll:SetScrollChild(statsChild)
     statsFooter = statsPane:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     statsFooter:SetPoint("BOTTOMLEFT", statsPane, "BOTTOMLEFT", 0, 2)
