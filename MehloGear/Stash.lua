@@ -218,11 +218,14 @@ function Stash.Start()
         itemFacts = env.itemFacts,
         itemName = env.itemName,
         request = function(itemID)
+            -- An id asked in an earlier build is still waited on, so
+            -- its arrival must still wake a rebuild even when this
+            -- build does not ask about it again.
+            pending[itemID] = true
             if asked[itemID] then
                 return
             end
             asked[itemID] = true
-            pending[itemID] = true
             env.request(itemID)
         end,
         now = env.now(),

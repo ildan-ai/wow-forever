@@ -551,4 +551,46 @@ function tests.ItemFactsFallsBackToItemID(_, assert_eq)
     assert_eq(facts.equipLoc, "INVTYPE_CHEST", "the facts came from the id lookup")
 end
 
+-- 18. Two uncached items are waited on across builds: when one arrives
+-- and wakes a rebuild, the rebuild does not ask again but still waits on
+-- the other, so its own later arrival wakes the rebuild after it.
+function tests.SecondUncachedItemStillWakesRebuild(_, assert_eq)
+    local ns, env = fresh()
+    local arrived = {}
+    env.itemFacts = function(id, link)
+        if not arrived[id] then
+            return nil
+        end
+        return { link = "[I" .. id .. "]", equipLoc = "INVTYPE_CHEST", minLevel = 10, classID = 4, subclassID = 3 }
+    end
+    env.bagsDB.characters[BANK].bagItems = {
+        { itemID = 1, count = 1, isBound = false },
+        { itemID = 2, count = 1, isBound = false },
+    }
+    local function count(id)
+        local n = 0
+        for _, requested in ipairs(env.requested) do
+            if requested == id then
+                n = n + 1
+            end
+        end
+        return n
+    end
+    ns.Stash.Request()
+    env.flush()
+    assert_eq(count(1), 1, "the first build asked about item 1 once")
+    assert_eq(count(2), 1, "the first build asked about item 2 once")
+    arrived[1] = true
+    ns.Stash.OnItemInfo(1, true)
+    env.flush()
+    assert_eq(count(1), 1, "the rebuild did not ask about item 1 again")
+    assert_eq(count(2), 1, "the rebuild did not ask about item 2 again")
+    arrived[2] = true
+    local before = env.changes
+    ns.Stash.OnItemInfo(2, true)
+    assert_eq(#env.queue, 1, "the second arrival queued a rebuild")
+    env.flush()
+    assert_eq(env.changes, before + 1, "the second arrival ran its rebuild")
+end
+
 return tests
