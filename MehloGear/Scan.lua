@@ -132,7 +132,8 @@ end
 
 -- Read the talent spec from the client. Never raises: returns
 -- { status = "ok" | "unsupported" | "unavailable", tree = 1..3 or nil,
---   points = number or nil }.
+--   points = number or nil, talents = three { name, points } or nil }.
+-- talents is only present on "ok" when every tree has a displayName.
 function Scan.ReadSpec(api)
     -- Unsupported when any of the five trait functions is missing.
     if type(api.GetActiveSpecGroup) ~= "function"
@@ -164,12 +165,16 @@ function Scan.ReadSpec(api)
         return { status = "unavailable", tree = nil, points = nil }
     end
     local groupIDs = {}
+    local names = {}
     for i = 1, #displays do
         local entry = displays[i]
         if type(entry) ~= "table" or type(entry.groupID) ~= "number" then
             return { status = "unavailable", tree = nil, points = nil }
         end
         groupIDs[#groupIDs + 1] = entry.groupID
+        if type(entry.displayName) == "string" and entry.displayName ~= "" then
+            names[#names + 1] = entry.displayName
+        end
     end
     -- Exactly three groups are required.
     if #groupIDs ~= 3 then
@@ -222,6 +227,15 @@ function Scan.ReadSpec(api)
         spentValues[i] = spentByGroup[groupIDs[i]] or 0
     end
     local total = spentValues[1] + spentValues[2] + spentValues[3]
+    -- Talents carry the tree names when all three displayName strings
+    -- were read; otherwise there is nothing to record.
+    local talents = nil
+    if #names == 3 then
+        talents = {}
+        for i = 1, 3 do
+            talents[i] = { name = names[i], points = spentValues[i] }
+        end
+    end
     -- Tree is the index (1, 2 or 3, in display order) with the strictly
     -- highest spent. When two or more tie for the highest, or the highest
     -- is 0, tree is nil.
@@ -240,13 +254,13 @@ function Scan.ReadSpec(api)
     if not unique or highest == 0 then
         tree = nil
     end
-    return { status = "ok", tree = tree, points = total }
+    return { status = "ok", tree = tree, points = total, talents = talents }
 end
 
 -- Write the spec to the database record. Only status "ok" from ReadSpec
 -- writes ("unavailable" and "unsupported" leave the record untouched),
--- unless clearOnFailure is true: a non-ok result clears spec and specPoints
--- to nil so the judge falls back to the class default row.
+-- unless clearOnFailure is true: a non-ok result clears spec, specPoints
+-- and talents to nil so the judge falls back to the class default row.
 -- When ReadSpec returns "ok", specLevel is set to the character's current
 -- level so the judge can tell a stale read (taken at a lower level) from
 -- a fresh one with unspent points.
@@ -260,6 +274,7 @@ function Scan.UpdateSpec(db, api, clearOnFailure)
     if result.status == "ok" then
         record.spec = result.tree
         record.specPoints = result.points
+        record.talents = result.talents
         if type(record.level) == "number" then
             record.specLevel = record.level
         end
@@ -267,6 +282,7 @@ function Scan.UpdateSpec(db, api, clearOnFailure)
         record.spec = nil
         record.specPoints = nil
         record.specLevel = nil
+        record.talents = nil
     end
     return record
 end
