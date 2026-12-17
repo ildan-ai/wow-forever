@@ -114,8 +114,8 @@ function tests.OwnerRowVerdictSaysYourRuling(_, assert_eq)
     local wornSlots = defaultWornSlots()
     local record = F.record("ROGUE", 60, wornSlots, { spec = 1, specPoints = 60 })
     local api = F.api({
-        ["[Cand]"] = itemSpec({ [S.AGI] = 40, [S.HIT] = 10 }),
-        ["[Worn]"] = itemSpec({ [S.AGI] = 20, [S.HIT] = 5 }),
+        ["[Cand]"] = itemSpec({ [S.AGI] = 40 }),
+        ["[Worn]"] = itemSpec({ [S.AGI] = 20 }),
     })
 
     withVerifiedDirect(Gear, "ROGUE", function()
