@@ -832,8 +832,9 @@ local AGREEMENTS = setmetatable({}, { __mode = "k" })
 -- Registers agreement data for a row table.  Called right after building
 -- each row.  depth is the number of individual stats in top; top is an
 -- ordered list of stat keys (strings) or tables of tying keys.
-local function agreed(row, depth, top)
-    AGREEMENTS[row] = { depth = depth, top = top }
+-- owner is true when the owner ruled the order, not three publishers.
+local function agreed(row, depth, top, owner)
+    AGREEMENTS[row] = { depth = depth, top = top, owner = owner == true or nil }
 end
 
 -- Register agreement for every existing row.
@@ -853,12 +854,10 @@ agreed(PROTECTION_PALADIN_ENDGAME_ROW, 2,
     { "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", "ITEM_MOD_STAMINA_SHORT" })
 agreed(RETRIBUTION_PALADIN_ENDGAME_ROW, 2,
     { "ITEM_MOD_HIT_RATING_SHORT", "Expertise" })
--- Owner exception, not a three-publisher agreement.
 agreed(ROGUE_ENDGAME_ROW, 3,
-    { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_CRIT_RATING_SHORT" })
--- Owner exception, not a three-publisher agreement.
+    { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_CRIT_RATING_SHORT" }, true)
 agreed(ROGUE_LEVELING_ROW, 2,
-    { "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_AGILITY_SHORT" })
+    { "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_AGILITY_SHORT" }, true)
 agreed(ELEMENTAL_SHAMAN_ENDGAME_ROW, 2,
     { { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" } })
 -- New depth 1 rows.
@@ -872,23 +871,18 @@ agreed(WARLOCK_LEVELING_ROW, 1,
     { "ITEM_MOD_SPELL_POWER_SHORT" })
 agreed(ELEMENTAL_SHAMAN_LEVELING_ROW, 1,
     { "ITEM_MOD_SPELL_POWER_SHORT" })
--- Owner exception, not a three-publisher agreement.
 agreed(SHADOW_LEVELING_ROW, 5,
     { { "ITEM_MOD_INTELLECT_SHORT", "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" },
-      { "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_SPIRIT_SHORT" } })
--- Owner exception, not a three-publisher agreement.
+      { "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_SPIRIT_SHORT" } }, true)
 agreed(ARMS_WARRIOR_LEVELING_ROW, 3,
-    { "ITEM_MOD_DAMAGE_PER_SECOND_SHORT", { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT" } })
--- Owner exception, not a three-publisher agreement.
+    { "ITEM_MOD_DAMAGE_PER_SECOND_SHORT", { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT" } }, true)
 agreed(RETRIBUTION_PALADIN_LEVELING_ROW, 3,
-    { { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT" }, "ITEM_MOD_STAMINA_SHORT" })
--- Owner exception, not a three-publisher agreement.
+    { { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT" }, "ITEM_MOD_STAMINA_SHORT" }, true)
 agreed(FERAL_DRUID_LEVELING_ROW, 7,
     { { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_ATTACK_POWER_SHORT", "ITEM_MOD_FERAL_ATTACK_POWER_SHORT" },
-      { "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_INTELLECT_SHORT", "ITEM_MOD_SPIRIT_SHORT" } })
--- Owner exception, not a three-publisher agreement.
+      { "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_INTELLECT_SHORT", "ITEM_MOD_SPIRIT_SHORT" } }, true)
 agreed(ENHANCEMENT_SHAMAN_LEVELING_ROW, 2,
-    { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_STRENGTH_SHORT" })
+    { "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_STRENGTH_SHORT" }, true)
 
 -- Returns agreement data for a row, or nil if the row has no data.
 function Weights.Agreement(row)
