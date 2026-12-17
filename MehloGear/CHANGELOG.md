@@ -7,6 +7,10 @@
 - Rates that a buff can change (crit, hit, dodge, parry, block, spell crit) and armor raised by a buff carry a star when a buff was active at capture.
 - A priority line shows the stat order the guides agree on for the character's tree and level, for example "Priority: Hit > Spell Power > Crit"; ">" is an order and "=" is a tie, and those stats are highlighted in the stats column. Where only your own ruling exists (both Rogue rows and leveling Shadow, Arms, Retribution, Feral and Enhancement) it reads "Priority (your ruling)" and upgrade tooltips say "Your ruling" instead of "Sources agree". A tree with no agreement says "No agreed priority for <tree> yet".
 - The window is larger by default (it needs room for the stats column).
+- The Gear window resizes the way you expect: the model and the stats list grow with the window instead of leaving empty space, and the smallest the window can be is now measured from what it holds.
+- The stats column has the game's own look: a title bar for each group with a small plus or minus arrow, faint stripes on every other row, and the game's regular font sizes. Click a title bar to fold the group, as before.
+- The top of the sheet reads in one order: the name line is the largest, the talent build sits under it in muted text, and the item level is a small label under that.
+- Haste is in the stats column, under Melee for melee classes and under Spell for casters. A character must log in once with this version to show it.
 
 ## 0.5.0
 

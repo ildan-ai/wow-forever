@@ -68,8 +68,22 @@ end
 
 -- 3. The window's current size.
 function tests.MinSizeIsTheWindowSize(_, assert_eq)
-    assert_eq(UI.MinWidth(), 696, "the minimum width")
+    assert_eq(UI.MinWidth(), 644, "the minimum width")
     assert_eq(UI.MinHeight(), 562, "the minimum height")
+end
+
+function tests.MinSizeIsMeasuredFromTheContent(_, assert_eq)
+    assert_eq(UI.SheetMinWidth(), 218, "the sheet's own minimum width")
+    local rect = UI.StatsRect()
+    assert_eq(UI.MinWidth(),
+        200 + UI.SheetMinWidth() + rect.gap + rect.width + rect.edge,
+        "the minimum width adds the sidebar, sheet and stats columns")
+    assert_eq(UI.MinWidth() < 696, true, "the minimum shrank below 696")
+    assert_eq(UI.MinHeight(), UI.SheetHeight() + 115,
+        "the minimum height adds the chrome to the sheet")
+    local width, height = UI.DefaultSize()
+    assert_eq(width, 716, "the default width")
+    assert_eq(height, 562, "the default height")
 end
 
 -- 4. The sheet height is the content from the header line top to the
@@ -123,10 +137,10 @@ end
 -- 6. The window size: default, kept, raised, capped.
 function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     local width, height = UI.WindowSize(nil, 1920, 1080)
-    assert_eq(width, 696, "no settings gives the default width")
+    assert_eq(width, 716, "no settings gives the default width")
     assert_eq(height, 562, "no settings gives the default height")
     width, height = UI.WindowSize("junk", 1920, 1080)
-    assert_eq(width, 696, "non-table settings give the default width")
+    assert_eq(width, 716, "non-table settings give the default width")
     width, height = UI.WindowSize({}, 1920, 1080)
     assert_eq(height, 562, "empty settings give the default height")
     width, height = UI.WindowSize({ windowWidth = 700, windowHeight = 800 },
@@ -135,7 +149,7 @@ function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     assert_eq(height, 800, "a kept height")
     width, height = UI.WindowSize({ windowWidth = 100, windowHeight = 100 },
         1920, 1080)
-    assert_eq(width, 696, "a tiny width clamps up")
+    assert_eq(width, 644, "a tiny width clamps up")
     assert_eq(height, 562, "a tiny height clamps up")
     width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 },
         1920, 1080)
@@ -143,7 +157,7 @@ function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     assert_eq(height, 1080, "a huge height caps at the screen height")
     width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 },
         400, 300)
-    assert_eq(width, 696, "on a tiny screen the minimum width wins")
+    assert_eq(width, 644, "on a tiny screen the minimum width wins")
     assert_eq(height, 562, "on a tiny screen the minimum height wins")
     width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 })
     assert_eq(width, 5000, "no screen applies no width cap")
@@ -153,9 +167,27 @@ function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     for name, value in pairs(bad) do
         width, height = UI.WindowSize({ windowWidth = value, windowHeight = value },
             1920, 1080)
-        assert_eq(width, 696, "a " .. name .. " width is not saved")
+        assert_eq(width, 716, "a " .. name .. " width is not saved")
         assert_eq(height, 562, "a " .. name .. " height is not saved")
     end
+end
+
+-- 6. The default window size is capped at the screen like a saved size.
+function tests.WindowSizeDefaultIsCappedAtTheScreen(_, assert_eq)
+    local width, height = UI.WindowSize(nil, 700, 600)
+    assert_eq(width, 700, "the default width is capped at the screen width")
+    assert_eq(height, 562, "the default height fits the screen height")
+    width, height = UI.WindowSize({}, 700, 500)
+    assert_eq(width, 700, "the default width is capped on a short screen")
+    assert_eq(height, 562, "on a short screen the minimum height wins")
+    width, height = UI.WindowSize(nil, 600, 600)
+    assert_eq(width, 644, "on a narrow screen the minimum width wins")
+    width, height = UI.WindowSize(nil, 1920, 1080)
+    assert_eq(width, 716, "a big screen gives the default width")
+    assert_eq(height, 562, "a big screen gives the default height")
+    width, height = UI.WindowSize(nil)
+    assert_eq(width, 716, "no screen applies no width cap to the default")
+    assert_eq(height, 562, "no screen applies no height cap to the default")
 end
 
 -- 7. The window placement: default, kept, clamped to the screen.
@@ -297,9 +329,41 @@ function tests.ModelRectSitsBetweenTheColumnsAndAboveTheBottomRow(_, assert_eq)
         "the model is more than 100 wide")
     assert_eq(rect.top <= -58, true,
         "the model starts below the item level text at -36")
-    assert_eq(rect.bottom < rect.top, true, "the model extends down")
-    assert_eq(rect.bottom > -UI.SheetHeight(), true,
-        "the model ends inside the sheet")
+    assert_eq(rect.bottom, 79, "the bottom is a positive offset from the sheet's bottom edge")
+    assert_eq(rect.bottom, UI.BottomRowOffset() + 37 + 4,
+        "the bottom is the weapon row offset plus a slot and a gap")
+    assert_eq(UI.SheetHeight() + rect.top - rect.bottom, 298,
+        "the model's height at the minimum window")
+end
+
+-- The sheet's bottom anchor: the weapon row sits a fixed distance above
+-- the sheet's bottom edge, and the priority block ends just below it.
+function tests.SheetBottomAnchors(_, assert_eq)
+    assert_eq(UI.BottomRowOffset(), 38, "the weapon row's offset up from the bottom")
+    local priority = UI.PriorityRect()
+    assert_eq(priority.bottom, 4, "the priority block's bottom offset")
+    assert_eq(priority.height, 30, "the priority block's height")
+    assert_eq(priority.top, nil, "the top field is gone")
+    assert_eq(priority.bottom + priority.height + 4, UI.BottomRowOffset(),
+        "the priority block plus the gap reaches the weapon row")
+end
+
+-- The header arrow texture follows the collapsed state.
+function tests.HeaderArrowTextureFollowsTheState(_, assert_eq)
+    assert_eq(UI.HeaderArrowTexture("collapsed"),
+        "Interface\\Buttons\\UI-PlusButton-UP", "collapsed shows the plus")
+    assert_eq(UI.HeaderArrowTexture("expanded"),
+        "Interface\\Buttons\\UI-MinusButton-UP", "expanded shows the minus")
+    assert_eq(UI.HeaderArrowTexture(nil),
+        "Interface\\Buttons\\UI-MinusButton-UP",
+        "anything else shows the minus")
+end
+
+-- The stats row width fits inside the stats pane.
+function tests.StatsRowWidthFitsThePane(_, assert_eq)
+    assert_eq(UI.StatsRowWidth(), 188, "the scroll child's width")
+    assert_eq(UI.StatsRowWidth(), UI.StatsRect().width - 22,
+        "the width is the pane minus the scrollbar")
 end
 
 function tests.RowZoneLineReturnsZoneString(_, assert_eq)
