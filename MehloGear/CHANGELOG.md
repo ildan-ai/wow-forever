@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- The Gear window is now a character sheet. Under the name it shows the build with talent points per tree, for example "Arms 11 / Fury 0 / Protection 0", and "No talents yet" before the first point. A character must log in once with this version to show its build.
+- A stats column sits beside the slots: base stats, melee, ranged, spell, defense and resistances, only the groups that apply to the class. The logged-in character shows live numbers; every other character shows the numbers saved at its last login, gear change, level up or talent change, with the date. A character not seen yet says "Log in to capture stats". Click a group title to fold it.
+- Rates that a buff can change (crit, hit, dodge, parry, block, spell crit) and armor raised by a buff carry a star when a buff was active at capture.
+- A priority line shows the stat order the guides agree on for the character's tree and level, for example "Priority: Hit > Spell Power > Crit"; ">" is an order and "=" is a tie, and those stats are highlighted in the stats column. Where only your own ruling exists (both Rogue rows and leveling Shadow, Arms, Retribution, Feral and Enhancement) it reads "Priority (your ruling)" and upgrade tooltips say "Your ruling" instead of "Sources agree". A tree with no agreement says "No agreed priority for <tree> yet".
+- The window is larger by default (it needs room for the stats column).
+
 ## 0.5.0
 
 - Rogues now get upgrade verdicts while leveling, weighted Crit, then Agility, then Attack Power and Strength. Only one guide ranks leveling stats for Rogues on Forever, so this order is our call.
