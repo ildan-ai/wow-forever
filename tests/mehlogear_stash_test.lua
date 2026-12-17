@@ -481,4 +481,74 @@ function tests.CombatPausesMidTarget(_, assert_eq)
     assert_eq(env.changes, 1, "onChange fired once for the resumed build")
 end
 
+-- 15. A poll without a gear database must not latch the marker: the
+-- first poll changes nothing, and the poll after the database appears
+-- still requests the one build.
+function tests.PollLatchesOnlyWhenBuilt(_, assert_eq)
+    local ns, env = fresh()
+    local saved = env.gearDB
+    env.gearDB = nil
+    ns.Stash.Poll()
+    assert_eq(#env.queue, 0, "a poll without a gear database requests nothing")
+    env.gearDB = saved
+    ns.Stash.Poll()
+    assert_eq(#env.queue, 1, "the poll after the database appeared requests a build")
+    env.flush()
+    assert_eq(env.changes, 1, "the build happened")
+end
+
+-- 16. An item the client can never resolve is asked about only once, so
+-- the rebuild loop stops; a failed answer clears the memory and the next
+-- build asks again.
+function tests.UncachedItemIsAskedOnlyOnce(_, assert_eq)
+    local ns, env = fresh()
+    env.itemFacts = function(id, link)
+        if id == 1 then
+            return nil
+        end
+        return { link = "[I" .. id .. "]", equipLoc = "INVTYPE_CHEST", minLevel = 10, classID = 4, subclassID = 3 }
+    end
+    local function count()
+        local n = 0
+        for _, id in ipairs(env.requested) do
+            if id == 1 then
+                n = n + 1
+            end
+        end
+        return n
+    end
+    ns.Stash.Request()
+    env.flush()
+    assert_eq(count(), 1, "the first build asked once")
+    ns.Stash.OnItemInfo(1, true)
+    env.flush()
+    assert_eq(count(), 1, "the rebuild did not ask again")
+    assert_eq(env.changes <= 2, true, "no endless rebuild loop")
+    ns.Stash.OnItemInfo(1, false)
+    ns.Stash.Request()
+    env.flush()
+    assert_eq(count(), 2, "a failed answer makes the next build ask again")
+end
+
+-- 17. The default itemFacts falls back to the raw item id when the link
+-- itself cannot be resolved (battle pet links).
+function tests.ItemFactsFallsBackToItemID(_, assert_eq)
+    local ns = freshNs()
+    local saved = _G.C_Item
+    _G.C_Item = {
+        GetItemInfo = function(arg)
+            if type(arg) == "string" and arg:sub(1, 10) == "|Hbattlepet" then
+                return nil
+            end
+            return "Name", "|cffffffff|Hitem:77|h[Name]|h|r", nil, nil, 1, nil, nil, nil,
+                "INVTYPE_CHEST", nil, nil, 4, 3, 2
+        end,
+    }
+    local env = ns.Stash.Env()
+    local facts = env.itemFacts(77, "|Hbattlepet:77|h[Pet]|h")
+    _G.C_Item = saved
+    assert_eq(type(facts), "table", "the fallback produced facts")
+    assert_eq(facts.equipLoc, "INVTYPE_CHEST", "the facts came from the id lookup")
+end
+
 return tests

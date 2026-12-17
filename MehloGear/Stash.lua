@@ -20,6 +20,11 @@ local scheduled = false
 local dirty = false
 local lastMarker
 local pending = {}
+-- Items a build already asked the client about, across builds. An item
+-- the client can never resolve must not loop the rebuild forever: once
+-- asked, later builds stay silent about it until a failed answer clears
+-- the memory and the next build asks again.
+local asked = {}
 
 -- One shared empty answer so every "nothing here" read returns the very
 -- same table and callers can compare identity instead of copying.
@@ -79,7 +84,13 @@ function Stash.Env()
         local ok, name, itemLink, _, _, minLevel, _, _, _, equipLoc, _, _, classID, subclassID, bindType =
             pcall(item.GetItemInfo, link or itemID)
         -- An uncached item returns no name; asking again later is what
-        -- request() is for.
+        -- request() is for. A link the client cannot resolve (battle pet
+        -- links and the like) can still resolve by raw id, so retry once
+        -- with the id before giving up.
+        if (not ok or type(name) ~= "string") and type(link) == "string" then
+            ok, name, itemLink, _, _, minLevel, _, _, _, equipLoc, _, _, classID, subclassID, bindType =
+                pcall(item.GetItemInfo, itemID)
+        end
         if not ok or type(name) ~= "string" then
             return nil
         end
@@ -207,6 +218,10 @@ function Stash.Start()
         itemFacts = env.itemFacts,
         itemName = env.itemName,
         request = function(itemID)
+            if asked[itemID] then
+                return
+            end
+            asked[itemID] = true
             pending[itemID] = true
             env.request(itemID)
         end,
@@ -301,6 +316,11 @@ end
 
 function Stash.Poll()
     local env = Stash.Env()
+    -- Without a gear database there is nothing to build; do not latch a
+    -- marker here, or a later real change could look unchanged.
+    if type(env.gearDB) ~= "table" then
+        return
+    end
     local marker = ns.StashData.Marker(env.bagsDB, env.skillsDB)
     if marker ~= lastMarker then
         lastMarker = marker
@@ -313,6 +333,11 @@ end
 -- failed answer means the data is still missing.
 
 function Stash.OnItemInfo(itemID, success)
+    if success == false then
+        -- A failed answer clears the memory, so the next build asks
+        -- again; a successful answer keeps it.
+        asked[itemID] = nil
+    end
     if pending[itemID] then
         pending[itemID] = nil
         if success ~= false then

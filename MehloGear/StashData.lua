@@ -188,9 +188,10 @@ function StashData.Marker(bagsDB, skillsDB)
                 if type(record.bagItems) == "table" then
                     bagItems = #record.bagItems
                 end
+                local source = bankSource(record)
                 local bankItems = 0
-                if type(record.bankItems) == "table" then
-                    bankItems = #record.bankItems
+                if type(source) == "table" then
+                    bankItems = #source
                 end
                 bagPart[#bagPart + 1] = guid .. "=" .. lastSeen .. "/" .. bagItems .. "/" .. bankItems
             end

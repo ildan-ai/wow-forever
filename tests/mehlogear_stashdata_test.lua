@@ -386,4 +386,25 @@ function tests.InputsUntouched(_, assert_eq)
     assert_eq(after, before, "inputs unchanged after all three calls")
 end
 
+-- 12. The marker counts bank items through the same bankTabs fallback
+-- Holdings uses, so a tab-only character reacts to added tab items.
+function tests.MarkerSeesBankTabs(_, assert_eq)
+    local db = {
+        characters = {
+            ["G1"] = {
+                lastSeen = 1,
+                bagItems = {},
+                bankItems = {},
+                bankTabs = {
+                    [6] = { items = { { itemID = 5, count = 1 }, { itemID = 6, count = 1 } } },
+                },
+            },
+        },
+    }
+    local m1 = StashData.Marker(db, nil)
+    db.characters.G1.bankTabs[6].items[3] = { itemID = 7, count = 1 }
+    local m2 = StashData.Marker(db, nil)
+    assert_eq(m1 ~= m2, true, "an added bank tab item moves the marker")
+end
+
 return tests
