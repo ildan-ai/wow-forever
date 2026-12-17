@@ -9,6 +9,8 @@ local _, ns = ...
 --   label - key into strings for the display name
 --   match - list of { group = <index>, min = <points>, most = true }
 --   bands - list of { from, to, single = {steps}, aoe = {steps} }
+--   A band may carry sources = { "WT", "CC", ... }, the publisher codes
+--   from the research ledgers; a band with no sources is never shown.
 -- A step is:
 --   spell = id or list of ids (nil for name-only match on English clients)
 --   name = English name or list of names
@@ -301,8 +303,8 @@ local rotations = {
                 bands = {
                     -- A start list is consensus only inside its own band; outside it the reader shows nothing.
                     -- unverified in game
-                    -- Sources: WT, WGG, WH, MG, GF
                     {
+                        sources = { "WT", "WGG", "WH", "MG", "GF" },
                         from = 1,
                         to = 11,
                         single = {
@@ -327,8 +329,8 @@ local rotations = {
                     match = { { group = 1, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, WGG, WH, GF
                         {
+                            sources = { "WT", "WGG", "WH", "GF" },
                             from = 12,
                             to = 29,
                             single = {
@@ -344,8 +346,8 @@ local rotations = {
                             },
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, WH, GF, MG, CC
                         {
+                            sources = { "WT", "WGG", "WH", "GF", "MG", "CC" },
                             from = 30,
                             to = 39,
                             single = {
@@ -362,8 +364,8 @@ local rotations = {
                             },
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, MG, CC, WH
                         {
+                            sources = { "WT", "WGG", "MG", "CC", "WH" },
                             from = 40,
                             to = 60,
                             single = {
@@ -390,8 +392,8 @@ local rotations = {
                     match = { { group = 2, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, WGG, GF
                         {
+                            sources = { "WT", "WGG", "GF" },
                             from = 12,
                             to = 35,
                             single = {
@@ -407,8 +409,8 @@ local rotations = {
                             },
                         },
                         -- unverified in game
-                        -- Sources: WT, WH, MG
                         {
+                            sources = { "WT", "WH", "MG" },
                             from = 36,
                             to = 39,
                             single = {
@@ -425,8 +427,8 @@ local rotations = {
                             },
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, MG, CC, WH
                         {
+                            sources = { "WT", "WGG", "MG", "CC", "WH" },
                             from = 40,
                             to = 60,
                             single = {
@@ -451,8 +453,8 @@ local rotations = {
                     match = { { group = 3, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, WH, WGG, MG, GF
                         {
+                            sources = { "WT", "WH", "WGG", "MG", "GF" },
                             from = 10,
                             to = 39,
                             single = {
@@ -464,8 +466,8 @@ local rotations = {
                             },
                         },
                         -- unverified in game
-                        -- Sources: WGG, MG, CC, WH, WT
                         {
+                            sources = { "WGG", "MG", "CC", "WH", "WT" },
                             from = 40,
                             to = 60,
                             single = {
@@ -495,8 +497,8 @@ local rotations = {
                 match = nil,
                 bands = {
                     -- unverified in game
-                    -- Sources: WT, WGG, MG, WH
                     {
+                        sources = { "WT", "WGG", "MG", "WH" },
                         from = 1,
                         to = 9,
                         single = {
@@ -516,8 +518,8 @@ local rotations = {
                     match = { { group = 1, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, WGG, MG
                         {
+                            sources = { "WT", "WGG", "MG" },
                             from = 10,
                             to = 39,
                             single = {
@@ -527,8 +529,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WGG, CC, MG, WT, WH
                         {
+                            sources = { "WGG", "CC", "MG", "WT", "WH" },
                             from = 40,
                             to = 60,
                             single = {
@@ -549,8 +551,8 @@ local rotations = {
                     match = { { group = 2, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, WGG, WH, MG
                         {
+                            sources = { "WT", "WGG", "WH", "MG" },
                             from = 10,
                             to = 29,
                             single = {
@@ -561,8 +563,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, CC, WH, MG
                         {
+                            sources = { "WT", "WGG", "CC", "WH", "MG" },
                             from = 30,
                             to = 39,
                             single = {
@@ -575,8 +577,8 @@ local rotations = {
                             },
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, MG, CC, WH
                         {
+                            sources = { "WT", "WGG", "MG", "CC", "WH" },
                             from = 40,
                             to = 60,
                             single = {
@@ -602,8 +604,8 @@ local rotations = {
                     match = { { group = 3, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, WGG, MG
                         {
+                            sources = { "WT", "WGG", "MG" },
                             from = 10,
                             to = 29,
                             single = {
@@ -614,8 +616,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, MG, CC, WH
                         {
+                            sources = { "WT", "WGG", "MG", "CC", "WH" },
                             from = 30,
                             to = 60,
                             single = {
@@ -639,8 +641,8 @@ local rotations = {
                 match = nil,
                 bands = {
                     -- unverified in game
-                    -- Sources: WT, MG, WH, WGG
                     {
+                        sources = { "WT", "MG", "WH", "WGG" },
                         from = 1,
                         to = 9,
                         single = {
@@ -662,8 +664,8 @@ local rotations = {
                     match = { { group = 1, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, MG, WH
                         {
+                            sources = { "WT", "MG", "WH" },
                             from = 10,
                             to = 24,
                             single = {
@@ -676,8 +678,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: MG, WH, WT, WGG
                         {
+                            sources = { "MG", "WH", "WT", "WGG" },
                             from = 25,
                             to = 39,
                             single = {
@@ -691,8 +693,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, CC, WH
                         {
+                            sources = { "WT", "WGG", "CC", "WH" },
                             from = 40,
                             to = 60,
                             single = {
@@ -716,8 +718,8 @@ local rotations = {
                     match = { { group = 2, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, WH, WGG
                         {
+                            sources = { "WT", "WH", "WGG" },
                             from = 20,
                             to = 39,
                             single = {
@@ -729,8 +731,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WGG, CC, WH, WT
                         {
+                            sources = { "WGG", "CC", "WH", "WT" },
                             from = 40,
                             to = 60,
                             single = {
@@ -753,8 +755,8 @@ local rotations = {
                     match = { { group = 3, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, WH, WGG
                         {
+                            sources = { "WT", "WH", "WGG" },
                             from = 20,
                             to = 29,
                             single = {
@@ -765,8 +767,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WGG, MG, CC, WT, WH
                         {
+                            sources = { "WGG", "MG", "CC", "WT", "WH" },
                             from = 30,
                             to = 60,
                             single = {
@@ -792,8 +794,8 @@ local rotations = {
                 match = nil,
                 bands = {
                     -- unverified in game
-                    -- Sources: WT, MG, WH
                     {
+                        sources = { "WT", "MG", "WH" },
                         from = 1,
                         to = 9,
                         single = {
@@ -812,8 +814,8 @@ local rotations = {
                     match = { { group = 1, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, MG, WH
                         {
+                            sources = { "WT", "MG", "WH" },
                             from = 10,
                             to = 19,
                             single = {
@@ -823,8 +825,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, MG
                         {
+                            sources = { "WT", "WGG", "MG" },
                             from = 20,
                             to = 29,
                             single = {
@@ -834,8 +836,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, MG, CC, WH, KL
                         {
+                            sources = { "WT", "WGG", "MG", "CC", "WH", "KL" },
                             from = 30,
                             to = 60,
                             single = {
@@ -860,8 +862,8 @@ local rotations = {
                     match = { { group = 2, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, MG, WGG
                         {
+                            sources = { "WT", "MG", "WGG" },
                             from = 10,
                             to = 19,
                             form = "bear",
@@ -875,8 +877,8 @@ local rotations = {
                             },
                         },
                         -- unverified in game
-                        -- Sources: WT, MG, WH, WGG
                         {
+                            sources = { "WT", "MG", "WH", "WGG" },
                             from = 20,
                             to = 39,
                             form = "cat",
@@ -890,8 +892,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: CC, WH, KL, WT, WGG
                         {
+                            sources = { "CC", "WH", "KL", "WT", "WGG" },
                             from = 40,
                             to = 60,
                             form = "cat",
@@ -905,8 +907,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, WGG, CC
                         {
+                            sources = { "WT", "WGG", "CC" },
                             from = 40,
                             to = 60,
                             form = "bear",
