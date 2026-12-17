@@ -777,22 +777,83 @@ function tests.AgeTextCoversEveryAgeBand(_, assert_eq)
         "three days old, plural")
 end
 
--- The line under the window title: the name wrapped plainly, the level
--- and the age wrapped grey, and no level part when none was read yet.
+-- The big header line: the display name wrapped plainly, then the level
+-- wrapped grey, with no grey wrapper at all when no level was read yet.
 
-function tests.HeaderLineIsNameThenGreyLevelAndAge(_, assert_eq)
+function tests.HeaderLineIsNameThenGreyLevel(_, assert_eq)
     local wrapName = function(text) return "<" .. text .. ">" end
     local wrapGrey = function(text) return "[" .. text .. "]" end
     local now = 1000000
     assert_eq(UI.HeaderLine({ name = "Sila", surname = "Dawnvale", level = 40 },
         true, now, wrapName, wrapGrey),
-        "<Sila Dawnvale>[ \194\183 Level 40 \194\183 this character]",
-        "display name, then the grey level and age")
+        "<Sila Dawnvale>[ \194\183 Level 40]",
+        "display name, then the grey level")
     assert_eq(UI.HeaderLine({ name = "Sila", lastSeen = 0 }, false, now,
-        wrapName, wrapGrey), "<Sila>[ \194\183 not recorded yet]",
-        "no level yet, only the name and the age")
+        wrapName, wrapGrey), "<Sila>",
+        "no level yet, only the name")
+    assert_eq(UI.HeaderLine({ name = "Sila", level = 0 }, false, now,
+        wrapName, wrapGrey), "<Sila>",
+        "level zero is not read yet")
     assert_eq(UI.HeaderLine(nil, false, now, wrapName, wrapGrey), "",
         "no record, empty line")
+end
+
+-- The muted second line under the header: the build summary, then the
+-- context (the age), or the context alone when there is no build.
+
+function tests.SubLineCarriesTheBuildThenTheContext(_, assert_eq)
+    local now = 1000000
+    assert_eq(UI.SubLine("Arcane 9 / Fire 0 / Frost 0", { name = "Sila" },
+        true, now),
+        "Arcane 9 / Fire 0 / Frost 0 \194\183 this character",
+        "a build, then the current character's context")
+    assert_eq(UI.SubLine("", { name = "Sila" }, true, now),
+        "this character", "no build, only the context")
+    assert_eq(UI.SubLine("Arms 11 / Fury 0 / Protection 0",
+        { name = "Sila", lastSeen = now - 3 * 3600 }, false, now),
+        "Arms 11 / Fury 0 / Protection 0 \194\183 recorded 3 h ago",
+        "a build, then the age of another character")
+    assert_eq(UI.SubLine("", { name = "Sila", lastSeen = 0 }, false, now),
+        "not recorded yet", "no build, only the never-recorded context")
+    assert_eq(UI.SubLine("Arms 1", nil, false, now), "Arms 1",
+        "no record, the build alone")
+    assert_eq(UI.SubLine("", nil, false, now), "",
+        "no record and no build, empty line")
+end
+
+-- The header's font list and the fit rule: step down the list until the
+-- measured line fits, fall back to the first font for unusable input,
+-- and to the last one when nothing fits.
+
+function tests.FitFontStepsDownUntilTheLineFits(_, assert_eq)
+    assert_eq(#UI.HEADER_FONTS, 3, "three candidate fonts")
+    assert_eq(UI.HEADER_FONTS[1], "GameFontHighlightLarge", "the large font first")
+    local widths = {
+        GameFontHighlightLarge = 300,
+        GameFontHighlight = 240,
+        GameFontHighlightSmall = 180,
+    }
+    local measure = function(font) return widths[font] end
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 320, measure),
+        "GameFontHighlightLarge", "the large font fits comfortably")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 300, measure),
+        "GameFontHighlightLarge", "exactly fitting still fits")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 250, measure),
+        "GameFontHighlight", "too wide, step down once")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 200, measure),
+        "GameFontHighlightSmall", "still too wide, step down twice")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 100, measure),
+        "GameFontHighlightSmall", "nothing fits, keep the last font")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, nil, measure),
+        "GameFontHighlightLarge", "no available width, the first font")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 0, measure),
+        "GameFontHighlightLarge", "zero width, the first font")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, -5, measure),
+        "GameFontHighlightLarge", "negative width, the first font")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 0 / 0, measure),
+        "GameFontHighlightLarge", "NaN width, the first font")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 320, function() return nil end),
+        "GameFontHighlightLarge", "a measure that says nothing, the first font")
 end
 
 -- Characters the addon never saw itself come from other addons' saved
