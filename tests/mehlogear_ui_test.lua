@@ -854,6 +854,10 @@ function tests.FitFontStepsDownUntilTheLineFits(_, assert_eq)
         "GameFontHighlightLarge", "NaN width, the first font")
     assert_eq(UI.FitFont(UI.HEADER_FONTS, 320, function() return nil end),
         "GameFontHighlightLarge", "a measure that says nothing, the first font")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 320, function() return 0 / 0 end),
+        "GameFontHighlightLarge", "a NaN measurement, the first font")
+    assert_eq(UI.FitFont(UI.HEADER_FONTS, 320, function() return 1 / 0 end),
+        "GameFontHighlightLarge", "an infinite measurement, the first font")
 end
 
 -- Characters the addon never saw itself come from other addons' saved

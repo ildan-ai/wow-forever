@@ -615,7 +615,7 @@ function UI.FitFont(fonts, available, measure)
     end
     for index = 1, #fonts do
         local width = measure(fonts[index])
-        if type(width) ~= "number" then
+        if not isFinite(width) then
             return fonts[1]
         end
         if width <= available then
@@ -1227,7 +1227,8 @@ local function refreshHeader()
     local room = sheetWidth and (sheetWidth - 2 * SLOT_EDGE) or nil
     local font = UI.FitFont(UI.HEADER_FONTS, room, function(candidate)
         headerText:SetFontObject(candidate)
-        return numericGetter(headerText, "GetStringWidth")
+        return numericGetter(headerText, "GetUnboundedStringWidth")
+            or numericGetter(headerText, "GetStringWidth")
     end)
     headerText:SetFontObject(font)
     local atlasName = record and GetClassAtlas
