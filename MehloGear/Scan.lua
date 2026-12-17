@@ -287,6 +287,162 @@ function Scan.UpdateSpec(db, api, clearOnFailure)
     return record
 end
 
+-- One number from a client call, or nil: the call may be missing, may
+-- raise, may answer a non-number or a secret value, or NaN or infinity.
+local function numbers(api, name, ...)
+    if type(api[name]) ~= "function" then
+        return nil
+    end
+    local results = { pcall(api[name], ...) }
+    if results[1] ~= true then
+        return nil
+    end
+    local out = {}
+    for i = 2, 5 do
+        local v = results[i]
+        local good = type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+            and not (type(api.issecretvalue) == "function" and api.issecretvalue(v))
+        out[i - 1] = good and v or nil
+    end
+    return out[1], out[2], out[3], out[4]
+end
+
+-- A row: value plus the optional base, positive and negative parts.
+local function row(value, base, pos, neg)
+    if value == nil then
+        return nil
+    end
+    return { value = value, base = base, pos = pos, neg = neg }
+end
+
+-- True when a helpful aura could expire, so rate stats may include
+-- buffs. A permanent aura reports no expiry (expirationTime 0);
+-- anything else may change the rates, so it counts as a buff.
+function Scan.HasTemporaryBuff(api)
+    if type(api.GetAuraDataByIndex) ~= "function" then
+        return true
+    end
+    for index = 1, 40 do
+        local ok, aura = pcall(api.GetAuraDataByIndex, "player", index, "HELPFUL")
+        if not ok then
+            return true
+        end
+        if aura == nil then
+            break
+        end
+        if type(aura) ~= "table"
+            or type(aura.expirationTime) ~= "number"
+            or aura.expirationTime ~= 0 then
+            return true
+        end
+    end
+    return false
+end
+
+-- Read every sheet stat the client can answer. Never raises: returns
+-- { status = "ok" | "unsupported" | "unavailable", rows = {...},
+--   buffs = boolean }. Rows are keyed by the saved stat key; a row is
+-- omitted when its call is missing, errors or answers junk.
+function Scan.ReadStats(api)
+    if type(api.UnitStat) ~= "function" then
+        return { status = "unsupported", rows = {}, buffs = false }
+    end
+    if type(api.InCombatLockdown) == "function" then
+        local ok, inCombat = pcall(api.InCombatLockdown)
+        if ok and inCombat == true then
+            return { status = "unavailable", rows = {}, buffs = false }
+        end
+    end
+    local rows = {}
+    local function put(key, r)
+        if r ~= nil then
+            rows[key] = r
+        end
+    end
+    -- Attributes: current, effective, positive and negative modifiers.
+    local attrKeys = { "STRENGTH", "AGILITY", "STAMINA", "INTELLECT", "SPIRIT" }
+    for index = 1, 5 do
+        local cur, eff, pos, neg = numbers(api, "UnitStat", "player", index)
+        if type(eff) == "number" then
+            put(attrKeys[index], row(eff, cur, pos, neg))
+        end
+    end
+    local armorBase, armorEff, _, armorBonus = numbers(api, "UnitArmor", "player")
+    if type(armorEff) == "number" then
+        put("ARMOR", row(armorEff, armorBase,
+            (armorBonus and armorBonus > 0) and armorBonus or nil, nil))
+    end
+    local defBase, defMod = numbers(api, "UnitDefenseSkill", "player")
+    if type(defBase) == "number" and type(defMod) == "number" then
+        put("DEFENSE", row(defBase + defMod, defBase,
+            defMod > 0 and defMod or nil, defMod < 0 and defMod or nil))
+    end
+    local apSources = {
+        { key = "MELEE_AP", name = "UnitAttackPower" },
+        { key = "RANGED_AP", name = "UnitRangedAttackPower" },
+    }
+    for i = 1, #apSources do
+        local ap, apPos, apNeg = numbers(api, apSources[i].name, "player")
+        if type(ap) == "number" and type(apPos) == "number" and type(apNeg) == "number" then
+            put(apSources[i].key, row(ap + apPos + apNeg, ap, apPos, apNeg))
+        end
+    end
+    local rateRows = {
+        { key = "MELEE_CRIT", name = "GetCritChance" },
+        { key = "RANGED_CRIT", name = "GetRangedCritChance" },
+        { key = "SPELL_CRIT", name = "GetSpellCritChance" },
+        { key = "DODGE", name = "GetDodgeChance" },
+        { key = "PARRY", name = "GetParryChance" },
+        { key = "BLOCK", name = "GetBlockChance" },
+    }
+    for i = 1, #rateRows do
+        put(rateRows[i].key, row((numbers(api, rateRows[i].name))))
+    end
+    -- Hit needs the rating constant and both calls to answer numbers.
+    local hitRows = {
+        { key = "MELEE_HIT", rating = "CR_HIT_MELEE", modifier = "GetHitModifier" },
+        { key = "RANGED_HIT", rating = "CR_HIT_RANGED", modifier = "GetRangedHitModifier" },
+        { key = "SPELL_HIT", rating = "CR_HIT_SPELL", modifier = "GetSpellHitModifier" },
+    }
+    for i = 1, #hitRows do
+        local constant = api[hitRows[i].rating]
+        if type(constant) == "number" then
+            local bonus = (numbers(api, "GetCombatRatingBonus", constant))
+            local modifier = (numbers(api, hitRows[i].modifier))
+            if type(bonus) == "number" and type(modifier) == "number" then
+                put(hitRows[i].key, row(bonus + modifier))
+            end
+        end
+    end
+    put("EXPERTISE", row((numbers(api, "GetExpertise"))))
+    -- Spell damage is the weakest school, so no school overshadows the rest.
+    local lowest = nil
+    for school = 2, 7 do
+        local damage = (numbers(api, "GetSpellBonusDamage", school))
+        if type(damage) == "number" and (lowest == nil or damage < lowest) then
+            lowest = damage
+        end
+    end
+    put("SPELL_DAMAGE", row(lowest))
+    put("SPELL_HEALING", row((numbers(api, "GetSpellBonusHealing"))))
+    local regenBase = (numbers(api, "GetManaRegen"))
+    if type(regenBase) == "number" then
+        put("MANA_REGEN", row(regenBase * 5))
+    end
+    local resKeys = { "RES_HOLY", "RES_FIRE", "RES_NATURE", "RES_FROST", "RES_SHADOW", "RES_ARCANE" }
+    for class = 1, 6 do
+        local resBase, _, resEff, resBonus = numbers(api, "UnitResistance", "player", class)
+        if type(resEff) == "number" then
+            put(resKeys[class], row(resEff, resBase,
+                (resBonus and resBonus > 0) and resBonus or nil, nil))
+        end
+    end
+    if next(rows) == nil then
+        return { status = "unavailable", rows = {}, buffs = false }
+    end
+    return { status = "ok", rows = rows, buffs = Scan.HasTemporaryBuff(api) }
+end
+
 -- Reads the character's identity and, when asked, every equipped slot.
 -- When at least one slot answered, the read slots are merged into the
 -- saved ones: readable slots update, slots that returned no item id
