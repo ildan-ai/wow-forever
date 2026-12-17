@@ -172,6 +172,24 @@ function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     end
 end
 
+-- 6. The default window size is capped at the screen like a saved size.
+function tests.WindowSizeDefaultIsCappedAtTheScreen(_, assert_eq)
+    local width, height = UI.WindowSize(nil, 700, 600)
+    assert_eq(width, 700, "the default width is capped at the screen width")
+    assert_eq(height, 562, "the default height fits the screen height")
+    width, height = UI.WindowSize({}, 700, 500)
+    assert_eq(width, 700, "the default width is capped on a short screen")
+    assert_eq(height, 562, "on a short screen the minimum height wins")
+    width, height = UI.WindowSize(nil, 600, 600)
+    assert_eq(width, 644, "on a narrow screen the minimum width wins")
+    width, height = UI.WindowSize(nil, 1920, 1080)
+    assert_eq(width, 716, "a big screen gives the default width")
+    assert_eq(height, 562, "a big screen gives the default height")
+    width, height = UI.WindowSize(nil)
+    assert_eq(width, 716, "no screen applies no width cap to the default")
+    assert_eq(height, 562, "no screen applies no height cap to the default")
+end
+
 -- 7. The window placement: default, kept, clamped to the screen.
 function tests.WindowPlacementUsesSavesOrTheDefault(_, assert_eq)
     local function checkDefault(anchor, message)

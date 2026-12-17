@@ -643,7 +643,7 @@ end
 -- The window size: a saved size is used only when it is a finite positive
 -- number, raised to the minimum and capped at the screen when one is
 -- known, with the minimum winning on a very small screen. No saved size
--- gives the default size.
+-- gives the default size, capped at the screen the same way.
 function UI.WindowSize(settings, screenWidth, screenHeight)
     local width, height
     if type(settings) == "table" then
@@ -664,10 +664,18 @@ function UI.WindowSize(settings, screenWidth, screenHeight)
     end
     local defaultWidth, defaultHeight = UI.DefaultSize()
     if width == nil then
-        width = defaultWidth
+        if isFinite(screenWidth) and screenWidth > 0 then
+            width = math.max(UI.MinWidth(), math.min(defaultWidth, math.floor(screenWidth)))
+        else
+            width = defaultWidth
+        end
     end
     if height == nil then
-        height = defaultHeight
+        if isFinite(screenHeight) and screenHeight > 0 then
+            height = math.max(UI.MinHeight(), math.min(defaultHeight, math.floor(screenHeight)))
+        else
+            height = defaultHeight
+        end
     end
     return width, height
 end
