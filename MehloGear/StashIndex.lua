@@ -134,8 +134,15 @@ local function matsFor(ctx, partnerList, crafterGuid, reagents, requested)
 end
 
 -- Sort one slot's candidates by score descending and keep only the best few.
+-- Wearable-now candidates rank first so the cap of three cannot drop one in
+-- favor of future-level ones.
 local function rank(list)
     table.sort(list, function(a, b)
+        local nowA = a.atLevel == nil
+        local nowB = b.atLevel == nil
+        if nowA ~= nowB then
+            return nowA
+        end
         local sa = a.gain
         if sa == nil then
             sa = math.huge
