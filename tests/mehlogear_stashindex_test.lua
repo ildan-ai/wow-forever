@@ -452,7 +452,48 @@ function tests.RankingAndCap(_, assert_eq)
     assert_eq(result2[5][2].itemID, 61, "then the higher itemID")
 end
 
--- 12. Verdicts file candidates under their own slot numbers.
+-- 12. Wearable-now candidates (atLevel nil) rank ahead of future-level ones,
+-- so the cap of three never drops one for a future-level candidate even when
+-- its gain is smaller.
+function tests.WearableNowSurvivesTheCap(_, assert_eq)
+    local ctx = makeCtx()
+    addFact(ctx, 60)
+    addFact(ctx, 61)
+    addFact(ctx, 62)
+    addFact(ctx, 63)
+    put(ctx, BANK, "bags", 60, false)
+    put(ctx, BANK, "bags", 61, false)
+    put(ctx, BANK, "bags", 62, false)
+    put(ctx, BANK, "bags", 63, false)
+    ctx.verdicts[TAR .. ":60"] = { verdict = "upgrade", slot = 5, percent = 0.40, at = 22 }
+    ctx.verdicts[TAR .. ":61"] = { verdict = "upgrade", slot = 5, percent = 0.35, at = 24 }
+    ctx.verdicts[TAR .. ":62"] = { verdict = "upgrade", slot = 5, percent = 0.30, at = 25 }
+    ctx.verdicts[TAR .. ":63"] = { verdict = "upgrade", slot = 5, percent = 0.05 }
+    local targets = targetsOf(ctx)
+
+    local result = StashIndex.ForTarget(ctx, findTarget(targets, TAR), targets)
+    assert_eq(result[5] and #result[5], 3, "cap keeps three")
+    assert_eq(result[5][1].itemID, 63, "the wearable-now item ranks first despite the smallest gain")
+    assert_eq(result[5][1].atLevel == nil, true)
+    assert_eq(result[5][2].itemID, 60, "future-level items follow by gain")
+    assert_eq(result[5][3].itemID == 61, true)
+end
+
+-- 13. A slot with only future-level candidates still lists them (the hover
+-- needs them); only the glow ignores them.
+function tests.FutureLevelOnlySlotKeepsItsCandidates(_, assert_eq)
+    local ctx = makeCtx()
+    addFact(ctx, 70)
+    put(ctx, BANK, "bags", 70, false)
+    ctx.verdicts[TAR .. ":70"] = { verdict = "upgrade", slot = 5, percent = 0.2, at = 22 }
+    local targets = targetsOf(ctx)
+
+    local result = StashIndex.ForTarget(ctx, findTarget(targets, TAR), targets)
+    assert_eq(result[5] and #result[5], 1, "future-level candidate stays listed")
+    assert_eq(result[5][1].atLevel, 22, "atLevel preserved")
+end
+
+-- 14. Verdicts file candidates under their own slot numbers.
 function tests.TwoSlots(_, assert_eq)
     local ctx = makeCtx()
     addFact(ctx, 80)
