@@ -389,4 +389,53 @@ function tests.ContentHeight(_, assert_eq)
         "four headers and eight stats")
 end
 
+-- A stale talent read (specLevel behind the level) silences the priority.
+function tests.PriorityIsSilentWhenTheTalentReadIsStale(_, assert_eq)
+    local stale = { class = "PRIEST", level = 60, spec = 3, specLevel = 40 }
+    local text, owner = Sheet.PriorityLine(stale)
+    assert_eq(text, nil, "stale spec gives nil text")
+    assert_eq(owner, nil, "stale spec gives nil owner")
+    assert_eq(next(Sheet.HighlightKeys(stale)) == nil, true,
+        "stale spec highlights nothing")
+
+    local fresh = { class = "PRIEST", level = 60, spec = 3, specLevel = 60 }
+    text, owner = Sheet.PriorityLine(fresh)
+    assert_eq(text, "Priority: Hit > Spell Power > Crit",
+        "current spec shows the line")
+    assert_eq(owner, nil, "priest is not owner ruled")
+    local set = Sheet.HighlightKeys(fresh)
+    assert_eq(set.SPELL_HIT, true, "SPELL_HIT highlighted")
+
+    local noLevel = { class = "PRIEST", level = 60, spec = 3 }
+    text = Sheet.PriorityLine(noLevel)
+    assert_eq(text, "Priority: Hit > Spell Power > Crit",
+        "no specLevel still shows the line")
+end
+
+-- Tint follows the net modifier: pos + neg.
+function tests.TintFollowsTheNetModifier(_, assert_eq)
+    local rows = Sheet.Rows("WARRIOR", { capturedAt = 1, rows = {
+        STRENGTH = { value = 100, pos = 20, neg = -30 },
+        AGILITY = { value = 100, pos = 30, neg = -20 },
+        STAMINA = { value = 100, pos = 10, neg = -10 },
+    } }, {}, {})
+
+    assert_eq(findByKey(rows, "STRENGTH").tint, "bad",
+        "net -10 is tinted bad")
+    assert_eq(findByKey(rows, "AGILITY").tint, "good",
+        "net +10 is tinted good")
+    assert_eq(findByKey(rows, "STAMINA").tint, nil,
+        "net 0 is not tinted")
+
+    rows = Sheet.Rows("WARRIOR", { capturedAt = 1, rows = {
+        INTELLECT = { value = 100, pos = 5 },
+        SPIRIT = { value = 100, neg = -5 },
+    } }, {}, {})
+
+    assert_eq(findByKey(rows, "INTELLECT").tint, "good",
+        "only pos is tinted good")
+    assert_eq(findByKey(rows, "SPIRIT").tint, "bad",
+        "only neg is tinted bad")
+end
+
 return tests
