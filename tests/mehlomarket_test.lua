@@ -572,6 +572,71 @@ function tests.DisenchantAdviceOnlyForTheCurrentCharacter(ns, assert_eq)
     assert_eq(lines[4].text, "Mehlo: auction it", "advice stays between vendor and auction")
 end
 
+function tests.OutcomesEmptyForItemsMadeByEnchanting(ns, assert_eq)
+    for _, id in ipairs({ 11287, 11288, 247789 }) do
+        assert_eq(#Disenchant.Outcomes(2, 25, true, id), 0,
+            "enchanter-made id " .. tostring(id) .. " gives nothing")
+    end
+    assert_eq(Disenchant.IsEnchanterMade(11288), true, "Greater Magic Wand is pinned")
+    assert_eq(Disenchant.IsEnchanterMade(2589), false, "an ordinary item is not")
+    assert_eq(Disenchant.IsEnchanterMade(nil), false, "no id is not")
+    assert_eq(#Disenchant.Outcomes(2, 25, true, 2589) > 0, true,
+        "an ordinary green wand still disenchants")
+    assert_eq(#Disenchant.Outcomes(2, 25, true) > 0, true,
+        "the three argument form is unchanged")
+end
+
+function tests.EnchantingRecipeOutputsAreEnchanterMade(ns, assert_eq)
+    local count = 0
+    for _, entry in ipairs(marketNs.Paths.entries) do
+        if entry.prof == "Enchanting" then
+            count = count + 1
+            assert_eq(Disenchant.IsEnchanterMade(entry.out), true,
+                "Enchanting output " .. tostring(entry.recipe) .. " is enchanter-made")
+        end
+    end
+    assert_eq(count > 0, true, "Paths has Enchanting entries")
+end
+
+function tests.NoDisenchantEstimateOrAdviceForEnchanterMadeWands(ns, assert_eq)
+    local now = 100000
+    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_WEAPON" }
+    for _, id in ipairs({ 11288, 247789 }) do
+        local db = pricedDB(now)
+        db.prices[id] = { unit = 100, seen = now - 60, auctions = 3 }
+        local lines = Tooltip.MarketLines(db, id, info, now, "guid-enchanter")
+        for _, line in ipairs(lines) do
+            assert_eq(string.find(line.text, "isenchant", 1, true), nil,
+                "no disenchant text for " .. tostring(id))
+        end
+        assert_eq(#lines > 0, true,
+            "the vendor and auction lines remain for " .. tostring(id))
+    end
+
+    -- Control: with these numbers disenchant is the best move -- the
+    -- weapon level 25 band at the db's prices values ~1s 80c against an
+    -- auction of 1s, so the ordinary wand still gets the disenchant
+    -- advice.
+    db = pricedDB(now)
+    db.prices[2590] = { unit = 100, seen = now - 60, auctions = 3 }
+    lines = Tooltip.MarketLines(db, 2590, info, now, "guid-enchanter")
+    assert_eq(lines[#lines].text, "Mehlo: disenchant it",
+        "an ordinary green wand of the same level still advises disenchant")
+end
+
+function tests.NoDisenchantEstimateForEnchanterMadeItemOnAnAlt(ns, assert_eq)
+    local now = 100000
+    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_WEAPON" }
+    local db = pricedDB(now)
+    db.prices[11288] = { unit = 100, seen = now - 60, auctions = 3 }
+    local lines = Tooltip.MarketLines(db, 11288, info, now, "guid-me")
+    for _, line in ipairs(lines) do
+        assert_eq(string.find(line.text, "isenchant", 1, true), nil,
+            "no disenchant estimate for the alt either")
+    end
+    assert_eq(#lines > 0, true, "the vendor and auction lines remain")
+end
+
 function tests.MarketLinesShowNothingWithoutPrices(ns, assert_eq)
     local now = 100000
     local info = { quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
