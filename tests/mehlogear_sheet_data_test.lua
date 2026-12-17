@@ -20,10 +20,11 @@ end
 -- STAT_KEYS lists every stat the sheet can show; STAT_GROUP_IDS names
 -- the groups in display order.
 function tests.StatKeysAndGroupIds(_, assert_eq)
-    assert_eq(#Gear.STAT_KEYS, 28, "28 stat keys")
+    assert_eq(#Gear.STAT_KEYS, 30, "30 stat keys")
     assert_eq(Gear.STAT_KEYS[1], "STRENGTH", "first key is STRENGTH")
-    assert_eq(Gear.STAT_KEYS[28], "RES_ARCANE", "last key is RES_ARCANE")
+    assert_eq(Gear.STAT_KEYS[30], "RES_ARCANE", "last key is RES_ARCANE")
     assert_eq(Gear.STAT_KEYS[6], "MELEE_AP", "sixth key is MELEE_AP")
+    assert_eq(Gear.STAT_KEYS[8], "MELEE_HASTE", "eighth key is MELEE_HASTE")
 
     local ids = {}
     for _, group in ipairs(Gear.STAT_GROUP_IDS) do
@@ -119,6 +120,65 @@ function tests.StatsKept(_, assert_eq)
     assert_eq(rows.DODGE.value, 3.5, "fractional value kept")
     assert_eq(rows.DODGE.base, nil, "absent base stays absent")
     assert_eq(rows.MELEE_AP, nil, "non-table row dropped")
+end
+
+-- Haste rows survive sanitizing like any other stat row.
+function tests.StatsHasteKept(_, assert_eq)
+    local g = fix({
+        name = "Sila",
+        stats = {
+            capturedAt = 100,
+            buffs = true,
+            rows = {
+                MELEE_HASTE = { value = 12.5 },
+                SPELL_HASTE = { value = 6 },
+            },
+        },
+    })
+    local rows = g.stats.rows
+    assert_eq(rows.MELEE_HASTE.value, 12.5, "MELEE_HASTE value kept")
+    assert_eq(rows.SPELL_HASTE.value, 6, "SPELL_HASTE value kept")
+end
+
+-- Junk haste rows are dropped, good rows in the same record survive.
+function tests.StatsHasteJunkDropped(_, assert_eq)
+    local g = fix({
+        name = "Sila",
+        stats = {
+            capturedAt = 100,
+            rows = {
+                STRENGTH = { value = 10 },
+                MELEE_HASTE = { value = "x" },
+                SPELL_HASTE = { value = 0 / 0 },
+            },
+        },
+    })
+    local rows = g.stats.rows
+    assert_eq(rows.STRENGTH.value, 10, "the good STRENGTH row survives")
+    assert_eq(rows.MELEE_HASTE, nil, "a string haste value is dropped")
+    assert_eq(rows.SPELL_HASTE, nil, "a NaN haste value is dropped")
+
+    g = fix({
+        name = "Sila",
+        stats = {
+            capturedAt = 100,
+            rows = {
+                MELEE_HASTE = { value = 1 / 0 },
+                SPELL_HASTE = { value = 3 },
+            },
+        },
+    })
+    rows = g.stats.rows
+    assert_eq(rows.MELEE_HASTE, nil, "an infinite haste value is dropped")
+    assert_eq(rows.SPELL_HASTE.value, 3, "the good SPELL_HASTE row survives")
+
+    g = fix({
+        name = "Sila",
+        stats = { capturedAt = 100, rows = { STRENGTH = { value = 10 } } },
+    })
+    rows = g.stats.rows
+    assert_eq(rows.MELEE_HASTE, nil, "no saved MELEE_HASTE stays absent")
+    assert_eq(rows.SPELL_HASTE, nil, "no saved SPELL_HASTE stays absent")
 end
 
 -- The buffs flag is only ever true: any other value means no flag.

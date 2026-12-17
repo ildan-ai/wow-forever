@@ -249,6 +249,87 @@ function tests.BuffsFlag(_, assert_eq)
     assert_eq(noApi.buffs, true, "a client without the aura api flags buffs")
 end
 
+function tests.ReadStatsHasteTakesTheLargest(_, assert_eq)
+    local r = Scan.ReadStats(fakeStatsApi({
+        GetMeleeHaste = function() return 10.5 end,
+        GetRangedHaste = function() return 8, 4 end,
+        UnitSpellHaste = function() return 6 end,
+    }))
+    assert_eq(r.rows.MELEE_HASTE.value, 12, "ranged 8 + quiver 4 beats melee 10.5")
+    assert_eq(r.rows.SPELL_HASTE.value, 6, "spell haste")
+
+    r = Scan.ReadStats(fakeStatsApi({
+        GetMeleeHaste = function() return 15 end,
+        GetRangedHaste = function() return 8, 4 end,
+        UnitSpellHaste = function() return 6 end,
+    }))
+    assert_eq(r.rows.MELEE_HASTE.value, 15, "melee haste wins when it is larger")
+end
+
+function tests.ReadStatsHasteQuiverMissing(_, assert_eq)
+    local r = Scan.ReadStats(fakeStatsApi({
+        GetMeleeHaste = "absent",
+        GetRangedHaste = function() return 8 end,
+    }))
+    assert_eq(r.rows.MELEE_HASTE.value, 8, "a missing quiver result counts as 0")
+end
+
+function tests.ReadStatsHasteAbsentWhenCallsMissing(_, assert_eq)
+    local r = Scan.ReadStats(fakeStatsApi())
+    assert_eq(r.rows.MELEE_HASTE, nil, "no haste api means no MELEE_HASTE row")
+    assert_eq(r.rows.SPELL_HASTE, nil, "no haste api means no SPELL_HASTE row")
+    assert_eq(r.rows.MELEE_CRIT.value, 5.5, "the other rows still read")
+end
+
+function tests.ReadStatsHasteGuards(_, assert_eq)
+    -- (a) A secret melee haste value is omitted.
+    local api = fakeStatsApi({
+        issecretvalue = function(v) return v == 99 end,
+        GetMeleeHaste = function() return 99 end,
+        GetRangedHaste = "absent",
+    })
+    local r = Scan.ReadStats(api)
+    assert_eq(r.rows.MELEE_HASTE, nil, "a secret melee haste is omitted")
+
+    -- (b) A NaN spell haste is omitted.
+    r = Scan.ReadStats(fakeStatsApi({
+        UnitSpellHaste = function() return 0 / 0 end,
+    }))
+    assert_eq(r.rows.SPELL_HASTE, nil, "a NaN spell haste is omitted")
+
+    -- (c) An erroring spell haste is omitted, the read stays ok.
+    r = Scan.ReadStats(fakeStatsApi({
+        UnitSpellHaste = function() error("boom") end,
+    }))
+    assert_eq(r.rows.SPELL_HASTE, nil, "an erroring spell haste is omitted")
+    assert_eq(r.status, "ok", "the read is still ok")
+
+    -- (d) A string melee haste is omitted.
+    r = Scan.ReadStats(fakeStatsApi({
+        GetMeleeHaste = function() return "12" end,
+        GetRangedHaste = "absent",
+    }))
+    assert_eq(r.rows.MELEE_HASTE, nil, "a string melee haste is omitted")
+
+    -- (e) In combat nothing reads at all.
+    r = Scan.ReadStats(fakeStatsApi({
+        InCombatLockdown = function() return true end,
+        GetMeleeHaste = function() return 10 end,
+        UnitSpellHaste = function() return 6 end,
+    }))
+    assert_eq(r.status, "unavailable", "in combat the read is unavailable")
+    assert_eq(next(r.rows), nil, "in combat there are no rows at all")
+end
+
+function tests.ReadStatsHasteUsesPlayerUnit(_, assert_eq)
+    local r = Scan.ReadStats(fakeStatsApi({
+        UnitSpellHaste = function(unit)
+            if unit == "player" then return 7 end
+        end,
+    }))
+    assert_eq(r.rows.SPELL_HASTE.value, 7, "spell haste reads the player unit")
+end
+
 function tests.UpdateStatsStoresTheSnapshot(_, assert_eq)
     local db = { version = 1, characters = {} }
     local record = Scan.UpdateStats(db, fakeStatsApi())

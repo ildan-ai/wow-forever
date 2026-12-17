@@ -368,8 +368,8 @@ end
 
 -- ContentHeight is header rows plus stat rows.
 function tests.ContentHeight(_, assert_eq)
-    assert_eq(Sheet.ROW_HEIGHT, 14, "row height")
-    assert_eq(Sheet.HEADER_HEIGHT, 18, "header height")
+    assert_eq(Sheet.ROW_HEIGHT, 15, "row height")
+    assert_eq(Sheet.HEADER_HEIGHT, 32, "header height")
     assert_eq(Sheet.ContentHeight({}), 0, "no rows is zero height")
 
     local stats = { capturedAt = 1, rows = {
@@ -385,8 +385,140 @@ function tests.ContentHeight(_, assert_eq)
         RES_FIRE = { value = 10 },
     } }
     local rows = Sheet.Rows("WARRIOR", stats, {}, { STRENGTH = true })
-    assert_eq(Sheet.ContentHeight(rows), 4 * 18 + 8 * 14,
+    assert_eq(Sheet.ContentHeight(rows), 4 * 32 + 8 * 15,
         "four headers and eight stats")
+end
+
+-- Header entries carry an arrow, stat entries carry a per-group stripe.
+function tests.RowsHeaderArrowAndStripe(_, assert_eq)
+    local stats = { capturedAt = 1, rows = {
+        STRENGTH = { value = 120 },
+        AGILITY = { value = 80 },
+        STAMINA = { value = 90 },
+        MELEE_AP = { value = 300 },
+        MELEE_CRIT = { value = 5 },
+        MELEE_HIT = { value = 1 },
+        DODGE = { value = 3.5 },
+    } }
+    local rows = Sheet.Rows("WARRIOR", stats, {}, {})
+
+    local base = rows[1]
+    assert_eq(base.kind, "header", "entry 1 is the BASE header")
+    assert_eq(base.arrow, "expanded", "the BASE header is expanded")
+
+    assert_eq(rows[2].kind, "stat", "entry 2 is a stat")
+    assert_eq(rows[2].stripe, false, "first BASE stat is not striped")
+    assert_eq(rows[2].key, "STRENGTH", "first BASE stat is STRENGTH")
+    assert_eq(rows[3].stripe, true, "second BASE stat is striped")
+    assert_eq(rows[3].key, "AGILITY", "second BASE stat is AGILITY")
+    assert_eq(rows[4].stripe, false, "third BASE stat is not striped")
+    assert_eq(rows[4].key, "STAMINA", "third BASE stat is STAMINA")
+
+    local meleeHeader, meleeStats, inMelee = nil, {}, false
+    for _, entry in ipairs(rows) do
+        if entry.kind == "header" then
+            inMelee = entry.group == "MELEE"
+            if inMelee then meleeHeader = entry end
+        elseif inMelee then
+            meleeStats[#meleeStats + 1] = entry
+        end
+    end
+    assert_eq(meleeHeader ~= nil, true, "there is a MELEE header")
+    assert_eq(#meleeStats, 3, "three melee stats")
+    assert_eq(meleeStats[1].key, "MELEE_AP", "first melee stat is MELEE_AP")
+    assert_eq(meleeStats[2].key, "MELEE_CRIT", "second melee stat is MELEE_CRIT")
+    assert_eq(meleeStats[3].key, "MELEE_HIT", "third melee stat is MELEE_HIT")
+    assert_eq(meleeStats[1].stripe, false, "first melee stat is not striped")
+    assert_eq(meleeStats[2].stripe, true, "second melee stat is striped")
+    assert_eq(meleeStats[3].stripe, false, "third melee stat is not striped")
+
+    for _, entry in ipairs(rows) do
+        if entry.kind == "stat" then
+            assert_eq(type(entry.stripe), "boolean", entry.key .. " carries a boolean stripe")
+        end
+    end
+
+    rows = Sheet.Rows("WARRIOR", stats, { BASE = true }, {})
+    assert_eq(rows[1].group, "BASE", "entry 1 is the BASE group")
+    assert_eq(rows[1].arrow, "collapsed", "the BASE header is collapsed")
+    assert_eq(rows[4].group, "MELEE", "entry 4 is the MELEE group")
+    assert_eq(rows[4].arrow, "expanded", "the MELEE header is still expanded")
+end
+
+-- Haste rows sit in group order, are class filtered and starred.
+function tests.RowsHaste(_, assert_eq)
+    local rows = Sheet.Rows("WARRIOR", { capturedAt = 1, rows = {
+        MELEE_AP = { value = 300 },
+        MELEE_CRIT = { value = 5 },
+        MELEE_HASTE = { value = 15 },
+        MELEE_HIT = { value = 1 },
+    } }, {}, {})
+
+    local keys = {}
+    for _, entry in ipairs(rows) do
+        if entry.kind == "stat" then
+            keys[#keys + 1] = entry.key
+        end
+    end
+    assert_eq(#keys, 4, "four melee stats")
+    assert_eq(keys[1], "MELEE_AP", "first is MELEE_AP")
+    assert_eq(keys[2], "MELEE_CRIT", "second is MELEE_CRIT")
+    assert_eq(keys[3], "MELEE_HASTE", "third is MELEE_HASTE")
+    assert_eq(keys[4], "MELEE_HIT", "fourth is MELEE_HIT")
+
+    local haste = findByKey(rows, "MELEE_HASTE")
+    assert_eq(haste.label, "Haste", "haste label")
+    assert_eq(haste.text, "15.00%", "haste text")
+
+    rows = Sheet.Rows("WARRIOR", { capturedAt = 1, buffs = true, rows = {
+        MELEE_AP = { value = 300 },
+        MELEE_CRIT = { value = 5 },
+        MELEE_HASTE = { value = 15 },
+        MELEE_HIT = { value = 1 },
+    } }, {}, {})
+    assert_eq(findByKey(rows, "MELEE_HASTE").text, "15.00%*",
+        "buffed haste carries the marker")
+
+    rows = Sheet.Rows("MAGE", { capturedAt = 1, rows = {
+        SPELL_CRIT = { value = 2 },
+        SPELL_HASTE = { value = 9.5 },
+        SPELL_HIT = { value = 3 },
+    } }, {}, {})
+    keys = {}
+    for _, entry in ipairs(rows) do
+        if entry.kind == "stat" then
+            keys[#keys + 1] = entry.key
+        end
+    end
+    assert_eq(#keys, 3, "three spell stats")
+    assert_eq(keys[1], "SPELL_CRIT", "first is SPELL_CRIT")
+    assert_eq(keys[2], "SPELL_HASTE", "second is SPELL_HASTE")
+    assert_eq(keys[3], "SPELL_HIT", "third is SPELL_HIT")
+    haste = findByKey(rows, "SPELL_HASTE")
+    assert_eq(haste.label, "Haste", "spell haste label")
+    assert_eq(haste.text, "9.50%", "spell haste text")
+
+    rows = Sheet.Rows("WARRIOR", { capturedAt = 1, rows = {
+        MELEE_AP = { value = 300 },
+        SPELL_HASTE = { value = 9.5 },
+    } }, {}, {})
+    assert_eq(findByKey(rows, "SPELL_HASTE"), nil,
+        "SPELL_HASTE is not a warrior stat")
+
+    rows = Sheet.Rows("MAGE", { capturedAt = 1, rows = {
+        SPELL_CRIT = { value = 2 },
+        MELEE_HASTE = { value = 15 },
+    } }, {}, {})
+    assert_eq(findByKey(rows, "MELEE_HASTE"), nil,
+        "MELEE_HASTE is not a mage stat")
+
+    rows = Sheet.Rows("WARRIOR", { capturedAt = 1, rows = {
+        MELEE_AP = { value = 300 },
+        MELEE_CRIT = { value = 5 },
+        MELEE_HIT = { value = 1 },
+    } }, {}, {})
+    assert_eq(findByKey(rows, "MELEE_HASTE"), nil,
+        "an old save without haste rows shows no haste")
 end
 
 -- A stale talent read (specLevel behind the level) silences the priority.
