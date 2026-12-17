@@ -487,7 +487,7 @@ end
 function tests.AdvisePicksTheBestKnownOption(ns, assert_eq)
     local kind, value = Market.Advise(100, 200, nil, false)
     assert_eq(kind, "auction", "auction wins when it is highest")
-    assert_eq(value, 200, "the winning value comes back")
+    assert_eq(value, 190, "the winning value is the net price after the cut")
     kind, value = Market.Advise(300, 200, nil, false)
     assert_eq(kind, "vendor", "vendor wins when it is highest")
     kind, value = Market.Advise(nil, nil, 250, true)
@@ -497,10 +497,21 @@ end
 
 function tests.AdviseTiesPreferVendorThenAuction(ns, assert_eq)
     assert_eq(Market.Advise(100, 100, 50, true), "vendor", "vendor beats auction on a tie")
-    assert_eq(Market.Advise(nil, 100, 100, true), "auction", "auction beats disenchant on a tie")
+    assert_eq(Market.Advise(nil, 100, 95, true), "auction", "auction beats disenchant on a tie")
     assert_eq(Market.Advise(100, 100, 100, true), "vendor", "a three-way tie still goes to vendor")
     assert_eq(Market.Advise(nil, nil, 100, false), nil, "no enchanting, no disenchant advice")
     assert_eq(Market.Advise(nil, nil, nil, false), nil, "nothing known, no advice at all")
+end
+
+function tests.AdviseCountsTheAuctionHouseCut(ns, assert_eq)
+    local kind, value = Market.Advise(200, 203, nil, false)
+    assert_eq(kind, "vendor", "a 203 buyout nets 192, below a 200 vendor price")
+    assert_eq(value, 200, "the vendor price is the winning value")
+    kind, value = Market.Advise(200, 220, nil, false)
+    assert_eq(kind, "auction", "a 220 buyout nets 209, above a 200 vendor price")
+    assert_eq(value, 209, "the net price after the cut comes back")
+    assert_eq(Market.Advise(nil, 100, 100, true), "disenchant", "a 100 buyout nets 95, below a 100 disenchant value")
+    assert_eq(Market.Advise(100, 105, 50, true), "vendor", "a 105 buyout nets 99, below a 100 vendor price")
 end
 
 function tests.MoneyTextSpansAllCoins(ns, assert_eq)
