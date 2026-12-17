@@ -159,8 +159,15 @@ function Stash.Candidates(guid, slot)
     return candidates
 end
 
+-- The glow lights only for an upgrade the character can wear now; candidates
+-- gated to a future level stay visible in the hover text via Stash.Lines.
 function Stash.HasUpgrade(guid, slot)
-    return #Stash.Candidates(guid, slot) > 0
+    for _, candidate in ipairs(Stash.Candidates(guid, slot)) do
+        if type(candidate) == "table" and candidate.atLevel == nil then
+            return true
+        end
+    end
+    return false
 end
 
 function Stash.Lines(guid, slot)

@@ -233,6 +233,60 @@ function tests.JudgeErrorIsContained(_, assert_eq)
     assert_eq(ns.Stash.HasUpgrade(TAR, 5), false, "no candidates survive a thrown judge")
 end
 
+-- 7a. A slot whose only candidate is an upgrade at a later level keeps the
+-- candidate for the hover text but does not count as an upgrade for the glow.
+function tests.FutureLevelOnlySlotDoesNotGlow(_, assert_eq)
+    local ns, env = fresh()
+    env.judge = function(record, item)
+        if record.guid == TAR and item.itemID == 1 then
+            return { verdict = "upgrade", slot = 5, percent = 0.1 }, 22
+        end
+        return nil
+    end
+    ns.Stash.Request()
+    env.flush()
+    assert_eq(#ns.Stash.Candidates(TAR, 5), 1, "the future-level candidate is kept for the hover")
+    assert_eq(ns.Stash.Candidates(TAR, 5)[1].atLevel, 22, "the candidate carries its level")
+    assert_eq(ns.Stash.HasUpgrade(TAR, 5), false, "a future-level only slot does not glow")
+end
+
+-- 7b. A candidate the character can wear now lights the glow.
+function tests.WearableNowSlotGlows(_, assert_eq)
+    local ns, env = fresh()
+    env.judge = function(record, item)
+        if record.guid == TAR and item.itemID == 1 then
+            return { verdict = "upgrade", slot = 5, percent = 0.1 }
+        end
+        return nil
+    end
+    ns.Stash.Request()
+    env.flush()
+    assert_eq(#ns.Stash.Candidates(TAR, 5), 1, "one candidate")
+    assert_eq(ns.Stash.HasUpgrade(TAR, 5), true, "a wearable-now slot glows")
+end
+
+-- 7c. When a slot holds a future-level and a wearable-now candidate the glow
+-- is on, and the future-level candidate stays in the list.
+function tests.MixedSlotGlowsAndKeepsBothLines(_, assert_eq)
+    local ns, env = fresh()
+    env.bagsDB.characters[BANK].bagItems[2] = { itemID = 2, count = 1, isBound = false }
+    env.judge = function(record, item)
+        if record.guid == TAR and item.itemID == 1 then
+            return { verdict = "upgrade", slot = 5, percent = 0.3 }, 22
+        end
+        if item.itemID == 2 then
+            return { verdict = "upgrade", slot = 5, percent = 0.1 }
+        end
+        return nil
+    end
+    ns.Stash.Request()
+    env.flush()
+    assert_eq(#ns.Stash.Candidates(TAR, 5), 2, "both candidates are kept")
+    assert_eq(ns.Stash.HasUpgrade(TAR, 5), true, "the wearable-now item lights the glow")
+    assert_eq(ns.Stash.Candidates(TAR, 5)[1].itemID, 2, "the wearable-now item ranks first")
+    assert_eq(ns.Stash.Candidates(TAR, 5)[2].atLevel, 22, "the future-level item stays in the list")
+end
+
 -- 8. Poll compares the saved-data marker and only asks for a rebuild when
 -- bags or skills actually changed.
 function tests.PollRequestsOnChange(_, assert_eq)
