@@ -1213,6 +1213,86 @@ local function refreshSlots()
     averageText:SetText(UI.ItemLevelLine(record) or "")
 end
 
+-- Draws the build line, the priority line and the stats pane for the
+-- selected character from UI.SheetModel.
+local function refreshSheet()
+    if not statsChild then
+        return
+    end
+    local settings = type(ns.db) == "table" and ns.db.settings or nil
+    local collapsed = settings and settings.statsCollapsed or {}
+    local isCurrent = selectedEntry ~= nil and selectedEntry.unrecorded ~= true
+        and selectedEntry.guid == currentGuid()
+    -- The logged-in character reads the client now, so the numbers move while
+    -- the window is open; nothing is saved by this read.
+    local live = nil
+    if isCurrent and ns.Scan and ns.Scan.LiveStats then
+        live = ns.Scan.LiveStats()
+    end
+    local model = UI.SheetModel(selectedEntry, isCurrent, live, collapsed, _G.date)
+    buildText:SetText(model.buildLine)
+    priorityText:SetText(model.priorityLine)
+    statsFooter:SetText(model.footer)
+    local y = 0
+    for index = 1, #model.rows do
+        local entry = model.rows[index]
+        local button = statsRows[index]
+        if not button then
+            button = CreateFrame("Button", nil, statsChild)
+            button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            button.label:SetPoint("LEFT", button, "LEFT", 2, 0)
+            button.value = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            button.value:SetPoint("RIGHT", button, "RIGHT", -2, 0)
+            button:SetScript("OnClick", function(self)
+                if self.group and type(ns.db) == "table" and type(ns.db.settings) == "table" then
+                    local saved = ns.db.settings.statsCollapsed
+                    if type(saved) ~= "table" then
+                        saved = {}
+                        ns.db.settings.statsCollapsed = saved
+                    end
+                    saved[self.group] = (not saved[self.group]) or nil
+                    UI.Refresh()
+                end
+            end)
+            statsRows[index] = button
+        end
+        local height = entry.kind == "header" and Sheet.HEADER_HEIGHT or Sheet.ROW_HEIGHT
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 0, -y)
+        button:SetPoint("TOPRIGHT", statsChild, "TOPRIGHT", 0, -y)
+        button:SetHeight(height)
+        if entry.kind == "header" then
+            button.group = entry.group
+            button.label:SetText((entry.collapsed and "+ " or "- ") .. entry.title)
+            button.label:SetTextColor(1, 0.82, 0)
+            button.value:SetText("")
+        else
+            button.group = nil
+            button.label:SetText(entry.label)
+            if entry.highlight then
+                button.label:SetTextColor(1, 0.82, 0)
+            else
+                button.label:SetTextColor(0.8, 0.8, 0.8)
+            end
+            button.value:SetText(entry.text)
+            if entry.tint == "good" then
+                button.value:SetTextColor(0.1, 1, 0.1)
+            elseif entry.tint == "bad" then
+                button.value:SetTextColor(1, 0.1, 0.1)
+            else
+                button.value:SetTextColor(1, 1, 1)
+            end
+        end
+        button:Show()
+        y = y + height
+    end
+    for index = #model.rows + 1, #statsRows do
+        statsRows[index]:Hide()
+    end
+    statsChild:SetHeight(math.max(Sheet.ContentHeight(model.rows), 1))
+end
+UI.RefreshSheet = refreshSheet
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
@@ -1220,6 +1300,7 @@ function UI.Refresh()
     refreshCharacters()
     refreshHeader()
     refreshSlots()
+    refreshSheet()
 end
 
 -- Remember where the player put the window. Only a placement relative to
@@ -1456,6 +1537,20 @@ local function buildFrame()
     statsFooter:SetJustifyH("LEFT")
     statsFooter:SetWordWrap(false)
     statsFooter:SetMaxLines(1)
+
+    -- The logged-in character's numbers are read live once a second while
+    -- the window is open (a timer, never an aura or stat event).
+    local sinceLive = 0
+    statsPane:SetScript("OnUpdate", function(_, elapsed)
+        sinceLive = sinceLive + (type(elapsed) == "number" and elapsed or 0)
+        if sinceLive < 1 then
+            return
+        end
+        sinceLive = 0
+        if frame and frame:IsShown() then
+            refreshSheet()
+        end
+    end)
 
     -- The resize grip sits in the bottom right corner, like the chat
     -- window's. It is a plain button of ours: left drag sizes the window,
