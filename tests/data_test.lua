@@ -140,6 +140,21 @@ local function testEnsureDB(ns, assert_eq)
     assert_eq(type(fresh.characters), "table", "characters table created")
 end
 
+local function testEnsureDBCleansBankScannedAt(ns, assert_eq)
+    local Data = ns.Data
+    local db = { characters = {
+        good = { name = "A", lastSeen = 1, bankScannedAt = 700 },
+        text = { name = "B", lastSeen = 1, bankScannedAt = "x" },
+        zero = { name = "C", lastSeen = 1, bankScannedAt = 0 },
+        old = { name = "D", lastSeen = 1 },
+    } }
+    local fixed = Data.EnsureDB(db)
+    assert_eq(fixed.characters.good.bankScannedAt, 700, "a numeric scan time is kept")
+    assert_eq(fixed.characters.text.bankScannedAt, nil, "a text scan time is dropped")
+    assert_eq(fixed.characters.zero.bankScannedAt, nil, "a zero scan time is dropped")
+    assert_eq(fixed.characters.old.bankScannedAt, nil, "saved data without the field stays without it")
+end
+
 local function testEnsureDBRepairsBankTabs(ns, assert_eq)
     local Data = ns.Data
     local db = {
@@ -586,6 +601,7 @@ return {
     EnsureDBKeepsBagContainersThroughFileReload = testEnsureDBKeepsBagContainersThroughFileReload,
     EnsureDBDropsFractionalBagSizes = testEnsureDBDropsFractionalBagSizes,
     EnsureDBKeepsReplaceBagsField = testEnsureDBKeepsReplaceBagsField,
+    EnsureDBCleansBankScannedAt = testEnsureDBCleansBankScannedAt,
     EnsureDBDefaultsShowKeyring = testEnsureDBDefaultsShowKeyring,
     CountItemAndSearchSeeKeyringWhenHidden = testCountItemAndSearchSeeKeyringWhenHidden,
     TotalMoney = testTotalMoney,

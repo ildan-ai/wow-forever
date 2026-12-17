@@ -407,4 +407,19 @@ function tests.MarkerSeesBankTabs(_, assert_eq)
     assert_eq(m1 ~= m2, true, "an added bank tab item moves the marker")
 end
 
+function tests.HoldingsCarryBankScanTime(_, assert_eq)
+    local out = StashData.Holdings({
+        characters = {
+            ["GOOD"] = { lastSeen = 90, bankScannedAt = 80, bagItems = {}, bankItems = { item(1, 1, nil, nil) } },
+            ["OLD"] = { lastSeen = 90, bagItems = {}, bankItems = {} },
+            ["JUNK"] = { lastSeen = 90, bankScannedAt = "x", bagItems = {}, bankItems = {} },
+            ["ZERO"] = { lastSeen = 90, bankScannedAt = 0, bagItems = {}, bankItems = {} },
+        },
+    })
+    assert_eq(out["GOOD"].bankScannedAt, 80, "a numeric bank scan time is carried")
+    assert_eq(out["OLD"].bankScannedAt, nil, "saved data without the field gives nil")
+    assert_eq(out["JUNK"].bankScannedAt, nil, "a text scan time gives nil")
+    assert_eq(out["ZERO"].bankScannedAt, nil, "a zero scan time gives nil")
+end
+
 return tests

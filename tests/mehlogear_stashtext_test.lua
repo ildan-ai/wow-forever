@@ -144,6 +144,31 @@ function tests.AgeNote(_, assert_eq)
         "Tar last seen 2 days ago, bank may be older", GREY, "carried note names holder")
 end
 
+function tests.BankScanNote(_, assert_eq)
+    local function with(fields)
+        local candidate = { kind = "stash", itemID = 1, link = "[Chest]", gain = 0.05,
+            holderName = "Bank Alt", place = "bank", carried = false }
+        for key, value in pairs(fields) do
+            candidate[key] = value
+        end
+        return StashText.Lines({ candidate })
+    end
+
+    assert_eq(#with({ bankAge = 86399 }), 1, "one second short of a day: no scan note")
+    checkLine(assert_eq, with({ bankAge = 86400 }), 2,
+        "Bank Alt's bank seen 1 day ago", GREY, "one day scan note")
+    checkLine(assert_eq, with({ bankAge = 259200 }), 2,
+        "Bank Alt's bank seen 3 days ago", GREY, "three day scan note")
+    -- The scan note replaces the last seen note, it does not stack on it.
+    local both = with({ bankAge = 259200, age = 600000 })
+    assert_eq(#both, 2, "scan note takes the place of the last seen note")
+    assert_eq(both[2].text, "Bank Alt's bank seen 3 days ago", "scan note wins over last seen")
+    -- A fresh scan under a day does not hide the old last seen note.
+    checkLine(assert_eq, with({ bankAge = 100, age = 172800 }), 2,
+        "Bank Alt last seen 2 days ago, bank may be older", GREY, "old note when scan is fresh")
+    assert_eq(#with({}), 1, "no scan time and no age: no note")
+end
+
 -- Craft main lines with atLevel and with a nil gain.
 function tests.CraftMainLines(_, assert_eq)
     local lines = StashText.Lines({

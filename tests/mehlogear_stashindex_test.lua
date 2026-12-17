@@ -388,6 +388,38 @@ function tests.BankAge(_, assert_eq)
     assert_eq(result[8][1].age, nil, "future lastSeen gives nil age")
 end
 
+-- 9b. Bank scan age comes from the holder's bankScannedAt, only for bank items.
+function tests.BankScanAge(_, assert_eq)
+    local ctx = makeCtx()
+    addFact(ctx, 34)
+    addFact(ctx, 35)
+    addFact(ctx, 36)
+    addFact(ctx, 37)
+    put(ctx, BANK, "bank", 34, false)
+    put(ctx, BANK, "bags", 35, false)
+    put(ctx, BANK, "bank", 36, false)
+    put(ctx, BANK, "bank", 37, false)
+    ctx.verdicts[TAR .. ":34"] = { verdict = "upgrade", slot = 5, percent = 0.08 }
+    ctx.verdicts[TAR .. ":35"] = { verdict = "upgrade", slot = 6, percent = 0.08 }
+    ctx.verdicts[TAR .. ":36"] = { verdict = "upgrade", slot = 7, percent = 0.08 }
+    ctx.verdicts[TAR .. ":37"] = { verdict = "upgrade", slot = 8, percent = 0.08 }
+    local targets = targetsOf(ctx)
+    local tar = findTarget(targets, TAR)
+
+    ctx.holdings[BANK].bankScannedAt = 990000
+    local result = StashIndex.ForTarget(ctx, tar, targets)
+    assert_eq(result[5][1].bankAge, 10000, "bank scan age is now minus bankScannedAt")
+    assert_eq(result[6][1].bankAge, nil, "bags items have no bank scan age")
+
+    ctx.holdings[BANK].bankScannedAt = nil
+    result = StashIndex.ForTarget(ctx, tar, targets)
+    assert_eq(result[7][1].bankAge, nil, "no scan time gives nil bankAge")
+
+    ctx.holdings[BANK].bankScannedAt = 1000500
+    result = StashIndex.ForTarget(ctx, tar, targets)
+    assert_eq(result[8][1].bankAge, nil, "future scan time gives nil bankAge")
+end
+
 -- 10. A nil gain ranks first (treated as infinity) in its slot.
 function tests.NilGainRanksFirst(_, assert_eq)
     local ctx = makeCtx()
