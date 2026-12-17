@@ -219,7 +219,7 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         local kind = Disenchant.EquipLocKind(info.equipLoc)
         if kind then
             local isWeapon = kind == "weapon"
-            local outcomes = Disenchant.Outcomes(info.quality, info.itemLevel, isWeapon)
+            local outcomes = Disenchant.Outcomes(info.quality, info.itemLevel, isWeapon, itemID)
             if #outcomes > 0 then
                 disenchant = Disenchant.ExpectedValue(outcomes, function(materialID)
                     return Market.RecentPrice(db, materialID, now)

@@ -184,6 +184,29 @@ local EPIC = {
     } },
 }
 
+-- Items made by Enchanting cannot be disenchanted: the game refuses.
+-- This pinned list holds the wands whose ids are verified; every
+-- Enchanting recipe output in ns.Paths is added when this file loads
+-- (Paths.lua loads first), so the two cannot drift.
+local ENCHANTER_MADE = {
+    [11287] = true, -- Lesser Magic Wand
+    [11288] = true, -- Greater Magic Wand
+    [247789] = true, -- Novice's Practice Wand
+}
+if type(ns.Paths) == "table" and type(ns.Paths.entries) == "table" then
+    for _, entry in ipairs(ns.Paths.entries) do
+        if entry.prof == "Enchanting" and type(entry.out) == "number" then
+            ENCHANTER_MADE[entry.out] = true
+        end
+    end
+end
+
+-- True for an item id made by Enchanting. Anything else, including a
+-- nil id, is false.
+function Disenchant.IsEnchanterMade(itemID)
+    return type(itemID) == "number" and ENCHANTER_MADE[itemID] == true
+end
+
 -- The first band whose top item level covers the item; past the last
 -- band (Forever may raise item levels) the last band still answers.
 local function bandFor(bands, itemLevel)
@@ -204,7 +227,11 @@ end
 -- cannot be disenchanted: unknown or sub-uncommon quality, or a nil
 -- isWeapon (callers gate armor and weapons through EquipLocKind first).
 -- The returned tables are copies, so callers can hold on to them.
-function Disenchant.Outcomes(quality, itemLevel, isWeapon)
+-- An itemID made by Enchanting gives nothing too.
+function Disenchant.Outcomes(quality, itemLevel, isWeapon, itemID)
+    if Disenchant.IsEnchanterMade(itemID) then
+        return {}
+    end
     if type(quality) ~= "number" or quality < 2 or quality > 4 then
         return {}
     end

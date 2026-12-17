@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mehlo Market no longer shows a disenchant estimate or says "disenchant it" for items made by Enchanting, such as the Magic Wands. The game refuses to disenchant them, so the advice now falls back to selling or auctioning.
+
 ## 0.4.1
 
 - When you look at another character's items in Mehlo Bags, the advice is now for that character, so it no longer says to send an item to the character already holding it.
