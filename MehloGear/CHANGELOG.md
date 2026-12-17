@@ -11,6 +11,7 @@
 - The stats column has the game's own look: a title bar for each group with a small plus or minus arrow, faint stripes on every other row, and the game's regular font sizes. Click a title bar to fold the group, as before.
 - The top of the sheet reads in one order: the name line is the largest, the talent build sits under it in muted text, and the item level is a small label under that.
 - Haste is in the stats column, under Melee for melee classes and under Spell for casters. A character must log in once with this version to show it.
+- Hover a slot on the Gear sheet to see when one of your other characters already holds a better item for it ("Better in your stash") or can craft one ("<name> can make"), with the materials counted across your characters. A slot with an upgrade waiting glows green. Stash items rank above crafts when the gain is close, and old bank data shows how long ago the character was seen. It needs Mehlo Bags (and Mehlo Skills for crafts) loaded, and stays silent without them. A character must log in once with Mehlo Bags and once with this version to be counted.
 
 ## 0.5.0
 

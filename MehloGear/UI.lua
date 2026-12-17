@@ -807,6 +807,60 @@ function UI.ApplySlotOverlays(button, info)
     end
 end
 
+-- The atlas behind the green stash glow on an upgrade slot.
+UI.STASH_GLOW_ATLAS = "bags-glow-green"
+
+-- Show or hide a slot button's stash glow. The texture is created at most
+-- once per button, and only when the client actually knows the atlas, so
+-- a missing art name degrades to a quiet no-op. Returns true only when
+-- the glow is shown after the call.
+function UI.ApplyStashGlow(button, on)
+    if on and not button.mehloStash then
+        local client = _G.C_Texture
+        if type(client) ~= "table" or type(client.GetAtlasInfo) ~= "function" then
+            return false
+        end
+        local ok, info = pcall(client.GetAtlasInfo, UI.STASH_GLOW_ATLAS)
+        if not ok or not info then
+            return false
+        end
+        local glow = button:CreateTexture(nil, "OVERLAY")
+        glow:SetAtlas(UI.STASH_GLOW_ATLAS, true)
+        glow:SetBlendMode("ADD")
+        glow:SetPoint("CENTER", button, "CENTER")
+        button.mehloStash = glow
+    end
+    if button.mehloStash then
+        button.mehloStash:SetShown(on == true)
+    end
+    return on == true and button.mehloStash ~= nil
+end
+
+-- The stash's tooltip lines for a character's slot, as an array; a guid
+-- that is not a string, a missing stash or a stash that raises or answers
+-- junk all degrade to an empty table.
+function UI.StashLines(guid, slot)
+    if type(guid) ~= "string" or not (ns.Stash and ns.Stash.Lines) then
+        return {}
+    end
+    local ok, lines = pcall(ns.Stash.Lines, guid, slot)
+    if ok and type(lines) == "table" then
+        return lines
+    end
+    return {}
+end
+
+-- Add the stash's lines for a character's slot to a tooltip in order,
+-- one AddLine per line, and return how many lines were added.
+function UI.AddStashLines(tooltip, guid, slot)
+    local lines = UI.StashLines(guid, slot)
+    for index = 1, #lines do
+        local line = lines[index]
+        tooltip:AddLine(line.text, line.r, line.g, line.b)
+    end
+    return #lines
+end
+
 -- Widget handles; everything is built by buildFrame on the first Toggle, so
 -- loading this file never touches the client and tests can stub freely.
 local frame
@@ -915,7 +969,17 @@ end
 
 local function slotOnEnter(button)
     local tooltip = _G.GameTooltip
-    if not tooltip or not (button.link or button.itemID) then
+    if not tooltip then
+        return
+    end
+    -- An empty slot carries no item to show, but the stash may name an
+    -- upgrade for it; with no line it stays silent, like before.
+    if not (button.link or button.itemID) then
+        if #UI.StashLines(selectedGuid, button.slot) > 0 then
+            tooltip:SetOwner(button, "ANCHOR_RIGHT")
+            UI.AddStashLines(tooltip, selectedGuid, button.slot)
+            tooltip:Show()
+        end
         return
     end
     tooltip:SetOwner(button, "ANCHOR_RIGHT")
@@ -960,6 +1024,8 @@ local function slotOnEnter(button)
     if button.noEnchant then
         tooltip:AddLine(UI.NO_ENCHANT_TEXT, greyRGB())
     end
+    -- The stash's suggestion for the slot, under the item's own content.
+    UI.AddStashLines(tooltip, selectedGuid, button.slot)
     tooltip:Show()
 end
 
@@ -995,6 +1061,13 @@ local function slotAnchor(slot, inset, showAmmo)
     return "BOTTOM", inset, "BOTTOM", x, UI.BottomRowOffset()
 end
 
+-- Whether the stash names an upgrade for a slot on the selected
+-- character; nothing selected or no stash means no upgrade.
+local function hasStashUpgrade(slot)
+    return selectedGuid ~= nil and ns.Stash ~= nil
+        and ns.Stash.HasUpgrade(selectedGuid, slot) == true
+end
+
 -- One slot: the item icon with its quality border and item level, or the
 -- game's empty slot art.
 local function drawSlot(slot, entry)
@@ -1006,6 +1079,7 @@ local function drawSlot(slot, entry)
         button.link = nil
         button.itemID = nil
         button.noEnchant = false
+        UI.ApplyStashGlow(button, hasStashUpgrade(slot))
         return
     end
     local _, _, _, _, icon = C_Item.GetItemInfoInstant(entry.itemID)
@@ -1030,6 +1104,7 @@ local function drawSlot(slot, entry)
     button.link = entry.link
     button.itemID = entry.itemID
     button.noEnchant = missing
+    UI.ApplyStashGlow(button, hasStashUpgrade(slot))
 end
 
 -- Hovering a character row: the full display name in the class color and
@@ -1550,6 +1625,11 @@ local function buildFrame()
     frame:SetScript("OnShow", function()
         -- Opening the window puts it in front of any other open window.
         frame:Raise()
+        -- The stash may have changed while the window was closed; ask it
+        -- to catch up before the refresh reads it.
+        if ns.Stash and ns.Stash.Poll then
+            ns.Stash.Poll()
+        end
         UI.Refresh()
         scrollToSelected()
     end)
@@ -1683,6 +1763,9 @@ local function buildFrame()
             return
         end
         sinceLive = 0
+        if ns.Stash and ns.Stash.Poll then
+            ns.Stash.Poll()
+        end
         if frame and frame:IsShown() then
             refreshSheet()
         end

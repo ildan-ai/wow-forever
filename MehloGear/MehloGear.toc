@@ -13,5 +13,9 @@ Judge.lua
 Sheet.lua
 Scan.lua
 Tooltip.lua
+StashData.lua
+StashIndex.lua
+StashText.lua
+Stash.lua
 Settings.lua
 UI.lua
