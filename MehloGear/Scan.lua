@@ -132,7 +132,8 @@ end
 
 -- Read the talent spec from the client. Never raises: returns
 -- { status = "ok" | "unsupported" | "unavailable", tree = 1..3 or nil,
---   points = number or nil }.
+--   points = number or nil, talents = three { name, points } or nil }.
+-- talents is only present on "ok" when every tree has a displayName.
 function Scan.ReadSpec(api)
     -- Unsupported when any of the five trait functions is missing.
     if type(api.GetActiveSpecGroup) ~= "function"
@@ -164,12 +165,16 @@ function Scan.ReadSpec(api)
         return { status = "unavailable", tree = nil, points = nil }
     end
     local groupIDs = {}
+    local names = {}
     for i = 1, #displays do
         local entry = displays[i]
         if type(entry) ~= "table" or type(entry.groupID) ~= "number" then
             return { status = "unavailable", tree = nil, points = nil }
         end
         groupIDs[#groupIDs + 1] = entry.groupID
+        if type(entry.displayName) == "string" and entry.displayName ~= "" then
+            names[#names + 1] = entry.displayName
+        end
     end
     -- Exactly three groups are required.
     if #groupIDs ~= 3 then
@@ -222,6 +227,15 @@ function Scan.ReadSpec(api)
         spentValues[i] = spentByGroup[groupIDs[i]] or 0
     end
     local total = spentValues[1] + spentValues[2] + spentValues[3]
+    -- Talents carry the tree names when all three displayName strings
+    -- were read; otherwise there is nothing to record.
+    local talents = nil
+    if #names == 3 then
+        talents = {}
+        for i = 1, 3 do
+            talents[i] = { name = names[i], points = spentValues[i] }
+        end
+    end
     -- Tree is the index (1, 2 or 3, in display order) with the strictly
     -- highest spent. When two or more tie for the highest, or the highest
     -- is 0, tree is nil.
@@ -240,13 +254,13 @@ function Scan.ReadSpec(api)
     if not unique or highest == 0 then
         tree = nil
     end
-    return { status = "ok", tree = tree, points = total }
+    return { status = "ok", tree = tree, points = total, talents = talents }
 end
 
 -- Write the spec to the database record. Only status "ok" from ReadSpec
 -- writes ("unavailable" and "unsupported" leave the record untouched),
--- unless clearOnFailure is true: a non-ok result clears spec and specPoints
--- to nil so the judge falls back to the class default row.
+-- unless clearOnFailure is true: a non-ok result clears spec, specPoints
+-- and talents to nil so the judge falls back to the class default row.
 -- When ReadSpec returns "ok", specLevel is set to the character's current
 -- level so the judge can tell a stale read (taken at a lower level) from
 -- a fresh one with unspent points.
@@ -260,6 +274,7 @@ function Scan.UpdateSpec(db, api, clearOnFailure)
     if result.status == "ok" then
         record.spec = result.tree
         record.specPoints = result.points
+        record.talents = result.talents
         if type(record.level) == "number" then
             record.specLevel = record.level
         end
@@ -267,8 +282,199 @@ function Scan.UpdateSpec(db, api, clearOnFailure)
         record.spec = nil
         record.specPoints = nil
         record.specLevel = nil
+        record.talents = nil
     end
     return record
+end
+
+-- One number from a client call, or nil: the call may be missing, may
+-- raise, may answer a non-number or a secret value, or NaN or infinity.
+local function numbers(api, name, ...)
+    if type(api[name]) ~= "function" then
+        return nil
+    end
+    local results = { pcall(api[name], ...) }
+    if results[1] ~= true then
+        return nil
+    end
+    local out = {}
+    for i = 2, 5 do
+        local v = results[i]
+        local good = type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+            and not (type(api.issecretvalue) == "function" and api.issecretvalue(v))
+        out[i - 1] = good and v or nil
+    end
+    return out[1], out[2], out[3], out[4]
+end
+
+-- A row: value plus the optional base, positive and negative parts.
+local function row(value, base, pos, neg)
+    if value == nil then
+        return nil
+    end
+    return { value = value, base = base, pos = pos, neg = neg }
+end
+
+-- True when a helpful aura could expire, so rate stats may include
+-- buffs. A permanent aura reports no expiry (expirationTime 0);
+-- anything else may change the rates, so it counts as a buff.
+function Scan.HasTemporaryBuff(api)
+    if type(api.GetAuraDataByIndex) ~= "function" then
+        return true
+    end
+    for index = 1, 40 do
+        local ok, aura = pcall(api.GetAuraDataByIndex, "player", index, "HELPFUL")
+        if not ok then
+            return true
+        end
+        if aura == nil then
+            break
+        end
+        if type(aura) ~= "table"
+            or type(aura.expirationTime) ~= "number"
+            or aura.expirationTime ~= 0 then
+            return true
+        end
+    end
+    return false
+end
+
+-- Write the stat snapshot to the database record. Same shape as
+-- UpdateSpec: only status "ok" from ReadStats writes. A non-ok read
+-- keeps the old snapshot, because "unavailable" (for example while in
+-- combat) is a temporary client state, not a change to the character:
+-- overwriting the saved stats with nothing would lose good data until
+-- the next successful read.
+-- Returns the record, or nil when there is no record (no guid).
+function Scan.UpdateStats(db, api)
+    local record = ensureRecord(db, currentGuid(api))
+    if not record then
+        return nil
+    end
+    local result = Scan.ReadStats(api)
+    if result.status == "ok" then
+        -- Guard against a missing or misbehaving clock: a snapshot
+        -- without a timestamp cannot be told apart from a stale one.
+        local capturedAt = nil
+        if type(api.time) == "function" then
+            local ok, t = pcall(api.time)
+            if ok and type(t) == "number" then
+                capturedAt = t
+            end
+        end
+        if capturedAt then
+            record.stats = {
+                capturedAt = capturedAt,
+                buffs = result.buffs and true or nil,
+                rows = result.rows,
+            }
+        end
+    end
+    return record
+end
+
+-- Read every sheet stat the client can answer. Never raises: returns
+-- { status = "ok" | "unsupported" | "unavailable", rows = {...},
+--   buffs = boolean }. Rows are keyed by the saved stat key; a row is
+-- omitted when its call is missing, errors or answers junk.
+function Scan.ReadStats(api)
+    if type(api.UnitStat) ~= "function" then
+        return { status = "unsupported", rows = {}, buffs = false }
+    end
+    if type(api.InCombatLockdown) == "function" then
+        local ok, inCombat = pcall(api.InCombatLockdown)
+        if ok and inCombat == true then
+            return { status = "unavailable", rows = {}, buffs = false }
+        end
+    end
+    local rows = {}
+    local function put(key, r)
+        if r ~= nil then
+            rows[key] = r
+        end
+    end
+    -- Attributes: current, effective, positive and negative modifiers.
+    local attrKeys = { "STRENGTH", "AGILITY", "STAMINA", "INTELLECT", "SPIRIT" }
+    for index = 1, 5 do
+        local cur, eff, pos, neg = numbers(api, "UnitStat", "player", index)
+        if type(eff) == "number" then
+            put(attrKeys[index], row(eff, cur, pos, neg))
+        end
+    end
+    local armorBase, armorEff, _, armorBonus = numbers(api, "UnitArmor", "player")
+    if type(armorEff) == "number" then
+        put("ARMOR", row(armorEff, armorBase,
+            (armorBonus and armorBonus > 0) and armorBonus or nil, nil))
+    end
+    local defBase, defMod = numbers(api, "UnitDefenseSkill", "player")
+    if type(defBase) == "number" and type(defMod) == "number" then
+        put("DEFENSE", row(defBase + defMod, defBase,
+            defMod > 0 and defMod or nil, defMod < 0 and defMod or nil))
+    end
+    local apSources = {
+        { key = "MELEE_AP", name = "UnitAttackPower" },
+        { key = "RANGED_AP", name = "UnitRangedAttackPower" },
+    }
+    for i = 1, #apSources do
+        local ap, apPos, apNeg = numbers(api, apSources[i].name, "player")
+        if type(ap) == "number" and type(apPos) == "number" and type(apNeg) == "number" then
+            put(apSources[i].key, row(ap + apPos + apNeg, ap, apPos, apNeg))
+        end
+    end
+    local rateRows = {
+        { key = "MELEE_CRIT", name = "GetCritChance" },
+        { key = "RANGED_CRIT", name = "GetRangedCritChance" },
+        { key = "SPELL_CRIT", name = "GetSpellCritChance" },
+        { key = "DODGE", name = "GetDodgeChance" },
+        { key = "PARRY", name = "GetParryChance" },
+        { key = "BLOCK", name = "GetBlockChance" },
+    }
+    for i = 1, #rateRows do
+        put(rateRows[i].key, row((numbers(api, rateRows[i].name))))
+    end
+    -- Hit needs the rating constant and both calls to answer numbers.
+    local hitRows = {
+        { key = "MELEE_HIT", rating = "CR_HIT_MELEE", modifier = "GetHitModifier" },
+        { key = "RANGED_HIT", rating = "CR_HIT_RANGED", modifier = "GetRangedHitModifier" },
+        { key = "SPELL_HIT", rating = "CR_HIT_SPELL", modifier = "GetSpellHitModifier" },
+    }
+    for i = 1, #hitRows do
+        local constant = api[hitRows[i].rating]
+        if type(constant) == "number" then
+            local bonus = (numbers(api, "GetCombatRatingBonus", constant))
+            local modifier = (numbers(api, hitRows[i].modifier))
+            if type(bonus) == "number" and type(modifier) == "number" then
+                put(hitRows[i].key, row(bonus + modifier))
+            end
+        end
+    end
+    put("EXPERTISE", row((numbers(api, "GetExpertise"))))
+    -- Spell damage is the weakest school, so no school overshadows the rest.
+    local lowest = nil
+    for school = 2, 7 do
+        local damage = (numbers(api, "GetSpellBonusDamage", school))
+        if type(damage) == "number" and (lowest == nil or damage < lowest) then
+            lowest = damage
+        end
+    end
+    put("SPELL_DAMAGE", row(lowest))
+    put("SPELL_HEALING", row((numbers(api, "GetSpellBonusHealing"))))
+    local regenBase = (numbers(api, "GetManaRegen"))
+    if type(regenBase) == "number" then
+        put("MANA_REGEN", row(regenBase * 5))
+    end
+    local resKeys = { "RES_HOLY", "RES_FIRE", "RES_NATURE", "RES_FROST", "RES_SHADOW", "RES_ARCANE" }
+    for class = 1, 6 do
+        local resBase, _, resEff, resBonus = numbers(api, "UnitResistance", "player", class)
+        if type(resEff) == "number" then
+            put(resKeys[class], row(resEff, resBase,
+                (resBonus and resBonus > 0) and resBonus or nil, nil))
+        end
+    end
+    if next(rows) == nil then
+        return { status = "unavailable", rows = {}, buffs = false }
+    end
+    return { status = "ok", rows = rows, buffs = Scan.HasTemporaryBuff(api) }
 end
 
 -- Reads the character's identity and, when asked, every equipped slot.
@@ -433,6 +639,48 @@ local function buildApi()
         GetConfigInfo = traits.GetConfigInfo,
         GetGroupDisplayInfoByTreeID = traits.GetGroupDisplayInfoByTreeID,
         GetGroupCurrencyInfo = traits.GetGroupCurrencyInfo,
+        UnitStat = _G.UnitStat,
+        UnitArmor = _G.UnitArmor,
+        UnitAttackPower = _G.UnitAttackPower,
+        UnitRangedAttackPower = _G.UnitRangedAttackPower,
+        UnitDefenseSkill = _G.UnitDefenseSkill,
+        UnitResistance = _G.UnitResistance,
+        GetCritChance = _G.GetCritChance,
+        GetRangedCritChance = _G.GetRangedCritChance,
+        GetSpellCritChance = _G.GetSpellCritChance,
+        GetDodgeChance = _G.GetDodgeChance,
+        GetParryChance = _G.GetParryChance,
+        GetBlockChance = _G.GetBlockChance,
+        GetSpellBonusDamage = _G.GetSpellBonusDamage,
+        GetSpellBonusHealing = _G.GetSpellBonusHealing,
+        GetManaRegen = _G.GetManaRegen,
+        GetExpertise = _G.GetExpertise,
+        GetCombatRatingBonus = _G.GetCombatRatingBonus,
+        GetHitModifier = _G.GetHitModifier,
+        GetRangedHitModifier = _G.GetRangedHitModifier,
+        GetSpellHitModifier = _G.GetSpellHitModifier,
+        InCombatLockdown = _G.InCombatLockdown,
+        issecretvalue = _G.issecretvalue,
+        CR_HIT_MELEE = _G.CR_HIT_MELEE,
+        CR_HIT_RANGED = _G.CR_HIT_RANGED,
+        CR_HIT_SPELL = _G.CR_HIT_SPELL,
+        GetAuraDataByIndex = (_G.C_UnitAuras or {}).GetAuraDataByIndex,
+    }
+end
+
+-- A snapshot of the logged-in character's stats read right now, for the
+-- window to show while it is open. Nothing is saved here; the window
+-- reads this itself and the saved snapshot comes from UpdateStats.
+function Scan.LiveStats()
+    local api = buildApi()
+    local result = Scan.ReadStats(api)
+    if result.status ~= "ok" or type(api.time) ~= "function" then
+        return nil
+    end
+    return {
+        capturedAt = api.time(),
+        buffs = result.buffs and true or nil,
+        rows = result.rows,
     }
 end
 
@@ -444,6 +692,38 @@ local function currentDB()
     return ns.db
 end
 
+local statsPending = false
+
+-- Reads the stats once, out of combat. In combat the read waits for
+-- PLAYER_REGEN_ENABLED, because the client hides stat values then.
+local function captureStats()
+    local api = buildApi()
+    if type(api.InCombatLockdown) == "function" and api.InCombatLockdown() then
+        statsPending = true
+        return
+    end
+    statsPending = false
+    Scan.UpdateStats(currentDB(), api)
+    if ns.UI and ns.UI.Refresh then
+        ns.UI.Refresh()
+    end
+end
+
+-- Many equipment events arrive together at login; one pending read
+-- covers them all.
+local function scheduleStats(delay)
+    if statsPending then
+        return
+    end
+    statsPending = true
+    local timer = _G.C_Timer
+    if timer and timer.After then
+        timer.After(delay, captureStats)
+    else
+        captureStats()
+    end
+end
+
 -- Gear can be unreadable right as the world opens, so identity and the
 -- full slot read wait a second when the timer API exists, and run at
 -- once when it does not.
@@ -453,6 +733,7 @@ local function readSoon()
         local api = buildApi()
         Scan.UpdateCharacter(db, api, { identity = true, slots = true })
         Scan.UpdateSpec(db, api)
+        scheduleStats(2)
     end
     local timer = _G.C_Timer
     if timer and timer.After then
@@ -471,6 +752,7 @@ local REGISTERED_EVENTS = {
     "PLAYER_TALENT_UPDATE",
     "PLAYER_LEVEL_UP",
     "ZONE_CHANGED_NEW_AREA",
+    "PLAYER_REGEN_ENABLED",
 }
 
 local function handleEvent(_, event, arg1)
@@ -486,6 +768,7 @@ local function handleEvent(_, event, arg1)
     end
     if event == "PLAYER_EQUIPMENT_CHANGED" then
         Scan.UpdateSlot(currentDB(), buildApi(), arg1)
+        scheduleStats(1)
         return
     end
     if event == "ITEM_DATA_LOAD_RESULT" then
@@ -499,6 +782,7 @@ local function handleEvent(_, event, arg1)
     -- weights in use, so clearOnFailure is true.
     if event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE" then
         Scan.UpdateSpec(currentDB(), buildApi(), true)
+        scheduleStats(1)
         return
     end
     if event == "PLAYER_LEVEL_UP" then
@@ -507,6 +791,13 @@ local function handleEvent(_, event, arg1)
         if Scan.UpdateLevel(db, api, arg1) then
             -- The tree does not change on a ding. A good read stamps specLevel with the new level so the judge keeps the tree; a failed read leaves the saved spec, and the judge then falls back to the default row. Only when a saved record exists, because UpdateSpec would create one.
             Scan.UpdateSpec(db, api, false)
+            scheduleStats(1)
+        end
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" then
+        if statsPending then
+            captureStats()
         end
         return
     end

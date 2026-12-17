@@ -22,7 +22,7 @@ _G.SlashCmdList = {}
 _G.UIParent = {}
 _G.MehloGearDB = nil
 
-for _, name in ipairs({ "Data.lua", "Weights.lua", "Judge.lua", "UI.lua" }) do
+for _, name in ipairs({ "Data.lua", "Weights.lua", "Judge.lua", "Sheet.lua", "UI.lua" }) do
     local chunk = loadfile("MehloGear/" .. name)
     assert(chunk, "cannot load MehloGear/" .. name)
     chunk("MehloGear", ns)

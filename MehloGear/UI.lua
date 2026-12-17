@@ -1,6 +1,7 @@
 local _, ns = ...
 
 local Gear = ns.Gear
+local Sheet = ns.Sheet
 
 local UI = {}
 ns.UI = UI
@@ -28,9 +29,16 @@ local SIDEBAR_TEXT_ROOM = SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR - 2 * SIDEBAR_PAD
 -- The slot sheet needs room for the one-line header and the four-slot
 -- bottom row, not a wide empty middle.
 local CONTENT_WIDTH = 290
-local FRAME_WIDTH = CONTENT_WIDTH + SIDEBAR_WIDTH
--- Tall enough for eight slot rows down each side and the weapon row.
-local FRAME_HEIGHT = 520
+-- The stats pane sits right of the slot sheet, so the sheet keeps its
+-- width and the pane takes its own column beside it, a gap away from
+-- the sheet and inset from the window's edge.
+local STATS_WIDTH = 190
+local STATS_GAP = 8
+local STATS_EDGE = 8
+local FRAME_WIDTH = CONTENT_WIDTH + SIDEBAR_WIDTH + STATS_WIDTH + STATS_GAP + STATS_EDGE
+-- Tall enough for eight slot rows down each side, the weapon row, a
+-- build line under the header and a two-line priority block.
+local FRAME_HEIGHT = 562
 
 -- The character sheet: item buttons down the left and right sides and
 -- the weapons centred along the bottom, the way the game's own sheet
@@ -40,7 +48,13 @@ local SLOT_GAP = 4
 local SLOT_EDGE = 8
 -- The ammo slot is the client's slot 0, kept out of the 1..19 numbering.
 local AMMO_SLOT = 0
-local SLOTS_TOP = -28
+-- The build line takes the 12 px under the header line, so the slots
+-- start lower than the sheet alone would need.
+local BUILD_LINE_TOP = -22
+local SLOTS_TOP = -40
+-- The priority block under the bottom weapon row and its gap to it.
+local PRIORITY_HEIGHT = 30
+local PRIORITY_GAP = 4
 local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
 local RIGHT_SLOTS = { 10, 6, 7, 8, 11, 12, 13, 14 }
 -- The ammo slot is the fourth bottom button; the layout helper drops it
@@ -97,11 +111,30 @@ local function numericGetter(obj, method)
 end
 
 -- The character sheet's content height: from the top of the header line
--- (y = -8) to the bottom of the bottom weapon row plus an 8 px margin.
--- The bottom row sits below the left column, so the height uses the same
--- arithmetic slotAnchor uses for bottomY, then adds SLOT_SIZE and the margin.
+-- (y = -8) to the bottom of the bottom weapon row plus an 8 px margin,
+-- then the two-line priority block under the weapon row. The bottom row
+-- sits below the left column, so the height uses the same arithmetic
+-- slotAnchor uses for bottomY, then adds SLOT_SIZE, the margin and
+-- PRIORITY_HEIGHT.
 function UI.SheetHeight()
-    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8
+    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8 + PRIORITY_HEIGHT
+end
+
+-- The stats pane: its width, the gap to the slot sheet and the margin to the window edge.
+function UI.StatsRect()
+    return { width = STATS_WIDTH, gap = STATS_GAP, edge = STATS_EDGE }
+end
+
+-- Where the build line sits under the header, as an offset from the sheet's top.
+function UI.BuildLineTop()
+    return BUILD_LINE_TOP
+end
+
+-- The priority block under the bottom weapon row: its top offset from the
+-- sheet's top (the row's bottom edge plus a gap) and its height.
+function UI.PriorityRect()
+    local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
+    return { top = bottomY - SLOT_SIZE - PRIORITY_GAP, height = PRIORITY_HEIGHT }
 end
 
 -- Pure helpers, shared with the tests.
@@ -380,6 +413,29 @@ function UI.EmptyMessage(entry)
         end
     end
     return "Equip something on this character to record it."
+end
+
+-- Everything the sheet text and stats pane show for one entry, so the frame
+-- code only places strings. The logged-in character reads its live snapshot
+-- when one is available; every other character shows the saved snapshot.
+function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn)
+    local model = {
+        buildLine = "",
+        priorityLine = "",
+        footer = Sheet.StatsFooter(nil, false, dateFn),
+        rows = {},
+    }
+    if type(entry) ~= "table" or entry.unrecorded == true or type(entry.record) ~= "table" then
+        return model
+    end
+    local record = entry.record
+    model.buildLine = Sheet.BuildLine(record) or ""
+    model.priorityLine = Sheet.PriorityLine(record) or ""
+    local useLive = isCurrent == true and type(live) == "table"
+    local stats = useLive and live or record.stats
+    model.footer = Sheet.StatsFooter(stats, useLive, dateFn)
+    model.rows = Sheet.Rows(record.class, stats, collapsed or {}, Sheet.HighlightKeys(record))
+    return model
 end
 
 -- The line under the window title, the same rules as MehloBags'
@@ -676,6 +732,13 @@ local emptyText
 local headerText
 local averageText
 local sheetInset
+local statsPane
+local statsScroll
+local statsChild
+local statsRows = {}
+local statsFooter
+local buildText
+local priorityText
 local modelFrame
 local gripButton
 local userSizing = false
@@ -1150,6 +1213,86 @@ local function refreshSlots()
     averageText:SetText(UI.ItemLevelLine(record) or "")
 end
 
+-- Draws the build line, the priority line and the stats pane for the
+-- selected character from UI.SheetModel.
+local function refreshSheet()
+    if not statsChild then
+        return
+    end
+    local settings = type(ns.db) == "table" and ns.db.settings or nil
+    local collapsed = settings and settings.statsCollapsed or {}
+    local isCurrent = selectedEntry ~= nil and selectedEntry.unrecorded ~= true
+        and selectedEntry.guid == currentGuid()
+    -- The logged-in character reads the client now, so the numbers move while
+    -- the window is open; nothing is saved by this read.
+    local live = nil
+    if isCurrent and ns.Scan and ns.Scan.LiveStats then
+        live = ns.Scan.LiveStats()
+    end
+    local model = UI.SheetModel(selectedEntry, isCurrent, live, collapsed, _G.date)
+    buildText:SetText(model.buildLine)
+    priorityText:SetText(model.priorityLine)
+    statsFooter:SetText(model.footer)
+    local y = 0
+    for index = 1, #model.rows do
+        local entry = model.rows[index]
+        local button = statsRows[index]
+        if not button then
+            button = CreateFrame("Button", nil, statsChild)
+            button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            button.label:SetPoint("LEFT", button, "LEFT", 2, 0)
+            button.value = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            button.value:SetPoint("RIGHT", button, "RIGHT", -2, 0)
+            button:SetScript("OnClick", function(self)
+                if self.group and type(ns.db) == "table" and type(ns.db.settings) == "table" then
+                    local saved = ns.db.settings.statsCollapsed
+                    if type(saved) ~= "table" then
+                        saved = {}
+                        ns.db.settings.statsCollapsed = saved
+                    end
+                    saved[self.group] = (not saved[self.group]) or nil
+                    UI.Refresh()
+                end
+            end)
+            statsRows[index] = button
+        end
+        local height = entry.kind == "header" and Sheet.HEADER_HEIGHT or Sheet.ROW_HEIGHT
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 0, -y)
+        button:SetPoint("TOPRIGHT", statsChild, "TOPRIGHT", 0, -y)
+        button:SetHeight(height)
+        if entry.kind == "header" then
+            button.group = entry.group
+            button.label:SetText((entry.collapsed and "+ " or "- ") .. entry.title)
+            button.label:SetTextColor(1, 0.82, 0)
+            button.value:SetText("")
+        else
+            button.group = nil
+            button.label:SetText(entry.label)
+            if entry.highlight then
+                button.label:SetTextColor(1, 0.82, 0)
+            else
+                button.label:SetTextColor(0.8, 0.8, 0.8)
+            end
+            button.value:SetText(entry.text)
+            if entry.tint == "good" then
+                button.value:SetTextColor(0.1, 1, 0.1)
+            elseif entry.tint == "bad" then
+                button.value:SetTextColor(1, 0.1, 0.1)
+            else
+                button.value:SetTextColor(1, 1, 1)
+            end
+        end
+        button:Show()
+        y = y + height
+    end
+    for index = #model.rows + 1, #statsRows do
+        statsRows[index]:Hide()
+    end
+    statsChild:SetHeight(math.max(Sheet.ContentHeight(model.rows), 1))
+end
+UI.RefreshSheet = refreshSheet
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
@@ -1157,6 +1300,7 @@ function UI.Refresh()
     refreshCharacters()
     refreshHeader()
     refreshSlots()
+    refreshSheet()
 end
 
 -- Remember where the player put the window. Only a placement relative to
@@ -1297,9 +1441,13 @@ local function buildFrame()
     local inset = frame.Inset
     UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
 
+    statsPane = CreateFrame("Frame", nil, inset)
+    statsPane:SetPoint("RIGHT", inset, "RIGHT", -STATS_EDGE, 0)
+    statsPane:SetSize(STATS_WIDTH, UI.SheetHeight())
+
     local sheet = CreateFrame("Frame", nil, inset)
     sheet:SetPoint("LEFT", inset, "LEFT", 0, 0)
-    sheet:SetPoint("RIGHT", inset, "RIGHT", 0, 0)
+    sheet:SetPoint("RIGHT", statsPane, "LEFT", -STATS_GAP, 0)
     sheet:SetHeight(UI.SheetHeight())
     sheetInset = sheet
 
@@ -1331,6 +1479,14 @@ local function buildFrame()
     headerText:SetWordWrap(false)
     headerText:SetMaxLines(1)
 
+    -- The build line (tree names with points) sits under the header line.
+    buildText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    buildText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, UI.BuildLineTop())
+    buildText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, UI.BuildLineTop())
+    buildText:SetJustifyH("CENTER")
+    buildText:SetWordWrap(false)
+    buildText:SetMaxLines(1)
+
     -- The average item level sits between the two slot columns.
     averageText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     averageText:SetPoint("TOP", sheet, "TOP", 0, SLOTS_TOP - 8)
@@ -1356,6 +1512,45 @@ local function buildFrame()
         button:SetScript("OnClick", slotOnClick)
         slotButtons[slot] = button
     end
+
+    -- The stat priority sits under the weapon row, up to two lines.
+    local priorityRect = UI.PriorityRect()
+    priorityText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    priorityText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, priorityRect.top)
+    priorityText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, priorityRect.top)
+    priorityText:SetHeight(priorityRect.height)
+    priorityText:SetJustifyH("CENTER")
+    priorityText:SetJustifyV("TOP")
+    priorityText:SetMaxLines(2)
+
+    -- The stats column scrolls when the window is short; groups collapse by
+    -- clicking their header (saved in settings.statsCollapsed).
+    statsScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Stats", statsPane, "UIPanelScrollFrameTemplate")
+    statsScroll:SetPoint("TOPLEFT", statsPane, "TOPLEFT", 0, -4)
+    statsScroll:SetPoint("BOTTOMRIGHT", statsPane, "BOTTOMRIGHT", -SIDEBAR_SCROLLBAR, 20)
+    statsChild = CreateFrame("Frame", nil, statsScroll)
+    statsChild:SetSize(STATS_WIDTH - SIDEBAR_SCROLLBAR, 1)
+    statsScroll:SetScrollChild(statsChild)
+    statsFooter = statsPane:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    statsFooter:SetPoint("BOTTOMLEFT", statsPane, "BOTTOMLEFT", 0, 2)
+    statsFooter:SetPoint("BOTTOMRIGHT", statsPane, "BOTTOMRIGHT", 0, 2)
+    statsFooter:SetJustifyH("LEFT")
+    statsFooter:SetWordWrap(false)
+    statsFooter:SetMaxLines(1)
+
+    -- The logged-in character's numbers are read live once a second while
+    -- the window is open (a timer, never an aura or stat event).
+    local sinceLive = 0
+    statsPane:SetScript("OnUpdate", function(_, elapsed)
+        sinceLive = sinceLive + (type(elapsed) == "number" and elapsed or 0)
+        if sinceLive < 1 then
+            return
+        end
+        sinceLive = 0
+        if frame and frame:IsShown() then
+            refreshSheet()
+        end
+    end)
 
     -- The resize grip sits in the bottom right corner, like the chat
     -- window's. It is a plain button of ours: left drag sizes the window,

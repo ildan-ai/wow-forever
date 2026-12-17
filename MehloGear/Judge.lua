@@ -836,12 +836,18 @@ local function agreementReason(api, ag)
     end
     if #top == 1 then
         local entry = top[1]
+        if ag.owner == true then
+            return "Your ruling: " .. resolveAgreementEntry(api, entry)
+        end
         return "Sources agree only on " .. resolveAgreementEntry(api, entry)
     end
     -- depth >= 2
     local parts = {}
     for i = 1, #top do
         parts[#parts + 1] = resolveAgreementEntry(api, top[i])
+    end
+    if ag.owner == true then
+        return "Your ruling: " .. table.concat(parts, " > ")
     end
     return "Sources agree on " .. table.concat(parts, " > ")
 end

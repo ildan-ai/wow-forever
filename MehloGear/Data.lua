@@ -3,6 +3,18 @@ local _, ns = ...
 local Gear = {}
 ns.Gear = Gear
 
+-- The saved stat keys are a whitelist: a damaged save cannot add keys the
+-- sheet does not know, and the group ids are the only collapsible groups.
+Gear.STAT_KEYS = {
+    "STRENGTH", "AGILITY", "STAMINA", "INTELLECT", "SPIRIT",
+    "MELEE_AP", "MELEE_CRIT", "MELEE_HIT", "EXPERTISE",
+    "RANGED_AP", "RANGED_CRIT", "RANGED_HIT",
+    "SPELL_DAMAGE", "SPELL_HEALING", "SPELL_CRIT", "SPELL_HIT", "MANA_REGEN",
+    "ARMOR", "DEFENSE", "DODGE", "PARRY", "BLOCK",
+    "RES_HOLY", "RES_FIRE", "RES_NATURE", "RES_FROST", "RES_SHADOW", "RES_ARCANE",
+}
+Gear.STAT_GROUP_IDS = { "BASE", "MELEE", "RANGED", "SPELL", "DEFENSE", "RESISTANCES" }
+
 -- Slots on the character sheet, numbered the way the client numbers the
 -- inventory: head 1 through tabard 19. Shirt (4) and tabard (19) carry no
 -- equip location a comparison would name, so they are never mapped here.
@@ -97,6 +109,17 @@ local function finiteNumber(value)
     return nil
 end
 
+-- Keep a number only when it is a whole, non-negative count: NaN, the
+-- infinities and fractional values are not valid talent point totals.
+local function wholeNonNegative(value)
+    if type(value) == "number" and value == value
+        and value >= 0 and value < math.huge
+        and value == math.floor(value) then
+        return true
+    end
+    return false
+end
+
 -- enchantMark draws the missing enchant mark and its tooltip line;
 -- tooltipLine is the upgrade verdict line on item tooltips.
 Gear.SETTING_DEFAULTS = { enchantMark = true, tooltipLine = true }
@@ -130,6 +153,18 @@ local function sanitizeSettings(source)
     else
         settings.windowPoint = nil
     end
+    -- Rebuild the collapsed groups from the whitelist: only ids in
+    -- STAT_GROUP_IDS can be collapsed, so a damaged save cannot add others.
+    local collapsed = {}
+    local saved = settings.statsCollapsed
+    if type(saved) == "table" then
+        for _, id in ipairs(Gear.STAT_GROUP_IDS) do
+            if saved[id] == true then
+                collapsed[id] = true
+            end
+        end
+    end
+    settings.statsCollapsed = collapsed
     return settings
 end
 
@@ -188,6 +223,53 @@ local function sanitizeRecord(record)
         or record.specLevel < 0
         or record.specLevel >= math.huge then
         record.specLevel = nil
+    end
+    -- Talents are the three trees as read from the sheet; anything that is
+    -- not 1 to 3 well formed entries is dropped, extra entry fields with it.
+    local talents = record.talents
+    if type(talents) == "table" and #talents >= 1 and #talents <= 3
+        and talents[4] == nil then
+        local rebuilt = {}
+        for i = 1, #talents do
+            local entry = talents[i]
+            if type(entry) == "table"
+                and type(entry.name) == "string" and entry.name ~= ""
+                and wholeNonNegative(entry.points) then
+                rebuilt[i] = { name = entry.name, points = entry.points }
+            else
+                rebuilt = nil
+                break
+            end
+        end
+        record.talents = rebuilt
+    else
+        record.talents = nil
+    end
+    -- Stats are the captured sheet numbers; only rows whose key is in the
+    -- STAT_KEYS whitelist and whose value is finite survive the rebuild.
+    local stats = record.stats
+    if type(stats) == "table" and finitePositive(stats.capturedAt) ~= nil
+        and type(stats.rows) == "table" then
+        local rows = {}
+        for _, key in ipairs(Gear.STAT_KEYS) do
+            local row = stats.rows[key]
+            if type(row) == "table" and finiteNumber(row.value) ~= nil then
+                rows[key] = {
+                    value = row.value,
+                    base = finiteNumber(row.base),
+                    pos = finiteNumber(row.pos),
+                    neg = finiteNumber(row.neg),
+                }
+            end
+        end
+        local hasRow = next(rows) ~= nil
+        record.stats = hasRow and {
+            capturedAt = stats.capturedAt,
+            buffs = stats.buffs == true and true or nil,
+            rows = rows,
+        } or nil
+    else
+        record.stats = nil
     end
     return record
 end

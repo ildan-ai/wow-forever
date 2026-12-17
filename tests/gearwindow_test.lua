@@ -5,7 +5,7 @@ local _ = ...
 local ns = {}
 _G.UISpecialFrames = {}
 _G.SlashCmdList = {}
-for _, name in ipairs({ "Data.lua", "Judge.lua", "UI.lua" }) do
+for _, name in ipairs({ "Data.lua", "Weights.lua", "Judge.lua", "Sheet.lua", "UI.lua" }) do
     local chunk = loadfile("MehloGear/" .. name)
     assert(chunk, "cannot load MehloGear/" .. name)
     chunk("MehloGear", ns)
@@ -68,26 +68,26 @@ end
 
 -- 3. The window's current size.
 function tests.MinSizeIsTheWindowSize(_, assert_eq)
-    assert_eq(UI.MinWidth(), 490, "the minimum width")
-    assert_eq(UI.MinHeight(), 520, "the minimum height")
+    assert_eq(UI.MinWidth(), 696, "the minimum width")
+    assert_eq(UI.MinHeight(), 562, "the minimum height")
 end
 
 -- 4. The sheet height is the content from the header line top to the
 -- bottom weapon row tail plus an 8 px bottom margin. With the current
--- constants: SLOTS_TOP = -28, #LEFT_SLOTS = 8, SLOT_SIZE = 37,
+-- constants: SLOTS_TOP = -40, #LEFT_SLOTS = 8, SLOT_SIZE = 37,
 -- SLOT_GAP = 4, so:
---   bottomRowY = -28 - 8 * 41 - 4 = -360
---   bottomRowBottom = -360 - 37 = -397
+--   -SLOTS_TOP = 40, plus the 8 rows below it: 8 * 41 + 4 = 332
 --   the sheet's own top edge is y = 0 (the header sits 8 px inside it)
---   contentHeight = 0 - (-397) = 397
---   plus margin: 397 + 8 = 405
+--   contentHeight = 40 + 332 + 37 = 409
+--   plus margin: 409 + 8 = 417
+-- plus the two-line priority block adds 30, giving 447.
 -- The result must be positive and must fit within the window at minimum
--- height (UI.MinHeight = 520) after accounting for the title area, which
+-- height (UI.MinHeight = 562) after accounting for the title area, which
 -- keeps the sheet from hitting the frame's bottom edge.
 function tests.SheetHeightIsPositiveAndFitsInTheWindow(_, assert_eq)
     local h = UI.SheetHeight()
     assert_eq(h > 0, true, "SheetHeight is positive")
-    assert_eq(h, 405, "SheetHeight from current constants")
+    assert_eq(h, 447, "SheetHeight from current constants")
     assert_eq(h <= UI.MinHeight(), true, "SheetHeight fits inside the minimum window height")
 end
 
@@ -123,28 +123,28 @@ end
 -- 6. The window size: default, kept, raised, capped.
 function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     local width, height = UI.WindowSize(nil, 1920, 1080)
-    assert_eq(width, 490, "no settings gives the default width")
-    assert_eq(height, 520, "no settings gives the default height")
+    assert_eq(width, 696, "no settings gives the default width")
+    assert_eq(height, 562, "no settings gives the default height")
     width, height = UI.WindowSize("junk", 1920, 1080)
-    assert_eq(width, 490, "non-table settings give the default width")
+    assert_eq(width, 696, "non-table settings give the default width")
     width, height = UI.WindowSize({}, 1920, 1080)
-    assert_eq(height, 520, "empty settings give the default height")
+    assert_eq(height, 562, "empty settings give the default height")
     width, height = UI.WindowSize({ windowWidth = 700, windowHeight = 800 },
         1920, 1080)
     assert_eq(width, 700, "a kept width")
     assert_eq(height, 800, "a kept height")
     width, height = UI.WindowSize({ windowWidth = 100, windowHeight = 100 },
         1920, 1080)
-    assert_eq(width, 490, "a tiny width clamps up")
-    assert_eq(height, 520, "a tiny height clamps up")
+    assert_eq(width, 696, "a tiny width clamps up")
+    assert_eq(height, 562, "a tiny height clamps up")
     width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 },
         1920, 1080)
     assert_eq(width, 1920, "a huge width caps at the screen width")
     assert_eq(height, 1080, "a huge height caps at the screen height")
     width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 },
         400, 300)
-    assert_eq(width, 490, "on a tiny screen the minimum width wins")
-    assert_eq(height, 520, "on a tiny screen the minimum height wins")
+    assert_eq(width, 696, "on a tiny screen the minimum width wins")
+    assert_eq(height, 562, "on a tiny screen the minimum height wins")
     width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 })
     assert_eq(width, 5000, "no screen applies no width cap")
     assert_eq(height, 5000, "no screen applies no height cap")
@@ -153,8 +153,8 @@ function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     for name, value in pairs(bad) do
         width, height = UI.WindowSize({ windowWidth = value, windowHeight = value },
             1920, 1080)
-        assert_eq(width, 490, "a " .. name .. " width is not saved")
-        assert_eq(height, 520, "a " .. name .. " height is not saved")
+        assert_eq(width, 696, "a " .. name .. " width is not saved")
+        assert_eq(height, 562, "a " .. name .. " height is not saved")
     end
 end
 
