@@ -61,7 +61,7 @@ function tests.LedgerMatchesBandSources(_, assert_eq)
     local seen = {}
     local checked = 0
     for classToken, classData in pairs(rotations.classes) do
-        local classBands = {}
+        local classBands = ledger[classToken] or {}
         local function checkBuild(build)
             for _, band in ipairs(build.bands or {}) do
                 checked = checked + 1
