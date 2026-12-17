@@ -1248,8 +1248,6 @@ local function refreshSlots()
     averageText:SetText(UI.ItemLevelLine(record) or "")
 end
 
--- Draws the build line, the priority line and the stats pane for the
--- selected character from UI.SheetModel.
 -- Paints a texture with a stock atlas, or with a plain colour when the
 -- client does not know the atlas, so a missing art name never raises.
 local function paintTexture(texture, atlas, r, g, b, a)
@@ -1266,6 +1264,8 @@ local function paintTexture(texture, atlas, r, g, b, a)
     end
 end
 
+-- Draws the build line, the priority line and the stats pane for the
+-- selected character from UI.SheetModel.
 local function refreshSheet()
     if not statsChild then
         return
