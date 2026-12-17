@@ -339,6 +339,40 @@ function Scan.HasTemporaryBuff(api)
     return false
 end
 
+-- Write the stat snapshot to the database record. Same shape as
+-- UpdateSpec: only status "ok" from ReadStats writes. A non-ok read
+-- keeps the old snapshot, because "unavailable" (for example while in
+-- combat) is a temporary client state, not a change to the character:
+-- overwriting the saved stats with nothing would lose good data until
+-- the next successful read.
+-- Returns the record, or nil when there is no record (no guid).
+function Scan.UpdateStats(db, api)
+    local record = ensureRecord(db, currentGuid(api))
+    if not record then
+        return nil
+    end
+    local result = Scan.ReadStats(api)
+    if result.status == "ok" then
+        -- Guard against a missing or misbehaving clock: a snapshot
+        -- without a timestamp cannot be told apart from a stale one.
+        local capturedAt = nil
+        if type(api.time) == "function" then
+            local ok, t = pcall(api.time)
+            if ok and type(t) == "number" then
+                capturedAt = t
+            end
+        end
+        if capturedAt then
+            record.stats = {
+                capturedAt = capturedAt,
+                buffs = result.buffs and true or nil,
+                rows = result.rows,
+            }
+        end
+    end
+    return record
+end
+
 -- Read every sheet stat the client can answer. Never raises: returns
 -- { status = "ok" | "unsupported" | "unavailable", rows = {...},
 --   buffs = boolean }. Rows are keyed by the saved stat key; a row is
@@ -605,6 +639,48 @@ local function buildApi()
         GetConfigInfo = traits.GetConfigInfo,
         GetGroupDisplayInfoByTreeID = traits.GetGroupDisplayInfoByTreeID,
         GetGroupCurrencyInfo = traits.GetGroupCurrencyInfo,
+        UnitStat = _G.UnitStat,
+        UnitArmor = _G.UnitArmor,
+        UnitAttackPower = _G.UnitAttackPower,
+        UnitRangedAttackPower = _G.UnitRangedAttackPower,
+        UnitDefenseSkill = _G.UnitDefenseSkill,
+        UnitResistance = _G.UnitResistance,
+        GetCritChance = _G.GetCritChance,
+        GetRangedCritChance = _G.GetRangedCritChance,
+        GetSpellCritChance = _G.GetSpellCritChance,
+        GetDodgeChance = _G.GetDodgeChance,
+        GetParryChance = _G.GetParryChance,
+        GetBlockChance = _G.GetBlockChance,
+        GetSpellBonusDamage = _G.GetSpellBonusDamage,
+        GetSpellBonusHealing = _G.GetSpellBonusHealing,
+        GetManaRegen = _G.GetManaRegen,
+        GetExpertise = _G.GetExpertise,
+        GetCombatRatingBonus = _G.GetCombatRatingBonus,
+        GetHitModifier = _G.GetHitModifier,
+        GetRangedHitModifier = _G.GetRangedHitModifier,
+        GetSpellHitModifier = _G.GetSpellHitModifier,
+        InCombatLockdown = _G.InCombatLockdown,
+        issecretvalue = _G.issecretvalue,
+        CR_HIT_MELEE = _G.CR_HIT_MELEE,
+        CR_HIT_RANGED = _G.CR_HIT_RANGED,
+        CR_HIT_SPELL = _G.CR_HIT_SPELL,
+        GetAuraDataByIndex = (_G.C_UnitAuras or {}).GetAuraDataByIndex,
+    }
+end
+
+-- A snapshot of the logged-in character's stats read right now, for the
+-- window to show while it is open. Nothing is saved here; the window
+-- reads this itself and the saved snapshot comes from UpdateStats.
+function Scan.LiveStats()
+    local api = buildApi()
+    local result = Scan.ReadStats(api)
+    if result.status ~= "ok" or type(api.time) ~= "function" then
+        return nil
+    end
+    return {
+        capturedAt = api.time(),
+        buffs = result.buffs and true or nil,
+        rows = result.rows,
     }
 end
 
@@ -616,6 +692,38 @@ local function currentDB()
     return ns.db
 end
 
+local statsPending = false
+
+-- Reads the stats once, out of combat. In combat the read waits for
+-- PLAYER_REGEN_ENABLED, because the client hides stat values then.
+local function captureStats()
+    local api = buildApi()
+    if type(api.InCombatLockdown) == "function" and api.InCombatLockdown() then
+        statsPending = true
+        return
+    end
+    statsPending = false
+    Scan.UpdateStats(currentDB(), api)
+    if ns.UI and ns.UI.Refresh then
+        ns.UI.Refresh()
+    end
+end
+
+-- Many equipment events arrive together at login; one pending read
+-- covers them all.
+local function scheduleStats(delay)
+    if statsPending then
+        return
+    end
+    statsPending = true
+    local timer = _G.C_Timer
+    if timer and timer.After then
+        timer.After(delay, captureStats)
+    else
+        captureStats()
+    end
+end
+
 -- Gear can be unreadable right as the world opens, so identity and the
 -- full slot read wait a second when the timer API exists, and run at
 -- once when it does not.
@@ -625,6 +733,7 @@ local function readSoon()
         local api = buildApi()
         Scan.UpdateCharacter(db, api, { identity = true, slots = true })
         Scan.UpdateSpec(db, api)
+        scheduleStats(2)
     end
     local timer = _G.C_Timer
     if timer and timer.After then
@@ -643,6 +752,7 @@ local REGISTERED_EVENTS = {
     "PLAYER_TALENT_UPDATE",
     "PLAYER_LEVEL_UP",
     "ZONE_CHANGED_NEW_AREA",
+    "PLAYER_REGEN_ENABLED",
 }
 
 local function handleEvent(_, event, arg1)
@@ -658,6 +768,7 @@ local function handleEvent(_, event, arg1)
     end
     if event == "PLAYER_EQUIPMENT_CHANGED" then
         Scan.UpdateSlot(currentDB(), buildApi(), arg1)
+        scheduleStats(1)
         return
     end
     if event == "ITEM_DATA_LOAD_RESULT" then
@@ -671,6 +782,7 @@ local function handleEvent(_, event, arg1)
     -- weights in use, so clearOnFailure is true.
     if event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE" then
         Scan.UpdateSpec(currentDB(), buildApi(), true)
+        scheduleStats(1)
         return
     end
     if event == "PLAYER_LEVEL_UP" then
@@ -679,6 +791,13 @@ local function handleEvent(_, event, arg1)
         if Scan.UpdateLevel(db, api, arg1) then
             -- The tree does not change on a ding. A good read stamps specLevel with the new level so the judge keeps the tree; a failed read leaves the saved spec, and the judge then falls back to the default row. Only when a saved record exists, because UpdateSpec would create one.
             Scan.UpdateSpec(db, api, false)
+        end
+        scheduleStats(1)
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" then
+        if statsPending then
+            captureStats()
         end
         return
     end
