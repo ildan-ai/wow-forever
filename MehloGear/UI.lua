@@ -1,6 +1,7 @@
 local _, ns = ...
 
 local Gear = ns.Gear
+local Sheet = ns.Sheet
 
 local UI = {}
 ns.UI = UI
@@ -28,9 +29,16 @@ local SIDEBAR_TEXT_ROOM = SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR - 2 * SIDEBAR_PAD
 -- The slot sheet needs room for the one-line header and the four-slot
 -- bottom row, not a wide empty middle.
 local CONTENT_WIDTH = 290
-local FRAME_WIDTH = CONTENT_WIDTH + SIDEBAR_WIDTH
--- Tall enough for eight slot rows down each side and the weapon row.
-local FRAME_HEIGHT = 520
+-- The stats pane sits right of the slot sheet, so the sheet keeps its
+-- width and the pane takes its own column beside it, a gap away from
+-- the sheet and inset from the window's edge.
+local STATS_WIDTH = 190
+local STATS_GAP = 8
+local STATS_EDGE = 8
+local FRAME_WIDTH = CONTENT_WIDTH + SIDEBAR_WIDTH + STATS_WIDTH + STATS_GAP + STATS_EDGE
+-- Tall enough for eight slot rows down each side, the weapon row, a
+-- build line under the header and a two-line priority block.
+local FRAME_HEIGHT = 562
 
 -- The character sheet: item buttons down the left and right sides and
 -- the weapons centred along the bottom, the way the game's own sheet
@@ -40,7 +48,13 @@ local SLOT_GAP = 4
 local SLOT_EDGE = 8
 -- The ammo slot is the client's slot 0, kept out of the 1..19 numbering.
 local AMMO_SLOT = 0
-local SLOTS_TOP = -28
+-- The build line takes the 12 px under the header line, so the slots
+-- start lower than the sheet alone would need.
+local BUILD_LINE_TOP = -22
+local SLOTS_TOP = -40
+-- The priority block under the bottom weapon row and its gap to it.
+local PRIORITY_HEIGHT = 30
+local PRIORITY_GAP = 4
 local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
 local RIGHT_SLOTS = { 10, 6, 7, 8, 11, 12, 13, 14 }
 -- The ammo slot is the fourth bottom button; the layout helper drops it
@@ -97,11 +111,30 @@ local function numericGetter(obj, method)
 end
 
 -- The character sheet's content height: from the top of the header line
--- (y = -8) to the bottom of the bottom weapon row plus an 8 px margin.
--- The bottom row sits below the left column, so the height uses the same
--- arithmetic slotAnchor uses for bottomY, then adds SLOT_SIZE and the margin.
+-- (y = -8) to the bottom of the bottom weapon row plus an 8 px margin,
+-- then the two-line priority block under the weapon row. The bottom row
+-- sits below the left column, so the height uses the same arithmetic
+-- slotAnchor uses for bottomY, then adds SLOT_SIZE, the margin and
+-- PRIORITY_HEIGHT.
 function UI.SheetHeight()
-    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8
+    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8 + PRIORITY_HEIGHT
+end
+
+-- The stats pane: its width, the gap to the slot sheet and the margin to the window edge.
+function UI.StatsRect()
+    return { width = STATS_WIDTH, gap = STATS_GAP, edge = STATS_EDGE }
+end
+
+-- Where the build line sits under the header, as an offset from the sheet's top.
+function UI.BuildLineTop()
+    return BUILD_LINE_TOP
+end
+
+-- The priority block under the bottom weapon row: its top offset from the
+-- sheet's top (the row's bottom edge plus a gap) and its height.
+function UI.PriorityRect()
+    local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
+    return { top = bottomY - SLOT_SIZE - PRIORITY_GAP, height = PRIORITY_HEIGHT }
 end
 
 -- Pure helpers, shared with the tests.
@@ -380,6 +413,29 @@ function UI.EmptyMessage(entry)
         end
     end
     return "Equip something on this character to record it."
+end
+
+-- Everything the sheet text and stats pane show for one entry, so the frame
+-- code only places strings. The logged-in character reads its live snapshot
+-- when one is available; every other character shows the saved snapshot.
+function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn)
+    local model = {
+        buildLine = "",
+        priorityLine = "",
+        footer = Sheet.StatsFooter(nil, false, dateFn),
+        rows = {},
+    }
+    if type(entry) ~= "table" or entry.unrecorded == true or type(entry.record) ~= "table" then
+        return model
+    end
+    local record = entry.record
+    model.buildLine = Sheet.BuildLine(record) or ""
+    model.priorityLine = Sheet.PriorityLine(record) or ""
+    local useLive = isCurrent == true and type(live) == "table"
+    local stats = useLive and live or record.stats
+    model.footer = Sheet.StatsFooter(stats, useLive, dateFn)
+    model.rows = Sheet.Rows(record.class, stats, collapsed or {}, Sheet.HighlightKeys(record))
+    return model
 end
 
 -- The line under the window title, the same rules as MehloBags'
