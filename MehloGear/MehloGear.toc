@@ -10,6 +10,7 @@
 Data.lua
 Weights.lua
 Judge.lua
+Sheet.lua
 Scan.lua
 Tooltip.lua
 Settings.lua
