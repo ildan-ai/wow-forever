@@ -732,6 +732,13 @@ local emptyText
 local headerText
 local averageText
 local sheetInset
+local statsPane
+local statsScroll
+local statsChild
+local statsRows = {}
+local statsFooter
+local buildText
+local priorityText
 local modelFrame
 local gripButton
 local userSizing = false
@@ -1353,9 +1360,13 @@ local function buildFrame()
     local inset = frame.Inset
     UI.ShiftLeftAnchors(inset, SIDEBAR_WIDTH)
 
+    statsPane = CreateFrame("Frame", nil, inset)
+    statsPane:SetPoint("RIGHT", inset, "RIGHT", -STATS_EDGE, 0)
+    statsPane:SetSize(STATS_WIDTH, UI.SheetHeight())
+
     local sheet = CreateFrame("Frame", nil, inset)
     sheet:SetPoint("LEFT", inset, "LEFT", 0, 0)
-    sheet:SetPoint("RIGHT", inset, "RIGHT", 0, 0)
+    sheet:SetPoint("RIGHT", statsPane, "LEFT", -STATS_GAP, 0)
     sheet:SetHeight(UI.SheetHeight())
     sheetInset = sheet
 
@@ -1387,6 +1398,14 @@ local function buildFrame()
     headerText:SetWordWrap(false)
     headerText:SetMaxLines(1)
 
+    -- The build line (tree names with points) sits under the header line.
+    buildText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    buildText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, UI.BuildLineTop())
+    buildText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, UI.BuildLineTop())
+    buildText:SetJustifyH("CENTER")
+    buildText:SetWordWrap(false)
+    buildText:SetMaxLines(1)
+
     -- The average item level sits between the two slot columns.
     averageText = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     averageText:SetPoint("TOP", sheet, "TOP", 0, SLOTS_TOP - 8)
@@ -1412,6 +1431,31 @@ local function buildFrame()
         button:SetScript("OnClick", slotOnClick)
         slotButtons[slot] = button
     end
+
+    -- The stat priority sits under the weapon row, up to two lines.
+    local priorityRect = UI.PriorityRect()
+    priorityText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    priorityText:SetPoint("TOPLEFT", sheet, "TOPLEFT", SLOT_EDGE, priorityRect.top)
+    priorityText:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -SLOT_EDGE, priorityRect.top)
+    priorityText:SetHeight(priorityRect.height)
+    priorityText:SetJustifyH("CENTER")
+    priorityText:SetJustifyV("TOP")
+    priorityText:SetMaxLines(2)
+
+    -- The stats column scrolls when the window is short; groups collapse by
+    -- clicking their header (saved in settings.statsCollapsed).
+    statsScroll = CreateFrame("ScrollFrame", FRAME_NAME .. "Stats", statsPane, "UIPanelScrollFrameTemplate")
+    statsScroll:SetPoint("TOPLEFT", statsPane, "TOPLEFT", 0, -4)
+    statsScroll:SetPoint("BOTTOMRIGHT", statsPane, "BOTTOMRIGHT", -SIDEBAR_SCROLLBAR, 20)
+    statsChild = CreateFrame("Frame", nil, statsScroll)
+    statsChild:SetSize(STATS_WIDTH - SIDEBAR_SCROLLBAR, 1)
+    statsScroll:SetScrollChild(statsChild)
+    statsFooter = statsPane:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    statsFooter:SetPoint("BOTTOMLEFT", statsPane, "BOTTOMLEFT", 0, 2)
+    statsFooter:SetPoint("BOTTOMRIGHT", statsPane, "BOTTOMRIGHT", 0, 2)
+    statsFooter:SetJustifyH("LEFT")
+    statsFooter:SetWordWrap(false)
+    statsFooter:SetMaxLines(1)
 
     -- The resize grip sits in the bottom right corner, like the chat
     -- window's. It is a plain button of ours: left drag sizes the window,
