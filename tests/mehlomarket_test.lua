@@ -617,9 +617,9 @@ function tests.NoDisenchantEstimateOrAdviceForEnchanterMadeWands(ns, assert_eq)
     -- weapon level 25 band at the db's prices values ~1s 80c against an
     -- auction of 1s, so the ordinary wand still gets the disenchant
     -- advice.
-    db = pricedDB(now)
+    local db = pricedDB(now)
     db.prices[2590] = { unit = 100, seen = now - 60, auctions = 3 }
-    lines = Tooltip.MarketLines(db, 2590, info, now, "guid-enchanter")
+    local lines = Tooltip.MarketLines(db, 2590, info, now, "guid-enchanter")
     assert_eq(lines[#lines].text, "Mehlo: disenchant it",
         "an ordinary green wand of the same level still advises disenchant")
 end
