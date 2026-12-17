@@ -432,6 +432,21 @@ function Scan.ReadStats(api)
     for i = 1, #rateRows do
         put(rateRows[i].key, row((numbers(api, rateRows[i].name))))
     end
+    -- Haste follows the game's own character pane: melee reads the larger of
+    -- melee haste and ranged haste plus quiver haste; spell haste is its own row.
+    local meleeHaste = (numbers(api, "GetMeleeHaste"))
+    local rangedHaste, quiverHaste = numbers(api, "GetRangedHaste")
+    if type(rangedHaste) == "number" then
+        rangedHaste = rangedHaste + (type(quiverHaste) == "number" and quiverHaste or 0)
+    end
+    local bestHaste = nil
+    for _, figure in ipairs({ meleeHaste or false, rangedHaste or false }) do
+        if type(figure) == "number" and (bestHaste == nil or figure > bestHaste) then
+            bestHaste = figure
+        end
+    end
+    put("MELEE_HASTE", row(bestHaste))
+    put("SPELL_HASTE", row((numbers(api, "UnitSpellHaste", "player"))))
     -- Hit needs the rating constant and both calls to answer numbers.
     local hitRows = {
         { key = "MELEE_HIT", rating = "CR_HIT_MELEE", modifier = "GetHitModifier" },
@@ -655,6 +670,9 @@ local function buildApi()
         GetSpellBonusHealing = _G.GetSpellBonusHealing,
         GetManaRegen = _G.GetManaRegen,
         GetExpertise = _G.GetExpertise,
+        GetMeleeHaste = _G.GetMeleeHaste,
+        GetRangedHaste = _G.GetRangedHaste,
+        UnitSpellHaste = _G.UnitSpellHaste,
         GetCombatRatingBonus = _G.GetCombatRatingBonus,
         GetHitModifier = _G.GetHitModifier,
         GetRangedHitModifier = _G.GetRangedHitModifier,

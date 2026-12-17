@@ -26,19 +26,19 @@ local SIDEBAR_PAD = 4
 -- its padding and a right pad.
 local SIDEBAR_TEXT_ROOM = SIDEBAR_WIDTH - SIDEBAR_SCROLLBAR - 2 * SIDEBAR_PAD
     - (SIDEBAR_PAD + SIDEBAR_ICON_SIZE + SIDEBAR_PAD) - SIDEBAR_PAD
--- The slot sheet needs room for the one-line header and the four-slot
--- bottom row, not a wide empty middle.
-local CONTENT_WIDTH = 290
 -- The stats pane sits right of the slot sheet, so the sheet keeps its
 -- width and the pane takes its own column beside it, a gap away from
 -- the sheet and inset from the window's edge.
-local STATS_WIDTH = 190
+local STATS_WIDTH = 210
 local STATS_GAP = 8
 local STATS_EDGE = 8
-local FRAME_WIDTH = CONTENT_WIDTH + SIDEBAR_WIDTH + STATS_WIDTH + STATS_GAP + STATS_EDGE
--- Tall enough for eight slot rows down each side, the weapon row, a
--- build line under the header and a two-line priority block.
-local FRAME_HEIGHT = 562
+-- The narrowest model area worth drawing.
+local MODEL_MIN_WIDTH = 120
+-- The sheet's width in the default window; a bigger window gives the
+-- extra to the model.
+local DEFAULT_SHEET_WIDTH = 290
+-- Title bar, inset border and bottom margin around the sheet.
+local CHROME_HEIGHT = 115
 
 -- The character sheet: item buttons down the left and right sides and
 -- the weapons centred along the bottom, the way the game's own sheet
@@ -48,13 +48,17 @@ local SLOT_GAP = 4
 local SLOT_EDGE = 8
 -- The ammo slot is the client's slot 0, kept out of the 1..19 numbering.
 local AMMO_SLOT = 0
--- The build line takes the 12 px under the header line, so the slots
--- start lower than the sheet alone would need.
-local BUILD_LINE_TOP = -22
+-- The build line sits under the larger name line, so the slots start
+-- lower than the sheet alone would need.
+local BUILD_LINE_TOP = -26
 local SLOTS_TOP = -40
 -- The priority block under the bottom weapon row and its gap to it.
 local PRIORITY_HEIGHT = 30
 local PRIORITY_GAP = 4
+-- The priority block's gap above the sheet's bottom edge.
+local PRIORITY_BOTTOM = 4
+-- The gap above and below the stats column inside the inset.
+local STATS_MARGIN = 4
 local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
 local RIGHT_SLOTS = { 10, 6, 7, 8, 11, 12, 13, 14 }
 -- The ammo slot is the fourth bottom button; the layout helper drops it
@@ -120,9 +124,35 @@ function UI.SheetHeight()
     return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8 + PRIORITY_HEIGHT
 end
 
+-- The narrowest the slot sheet can be: both slot columns plus the narrowest
+-- useful model, and never narrower than the four-slot weapon row.
+function UI.SheetMinWidth()
+    return math.max(2 * (SLOT_EDGE + SLOT_SIZE + SLOT_GAP) + MODEL_MIN_WIDTH,
+        4 * (SLOT_SIZE + SLOT_GAP) + 2 * SLOT_EDGE)
+end
+
 -- The stats pane: its width, the gap to the slot sheet and the margin to the window edge.
 function UI.StatsRect()
-    return { width = STATS_WIDTH, gap = STATS_GAP, edge = STATS_EDGE }
+    return { width = STATS_WIDTH, gap = STATS_GAP, edge = STATS_EDGE, margin = STATS_MARGIN }
+end
+
+-- The scroll child's width: the stats column less the scrollbar's room.
+function UI.StatsRowWidth()
+    return STATS_WIDTH - SIDEBAR_SCROLLBAR
+end
+
+-- The distance from the sheet's bottom edge up to the bottom edge of the
+-- weapon row: the priority block and its gap sit below the row.
+function UI.BottomRowOffset()
+    return PRIORITY_BOTTOM + PRIORITY_HEIGHT + PRIORITY_GAP
+end
+
+-- The expand and collapse arrow a stats group header shows.
+function UI.HeaderArrowTexture(arrow)
+    if arrow == "collapsed" then
+        return "Interface\\Buttons\\UI-PlusButton-UP"
+    end
+    return "Interface\\Buttons\\UI-MinusButton-UP"
 end
 
 -- Where the build line sits under the header, as an offset from the sheet's top.
@@ -130,11 +160,10 @@ function UI.BuildLineTop()
     return BUILD_LINE_TOP
 end
 
--- The priority block under the bottom weapon row: its top offset from the
--- sheet's top (the row's bottom edge plus a gap) and its height.
+-- The priority block under the bottom weapon row: its bottom edge sits
+-- PRIORITY_BOTTOM above the sheet's bottom edge, and its height.
 function UI.PriorityRect()
-    local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
-    return { top = bottomY - SLOT_SIZE - PRIORITY_GAP, height = PRIORITY_HEIGHT }
+    return { bottom = PRIORITY_BOTTOM, height = PRIORITY_HEIGHT }
 end
 
 -- Pure helpers, shared with the tests.
@@ -345,7 +374,7 @@ function UI.SheetLayout(showAmmo)
         bottomX[bottomSlots[index]] = (index - (count + 1) / 2) * (SLOT_SIZE + SLOT_GAP)
     end
     return {
-        width = CONTENT_WIDTH,
+        width = UI.SheetMinWidth(),
         leftX = SLOT_EDGE,
         rightX = -SLOT_EDGE,
         bottomSlots = bottomSlots,
@@ -361,18 +390,16 @@ function UI.ShowsModel(selectedGuid, playerGuid, unrecorded)
         and selectedGuid ~= "" and selectedGuid == playerGuid
 end
 
--- Where the model sits on the sheet, as offsets from the sheet's top: it
--- starts below the item level line (left and right inset by the slot
--- columns plus a gap, top = SLOTS_TOP - 30) and ends one gap above the
--- bottom weapon row. The bottom row's top edge is the same bottomY
--- slotAnchor computes: SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP)
--- - SLOT_GAP.
+-- Where the model sits on the sheet: left and top are offsets from the
+-- sheet's top-left corner (it starts below the item level line, inset by
+-- the slot columns plus a gap), and bottom is a positive offset up from
+-- the sheet's bottom edge (the weapon row's top edge plus a gap), so the
+-- model grows with the sheet.
 function UI.ModelRect()
-    local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
     return {
         left = SLOT_EDGE + SLOT_SIZE + SLOT_GAP,
         top = SLOTS_TOP - 30,
-        bottom = bottomY + SLOT_GAP,
+        bottom = UI.BottomRowOffset() + SLOT_SIZE + SLOT_GAP,
     }
 end
 
@@ -537,13 +564,21 @@ function UI.SidebarRowText(record)
     return name, surname
 end
 
--- The window's smallest size, matching the frame's build-time dimensions.
+-- The window's smallest size, measured from the content: the sidebar,
+-- the slot sheet at its own minimum, then the stats column.
 function UI.MinWidth()
-    return FRAME_WIDTH
+    return SIDEBAR_WIDTH + UI.SheetMinWidth() + STATS_GAP + STATS_WIDTH + STATS_EDGE
 end
 
+-- The window's smallest height, measured from the content: the sheet
+-- plus the title bar, border and bottom margin around it.
 function UI.MinHeight()
-    return FRAME_HEIGHT
+    return UI.SheetHeight() + CHROME_HEIGHT
+end
+
+-- The size a fresh window opens at: the sheet at its default width.
+function UI.DefaultSize()
+    return SIDEBAR_WIDTH + DEFAULT_SHEET_WIDTH + STATS_GAP + STATS_WIDTH + STATS_EDGE, UI.MinHeight()
 end
 
 -- True for a finite number: not NaN and not +/- math.huge.
@@ -608,7 +643,7 @@ end
 -- The window size: a saved size is used only when it is a finite positive
 -- number, raised to the minimum and capped at the screen when one is
 -- known, with the minimum winning on a very small screen. No saved size
--- gives the minimum.
+-- gives the default size.
 function UI.WindowSize(settings, screenWidth, screenHeight)
     local width, height
     if type(settings) == "table" then
@@ -627,11 +662,12 @@ function UI.WindowSize(settings, screenWidth, screenHeight)
             end
         end
     end
+    local defaultWidth, defaultHeight = UI.DefaultSize()
     if width == nil then
-        width = UI.MinWidth()
+        width = defaultWidth
     end
     if height == nil then
-        height = UI.MinHeight()
+        height = defaultHeight
     end
     return width, height
 end
@@ -907,11 +943,10 @@ local function slotAnchor(slot, inset, showAmmo)
     elseif column == "right" then
         return "TOPRIGHT", inset, "TOPRIGHT", layout.rightX, y
     end
-    local bottomY = SLOTS_TOP - #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
-    -- The layout helper centres the shown slots; a slot it dropped (the
-    -- ammo slot without ammo) has no offset and never shows anyway.
+    -- The weapon row hangs a fixed distance above the sheet's bottom
+    -- edge, so a taller sheet gives the extra height to the model.
     local x = layout.bottomX[slot] or 0
-    return "TOP", inset, "TOP", x, bottomY
+    return "BOTTOM", inset, "BOTTOM", x, UI.BottomRowOffset()
 end
 
 -- One slot: the item icon with its quality border and item level, or the

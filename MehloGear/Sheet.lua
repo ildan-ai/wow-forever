@@ -25,6 +25,7 @@ local PANEL_KEYS = {
     ITEM_MOD_SPELL_HEALING_DONE_SHORT = { "SPELL_HEALING" },
     ITEM_MOD_CRIT_RATING_SHORT = { "MELEE_CRIT", "RANGED_CRIT", "SPELL_CRIT" },
     ITEM_MOD_HIT_RATING_SHORT = { "MELEE_HIT", "RANGED_HIT", "SPELL_HIT" },
+    ITEM_MOD_HASTE_RATING_SHORT = { "MELEE_HASTE", "SPELL_HASTE" },
     ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = { "DEFENSE" },
     ITEM_MOD_DODGE_RATING_SHORT = { "DODGE" },
     ITEM_MOD_PARRY_RATING_SHORT = { "PARRY" },
@@ -223,20 +224,20 @@ end
 
 -- Layout metrics for the panel rows: every stat line is one row high and
 -- every group header a little taller.
-Sheet.ROW_HEIGHT = 14
-Sheet.HEADER_HEIGHT = 18
+Sheet.ROW_HEIGHT = 15
+Sheet.HEADER_HEIGHT = 32
 
 -- The stat rows grouped the way the panel shows them, top to bottom.
 Sheet.GROUPS = {
     { id = "BASE", title = "Base", keys = {
         "STRENGTH", "AGILITY", "STAMINA", "INTELLECT", "SPIRIT" } },
     { id = "MELEE", title = "Melee", keys = {
-        "MELEE_AP", "MELEE_CRIT", "MELEE_HIT", "EXPERTISE" } },
+        "MELEE_AP", "MELEE_CRIT", "MELEE_HASTE", "MELEE_HIT", "EXPERTISE" } },
     { id = "RANGED", title = "Ranged", keys = {
         "RANGED_AP", "RANGED_CRIT", "RANGED_HIT" } },
     { id = "SPELL", title = "Spell", keys = {
-        "SPELL_DAMAGE", "SPELL_HEALING", "SPELL_CRIT", "SPELL_HIT",
-        "MANA_REGEN" } },
+        "SPELL_DAMAGE", "SPELL_HEALING", "SPELL_CRIT", "SPELL_HASTE",
+        "SPELL_HIT", "MANA_REGEN" } },
     { id = "DEFENSE", title = "Defense", keys = {
         "ARMOR", "DEFENSE", "DODGE", "PARRY", "BLOCK" } },
     { id = "RESISTANCES", title = "Resistances", keys = {
@@ -253,6 +254,7 @@ local LABELS = {
     SPIRIT = "Spirit",
     MELEE_AP = "Attack power",
     MELEE_CRIT = "Crit chance",
+    MELEE_HASTE = "Haste",
     MELEE_HIT = "Hit chance",
     EXPERTISE = "Expertise",
     RANGED_AP = "Attack power",
@@ -261,6 +263,7 @@ local LABELS = {
     SPELL_DAMAGE = "Bonus damage",
     SPELL_HEALING = "Bonus healing",
     SPELL_CRIT = "Crit chance",
+    SPELL_HASTE = "Haste",
     SPELL_HIT = "Hit chance",
     MANA_REGEN = "Mana per 5 sec",
     ARMOR = "Armor",
@@ -301,6 +304,7 @@ local BLOCK_CLASSES = set({ "WARRIOR", "PALADIN", "SHAMAN" })
 local CLASS_ROWS = {
     MELEE_AP = MELEE_CLASSES,
     MELEE_CRIT = MELEE_CLASSES,
+    MELEE_HASTE = MELEE_CLASSES,
     MELEE_HIT = MELEE_CLASSES,
     EXPERTISE = MELEE_CLASSES,
     RANGED_AP = RANGED_CLASSES,
@@ -309,6 +313,7 @@ local CLASS_ROWS = {
     SPELL_DAMAGE = CASTER_CLASSES,
     SPELL_HEALING = CASTER_CLASSES,
     SPELL_CRIT = CASTER_CLASSES,
+    SPELL_HASTE = CASTER_CLASSES,
     SPELL_HIT = CASTER_CLASSES,
     MANA_REGEN = MANA_CLASSES,
     PARRY = PARRY_CLASSES,
@@ -316,13 +321,15 @@ local CLASS_ROWS = {
 }
 
 -- Keys shown as percentages.
-local PERCENT_KEYS = set({ "MELEE_CRIT", "MELEE_HIT", "RANGED_CRIT",
-    "RANGED_HIT", "SPELL_CRIT", "SPELL_HIT", "DODGE", "PARRY", "BLOCK" })
+local PERCENT_KEYS = set({ "MELEE_CRIT", "MELEE_HASTE", "MELEE_HIT",
+    "RANGED_CRIT", "RANGED_HIT", "SPELL_CRIT", "SPELL_HASTE", "SPELL_HIT",
+    "DODGE", "PARRY", "BLOCK" })
 
 -- Keys that only exist in their buffed form, so a buffed capture marks
 -- them rather than claiming the value is unbuffed.
-local MARKER_KEYS = set({ "MELEE_CRIT", "MELEE_HIT", "RANGED_CRIT",
-    "RANGED_HIT", "SPELL_CRIT", "SPELL_HIT", "DODGE", "PARRY", "BLOCK" })
+local MARKER_KEYS = set({ "MELEE_CRIT", "MELEE_HASTE", "MELEE_HIT",
+    "RANGED_CRIT", "RANGED_HIT", "SPELL_CRIT", "SPELL_HASTE", "SPELL_HIT",
+    "DODGE", "PARRY", "BLOCK" })
 
 -- Formats one stat value, adding the buff marker where the row only has
 -- a buffed reading to show.
@@ -374,9 +381,12 @@ function Sheet.Rows(class, stats, collapsed, highlight)
                 group = group.id,
                 title = group.title,
                 collapsed = collapsed[group.id] == true,
+                arrow = collapsed[group.id] == true and "collapsed" or "expanded",
             }
             if collapsed[group.id] ~= true then
+                local stripeCount = 0
                 for _, key in ipairs(visible) do
+                    stripeCount = stripeCount + 1
                     local row = stats.rows[key]
                     local net = (type(row.pos) == "number" and row.pos or 0)
                         + (type(row.neg) == "number" and row.neg or 0)
@@ -393,6 +403,7 @@ function Sheet.Rows(class, stats, collapsed, highlight)
                         text = rowText(key, row, stats.buffs),
                         highlight = highlight[key] == true,
                         tint = tint,
+                        stripe = stripeCount % 2 == 0,
                     }
                 end
             end
