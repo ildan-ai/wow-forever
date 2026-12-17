@@ -441,8 +441,8 @@ function tests.RowsHeaderArrowAndStripe(_, assert_eq)
     rows = Sheet.Rows("WARRIOR", stats, { BASE = true }, {})
     assert_eq(rows[1].group, "BASE", "entry 1 is the BASE group")
     assert_eq(rows[1].arrow, "collapsed", "the BASE header is collapsed")
-    assert_eq(rows[4].group, "MELEE", "entry 4 is the MELEE group")
-    assert_eq(rows[4].arrow, "expanded", "the MELEE header is still expanded")
+    assert_eq(rows[2].group, "MELEE", "entry 2 is the MELEE group")
+    assert_eq(rows[2].arrow, "expanded", "the MELEE header is still expanded")
 end
 
 -- Haste rows sit in group order, are class filtered and starred.
