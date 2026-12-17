@@ -537,7 +537,7 @@ function tests.ItemFactsFallsBackToItemID(_, assert_eq)
     local saved = _G.C_Item
     _G.C_Item = {
         GetItemInfo = function(arg)
-            if type(arg) == "string" and arg:sub(1, 10) == "|Hbattlepet" then
+            if type(arg) == "string" and arg:sub(1, 11) == "|Hbattlepet" then
                 return nil
             end
             return "Name", "|cffffffff|Hitem:77|h[Name]|h|r", nil, nil, 1, nil, nil, nil,
