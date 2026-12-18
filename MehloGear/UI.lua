@@ -464,6 +464,8 @@ function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn, env)
         sequenceLine = "",
         sequenceNote = "",
         sequenceHint = "",
+        pullLine = "",
+        pullNote = "",
     }
     if type(entry) ~= "table" or entry.unrecorded == true or type(entry.record) ~= "table" then
         return model
@@ -487,6 +489,10 @@ function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn, env)
     if view.state == "ok" then
         model.sequenceLine = view.line
         model.sequenceNote = view.note or ""
+        if type(view.pullLine) == "string" and view.pullLine ~= "" then
+            model.pullLine = view.pullLine
+            model.pullNote = view.note or ""
+        end
     elseif view.state == "absent" then
         model.sequenceHint = view.hint
     end
@@ -1440,6 +1446,17 @@ function UI.SequenceText(model)
         return "|cff8c8c8c" .. model.sequenceHint .. "|r"
     end
     return ""
+end
+
+-- The pull block text: the Pull line with its grey "not yet checked" note, or nothing. It never shows the Skills hint; the sequence line owns that.
+function UI.PullText(model)
+    if type(model) ~= "table" then return "" end
+    if type(model.pullLine) ~= "string" or model.pullLine == "" then return "" end
+    local text = model.pullLine
+    if type(model.pullNote) == "string" and model.pullNote ~= "" then
+        text = text .. "  |cff8c8c8c(" .. model.pullNote .. ")|r"
+    end
+    return text
 end
 
 -- Draws the build line, the priority line and the stats pane for the
