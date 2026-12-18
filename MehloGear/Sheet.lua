@@ -124,6 +124,68 @@ function Sheet.BuildSuffix(record, key)
     return "Showing the " .. name .. " build"
 end
 
+-- The sheet asks Mehlo Skills for the sourced sequence through a global it
+-- looks up at render time, so the two addons never depend on each other; the
+-- view says whether to show a line, a hint, or nothing.
+function Sheet.SequenceView(record, env)
+    local hint = "Enable Mehlo Skills for pull and sequence"
+    if type(env) ~= "table" or type(env.fn) ~= "function" then
+        return { state = "absent", hint = hint }
+    end
+    if type(record) ~= "table" or type(record.class) ~= "string" then
+        return { state = "hidden" }
+    end
+    local tree = nil
+    local stale = type(record.specLevel) == "number"
+        and type(record.level) == "number"
+        and record.specLevel < record.level
+    if not stale and type(record.spec) == "number" and type(record.talents) == "table" then
+        local entry = record.talents[record.spec]
+        if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= "" then
+            tree = entry.name
+        end
+    end
+    local query = { class = record.class, tree = tree, level = record.level, build = env.buildKey }
+    local ok, result = pcall(env.fn, query)
+    if not ok or type(result) ~= "table" or result.schema ~= 1
+        or type(result.single) ~= "table" then
+        return { state = "hidden" }
+    end
+    local parts = {}
+    local shown = 0
+    local more = false
+    for _, step in ipairs(result.single) do
+        if type(step) ~= "table" or type(step.name) ~= "string" or step.name == "" then
+            -- skip
+        elseif shown >= 5 then
+            more = true
+            break
+        else
+            shown = shown + 1
+            local text = tostring(shown) .. " " .. step.name
+            if type(step.note) == "string" and step.note ~= "" then
+                text = text .. " (" .. step.note .. ")"
+            end
+            parts[#parts + 1] = text
+        end
+    end
+    if shown == 0 then
+        return { state = "hidden" }
+    end
+    if more then
+        parts[#parts + 1] = "..."
+    end
+    local label = "Sequence: "
+    if result.basics == true then
+        label = "Sequence (basics): "
+    end
+    local note = nil
+    if result.checked ~= true then
+        note = "not yet checked in game"
+    end
+    return { state = "ok", line = label .. table.concat(parts, "  "), note = note }
+end
+
 -- One line naming every tree with its points, best tree first; ties keep
 -- the display order so the line reads the same as the talent pane.  A
 -- malformed entry hides the whole line rather than showing a partial one.
