@@ -1,10 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - The Gear sheet shows a Pull line above the sequence line when Mehlo Skills offers one, for example "Pull: Power Word: Shield", with the same grey "not yet checked in game" note. It shows only where three or more independent publishers name the pull step, and stays blank elsewhere. Without Mehlo Skills the sheet still shows the muted hint on the sequence line. The sheet is another 14 pixels taller for the new line, so the smallest window height grows by the same amount.
-
-## 0.6.0
 
 - The Gear sheet shows a sequence line under the priority line when Mehlo Skills is loaded: "Sequence: 1 Rend (keep up)  2 Mortal Strike ..." for your tree and level, up to five steps, with a grey "not yet checked in game" note. It shows only where three or more independent publishers agree, and stays blank where they do not. Without Mehlo Skills it shows a muted hint, "Enable Mehlo Skills for pull and sequence". There is no pull line yet.
 - If you picked a rotation build for a character in Mehlo Skills, the Gear sheet follows it: the build line adds "Showing the <build> build" and the priority and the sequence both describe that build.

@@ -1,10 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - The MehloSkills_RotationFor answer now also lists the pull steps (for example Power Word: Shield before the pull) for a few class and level bands. A pull step is offered only when three or more independent publishers name that step itself. Where they do not, the answer carries an empty pull list. The answer keeps schema 1, so addons that ignore the new field keep working.
-
-## 0.6.0
 
 - Mehlo Skills now offers other addons a sourced rotation sequence through one global function, MehloSkills_RotationFor. A step is offered only for a class, tree and level band that three or more independent publishers agree on; where they do not agree it offers nothing. It still says "not yet checked in game" for every band, because none has been seen working in the game.
 
