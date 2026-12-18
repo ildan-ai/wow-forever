@@ -1,13 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - The Gear sheet shows a sequence line under the priority line when Mehlo Skills is loaded: "Sequence: 1 Rend (keep up)  2 Mortal Strike ..." for your tree and level, up to five steps, with a grey "not yet checked in game" note. It shows only where three or more independent publishers agree, and stays blank where they do not. Without Mehlo Skills it shows a muted hint, "Enable Mehlo Skills for pull and sequence". There is no pull line yet.
 - If you picked a rotation build for a character in Mehlo Skills, the Gear sheet follows it: the build line adds "Showing the <build> build" and the priority and the sequence both describe that build.
 - The sheet is 14 pixels taller to make room for the sequence line, so the smallest window height grows by the same amount.
 - A stash upgrade from another character's bank now says when the bank was last scanned, for example "Bank Alt's bank seen 3 days ago", once that is a day or more. Characters whose bank has not been scanned with the new Mehlo Bags keep the old "last seen" note.
-
-## 0.6.0
 
 - The Gear window is now a character sheet. Under the name it shows the build with talent points per tree, for example "Arms 11 / Fury 0 / Protection 0", and "No talents yet" before the first point. A character must log in once with this version to show its build.
 - A stats column sits beside the slots: base stats, melee, ranged, spell, defense and resistances, only the groups that apply to the class. The logged-in character shows live numbers; every other character shows the numbers saved at its last login, gear change, level up or talent change, with the date. A character not seen yet says "Log in to capture stats". Click a group title to fold it.
