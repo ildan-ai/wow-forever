@@ -211,6 +211,8 @@ function Scan.UpdateCharacter(db, api, parts)
             record.bankItems = Data.BankItemsFromTabs(bankTabs)
             record.bank = Data.Summarize(record.bankItems)
             record.bankSeen = true
+            -- When the bank was last actually read, so readers can tell how stale bank data is.
+            record.bankScannedAt = api.time()
         end
     end
     if parts.mail then

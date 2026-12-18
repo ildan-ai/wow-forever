@@ -115,6 +115,26 @@ function tests.UpdateBankReadsCharacterBankTabs(ns, assert_eq)
     assert_eq(record.bankTabs[6].items[1].itemID, 4306, "tab 6 items saved per tab")
 end
 
+function tests.BankReadStampsTheScanTime(ns, assert_eq)
+    local db = savedRogue()
+    local bags = { [6] = { n = 2, item(4306, 20, "[Silk Cloth]") } }
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = bags }), { bank = true })
+    assert_eq(db.characters["guid-rogue"].bankScannedAt, 500, "bank scan time is the api clock")
+end
+
+function tests.ZeroSlotBankReadLeavesTheScanTimeAlone(ns, assert_eq)
+    local db = savedRogue()
+    db.characters["guid-rogue"].bankScannedAt = 321
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = backpack() }), { bank = true })
+    assert_eq(db.characters["guid-rogue"].bankScannedAt, 321, "unready bank keeps the old scan time")
+end
+
+function tests.BagReadDoesNotStampTheBankScanTime(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({ bags = backpack() }), { bags = true })
+    assert_eq(db.characters["guid-rogue"].bankScannedAt, nil, "a bag scan is not a bank scan")
+end
+
 -- A character whose bank was already read once, with tab 7 saved.
 local function savedRogueWithTabs()
     local db = savedRogue()

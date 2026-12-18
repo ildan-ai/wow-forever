@@ -163,6 +163,9 @@ local function sanitizeRecord(record)
     end
     record.mailItems = sanitizeItems(record.mailItems)
     record.bankSeen = record.bankSeen == true
+    if type(record.bankScannedAt) ~= "number" or record.bankScannedAt <= 0 then
+        record.bankScannedAt = nil
+    end
     record.mailSeen = record.mailSeen == true
     return record
 end

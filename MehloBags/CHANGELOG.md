@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mehlo Bags now saves when each character's bank was last scanned, so other Mehlo addons can show how old the bank data is. Existing saved data keeps working; a character shows the time after its next bank visit.
+
 ## 0.4.3
 
 - With "Open instead of default bags" on, Blizzard's bags no longer appear at a bank, mailbox, vendor or auction house when Mehlo Bags is already open.

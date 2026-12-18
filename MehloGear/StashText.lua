@@ -77,11 +77,15 @@ local function stashWhere(c)
 end
 
 -- The main line for one stash candidate, then the age note when the
--- item sat still long enough to be doubted (a day or more).
+-- item sat still long enough to be doubted (a day or more). The bank
+-- scan note, when fresh enough to show, takes precedence over the
+-- last seen note.
 local function stashLines(c, out)
     out[#out + 1] = line("Better in your stash: " .. itemText(c)
         .. " - " .. stashWhere(c) .. ", " .. gainText(c.gain, c.atLevel), GREEN)
-    if type(c.age) == "number" and c.age >= 86400 then
+    if type(c.bankAge) == "number" and c.bankAge >= 86400 then
+        out[#out + 1] = line(c.holderName .. "'s bank seen " .. agoText(c.bankAge), GREY)
+    elseif type(c.age) == "number" and c.age >= 86400 then
         out[#out + 1] = line(c.holderName .. " last seen " .. agoText(c.age)
             .. ", bank may be older", GREY)
     end

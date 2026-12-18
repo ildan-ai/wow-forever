@@ -456,24 +456,34 @@ function Market.AgeText(now, seen)
 end
 
 -- The faction auction houses keep 5 percent of a sale, so a buyout nets
--- the player 95 percent of its price. Advice compares what lands in the
--- player's pocket, so it uses the net price; the displayed price lines
--- stay raw. Deposits and neutral auction houses (a larger cut) are not
--- modeled.
+-- the player 95 percent of its price. The disenchant value is cut too:
+-- the materials only turn into gold by selling them at the auction
+-- house. Advice compares what lands in the player's pocket, so it uses
+-- the net auction price and the net disenchant value; the displayed
+-- price lines stay raw. Deposits and neutral auction houses (a larger
+-- cut) are not modeled.
 local AUCTION_HOUSE_CUT_PERCENT = 5
+
+local function netOfCut(copper)
+    return math.floor(copper * (100 - AUCTION_HOUSE_CUT_PERCENT) / 100)
+end
 
 -- The advice for one item: the best of what is known, with the winning
 -- value. Vendor is always in if its price is known, auction only when a
 -- recent price was passed, disenchant only when canDisenchant. The
 -- auction price is compared and returned as the net price after the
--- auction house cut. Ties prefer vendor (the simplest move), then
--- auction.
+-- auction house cut, and so is the disenchant value, because the
+-- materials are sold at the auction house. Ties prefer vendor (the
+-- simplest move), then auction.
 function Market.Advise(vendor, auction, disenchant, canDisenchant)
     if auction ~= nil then
-        auction = math.floor(auction * (100 - AUCTION_HOUSE_CUT_PERCENT) / 100)
+        auction = netOfCut(auction)
     end
     if canDisenchant ~= true then
         disenchant = nil
+    end
+    if disenchant ~= nil then
+        disenchant = netOfCut(disenchant)
     end
     if vendor ~= nil and (auction == nil or vendor >= auction)
         and (disenchant == nil or vendor >= disenchant) then
