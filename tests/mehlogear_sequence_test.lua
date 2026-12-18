@@ -318,4 +318,47 @@ function tests.SheetModelOverrideKeepsBothLinesOnOneBuild(_, assert_eq)
         "no suffix without a saved override")
 end
 
+-- 12. The sequence text shows the grey note and the muted hint.
+function tests.SequenceTextShowsTheGreyNoteAndTheMutedHint(_, assert_eq)
+    local grey = "|cff8c8c8c"
+    assert_eq(UI.SequenceText({
+        sequenceLine = "Sequence: 1 A",
+        sequenceNote = "not yet checked in game",
+        sequenceHint = "",
+    }), "Sequence: 1 A  " .. grey .. "(not yet checked in game)|r",
+        "the line with the grey note")
+    assert_eq(UI.SequenceText({
+        sequenceLine = "Sequence: 1 A",
+        sequenceNote = "",
+        sequenceHint = "",
+    }), "Sequence: 1 A", "the line alone")
+    assert_eq(UI.SequenceText({
+        sequenceLine = "",
+        sequenceNote = "",
+        sequenceHint = "Enable Mehlo Skills for pull and sequence",
+    }), grey .. "Enable Mehlo Skills for pull and sequence|r",
+        "the muted hint alone")
+    assert_eq(UI.SequenceText({
+        sequenceLine = "",
+        sequenceNote = "",
+        sequenceHint = "",
+    }), "", "nothing at all")
+    assert_eq(UI.SequenceText(nil), "", "no model at all")
+end
+
+-- 13. The toc does not hard-depend on Mehlo Skills.
+function tests.GearTocHasNoHardDependencyOnSkills(_, assert_eq)
+    local handle = io.open("MehloGear/MehloGear.toc")
+    assert(handle)
+    local text = handle:read("*a")
+    handle:close()
+    for line in string.gmatch(text, "[^\r\n]+") do
+        if string.sub(line, 1, #"## Dependencies") == "## Dependencies"
+            or string.sub(line, 1, #"## RequiredDeps") == "## RequiredDeps" then
+            assert_eq(string.find(line, "MehloSkills", 1, true), nil,
+                "the toc line " .. line .. " names Mehlo Skills")
+        end
+    end
+end
+
 return tests
