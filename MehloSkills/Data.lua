@@ -1353,3 +1353,48 @@ function Skills.RotationFor(record, options)
         talentsAt = type(talents) == "table" and talents.at or nil,
     }
 end
+
+-- Maps a research-ledger publisher code to the key of the publisher that
+-- owns it, so two codes of one owner count once. The owner of wowtbc.gg
+-- is unknown so it never decides a count, and games.gg mirrors another
+-- publisher, so neither appears here and their codes never count.
+local PUBLISHER_OF = {
+    WT = "WT",
+    CC = "CC",
+    GF = "GF",
+    KL = "KL",
+    WGG = "WOWGG",
+    IVG = "WOWGG",
+    IV = "WOWGG",
+    MG = "METHOD",
+    ME = "METHOD",
+    WH = "HANDBOOK",
+    HB = "HANDBOOK",
+}
+
+-- Counts distinct independent publishers among the given source codes.
+-- Unknown codes (TBC, GG, RB, MOB, anything not in PUBLISHER_OF) never
+-- count. For a Warlock, the CC code is treated as WT because the two
+-- Warlock pages are near copies, so together they are one publisher.
+function Skills.IndependentCount(sources, classToken)
+    if type(sources) ~= "table" then
+        return 0
+    end
+    local seen = {}
+    local count = 0
+    for _, entry in ipairs(sources) do
+        if type(entry) == "string" then
+            local owner = PUBLISHER_OF[entry]
+            if owner then
+                if classToken == "WARLOCK" and owner == "CC" then
+                    owner = "WT"
+                end
+                if not seen[owner] then
+                    seen[owner] = true
+                    count = count + 1
+                end
+            end
+        end
+    end
+    return count
+end
