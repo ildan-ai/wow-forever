@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A stash upgrade from another character's bank now says when the bank was last scanned, for example "Bank Alt's bank seen 3 days ago", once that is a day or more. Characters whose bank has not been scanned with the new Mehlo Bags keep the old "last seen" note.
+
 ## 0.6.0
 
 - The Gear window is now a character sheet. Under the name it shows the build with talent points per tree, for example "Arms 11 / Fury 0 / Protection 0", and "No talents yet" before the first point. A character must log in once with this version to show its build.
