@@ -126,7 +126,9 @@ end
 
 -- The sheet asks Mehlo Skills for the sourced sequence through a global it
 -- looks up at render time, so the two addons never depend on each other; the
--- view says whether to show a line, a hint, or nothing.
+-- view says whether to show a line, a hint, or nothing.  The result may
+-- also carry a pull list; the view turns it into a Pull line, and an
+-- absent or malformed list just means no Pull line.
 function Sheet.SequenceView(record, env)
     local hint = "Enable Mehlo Skills for pull and sequence"
     if type(env) ~= "table" or type(env.fn) ~= "function" then
@@ -175,6 +177,26 @@ function Sheet.SequenceView(record, env)
     if more then
         parts[#parts + 1] = "..."
     end
+    local pullLine = nil
+    if type(result.pull) == "table" then
+        local names = {}
+        local morePull = false
+        for _, step in ipairs(result.pull) do
+            if type(step) == "table" and type(step.name) == "string" and step.name ~= "" then
+                if #names >= 3 then
+                    morePull = true
+                    break
+                end
+                names[#names + 1] = step.name
+            end
+        end
+        if #names > 0 then
+            pullLine = "Pull: " .. table.concat(names, ", ")
+            if morePull then
+                pullLine = pullLine .. ", ..."
+            end
+        end
+    end
     local label = "Sequence: "
     if result.basics == true then
         label = "Sequence (basics): "
@@ -183,7 +205,7 @@ function Sheet.SequenceView(record, env)
     if result.checked ~= true then
         note = "not yet checked in game"
     end
-    return { state = "ok", line = label .. table.concat(parts, "  "), note = note }
+    return { state = "ok", line = label .. table.concat(parts, "  "), note = note, pullLine = pullLine }
 end
 
 -- One line naming every tree with its points, best tree first; ties keep

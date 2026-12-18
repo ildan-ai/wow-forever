@@ -11,6 +11,8 @@ local _, ns = ...
 --   bands - list of { from, to, single = {steps}, aoe = {steps} }
 --   A band may carry sources = { "WT", "CC", ... }, the publisher codes
 --   from the research ledgers; a band with no sources is never shown.
+--   A band may also carry pull = { steps }, each step with its own sources
+--   (a step with no sources of its own is never shown, and never inherits the band's).
 -- A step is:
 --   spell = id or list of ids (nil for name-only match on English clients)
 --   name = English name or list of names
@@ -798,6 +800,9 @@ local rotations = {
                         sources = { "WT", "MG", "WH" },
                         from = 1,
                         to = 9,
+                        pull = {
+                            { spell = 5176, name = "Wrath", sources = { "WT", "MG", "WH" } },
+                        },
                         single = {
                             { spell = 5176, name = "Wrath", note = "to pull", core = true },
                             { spell = 8921, name = "Moonfire", note = "keep up" },
@@ -818,6 +823,9 @@ local rotations = {
                             sources = { "WT", "MG", "WH" },
                             from = 10,
                             to = 19,
+                            pull = {
+                                { spell = 5176, name = "Wrath", sources = { "WT", "MG", "WH" } },
+                            },
                             single = {
                                 { spell = 5176, name = "Wrath", note = "to pull", core = true },
                                 { spell = 8921, name = "Moonfire", note = "keep up" },
@@ -938,6 +946,9 @@ local rotations = {
                         sources = { "WT", "CC", "ME" },
                         from = 1,
                         to = 9,
+                        pull = {
+                            { spell = 17, name = "Power Word: Shield", sources = { "WT", "CC", "ME" } },
+                        },
                         single = {
                             { spell = 17, name = "Power Word: Shield", note = "before the pull" },
                             { spell = 585, name = "Smite", core = true },
@@ -959,6 +970,9 @@ local rotations = {
                             sources = { "WT", "CC", "ME", "IVG" },
                             from = 10,
                             to = 29,
+                            pull = {
+                                { spell = 17, name = "Power Word: Shield", sources = { "WT", "CC", "ME" } },
+                            },
                             single = {
                                 { spell = 17, name = "Power Word: Shield", note = "before the pull" },
                                 { spell = 589, name = "Shadow Word: Pain" },
@@ -1013,6 +1027,9 @@ local rotations = {
                             sources = { "WT", "CC", "ME" },
                             from = 10,
                             to = 19,
+                            pull = {
+                                { spell = 17, name = "Power Word: Shield", sources = { "WT", "CC", "ME" } },
+                            },
                             single = {
                                 { spell = 17, name = "Power Word: Shield", note = "before the pull" },
                                 { spell = 8092, name = "Mind Blast", note = "to open" },
@@ -1254,6 +1271,9 @@ local rotations = {
                             sources = { "ME", "IVG", "HB", "CC", "WT" },
                             from = 30,
                             to = 60,
+                            pull = {
+                                { spell = 25780, name = "Righteous Fury", sources = { "IVG", "HB", "ME" } },
+                            },
                             single = {
                                 { spell = 20925, name = "Holy Shield", note = "on cooldown" },
                                 { spell = 20271, name = "Judgement", note = "on cooldown", core = true },
@@ -1318,6 +1338,10 @@ local rotations = {
                         sources = { "WT", "HB", "IVG", "CC", "ME" },
                         from = 1,
                         to = 9,
+                        pull = {
+                            { spell = 8017, name = "Rockbiter Weapon", sources = { "WT", "CC", "ME", "IVG" } },
+                            { spell = 403, name = "Lightning Bolt", sources = { "WT", "HB", "IVG" } },
+                        },
                         single = {
                             { spell = 403, name = "Lightning Bolt", note = "to pull", core = true },
                             { spell = 8042, name = "Earth Shock" },

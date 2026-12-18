@@ -52,14 +52,17 @@ local AMMO_SLOT = 0
 -- lower than the sheet alone would need.
 local BUILD_LINE_TOP = -26
 local SLOTS_TOP = -40
--- The one-line sequence block sits at the very bottom of the sheet, under the priority block.
+-- The one-line sequence block sits at the very bottom of the sheet, under the pull block.
 local SEQUENCE_HEIGHT = 14
 local SEQUENCE_BOTTOM = 4
+-- The one-line pull block sits directly above the sequence block.
+local PULL_HEIGHT = 14
+local PULL_BOTTOM = SEQUENCE_BOTTOM + SEQUENCE_HEIGHT
 -- The priority block under the bottom weapon row and its gap to it.
 local PRIORITY_HEIGHT = 30
 local PRIORITY_GAP = 4
--- The priority block's gap above the sequence block, which sits above the sheet's bottom edge.
-local PRIORITY_BOTTOM = SEQUENCE_BOTTOM + SEQUENCE_HEIGHT
+-- The priority block's gap above the pull and sequence blocks, which sit above the sheet's bottom edge.
+local PRIORITY_BOTTOM = PULL_BOTTOM + PULL_HEIGHT
 -- The gap above and below the stats column inside the inset.
 local STATS_MARGIN = 4
 local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
@@ -122,9 +125,9 @@ end
 -- then the two-line priority block under the weapon row. The bottom row
 -- sits below the left column, so the height uses the same arithmetic
 -- slotAnchor uses for bottomY, then adds SLOT_SIZE, the margin and
--- PRIORITY_HEIGHT. The one-line sequence block under it adds SEQUENCE_HEIGHT.
+-- PRIORITY_HEIGHT. The one-line pull block and the one-line sequence block under it add PULL_HEIGHT and SEQUENCE_HEIGHT.
 function UI.SheetHeight()
-    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8 + PRIORITY_HEIGHT + SEQUENCE_HEIGHT
+    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8 + PRIORITY_HEIGHT + PULL_HEIGHT + SEQUENCE_HEIGHT
 end
 
 -- The narrowest the slot sheet can be: both slot columns plus the narrowest
@@ -172,6 +175,11 @@ end
 -- The sequence block under the priority block: its bottom edge sits SEQUENCE_BOTTOM above the sheet's bottom edge, and its height.
 function UI.SequenceRect()
     return { bottom = SEQUENCE_BOTTOM, height = SEQUENCE_HEIGHT }
+end
+
+-- The pull block under the priority block and above the sequence block: its bottom edge sits PULL_BOTTOM above the sheet's bottom edge, and its height.
+function UI.PullRect()
+    return { bottom = PULL_BOTTOM, height = PULL_HEIGHT }
 end
 
 -- Pure helpers, shared with the tests.
@@ -464,6 +472,8 @@ function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn, env)
         sequenceLine = "",
         sequenceNote = "",
         sequenceHint = "",
+        pullLine = "",
+        pullNote = "",
     }
     if type(entry) ~= "table" or entry.unrecorded == true or type(entry.record) ~= "table" then
         return model
@@ -487,6 +497,10 @@ function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn, env)
     if view.state == "ok" then
         model.sequenceLine = view.line
         model.sequenceNote = view.note or ""
+        if type(view.pullLine) == "string" and view.pullLine ~= "" then
+            model.pullLine = view.pullLine
+            model.pullNote = view.note or ""
+        end
     elseif view.state == "absent" then
         model.sequenceHint = view.hint
     end
@@ -906,6 +920,7 @@ local statsFooter
 local buildText
 local priorityText
 local sequenceText
+local pullText
 local modelFrame
 local gripButton
 local userSizing = false
@@ -1442,6 +1457,17 @@ function UI.SequenceText(model)
     return ""
 end
 
+-- The pull block text: the Pull line with its grey "not yet checked" note, or nothing. It never shows the Skills hint; the sequence line owns that.
+function UI.PullText(model)
+    if type(model) ~= "table" then return "" end
+    if type(model.pullLine) ~= "string" or model.pullLine == "" then return "" end
+    local text = model.pullLine
+    if type(model.pullNote) == "string" and model.pullNote ~= "" then
+        text = text .. "  |cff8c8c8c(" .. model.pullNote .. ")|r"
+    end
+    return text
+end
+
 -- Draws the build line, the priority line and the stats pane for the
 -- selected character from UI.SheetModel.
 local function refreshSheet()
@@ -1465,6 +1491,7 @@ local function refreshSheet()
         _G.time and _G.time() or 0))
     priorityText:SetText(model.priorityLine)
     sequenceText:SetText(UI.SequenceText(model))
+    pullText:SetText(UI.PullText(model))
     statsFooter:SetText(model.footer)
     local y = 0
     for index = 1, #model.rows do
@@ -1786,6 +1813,17 @@ local function buildFrame()
     priorityText:SetJustifyH("CENTER")
     priorityText:SetJustifyV("TOP")
     priorityText:SetMaxLines(2)
+
+    -- The sourced pull sits above the sequence line, one line.
+    local pullRect = UI.PullRect()
+    pullText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    pullText:SetPoint("BOTTOMLEFT", sheet, "BOTTOMLEFT", SLOT_EDGE, pullRect.bottom)
+    pullText:SetPoint("BOTTOMRIGHT", sheet, "BOTTOMRIGHT", -SLOT_EDGE, pullRect.bottom)
+    pullText:SetHeight(pullRect.height)
+    pullText:SetJustifyH("CENTER")
+    pullText:SetJustifyV("TOP")
+    pullText:SetWordWrap(false)
+    pullText:SetMaxLines(1)
 
     -- The sourced sequence sits under the priority block, one line.
     local sequenceRect = UI.SequenceRect()

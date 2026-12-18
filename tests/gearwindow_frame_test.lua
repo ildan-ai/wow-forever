@@ -78,10 +78,10 @@ function tests.FreshWindowIsBuiltAtTheDefaultSizeCentreAndResizable(_, assert_eq
     restore()
     local frame = created["MehloGearFrame"]
     assert_eq(frame ~= nil, true, "the frame exists")
-    assertLastSize(assert_eq, frame, 716, 576)
+    assertLastSize(assert_eq, frame, 716, 590)
     assertLastPoint(assert_eq, frame, uiParent, "CENTER", "CENTER", 0, 0)
     assert_eq(frame.resizable, true, "the frame is resizable")
-    local bounds = { 644, 576, 1920, 1080 }
+    local bounds = { 644, 590, 1920, 1080 }
     for index = 1, 4 do
         assert_eq(frame.bounds[index], bounds[index], "the resize bound " .. index)
     end
@@ -123,7 +123,7 @@ function tests.GripDragSavesTheNewSizeAndPoint(_, assert_eq)
     assert_eq(ns.db.settings.windowPoint.y, -6, "the dragged y is saved")
 end
 
--- 4. A grip click without a resize saves the position but no size: the size stays 716/576 between the mouse scripts.
+-- 4. A grip click without a resize saves the position but no size: the size stays 716/590 between the mouse scripts.
 function tests.GripClickWithoutAResizeSavesOnlyThePoint(_, assert_eq)
     local ns, created, restore = boot({}, 1920, 1080)
     local uiParent = _G.UIParent
@@ -150,7 +150,7 @@ function tests.RightClickOnTheGripResetsTheSize(_, assert_eq)
     restore()
     assert_eq(ns.db.settings.windowWidth, nil, "the reset drops the width")
     assert_eq(ns.db.settings.windowHeight, nil, "the reset drops the height")
-    assertLastSize(assert_eq, frame, 716, 576)
+    assertLastSize(assert_eq, frame, 716, 590)
 end
 
 -- 6. The window's own drag stop saves the moved position.
