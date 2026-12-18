@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
 - Mehlo Market no longer shows a disenchant estimate or says "disenchant it" for items made by Enchanting, such as the Magic Wands. The game refuses to disenchant them, so the advice now falls back to selling or auctioning.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Mehlo Bags now saves when each character's bank was last scanned, so other Mehlo addons can show how old the bank data is. Existing saved data keeps working; a character shows the time after its next bank visit.
 
