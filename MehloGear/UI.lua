@@ -447,23 +447,45 @@ end
 -- Everything the sheet text and stats pane show for one entry, so the frame
 -- code only places strings. The logged-in character reads its live snapshot
 -- when one is available; every other character shows the saved snapshot.
-function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn)
+function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn, env)
     local model = {
         buildLine = "",
         priorityLine = "",
         footer = Sheet.StatsFooter(nil, false, dateFn),
         rows = {},
+        sequenceLine = "",
+        sequenceNote = "",
+        sequenceHint = "",
     }
     if type(entry) ~= "table" or entry.unrecorded == true or type(entry.record) ~= "table" then
         return model
     end
     local record = entry.record
+    local buildKey = nil
+    if type(env) == "table" then
+        buildKey = Sheet.OverrideBuild(env.db, entry.guid)
+    end
     model.buildLine = Sheet.BuildLine(record) or ""
-    model.priorityLine = Sheet.PriorityLine(record) or ""
+    local suffix = Sheet.BuildSuffix(record, buildKey)
+    if suffix ~= nil and model.buildLine ~= "" then
+        model.buildLine = model.buildLine .. HEADER_SEPARATOR .. suffix
+    end
+    model.priorityLine = Sheet.PriorityLine(record, buildKey) or ""
+    local fn = nil
+    if type(env) == "table" then
+        fn = env.fn
+    end
+    local view = Sheet.SequenceView(record, { fn = fn, buildKey = buildKey })
+    if view.state == "ok" then
+        model.sequenceLine = view.line
+        model.sequenceNote = view.note or ""
+    elseif view.state == "absent" then
+        model.sequenceHint = view.hint
+    end
     local useLive = isCurrent == true and type(live) == "table"
     local stats = useLive and live or record.stats
     model.footer = Sheet.StatsFooter(stats, useLive, dateFn)
-    model.rows = Sheet.Rows(record.class, stats, collapsed or {}, Sheet.HighlightKeys(record))
+    model.rows = Sheet.Rows(record.class, stats, collapsed or {}, Sheet.HighlightKeys(record, buildKey))
     return model
 end
 
@@ -1411,7 +1433,8 @@ local function refreshSheet()
     if isCurrent and ns.Scan and ns.Scan.LiveStats then
         live = ns.Scan.LiveStats()
     end
-    local model = UI.SheetModel(selectedEntry, isCurrent, live, collapsed, _G.date)
+    local model = UI.SheetModel(selectedEntry, isCurrent, live, collapsed, _G.date,
+        { fn = _G.MehloSkills_RotationFor, db = _G.MehloSkillsDB })
     local record = selectedEntry and selectedEntry.record or nil
     buildText:SetText(UI.SubLine(model.buildLine, record, isCurrent,
         _G.time and _G.time() or 0))
