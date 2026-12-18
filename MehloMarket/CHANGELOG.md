@@ -6,6 +6,10 @@
 
 - Mehlo Market advice now counts the auction house cut. A buyout is compared with the vendor and disenchant values after the 5 percent the auction house keeps, so a wand that lists for 2s 3c no longer says "auction it" when the vendor pays 2s. The price lines still show the raw auction price.
 
+- Mehlo Market no longer says "disenchant it" for the Lesser Mystic Wand and the Greater Mystic Wand, which Enchanting makes.
+
+- Mehlo Market advice now takes the disenchant value after the same 5 percent auction house cut, because the materials only turn into gold when you sell them at the auction house. The price lines still show the raw prices. Deposits and the larger cut at neutral auction houses are not counted.
+
 ## 0.4.1
 
 - When you look at another character's items in Mehlo Bags, the advice is now for that character, so it no longer says to send an item to the character already holding it.

@@ -492,7 +492,7 @@ function tests.AdvisePicksTheBestKnownOption(ns, assert_eq)
     assert_eq(kind, "vendor", "vendor wins when it is highest")
     kind, value = Market.Advise(nil, nil, 250, true)
     assert_eq(kind, "disenchant", "disenchant wins when it is the only option")
-    assert_eq(value, 250, "disenchant value comes back")
+    assert_eq(value, 237, "disenchant value comes back net of the cut")
 end
 
 function tests.AdviseTiesPreferVendorThenAuction(ns, assert_eq)
@@ -510,8 +510,19 @@ function tests.AdviseCountsTheAuctionHouseCut(ns, assert_eq)
     kind, value = Market.Advise(200, 220, nil, false)
     assert_eq(kind, "auction", "a 220 buyout nets 209, above a 200 vendor price")
     assert_eq(value, 209, "the net price after the cut comes back")
-    assert_eq(Market.Advise(nil, 100, 100, true), "disenchant", "a 100 buyout nets 95, below a 100 disenchant value")
+    assert_eq(Market.Advise(nil, 100, 110, true), "disenchant", "a 100 buyout nets 95, below a 110 disenchant value that nets 104")
     assert_eq(Market.Advise(100, 105, 50, true), "vendor", "a 105 buyout nets 99, below a 100 vendor price")
+end
+
+function tests.AdviseDisenchantBeatsAuctionOnlyBeforeTheCut_Auction100Disenchant98(ns, assert_eq)
+    local kind, value = Market.Advise(nil, 100, 98, true)
+    assert_eq(kind, "auction", "a 98 disenchant value nets 93, below the 95 net of a 100 buyout")
+    assert_eq(value, 95, "the net auction price comes back")
+    kind, value = Market.Advise(90, nil, 94, true)
+    assert_eq(kind, "vendor", "a 94 disenchant value nets 89, below a 90 vendor price")
+    assert_eq(value, 90, "the vendor price is not cut")
+    kind, value = Market.Advise(nil, 100, 101, true)
+    assert_eq(kind, "auction", "a 101 disenchant value nets 95, a tie with the 95 net buyout, and ties prefer auction")
 end
 
 function tests.MoneyTextSpansAllCoins(ns, assert_eq)
@@ -584,7 +595,7 @@ function tests.DisenchantAdviceOnlyForTheCurrentCharacter(ns, assert_eq)
 end
 
 function tests.OutcomesEmptyForItemsMadeByEnchanting(ns, assert_eq)
-    for _, id in ipairs({ 11287, 11288, 247789 }) do
+    for _, id in ipairs({ 11287, 11288, 11289, 217287, 247789 }) do
         assert_eq(#Disenchant.Outcomes(2, 25, true, id), 0,
             "enchanter-made id " .. tostring(id) .. " gives nothing")
     end
@@ -612,7 +623,7 @@ end
 function tests.NoDisenchantEstimateOrAdviceForEnchanterMadeWands(ns, assert_eq)
     local now = 100000
     local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_WEAPON" }
-    for _, id in ipairs({ 11288, 247789 }) do
+    for _, id in ipairs({ 11288, 11289, 217287, 247789 }) do
         local db = pricedDB(now)
         db.prices[id] = { unit = 100, seen = now - 60, auctions = 3 }
         local lines = Tooltip.MarketLines(db, id, info, now, "guid-enchanter")

@@ -191,6 +191,8 @@ local EPIC = {
 local ENCHANTER_MADE = {
     [11287] = true, -- Lesser Magic Wand
     [11288] = true, -- Greater Magic Wand
+    [11289] = true, -- Lesser Mystic Wand
+    [217287] = true, -- Greater Mystic Wand
     [247789] = true, -- Novice's Practice Wand
 }
 if type(ns.Paths) == "table" and type(ns.Paths.entries) == "table" then
