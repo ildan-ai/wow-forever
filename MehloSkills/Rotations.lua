@@ -934,8 +934,8 @@ local rotations = {
                 match = nil,
                 bands = {
                     -- unverified in game
-                    -- Sources: WT, CC, ME
                     {
+                        sources = { "WT", "CC", "ME" },
                         from = 1,
                         to = 9,
                         single = {
@@ -955,8 +955,8 @@ local rotations = {
                     match = { { group = 1, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, CC, ME, IVG
                         {
+                            sources = { "WT", "CC", "ME", "IVG" },
                             from = 10,
                             to = 29,
                             single = {
@@ -967,8 +967,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: CC, IVG, HB
                         {
+                            sources = { "CC", "IVG", "HB" },
                             from = 30,
                             to = 60,
                             single = {
@@ -988,8 +988,8 @@ local rotations = {
                     match = { { group = 2, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: CC, IVG, ME, HB
                         {
+                            sources = { "CC", "IVG", "ME", "HB" },
                             from = 40,
                             to = 60,
                             single = {
@@ -1009,8 +1009,8 @@ local rotations = {
                     match = { { group = 3, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, CC, ME
                         {
+                            sources = { "WT", "CC", "ME" },
                             from = 10,
                             to = 19,
                             single = {
@@ -1022,8 +1022,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, IVG, CC, ME
                         {
+                            sources = { "WT", "IVG", "CC", "ME" },
                             from = 20,
                             to = 39,
                             single = {
@@ -1034,8 +1034,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, CC, IVG, ME
                         {
+                            sources = { "WT", "CC", "IVG", "ME" },
                             from = 40,
                             to = 60,
                             single = {
@@ -1066,8 +1066,8 @@ local rotations = {
                 match = nil,
                 bands = {
                     -- unverified in game
-                    -- Sources: WT, CC, ME, IVG
                     {
+                        sources = { "WT", "CC", "ME", "IVG" },
                         from = 1,
                         to = 9,
                         single = {
@@ -1086,8 +1086,8 @@ local rotations = {
                     match = { { group = 1, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, CC, IVG, ME
                         {
+                            sources = { "WT", "CC", "IVG", "ME" },
                             from = 10,
                             to = 29,
                             single = {
@@ -1098,8 +1098,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, CC, IVG, ME
                         {
+                            sources = { "WT", "CC", "IVG", "ME" },
                             from = 30,
                             to = 39,
                             single = {
@@ -1109,8 +1109,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, CC, IVG, ME
                         {
+                            sources = { "WT", "CC", "IVG", "ME" },
                             from = 40,
                             to = 60,
                             single = {
@@ -1130,8 +1130,8 @@ local rotations = {
                     match = { { group = 2, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: IVG, CC, ME
                         {
+                            sources = { "IVG", "CC", "ME" },
                             from = 10,
                             to = 24,
                             single = {
@@ -1142,8 +1142,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, CC, IVG, ME
                         {
+                            sources = { "WT", "CC", "IVG", "ME" },
                             from = 40,
                             to = 60,
                             single = {
@@ -1161,8 +1161,8 @@ local rotations = {
                     match = { { group = 3, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, ME, IVG
                         {
+                            sources = { "WT", "ME", "IVG" },
                             from = 10,
                             to = 24,
                             single = {
@@ -1172,8 +1172,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, CC, ME, IVG
                         {
+                            sources = { "WT", "CC", "ME", "IVG" },
                             from = 40,
                             to = 60,
                             single = {
@@ -1198,8 +1198,8 @@ local rotations = {
                 match = nil,
                 bands = {
                     -- unverified in game
-                    -- Sources: WT, CC, ME, IVG
                     {
+                        sources = { "WT", "CC", "ME", "IVG" },
                         from = 1,
                         to = 9,
                         single = {
@@ -1219,8 +1219,8 @@ local rotations = {
                     match = { { group = 1, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: CC, ME, IVG, HB
                         {
+                            sources = { "CC", "ME", "IVG", "HB" },
                             from = 40,
                             to = 60,
                             single = {
@@ -1239,8 +1239,8 @@ local rotations = {
                     match = { { group = 2, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, IVG, CC
                         {
+                            sources = { "WT", "IVG", "CC" },
                             from = 10,
                             to = 29,
                             single = {
@@ -1250,8 +1250,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: ME, IVG, HB, CC, WT
                         {
+                            sources = { "ME", "IVG", "HB", "CC", "WT" },
                             from = 30,
                             to = 60,
                             single = {
@@ -1275,8 +1275,8 @@ local rotations = {
                     match = { { group = 3, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, CC, ME, IVG
                         {
+                            sources = { "WT", "CC", "ME", "IVG" },
                             from = 10,
                             to = 19,
                             single = {
@@ -1287,8 +1287,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: WT, CC, ME, HB, IVG
                         {
+                            sources = { "WT", "CC", "ME", "HB", "IVG" },
                             from = 20,
                             to = 60,
                             single = {
@@ -1314,8 +1314,8 @@ local rotations = {
                 match = nil,
                 bands = {
                     -- unverified in game
-                    -- Sources: WT, HB, IVG, CC, ME
                     {
+                        sources = { "WT", "HB", "IVG", "CC", "ME" },
                         from = 1,
                         to = 9,
                         single = {
@@ -1336,8 +1336,8 @@ local rotations = {
                     match = { { group = 1, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: WT, IVG, CC, ME
                         {
+                            sources = { "WT", "IVG", "CC", "ME" },
                             from = 10,
                             to = 39,
                             single = {
@@ -1348,8 +1348,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: CC, ME, IVG, WT
                         {
+                            sources = { "CC", "ME", "IVG", "WT" },
                             from = 40,
                             to = 60,
                             single = {
@@ -1373,8 +1373,8 @@ local rotations = {
                     match = { { group = 2, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: CC, IVG, WT
                         {
+                            sources = { "CC", "IVG", "WT" },
                             from = 10,
                             to = 24,
                             single = {
@@ -1385,8 +1385,8 @@ local rotations = {
                             aoe = {},
                         },
                         -- unverified in game
-                        -- Sources: CC, WT, ME
                         {
+                            sources = { "CC", "WT", "ME" },
                             from = 25,
                             to = 39,
                             single = {
@@ -1402,8 +1402,8 @@ local rotations = {
                             },
                         },
                         -- unverified in game
-                        -- Sources: WT, CC, ME, IVG
                         {
+                            sources = { "WT", "CC", "ME", "IVG" },
                             from = 40,
                             to = 60,
                             single = {
@@ -1429,8 +1429,8 @@ local rotations = {
                     match = { { group = 3, min = 5, most = true } },
                     bands = {
                         -- unverified in game
-                        -- Sources: CC, IVG, ME
                         {
+                            sources = { "CC", "IVG", "ME" },
                             from = 40,
                             to = 60,
                             single = {
