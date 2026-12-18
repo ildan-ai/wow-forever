@@ -1551,6 +1551,29 @@ function Skills.SequenceFor(query, options)
 
     local single = collect(band.single)
     local aoe = collect(band.aoe)
+
+    -- Pull steps judge their own sources only: a step with none is never
+    -- shown, because the band's list does not say who named the pull.
+    local function collectPull(steps)
+        local list = {}
+        if type(steps) ~= "table" then
+            return list
+        end
+        for _, step in ipairs(steps) do
+            if type(step) == "table"
+                and type(step.name) == "string" and step.name ~= ""
+                and type(step.sources) == "table"
+                and Skills.IndependentCount(step.sources, classToken) >= 3 then
+                local spell = nil
+                if type(step.spell) == "number" then
+                    spell = step.spell
+                end
+                list[#list + 1] = { name = step.name, note = step.note, spell = spell }
+            end
+        end
+        return list
+    end
+    local pull = collectPull(band.pull)
     if #single == 0 then
         return nil
     end
@@ -1566,6 +1589,7 @@ function Skills.SequenceFor(query, options)
         checked = (band.checked == true),
         single = single,
         aoe = aoe,
+        pull = pull,
     }
 end
 
