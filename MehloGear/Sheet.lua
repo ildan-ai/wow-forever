@@ -57,6 +57,73 @@ function Sheet.TreeName(record)
     return tree.name
 end
 
+-- Lowers a name and strips everything that is not a letter or digit so a
+-- short build key can match a full tree name without exact spelling.
+local function normalizeName(text)
+    if type(text) ~= "string" then
+        return ""
+    end
+    local out = string.gsub(string.lower(text), "[^%w]", "")
+    return out
+end
+
+-- Read-only lookup of the rotation build key the player picked in Mehlo
+-- Skills for this character, so the sheet can follow it without editing it.
+function Sheet.OverrideBuild(db, guid)
+    if type(db) ~= "table" then
+        return nil
+    end
+    if type(db.characters) ~= "table" then
+        return nil
+    end
+    if guid == nil then
+        return nil
+    end
+    local character = db.characters[guid]
+    if type(character) ~= "table" then
+        return nil
+    end
+    local key = character.rotationBuild
+    if type(key) == "string" and #key >= 1 and #key <= 32 and key ~= "auto" then
+        return key
+    end
+    return nil
+end
+
+-- Resolves a build key to the talent tree it names, accepting a prefix so
+-- short keys like "feral" or "beastmastery" still point at the right tree.
+function Sheet.OverrideTree(record, key)
+    if type(record) ~= "table" or type(record.talents) ~= "table" then
+        return nil
+    end
+    local wanted = normalizeName(key)
+    if wanted == "" then
+        return nil
+    end
+    for index, tree in ipairs(record.talents) do
+        if type(tree) == "table" and type(tree.name) == "string" then
+            local have = normalizeName(tree.name)
+            if have == wanted or string.sub(have, 1, #wanted) == wanted then
+                return index, tree.name
+            end
+        end
+    end
+    return nil
+end
+
+-- Builds the suffix line that says which build the sheet is showing, falling
+-- back to the raw key when no tree matches it.
+function Sheet.BuildSuffix(record, key)
+    if type(key) ~= "string" or key == "" then
+        return nil
+    end
+    local _, name = Sheet.OverrideTree(record, key)
+    if name == nil then
+        name = key
+    end
+    return "Showing the " .. name .. " build"
+end
+
 -- One line naming every tree with its points, best tree first; ties keep
 -- the display order so the line reads the same as the talent pane.  A
 -- malformed entry hides the whole line rather than showing a partial one.
@@ -134,7 +201,7 @@ end
 -- The agreed priority as one readable line, and whether the owner (not three
 -- publishers) ruled it.  Tied stats collapse into one "a = b" entry, with
 -- duplicate names dropped so aliases like feral attack power do not repeat.
-function Sheet.PriorityLine(record)
+function Sheet.PriorityLine(record, buildKey)
     if type(record) ~= "table" or type(record.class) ~= "string" then
         return nil, nil
     end
@@ -142,7 +209,17 @@ function Sheet.PriorityLine(record)
     if not spec then
         return nil, nil
     end
-    local treeName = Sheet.TreeName(record) or "this tree"
+    local treeName
+    if type(buildKey) == "string" and buildKey ~= "" then
+        local index, name = Sheet.OverrideTree(record, buildKey)
+        if index == nil then
+            return "No agreed priority for that build yet", nil
+        end
+        spec = index
+        treeName = name
+    else
+        treeName = Sheet.TreeName(record) or "this tree"
+    end
     local W = Gear.Weights
     local row = W.Row(record.class, spec, record.level)
     local ag = row and W.Agreement(row)
@@ -176,7 +253,7 @@ end
 
 -- The panel stat keys the agreed priority should light up, empty when there
 -- is no agreed priority to show; unknown stat keys add nothing.
-function Sheet.HighlightKeys(record)
+function Sheet.HighlightKeys(record, buildKey)
     local set = {}
     if type(record) ~= "table" or type(record.class) ~= "string" then
         return set
@@ -184,6 +261,13 @@ function Sheet.HighlightKeys(record)
     local spec = activeSpec(record)
     if not spec then
         return set
+    end
+    if type(buildKey) == "string" and buildKey ~= "" then
+        local index = Sheet.OverrideTree(record, buildKey)
+        if index == nil then
+            return set
+        end
+        spec = index
     end
     local W = Gear.Weights
     local row = W.Row(record.class, spec, record.level)
