@@ -69,7 +69,7 @@ end
 -- 3. The window's current size.
 function tests.MinSizeIsTheWindowSize(_, assert_eq)
     assert_eq(UI.MinWidth(), 644, "the minimum width")
-    assert_eq(UI.MinHeight(), 562, "the minimum height")
+    assert_eq(UI.MinHeight(), 576, "the minimum height")
 end
 
 function tests.MinSizeIsMeasuredFromTheContent(_, assert_eq)
@@ -83,7 +83,7 @@ function tests.MinSizeIsMeasuredFromTheContent(_, assert_eq)
         "the minimum height adds the chrome to the sheet")
     local width, height = UI.DefaultSize()
     assert_eq(width, 716, "the default width")
-    assert_eq(height, 562, "the default height")
+    assert_eq(height, 576, "the default height")
 end
 
 -- 4. The sheet height is the content from the header line top to the
@@ -94,14 +94,14 @@ end
 --   the sheet's own top edge is y = 0 (the header sits 8 px inside it)
 --   contentHeight = 40 + 332 + 37 = 409
 --   plus margin: 409 + 8 = 417
--- plus the two-line priority block adds 30, giving 447.
+-- plus the two-line priority block adds 30 and the one-line sequence block adds 14, giving 461.
 -- The result must be positive and must fit within the window at minimum
--- height (UI.MinHeight = 562) after accounting for the title area, which
+-- height (UI.MinHeight = 576) after accounting for the title area, which
 -- keeps the sheet from hitting the frame's bottom edge.
 function tests.SheetHeightIsPositiveAndFitsInTheWindow(_, assert_eq)
     local h = UI.SheetHeight()
     assert_eq(h > 0, true, "SheetHeight is positive")
-    assert_eq(h, 447, "SheetHeight from current constants")
+    assert_eq(h, 461, "SheetHeight from current constants")
     assert_eq(h <= UI.MinHeight(), true, "SheetHeight fits inside the minimum window height")
 end
 
@@ -138,11 +138,11 @@ end
 function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     local width, height = UI.WindowSize(nil, 1920, 1080)
     assert_eq(width, 716, "no settings gives the default width")
-    assert_eq(height, 562, "no settings gives the default height")
+    assert_eq(height, 576, "no settings gives the default height")
     width, height = UI.WindowSize("junk", 1920, 1080)
     assert_eq(width, 716, "non-table settings give the default width")
     width, height = UI.WindowSize({}, 1920, 1080)
-    assert_eq(height, 562, "empty settings give the default height")
+    assert_eq(height, 576, "empty settings give the default height")
     width, height = UI.WindowSize({ windowWidth = 700, windowHeight = 800 },
         1920, 1080)
     assert_eq(width, 700, "a kept width")
@@ -150,7 +150,7 @@ function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     width, height = UI.WindowSize({ windowWidth = 100, windowHeight = 100 },
         1920, 1080)
     assert_eq(width, 644, "a tiny width clamps up")
-    assert_eq(height, 562, "a tiny height clamps up")
+    assert_eq(height, 576, "a tiny height clamps up")
     width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 },
         1920, 1080)
     assert_eq(width, 1920, "a huge width caps at the screen width")
@@ -158,7 +158,7 @@ function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
     width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 },
         400, 300)
     assert_eq(width, 644, "on a tiny screen the minimum width wins")
-    assert_eq(height, 562, "on a tiny screen the minimum height wins")
+    assert_eq(height, 576, "on a tiny screen the minimum height wins")
     width, height = UI.WindowSize({ windowWidth = 5000, windowHeight = 5000 })
     assert_eq(width, 5000, "no screen applies no width cap")
     assert_eq(height, 5000, "no screen applies no height cap")
@@ -168,7 +168,7 @@ function tests.WindowSizeDefaultsClampsAndCaps(_, assert_eq)
         width, height = UI.WindowSize({ windowWidth = value, windowHeight = value },
             1920, 1080)
         assert_eq(width, 716, "a " .. name .. " width is not saved")
-        assert_eq(height, 562, "a " .. name .. " height is not saved")
+        assert_eq(height, 576, "a " .. name .. " height is not saved")
     end
 end
 
@@ -176,18 +176,18 @@ end
 function tests.WindowSizeDefaultIsCappedAtTheScreen(_, assert_eq)
     local width, height = UI.WindowSize(nil, 700, 600)
     assert_eq(width, 700, "the default width is capped at the screen width")
-    assert_eq(height, 562, "the default height fits the screen height")
+    assert_eq(height, 576, "the default height fits the screen height")
     width, height = UI.WindowSize({}, 700, 500)
     assert_eq(width, 700, "the default width is capped on a short screen")
-    assert_eq(height, 562, "on a short screen the minimum height wins")
+    assert_eq(height, 576, "on a short screen the minimum height wins")
     width, height = UI.WindowSize(nil, 600, 600)
     assert_eq(width, 644, "on a narrow screen the minimum width wins")
     width, height = UI.WindowSize(nil, 1920, 1080)
     assert_eq(width, 716, "a big screen gives the default width")
-    assert_eq(height, 562, "a big screen gives the default height")
+    assert_eq(height, 576, "a big screen gives the default height")
     width, height = UI.WindowSize(nil)
     assert_eq(width, 716, "no screen applies no width cap to the default")
-    assert_eq(height, 562, "no screen applies no height cap to the default")
+    assert_eq(height, 576, "no screen applies no height cap to the default")
 end
 
 -- 7. The window placement: default, kept, clamped to the screen.
@@ -329,7 +329,7 @@ function tests.ModelRectSitsBetweenTheColumnsAndAboveTheBottomRow(_, assert_eq)
         "the model is more than 100 wide")
     assert_eq(rect.top <= -58, true,
         "the model starts below the item level text at -36")
-    assert_eq(rect.bottom, 79, "the bottom is a positive offset from the sheet's bottom edge")
+    assert_eq(rect.bottom, 93, "the bottom is a positive offset from the sheet's bottom edge")
     assert_eq(rect.bottom, UI.BottomRowOffset() + 37 + 4,
         "the bottom is the weapon row offset plus a slot and a gap")
     assert_eq(UI.SheetHeight() + rect.top - rect.bottom, 298,
@@ -339,11 +339,16 @@ end
 -- The sheet's bottom anchor: the weapon row sits a fixed distance above
 -- the sheet's bottom edge, and the priority block ends just below it.
 function tests.SheetBottomAnchors(_, assert_eq)
-    assert_eq(UI.BottomRowOffset(), 38, "the weapon row's offset up from the bottom")
+    assert_eq(UI.BottomRowOffset(), 52, "the weapon row's offset up from the bottom")
     local priority = UI.PriorityRect()
-    assert_eq(priority.bottom, 4, "the priority block's bottom offset")
+    assert_eq(priority.bottom, 18, "the priority block's bottom offset")
     assert_eq(priority.height, 30, "the priority block's height")
     assert_eq(priority.top, nil, "the top field is gone")
+    local sequence = UI.SequenceRect()
+    assert_eq(sequence.bottom, 4, "the sequence line's bottom offset")
+    assert_eq(sequence.height, 14, "the sequence line's height")
+    assert_eq(sequence.bottom + sequence.height, priority.bottom,
+        "the sequence line sits right under the priority block")
     assert_eq(priority.bottom + priority.height + 4, UI.BottomRowOffset(),
         "the priority block plus the gap reaches the weapon row")
 end

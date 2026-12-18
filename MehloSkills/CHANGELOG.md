@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mehlo Skills now offers other addons a sourced rotation sequence through one global function, MehloSkills_RotationFor. A step is offered only for a class, tree and level band that three or more independent publishers agree on; where they do not agree it offers nothing. It still says "not yet checked in game" for every band, because none has been seen working in the game.
+
 ## 0.5.1
 
 - Trainer rows and pet abilities now show their cost, range and description in the detail pane, like spells do. A trainer row gains them at your next visit to that trainer.

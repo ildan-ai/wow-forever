@@ -52,11 +52,14 @@ local AMMO_SLOT = 0
 -- lower than the sheet alone would need.
 local BUILD_LINE_TOP = -26
 local SLOTS_TOP = -40
+-- The one-line sequence block sits at the very bottom of the sheet, under the priority block.
+local SEQUENCE_HEIGHT = 14
+local SEQUENCE_BOTTOM = 4
 -- The priority block under the bottom weapon row and its gap to it.
 local PRIORITY_HEIGHT = 30
 local PRIORITY_GAP = 4
--- The priority block's gap above the sheet's bottom edge.
-local PRIORITY_BOTTOM = 4
+-- The priority block's gap above the sequence block, which sits above the sheet's bottom edge.
+local PRIORITY_BOTTOM = SEQUENCE_BOTTOM + SEQUENCE_HEIGHT
 -- The gap above and below the stats column inside the inset.
 local STATS_MARGIN = 4
 local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
@@ -119,9 +122,9 @@ end
 -- then the two-line priority block under the weapon row. The bottom row
 -- sits below the left column, so the height uses the same arithmetic
 -- slotAnchor uses for bottomY, then adds SLOT_SIZE, the margin and
--- PRIORITY_HEIGHT.
+-- PRIORITY_HEIGHT. The one-line sequence block under it adds SEQUENCE_HEIGHT.
 function UI.SheetHeight()
-    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8 + PRIORITY_HEIGHT
+    return -SLOTS_TOP + #LEFT_SLOTS * (SLOT_SIZE + SLOT_GAP) + SLOT_GAP + SLOT_SIZE + 8 + PRIORITY_HEIGHT + SEQUENCE_HEIGHT
 end
 
 -- The narrowest the slot sheet can be: both slot columns plus the narrowest
@@ -164,6 +167,11 @@ end
 -- PRIORITY_BOTTOM above the sheet's bottom edge, and its height.
 function UI.PriorityRect()
     return { bottom = PRIORITY_BOTTOM, height = PRIORITY_HEIGHT }
+end
+
+-- The sequence block under the priority block: its bottom edge sits SEQUENCE_BOTTOM above the sheet's bottom edge, and its height.
+function UI.SequenceRect()
+    return { bottom = SEQUENCE_BOTTOM, height = SEQUENCE_HEIGHT }
 end
 
 -- Pure helpers, shared with the tests.
@@ -447,23 +455,45 @@ end
 -- Everything the sheet text and stats pane show for one entry, so the frame
 -- code only places strings. The logged-in character reads its live snapshot
 -- when one is available; every other character shows the saved snapshot.
-function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn)
+function UI.SheetModel(entry, isCurrent, live, collapsed, dateFn, env)
     local model = {
         buildLine = "",
         priorityLine = "",
         footer = Sheet.StatsFooter(nil, false, dateFn),
         rows = {},
+        sequenceLine = "",
+        sequenceNote = "",
+        sequenceHint = "",
     }
     if type(entry) ~= "table" or entry.unrecorded == true or type(entry.record) ~= "table" then
         return model
     end
     local record = entry.record
+    local buildKey = nil
+    if type(env) == "table" then
+        buildKey = Sheet.OverrideBuild(env.db, entry.guid)
+    end
     model.buildLine = Sheet.BuildLine(record) or ""
-    model.priorityLine = Sheet.PriorityLine(record) or ""
+    local suffix = Sheet.BuildSuffix(record, buildKey)
+    if suffix ~= nil and model.buildLine ~= "" then
+        model.buildLine = model.buildLine .. HEADER_SEPARATOR .. suffix
+    end
+    model.priorityLine = Sheet.PriorityLine(record, buildKey) or ""
+    local fn = nil
+    if type(env) == "table" then
+        fn = env.fn
+    end
+    local view = Sheet.SequenceView(record, { fn = fn, buildKey = buildKey })
+    if view.state == "ok" then
+        model.sequenceLine = view.line
+        model.sequenceNote = view.note or ""
+    elseif view.state == "absent" then
+        model.sequenceHint = view.hint
+    end
     local useLive = isCurrent == true and type(live) == "table"
     local stats = useLive and live or record.stats
     model.footer = Sheet.StatsFooter(stats, useLive, dateFn)
-    model.rows = Sheet.Rows(record.class, stats, collapsed or {}, Sheet.HighlightKeys(record))
+    model.rows = Sheet.Rows(record.class, stats, collapsed or {}, Sheet.HighlightKeys(record, buildKey))
     return model
 end
 
@@ -875,6 +905,7 @@ local statsRows = {}
 local statsFooter
 local buildText
 local priorityText
+local sequenceText
 local modelFrame
 local gripButton
 local userSizing = false
@@ -1395,6 +1426,22 @@ local function paintTexture(texture, atlas, r, g, b, a)
     end
 end
 
+-- The sequence block text: the line with its grey "not yet checked" note, or the muted hint alone, or nothing.
+function UI.SequenceText(model)
+    if type(model) ~= "table" then return "" end
+    if type(model.sequenceLine) == "string" and model.sequenceLine ~= "" then
+        local text = model.sequenceLine
+        if type(model.sequenceNote) == "string" and model.sequenceNote ~= "" then
+            text = text .. "  |cff8c8c8c(" .. model.sequenceNote .. ")|r"
+        end
+        return text
+    end
+    if type(model.sequenceHint) == "string" and model.sequenceHint ~= "" then
+        return "|cff8c8c8c" .. model.sequenceHint .. "|r"
+    end
+    return ""
+end
+
 -- Draws the build line, the priority line and the stats pane for the
 -- selected character from UI.SheetModel.
 local function refreshSheet()
@@ -1411,11 +1458,13 @@ local function refreshSheet()
     if isCurrent and ns.Scan and ns.Scan.LiveStats then
         live = ns.Scan.LiveStats()
     end
-    local model = UI.SheetModel(selectedEntry, isCurrent, live, collapsed, _G.date)
+    local model = UI.SheetModel(selectedEntry, isCurrent, live, collapsed, _G.date,
+        { fn = _G.MehloSkills_RotationFor, db = _G.MehloSkillsDB })
     local record = selectedEntry and selectedEntry.record or nil
     buildText:SetText(UI.SubLine(model.buildLine, record, isCurrent,
         _G.time and _G.time() or 0))
     priorityText:SetText(model.priorityLine)
+    sequenceText:SetText(UI.SequenceText(model))
     statsFooter:SetText(model.footer)
     local y = 0
     for index = 1, #model.rows do
@@ -1737,6 +1786,17 @@ local function buildFrame()
     priorityText:SetJustifyH("CENTER")
     priorityText:SetJustifyV("TOP")
     priorityText:SetMaxLines(2)
+
+    -- The sourced sequence sits under the priority block, one line.
+    local sequenceRect = UI.SequenceRect()
+    sequenceText = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sequenceText:SetPoint("BOTTOMLEFT", sheet, "BOTTOMLEFT", SLOT_EDGE, sequenceRect.bottom)
+    sequenceText:SetPoint("BOTTOMRIGHT", sheet, "BOTTOMRIGHT", -SLOT_EDGE, sequenceRect.bottom)
+    sequenceText:SetHeight(sequenceRect.height)
+    sequenceText:SetJustifyH("CENTER")
+    sequenceText:SetJustifyV("TOP")
+    sequenceText:SetWordWrap(false)
+    sequenceText:SetMaxLines(1)
 
     -- The stats column scrolls when the window is short; the pane's scroll
     -- viewport grows with the window, and groups collapse by

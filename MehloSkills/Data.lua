@@ -1353,3 +1353,224 @@ function Skills.RotationFor(record, options)
         talentsAt = type(talents) == "table" and talents.at or nil,
     }
 end
+
+-- Maps a research-ledger publisher code to the key of the publisher that
+-- owns it, so two codes of one owner count once. The owner of wowtbc.gg
+-- is unknown so it never decides a count, and games.gg mirrors another
+-- publisher, so neither appears here and their codes never count.
+local PUBLISHER_OF = {
+    WT = "WT",
+    CC = "CC",
+    GF = "GF",
+    KL = "KL",
+    WGG = "WOWGG",
+    IVG = "WOWGG",
+    IV = "WOWGG",
+    MG = "METHOD",
+    ME = "METHOD",
+    WH = "HANDBOOK",
+    HB = "HANDBOOK",
+}
+
+-- Counts distinct independent publishers among the given source codes.
+-- Unknown codes (TBC, GG, RB, MOB, anything not in PUBLISHER_OF) never
+-- count. For a Warlock, the CC code is treated as WT because the two
+-- Warlock pages are near copies, so together they are one publisher.
+function Skills.IndependentCount(sources, classToken)
+    if type(sources) ~= "table" then
+        return 0
+    end
+    local seen = {}
+    local count = 0
+    for _, entry in ipairs(sources) do
+        if type(entry) == "string" then
+            local owner = PUBLISHER_OF[entry]
+            if owner then
+                if classToken == "WARLOCK" and owner == "CC" then
+                    owner = "WT"
+                end
+                if not seen[owner] then
+                    seen[owner] = true
+                    count = count + 1
+                end
+            end
+        end
+    end
+    return count
+end
+
+-- Skills.SequenceFor(query, options) answers a plain query with the
+-- sourced sequence for one band. It never reads a spellbook, and it
+-- returns nil whenever a rule below fails, so a caller stays silent.
+function Skills.SequenceFor(query, options)
+    if type(query) ~= "table" then
+        return nil
+    end
+    local classToken = query.class
+    if type(classToken) ~= "string" then
+        return nil
+    end
+    local level = query.level
+    if type(level) ~= "number" then
+        return nil
+    end
+    level = math.floor(level)
+    if level < 1 then
+        return nil
+    end
+
+    local opts = type(options) == "table" and options or {}
+    local rotations = opts.rotations or ns.Rotations
+    if type(rotations) ~= "table" or type(rotations.classes) ~= "table" then
+        return nil
+    end
+    local classData = rotations.classes[classToken]
+    if type(classData) ~= "table" then
+        return nil
+    end
+
+    -- Normalize a label or key: lowercase, non-word characters removed.
+    -- Returns "" when the input is not a string.
+    local function normalize(text)
+        if type(text) ~= "string" then
+            return ""
+        end
+        local out = string.gsub(string.lower(text), "[^%w]", "")
+        return out
+    end
+
+    -- Choose the build.
+    local startBuild = classData.start
+    local chosen
+    if type(query.build) == "string" and query.build ~= "" then
+        if query.build == "start" then
+            chosen = startBuild
+        else
+            for _, build in ipairs(classData.builds or {}) do
+                if type(build) == "table" and build.key == query.build then
+                    chosen = build
+                    break
+                end
+            end
+            if not chosen then
+                return nil
+            end
+        end
+    elseif type(query.tree) == "string" and query.tree ~= "" then
+        local wanted = normalize(query.tree)
+        for _, build in ipairs(classData.builds or {}) do
+            if type(build) == "table"
+                and (normalize(build.label) == wanted or normalize(build.key) == wanted) then
+                chosen = build
+                break
+            end
+        end
+        if not chosen then
+            chosen = startBuild
+        end
+    else
+        chosen = startBuild
+    end
+    if type(chosen) ~= "table" then
+        return nil
+    end
+    if chosen.byForm then
+        return nil
+    end
+
+    -- Find the band covering the level.
+    local function bandAt(build)
+        if type(build) ~= "table" then
+            return nil
+        end
+        for _, band in ipairs(build.bands or {}) do
+            if type(band) == "table"
+                and type(band.from) == "number" and type(band.to) == "number"
+                and band.from <= level and level <= band.to then
+                return band
+            end
+        end
+        return nil
+    end
+
+    local band = bandAt(chosen)
+    local basics = (chosen == startBuild)
+    if band == nil and chosen ~= startBuild and type(startBuild) == "table" then
+        band = bandAt(startBuild)
+        if band then
+            chosen = startBuild
+            basics = true
+        end
+    end
+    if band == nil then
+        return nil
+    end
+
+    -- The band needs at least three independent publishers.
+    if Skills.IndependentCount(band.sources, classToken) < 3 then
+        return nil
+    end
+
+    -- Collect kept steps from a list of steps.
+    local function collect(steps)
+        local list = {}
+        for _, step in ipairs(steps or {}) do
+            if type(step) == "table" then
+                local own = step.sources
+                local judged = own
+                if own == nil then
+                    judged = band.sources
+                end
+                if Skills.IndependentCount(judged, classToken) >= 3 then
+                    local text
+                    if type(step.name) == "table" then
+                        text = table.concat(step.name, " / ")
+                    else
+                        text = step.name
+                    end
+                    if type(text) == "string" and text ~= "" then
+                        local spell
+                        if type(step.spell) == "table" then
+                            spell = step.spell[1]
+                        elseif type(step.spell) == "number" then
+                            spell = step.spell
+                        else
+                            spell = nil
+                        end
+                        list[#list + 1] = {
+                            name = text,
+                            note = step.note,
+                            spell = spell,
+                        }
+                    end
+                end
+            end
+        end
+        return list
+    end
+
+    local single = collect(band.single)
+    local aoe = collect(band.aoe)
+    if #single == 0 then
+        return nil
+    end
+
+    return {
+        schema = 1,
+        class = classToken,
+        build = chosen.key,
+        buildLabel = chosen.label,
+        from = band.from,
+        to = band.to,
+        basics = basics,
+        checked = (band.checked == true),
+        single = single,
+        aoe = aoe,
+    }
+end
+
+-- Mehlo Gear resolves this global at render time; it must not depend on
+-- this addon beyond this plain table-returning hook.
+_G.MehloSkills_RotationFor = function(query)
+    return Skills.SequenceFor(query)
+end
