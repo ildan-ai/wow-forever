@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Professions tab now lists every recipe under its profession, learned recipes first and the ones you have not learned in grey. Pick a recipe to see what it makes, how hard it is for you, and the reagents it needs. Reagents are saved only for recipes you have learned. The recipes start folded away so a long list stays short, and the search box now finds recipes by name too.
+
 ## 0.6.0
 
 - The MehloSkills_RotationFor answer now also lists the pull steps (for example Power Word: Shield before the pull) for a few class and level bands. A pull step is offered only when three or more independent publishers name that step itself. Where they do not, the answer carries an empty pull list. The answer keeps schema 1, so addons that ignore the new field keep working.
