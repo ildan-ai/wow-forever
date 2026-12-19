@@ -229,7 +229,7 @@ function tests.SilentItemGetsNoDisenchantValueAndNoAdviceForAnEnchanter(ns, asse
     for _, line in ipairs(lines) do
         assert_eq(string.find(line.text, "Disenchant", 1, true), nil,
             "no disenchant value for a silent level")
-        assert_eq(string.sub(line.text, 1, 7) ~= "Mehlo:", true,
+        assert_eq(string.sub(line.text, 1, 6) ~= "Mehlo:", true,
             "no Mehlo advice for a silent level")
     end
     local sawVendor = false
@@ -250,7 +250,7 @@ function tests.SilentItemGetsNoAdviceWhenOnlyAnAltEnchants(ns, assert_eq)
     local lines = Tooltip.MarketLines(db(200, 225), 2589, chest(25), NOW,
         "guid-me")
     for _, line in ipairs(lines) do
-        assert_eq(string.sub(line.text, 1, 7) ~= "Mehlo:", true,
+        assert_eq(string.sub(line.text, 1, 6) ~= "Mehlo:", true,
             "no Mehlo advice when the alt is the enchanter")
         assert_eq(string.find(line.text, "Disenchant", 1, true), nil,
             "no disenchant value when the alt is the enchanter")
@@ -271,7 +271,7 @@ function tests.BlueItemGetsNoAdviceForAnEnchanter(ns, assert_eq)
     for _, line in ipairs(lines) do
         assert_eq(string.find(line.text, "Disenchant", 1, true), nil,
             "no disenchant value for a blue item")
-        assert_eq(string.sub(line.text, 1, 7) ~= "Mehlo:", true,
+        assert_eq(string.sub(line.text, 1, 6) ~= "Mehlo:", true,
             "no Mehlo advice for a blue item")
     end
 end
