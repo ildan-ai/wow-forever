@@ -242,7 +242,15 @@ function tests.filter_three_sources(_, assert_eq)
         bagItems = { { itemID = 2841, count = 5 } },
         bankItems = { { itemID = 2842, count = 5 } },
     }
-    local other = { lastSeen = 1000, bagItems = { { itemID = 2843, count = 5 } } }
+    -- The other character carries a bank proof too: the all filter now
+    -- engages only when every character's bags and bank were scanned,
+    -- so a blind bank anywhere would hold it back.
+    local other = {
+        lastSeen = 1000,
+        bagItems = { { itemID = 2843, count = 5 } },
+        bankItems = {},
+        bankSeen = true,
+    }
     local db = { characters = { viewer = viewer, other = other } }
     local index = ns2.Stock.Build(db)
     local function summary(using)
@@ -283,6 +291,113 @@ function tests.filter_inactive_cases(_, assert_eq)
     -- A nil index can never count anything, so it stays inactive too.
     assert_eq(shape(prof, nil, "bags"), "false|1|1",
         "a nil index leaves the filter inactive")
+end
+
+-- The bankmail filter reads the viewer's bags and bank, so a bank that
+-- was never scanned must keep it inactive even when bags were scanned.
+function tests.bankmail_filter_waits_for_bank_record(_, assert_eq)
+    local ns2 = loadAll()
+    -- The bag list holds enough for the craft, but the record has no
+    -- bank proof, so bankmail cannot prove the recipe unmakeable.
+    local recipes = {
+        learned("bag craft", 0, { { id = 2841, qty = 5 } }),
+        learned("grey craft", 3),
+        { name = "not learned yet" },
+    }
+    local viewer = { lastSeen = 1000, bagItems = { { itemID = 2841, count = 5 } } }
+    local index = ns2.Stock.Build({ characters = { viewer = viewer } })
+    local out = ns2.ProfList.Rows(ctxFor(profession(recipes, 100), "viewer", index, "bankmail"))
+    assert_eq(out.active, false,
+        "bankmail stays inactive while the own bank was never scanned")
+    assert_eq(knownNames(out), "bag craft,grey craft",
+        "an inactive filter keeps every known row")
+    assert_eq(#out.unlearned, 1,
+        "an inactive filter keeps the unlearned rows too")
+    -- Scanning the bank, even empty, lets the filter engage and keep
+    -- only the recipe the bags and bank can cover.
+    local scanned = {
+        lastSeen = 1000,
+        bagItems = { { itemID = 2841, count = 5 } },
+        bankItems = {},
+        bankSeen = true,
+    }
+    local bankIndex = ns2.Stock.Build({ characters = { viewer = scanned } })
+    local bankOut = ns2.ProfList.Rows(ctxFor(profession(recipes, 100), "viewer", bankIndex, "bankmail"))
+    assert_eq(bankOut.active, true,
+        "a recorded own bank lets bankmail engage")
+    assert_eq(knownNames(bankOut), "bag craft",
+        "an engaged bankmail filter keeps only the covered recipe")
+end
+
+-- The all filter reads every character's bags and bank, so one blind
+-- bank anywhere keeps it inactive and the list unfiltered.
+function tests.all_filter_waits_for_every_bank(_, assert_eq)
+    local recipes = {
+        learned("alt craft", 0, { { id = 2843, qty = 5 } }),
+        learned("grey craft", 3),
+        { name = "not learned yet" },
+    }
+    -- The viewer scanned bags and bank; the other character scanned
+    -- bags but never opened the bank.
+    local viewer = {
+        lastSeen = 1000,
+        bagItems = {},
+        bankItems = {},
+        bankSeen = true,
+    }
+    local other = { lastSeen = 1000, bagItems = { { itemID = 2843, count = 5 } } }
+    local ns3, index = stockWith(viewer, other)
+    local out = ns3.ProfList.Rows(ctxFor(profession(recipes, 100), "viewer", index, "all"))
+    assert_eq(out.active, false,
+        "all stays inactive while another character's bank is unrecorded")
+    assert_eq(knownNames(out), "alt craft,grey craft",
+        "an inactive all filter keeps every known row")
+    assert_eq(#out.unlearned, 1,
+        "an inactive all filter keeps the unlearned rows too")
+    -- Once that bank is scanned too, the filter engages and trims.
+    other.bankItems = {}
+    other.bankSeen = true
+    local fullIndex = ns3.Stock.Build({ characters = { viewer = viewer, other = other } })
+    local fullOut = ns3.ProfList.Rows(ctxFor(profession(recipes, 100), "viewer", fullIndex, "all"))
+    assert_eq(fullOut.active, true,
+        "all engages when every character's bags and bank are recorded")
+    assert_eq(knownNames(fullOut), "alt craft",
+        "an engaged all filter keeps only the covered recipe")
+end
+
+-- The positive side of the two rules above: with bags and bank recorded
+-- everywhere each filter needs, it engages exactly as before.
+function tests.filters_engage_when_recorded(_, assert_eq)
+    local recipes = {
+        learned("bag craft", 0, { { id = 2841, qty = 5 } }),
+        learned("bank craft", 0, { { id = 2842, qty = 5 } }),
+        learned("alt craft", 0, { { id = 2843, qty = 5 } }),
+        { name = "not learned yet" },
+    }
+    local viewer = {
+        lastSeen = 1000,
+        bagItems = { { itemID = 2841, count = 5 } },
+        bankItems = { { itemID = 2842, count = 5 } },
+        bankSeen = true,
+    }
+    local other = {
+        lastSeen = 1000,
+        bagItems = { { itemID = 2843, count = 5 } },
+        bankItems = {},
+        bankSeen = true,
+    }
+    local ns3, index = stockWith(viewer, other)
+    local prof = profession(recipes, 100)
+    local function summary(using)
+        local out = ns3.ProfList.Rows(ctxFor(prof, "viewer", index, using))
+        return knownNames(out) .. "|" .. tostring(out.active) .. "|" .. #out.unlearned
+    end
+    assert_eq(summary("bags"), "bag craft|true|0",
+        "a recorded bag list lets the bags filter engage")
+    assert_eq(summary("bankmail"), "bag craft,bank craft|true|0",
+        "recorded bags and bank let the bankmail filter engage")
+    assert_eq(summary("all"), "alt craft,bag craft,bank craft|true|0",
+        "every character recorded lets the all filter engage")
 end
 
 function tests.damaged_entries(_, assert_eq)

@@ -174,13 +174,39 @@ local function build(ctx)
             end
         end
     end
-    -- The stock filter only engages when bags were actually scanned,
-    -- because an unscanned list cannot prove a recipe unmakeable.
+    -- The stock filter only engages when every source it counts was
+    -- actually scanned, because an unscanned list cannot prove a
+    -- recipe unmakeable. Bags reads only the viewer's bags; bankmail
+    -- also reads the viewer's bank; all reads every character's bags
+    -- and bank, so one blind bank anywhere holds the filter back.
     local active = false
     local using = ctx.using
     if type(index) == "table" and (using == "bags" or using == "bankmail" or using == "all") then
-        if using ~= "bags" or ns.Stock.Recorded(index, ctx.guid, "bags") == true then
-            active = true
+        if using == "bags" then
+            if ns.Stock.Recorded(index, ctx.guid, "bags") == true then
+                active = true
+            end
+        elseif using == "bankmail" then
+            if ns.Stock.Recorded(index, ctx.guid, "bags") == true
+                and ns.Stock.Recorded(index, ctx.guid, "bank") == true then
+                active = true
+            end
+        else
+            -- No guids at all means nothing was scanned anywhere, so
+            -- an empty index must not let the all filter hide rows.
+            local everyRecorded = false
+            if next(ns.Stock.Guids(index)) ~= nil then
+                everyRecorded = true
+                for _, guid in ipairs(ns.Stock.Guids(index)) do
+                    if ns.Stock.Recorded(index, guid, "bags") ~= true
+                        or ns.Stock.Recorded(index, guid, "bank") ~= true then
+                        everyRecorded = false
+                    end
+                end
+            end
+            if everyRecorded then
+                active = true
+            end
         end
     end
     if active then

@@ -159,9 +159,30 @@ local function addHolders(lines, ctx, id)
         group.stamps[holder.place] = holder.seen
     end
     if #groups == 0 then
+        -- The plain wording claims the item sits nowhere, which is only
+        -- honest when every character's bags and bank were scanned; an
+        -- unrecorded place might still hold copies, so it hedges. The
+        -- index guard covers a damaged ctx, where nothing is known.
+        local text = "None on any character"
+        if type(ctx.index) ~= "table" then
+            text = "None recorded on any character"
+        else
+            local guids = callSafe(ns.Stock.Guids, ctx.index)
+            if type(guids) ~= "table" then
+                text = "None recorded on any character"
+            else
+                for _, guid in ipairs(guids) do
+                    local bags = callSafe(ns.Stock.Recorded, ctx.index, guid, "bags")
+                    local bank = callSafe(ns.Stock.Recorded, ctx.index, guid, "bank")
+                    if bags ~= true or bank ~= true then
+                        text = "None recorded on any character"
+                    end
+                end
+            end
+        end
         lines[#lines + 1] = {
             kind = "note",
-            left = callSafe(ns.ProfFormat.Grey, "None on any character"),
+            left = callSafe(ns.ProfFormat.Grey, text),
         }
         return nil
     end

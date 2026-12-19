@@ -327,4 +327,53 @@ function tests.now_missing_no_age(_, assert_eq)
     assert_eq(out.lines[3].right, "1 (bank 1)", "the undated bank shows no age")
 end
 
+-- 20. A missing bank anywhere hedges the none note: the item might sit
+-- in a bank that was never scanned, so the wording must not claim it.
+function tests.none_note_says_recorded_when_a_bank_is_missing(_, assert_eq)
+    local ns2 = loadAll()
+    local PM, F = ns2.ProfMaterials, ns2.ProfFormat
+    local od = GUIDS[2]
+    local ctx = ctxFor(ns2, { setup = function(recs)
+        -- Empty bags so nobody holds the item, and Od's bank never
+        -- scanned, so absence cannot be proven anywhere.
+        recs[GUIDS[1]].bagItems = {}
+        forgetBank(recs[od])
+    end })
+    local out = PM.Build(ctx)
+    assert_eq(countKind(out.lines, "holder"), 0, "nobody holds the item")
+    assert_eq(out.lines[2].kind, "note", "the none note still appears")
+    assert_eq(out.lines[2].left,
+        F.Grey("None recorded on any character"),
+        "an unrecorded bank hedges the none note")
+    -- Scanning that bank restores the plain wording: absence is proven.
+    local scanned = ctxFor(ns2, { setup = function(recs2)
+        recs2[GUIDS[1]].bagItems = {}
+        forgetBank(recs2[od])
+        recs2[od].bankSeen = true
+        recs2[od].bankScannedAt = 999800
+    end })
+    local out2 = PM.Build(scanned)
+    assert_eq(out2.lines[2].left,
+        F.Grey("None on any character"),
+        "a scanned bank restores the plain none note")
+end
+
+-- 21. When every character's bags and bank were recorded, the none note
+-- keeps its plain wording.
+function tests.none_note_plain_when_all_recorded(_, assert_eq)
+    local ns2 = loadAll()
+    local PM, F = ns2.ProfMaterials, ns2.ProfFormat
+    -- The default fixture records bags and bank for all five; emptying
+    -- the viewer's bags leaves no holders anywhere.
+    local ctx = ctxFor(ns2, { setup = function(recs)
+        recs[GUIDS[1]].bagItems = {}
+    end })
+    local out = PM.Build(ctx)
+    assert_eq(countKind(out.lines, "holder"), 0, "nobody holds the item")
+    assert_eq(out.lines[2].kind, "note", "the none note still appears")
+    assert_eq(out.lines[2].left,
+        F.Grey("None on any character"),
+        "fully recorded stock keeps the plain none note")
+end
+
 return tests
