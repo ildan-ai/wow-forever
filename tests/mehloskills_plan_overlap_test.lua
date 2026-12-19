@@ -6,19 +6,17 @@ local F = fixture()
 local tests = {}
 
 -- one shared world: the common G1 Blacksmithing setup the plan tests build on
-local function world()
+local function world(skill, recipes)
     local db = {}
     F.char(db, "G1", "Mehl", "Oc")
-    F.prof(db, "G1", "Blacksmithing", 210, 300, nil)
+    F.prof(db, "G1", "Blacksmithing", skill or 210, 300, recipes)
     return db, F.bagsDB()
 end
 
 tests.overlap_known_first = function(_, assert_eq)
-    local db, b = world()
+    local db, b = world(210, { F.recipe(1, "Axe", false, 101, nil, nil), F.recipe(2, "Spurs", true, 102, nil, nil) })
     local x = F.step("Blacksmithing", "Axe", 101, 210, 215, { { id = 100, n = 2 } })
     local y = F.step("Blacksmithing", "Spurs", 102, 210, 225, { { id = 200, n = 2 } })
-    F.recipe(1, "Axe", false, 101, nil, nil)
-    F.recipe(2, "Spurs", true, 102, nil, nil)
     F.hold(b, "G1", "bags", 100, 50, nil)
     local ok, res = pcall(F.build, db, b, { x, y }, nil,
         { { guid = "G1", profession = "Blacksmithing", levels = 15 } })
@@ -94,9 +92,7 @@ tests.overlap_materials_then_order = function(_, assert_eq)
 end
 
 tests.yield_flags = function(_, assert_eq)
-    local db, b = world()
     -- skill starts at 100 here, so the six route steps cover the whole ask
-    db.characters.G1.professions.Blacksmithing.skillAtScan = 100
     local specs = {
         { name = "S1", out = 1, from = 100, to = 110, extra = { diff = 0 } },
         { name = "S2", out = 2, from = 110, to = 120, extra = { diff = 1 } },
@@ -105,12 +101,14 @@ tests.yield_flags = function(_, assert_eq)
         { name = "S5", out = 5, from = 140, to = 150, extra = { diff = 0, trivial = 140 } },
         { name = "S6", out = 6, from = 150, to = 160, extra = { diff = 0, trivial = 200 } },
     }
+    local recipes = {}
     local steps = {}
     for i = 1, #specs do
         local s = specs[i]
-        F.recipe(i, s.name, true, s.out, { { id = 1, n = 1 } }, s.extra)
+        recipes[i] = F.recipe(i, s.name, true, s.out, { { id = 1, n = 1 } }, s.extra)
         steps[i] = F.step("Blacksmithing", s.name, s.out, s.from, s.to, { { id = 1, n = 1 } })
     end
+    local db, b = world(100, recipes)
     F.hold(b, "G1", "bags", 1, 200, nil)
     local ok, res = pcall(F.build, db, b, steps, nil,
         { { guid = "G1", profession = "Blacksmithing", levels = 60 } })
