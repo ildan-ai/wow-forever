@@ -8,13 +8,6 @@ _ = ns
 
 local tests = {}
 
--- makes a fresh skills db and bags db so each world stays independent
-local function world()
-    local db = {}
-    F.char(db, "G1", "Mehl", "Oc")
-    return db, F.bagsDB()
-end
-
 local function pick(prof, levels)
     return { guid = "G1", profession = prof, levels = levels }
 end
@@ -195,7 +188,10 @@ tests.huge_and_zero_points = function(_, assert_eq)
     assert_eq(pInf.ok, false, "infinite levels rejected")
     assert_eq(pInf.reason, "bad-levels", "infinite levels reason")
 
-    local resFull = F.build(db, nil, steps, nil, { pick("Blacksmithing", 5) })
+    local dbFull = {}
+    F.char(dbFull, "G1", "Mehl", "Oc")
+    F.prof(dbFull, "G1", "Blacksmithing", 300, 300, nil)
+    local resFull = F.build(dbFull, nil, steps, nil, { pick("Blacksmithing", 5) })
     local pFull = resFull.picks[1]
     assert_eq(#pFull.steps, 0, "full skill no steps")
     assert_eq(#pFull.gaps, 0, "full skill no gaps")
@@ -225,7 +221,7 @@ tests.known_by_name_only = function(_, assert_eq)
         F.step("Blacksmithing", "Same Name", 555, 100, 110, r),
         F.step("Blacksmithing", "Different", 556, 110, 120, r),
     }
-    local res = F.build(db, nil, steps, nil, { pick("Blacksmithing", 10) })
+    local res = F.build(db, nil, steps, nil, { pick("Blacksmithing", 20) })
     local p = res.picks[1]
     assert_eq(p.steps[1].known, "yes", "matched by name without out")
     assert_eq(p.steps[2].known, "no", "not learned with out match")
