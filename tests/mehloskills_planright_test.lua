@@ -139,8 +139,8 @@ tests.section_order = function(_, assert_eq)
         "20 Coarse Stone",
         "12 Iron Ore",
         "12 Salt",
-        grey("25 Tin Bar"),
-        "Total for 4 items, 1 with no price, 1 with an old price left out",
+        "25 Tin Bar",
+        "Total for 4 items, 2 with no price",
         "2. Send now",
         "3. Craft first " .. grey("(counts are a floor)"),
         "4. Send after crafting",
@@ -192,33 +192,38 @@ tests.buy_rows = function(_, assert_eq)
     assert_eq(salt.itemID, 102, "salt item id")
 end
 
--- c. The stale price row greys out and is followed by its note; the
--- total row names the suffix parts and shows the counted sum only.
-tests.old_price_row = function(_, assert_eq)
+-- c. A stale entry reads as no price: the same plain row an unpriced
+-- item gets, with no grey wrapper and no note row after it; the total
+-- row names the suffix and shows the counted sum only.
+tests.stale_price_reads_as_no_price = function(_, assert_eq)
     local db = buildDB()
     local ns2 = loadAll()
     local model = { picks = { { guid = "G1", profession = "Mining" } },
         result = buildResult() }
     local rows = ns2.PlanRight.Rows(model, buildCtx(db))
 
-    local old, index = find(rows, grey("25 Tin Bar"))
+    local old, index = find(rows, "25 Tin Bar")
     assert_eq(old ~= nil, true, "old tin bar row missing")
-    assert_eq(old.mid, grey(ns2.ProfFormat.Money(256)), "old each is grey")
-    assert_eq(old.right, grey("not counted"), "old right is grey")
+    assert_eq(old.mid, nil, "old tin bar has no mid")
+    assert_eq(old.right, "no price", "old tin bar right")
 
     local note = rows[index + 1]
-    assert_eq(note ~= nil, true, "note after old row missing")
-    assert_eq(note.indent, 14, "note indent")
-    assert_eq(note.left,
-        "Last price was 4d ago, too old to count. It is left out of the total.",
-        "note text")
+    assert_eq(note == nil or note.left ~= nil
+        and string.find(note.left, "Last price was", 1, true) == nil,
+        true, "no note after old row")
 
-    local total = find(rows,
-        "Total for 4 items, 1 with no price, 1 with an old price left out")
+    local total = find(rows, "Total for 4 items, 2 with no price")
     assert_eq(total ~= nil, true, "total row missing")
     assert_eq(total.style, "heading", "total style")
     assert_eq(total.rule, true, "total rule")
     assert_eq(total.right, ns2.ProfFormat.Money(6992), "total money")
+
+    for _, row in ipairs(rows) do
+        assert_eq(string.find(row.left or "", "not counted", 1, true) == nil,
+            true, "unexpected not counted: " .. tostring(row.left))
+        assert_eq(string.find(row.right or "", "not counted", 1, true) == nil,
+            true, "unexpected not counted right: " .. tostring(row.right))
+    end
 end
 
 -- d. Items sort by name ignoring case then id, and an uncached name
@@ -247,7 +252,7 @@ tests.sorting = function(_, assert_eq)
     assert_eq(appleIndex ~= nil, true, "apple row missing")
     local coarseIndex = select(2, find(rows, "20 Coarse Stone"))
     assert_eq(coarseIndex ~= nil, true, "coarse row missing")
-    local tinIndex = select(2, find(rows, grey("25 Tin Bar")))
+    local tinIndex = select(2, find(rows, "25 Tin Bar"))
     assert_eq(tinIndex ~= nil, true, "tin row missing")
     local zincIndex = select(2, find(rows, "1 Zinc"))
     assert_eq(zincIndex ~= nil, true, "zinc row missing")
@@ -642,7 +647,7 @@ tests.empty_sections = function(_, assert_eq)
         == nil, true, "craft heading must be absent")
 
     local _, totalIndex = find(rows,
-        "Total for 4 items, 1 with no price, 1 with an old price left out")
+        "Total for 4 items, 2 with no price")
     assert_eq(totalIndex ~= nil, true, "total row missing")
     local afterHeadingIndex = select(2, find(rows, "4. Send after crafting"))
     assert_eq(afterHeadingIndex ~= nil, true, "send after heading missing")

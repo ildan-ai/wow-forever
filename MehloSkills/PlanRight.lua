@@ -149,7 +149,7 @@ local function buyItems(model, ctx)
     -- shared model, and the row builder must not leave marks on it.
     for _, entry in ipairs(type(result.buy) == "table" and result.buy or {}) do
         items[#items + 1] = { entry = entry, name = itemName(ctx, entry.item),
-            unpriced = false }
+            unpriced = entry.old == true }
     end
     for _, entry in ipairs(type(result.unpriced) == "table" and result.unpriced or {}) do
         items[#items + 1] = { entry = entry, name = itemName(ctx, entry.item),
@@ -166,10 +166,9 @@ local function buyItems(model, ctx)
     return items
 end
 
--- One buy row: fresh priced entries show both money columns, stale ones
--- grey out and explain themselves, unpriced ones show the gap honestly.
--- The entry comes wrapped with its display name so the result is never
--- written to.
+-- One buy row: priced entries show both money columns, unpriced ones
+-- show the gap honestly. The entry comes wrapped with its display name
+-- so the result is never written to.
 local function buyRow(rows, ctx, wrapped)
     local entry = wrapped.entry
     if wrapped.unpriced == true then
@@ -181,42 +180,19 @@ local function buyRow(rows, ctx, wrapped)
         return
     end
     local label = entry.count .. " " .. wrapped.name
-    if type(entry.old) ~= "boolean" or entry.old ~= true then
-        local each = moneyText(entry.unit)
-        if each == nil then
-            each = "no price"
-        end
-        local total = moneyText(entry.total)
-        if total == nil then
-            total = "no price"
-        end
-        rows[#rows + 1] = {
-            left = label,
-            mid = each,
-            right = total,
-            itemID = entry.item,
-        }
-        return
-    end
     local each = moneyText(entry.unit)
     if each == nil then
         each = "no price"
     end
-    rows[#rows + 1] = {
-        left = grey(label),
-        mid = grey(each),
-        right = grey("not counted"),
-        itemID = entry.item,
-    }
-    local age = ageText(ctx, entry.seen)
-    local ageWord = age
-    if ageWord == nil then
-        ageWord = "old"
+    local total = moneyText(entry.total)
+    if total == nil then
+        total = "no price"
     end
     rows[#rows + 1] = {
-        style = "note",
-        indent = 14,
-        left = "Last price was " .. ageWord .. ", too old to count. It is left out of the total.",
+        left = label,
+        mid = each,
+        right = total,
+        itemID = entry.item,
     }
 end
 
@@ -226,10 +202,10 @@ local function buyRows(rows, model, ctx)
     local result = model.result
     local unpriced = type(result.unpriced) == "table" and result.unpriced or {}
     local items = buyItems(model, ctx)
-    local oldCount = 0
+    local noPrice = #unpriced
     for _, entry in ipairs(type(result.buy) == "table" and result.buy or {}) do
         if type(entry.old) == "boolean" and entry.old == true then
-            oldCount = oldCount + 1
+            noPrice = noPrice + 1
         end
     end
     local heading = "1. Buy"
@@ -258,16 +234,9 @@ local function buyRows(rows, model, ctx)
     for _, entry in ipairs(items) do
         buyRow(rows, ctx, entry)
     end
-    local parts = {}
-    if #unpriced > 0 then
-        parts[#parts + 1] = #unpriced .. " with no price"
-    end
-    if oldCount > 0 then
-        parts[#parts + 1] = oldCount .. " with an old price left out"
-    end
     local suffix = ", all priced"
-    if #parts > 0 then
-        suffix = ", " .. table.concat(parts, ", ")
+    if noPrice > 0 then
+        suffix = ", " .. noPrice .. " with no price"
     end
     local n = #items
     local plural = "s"
