@@ -190,6 +190,40 @@ function tests.ViewEntriesSaysHowOldTheBagCountsAre(ns, assert_eq)
     assert_eq(noNow, "", "no now gives no caveat")
 end
 
+-- A bag record with a bag list but no numeric lastSeen is undated: the
+-- craft counts are real but their age is unknowable, so the summary
+-- says so, with or without a now.
+function tests.ViewEntriesSaysUndatedBagCounts(ns, assert_eq)
+    local record = miningRecord()
+    local function undatedDB(lastSeen)
+        local bagRecord = { bagItems = { { itemID = 2840, count = 6 } } }
+        if lastSeen ~= nil then
+            bagRecord.lastSeen = lastSeen
+        end
+        return { characters = { [GUID] = bagRecord } }
+    end
+    local _, noDate = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = undatedDB(nil), now = 900 + 86400,
+    })
+    assert_eq(noDate, "Bag counts have no date", "a bag list with no lastSeen says so")
+    local _, noDateNoNow = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = undatedDB(nil),
+    })
+    assert_eq(noDateNoNow, "Bag counts have no date", "an undated record says so without now too")
+    local _, stringDate = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = undatedDB("x"), now = 900 + 86400,
+    })
+    assert_eq(stringDate, "Bag counts have no date", "a non numeric lastSeen is undated too")
+    local _, dated = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = undatedDB(900), now = 900 + 100,
+    })
+    assert_eq(dated, "", "a recent dated record stays silent")
+    local _, missing = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = { characters = {} }, now = 900 + 86400,
+    })
+    assert_eq(missing, "", "no bag record for the guid stays silent")
+end
+
 -- canMake keeps only learned recipes the bags can craft, forces the
 -- group titles open, counts the kept recipes, and drops professions
 -- with nothing kept at all.

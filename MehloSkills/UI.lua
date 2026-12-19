@@ -1696,21 +1696,27 @@ local function professionEntries(record, options)
     -- saved bags, so the summary says how old that save is; a fresh
     -- save and a missing one need no caveat.
     local summary = ""
-    if type(options.guid) == "string" and type(options.now) == "number"
-        and type(options.bagsDB) == "table"
+    if type(options.guid) == "string" and type(options.bagsDB) == "table"
         and type(options.bagsDB.characters) == "table" then
         local bagRecord = options.bagsDB.characters[options.guid]
-        if type(bagRecord) == "table" and type(bagRecord.lastSeen) == "number" then
-            local age = options.now - bagRecord.lastSeen
-            if age >= 86400 then
-                local days = math.floor(age / 86400)
-                -- A plain if instead of and/or: the word choice is a
-                -- value, not a boolean, and "0 days ago" must stay.
-                local span = " days ago"
-                if days == 1 then
-                    span = " day ago"
+        if type(bagRecord) == "table" then
+            local lastSeen = bagRecord.lastSeen
+            if type(lastSeen) == "number" and type(options.now) == "number" then
+                local age = options.now - lastSeen
+                if age >= 86400 then
+                    local days = math.floor(age / 86400)
+                    -- A plain if instead of and/or: the word choice is a
+                    -- value, not a boolean, and "0 days ago" must stay.
+                    local span = " days ago"
+                    if days == 1 then
+                        span = " day ago"
+                    end
+                    summary = "Bag counts from " .. days .. span
                 end
-                summary = "Bag counts from " .. days .. span
+            elseif type(lastSeen) ~= "number" and type(bagRecord.bagItems) == "table" then
+                -- A bag list with no numeric lastSeen is undated; the
+                -- counts are real but their age is unknowable.
+                summary = "Bag counts have no date"
             end
         end
     end
