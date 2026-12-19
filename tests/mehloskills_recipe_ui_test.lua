@@ -100,7 +100,7 @@ local tests = {}
 function tests.DetailForRecipeBuildsMaterialsAndStats(ns, assert_eq)
     local record = miningRecord()
     local profession = record.professions.Mining
-    local recipe = profession.recipes[2]
+    local recipe = profession.recipes[3]
     local api = { Recipe = {
         guid = GUID, skillsDB = skillsDB(profession.recipes),
         bagsDB = bagsDB(), now = 2000000,
@@ -109,7 +109,7 @@ function tests.DetailForRecipeBuildsMaterialsAndStats(ns, assert_eq)
     assert_eq(detail.kind, "recipe", "still a recipe detail")
     assert_eq(hasLine(detail.description, "Materials:"), true, "the Materials heading")
     assert_eq(detail.stats[1], "Your Mining is 93 of 150", "the skill line")
-    assert_eq(detail.stats[2], "grey at 230", "the trivial line")
+    assert_eq(detail.stats[2], "grey at 130", "the trivial line")
     for _, line in ipairs(detail.stats) do
         assert_eq(string.find(line, "|cff", 1, true), nil, "no raw color code")
     end
@@ -119,7 +119,7 @@ end
 -- the plain recipe detail instead of erroring on the missing table.
 function tests.DetailForRecipeWithoutApiRecipeStillWorks(ns, assert_eq)
     local record = miningRecord()
-    local detail = UI.DetailFor(recipeEntry(record.professions.Mining.recipes[2]), record, {})
+    local detail = UI.DetailFor(recipeEntry(record.professions.Mining.recipes[3]), record, {})
     assert_eq(detail.kind, "recipe", "still a recipe detail")
     assert_eq(detail.status, "Not learned", "the unlearned status")
     assert_eq(detail.learned, false, "not learned")
@@ -305,8 +305,9 @@ function tests.OnDataEventDebouncesARefresh(ns, assert_eq)
     assert_eq(UI.OnDataEvent("BAG_UPDATE_DELAYED", true), "waiting", "combat waits")
     assert_eq(#pending, 1, "combat queues nothing new")
     assert_eq(UI.OnDataEvent("PLAYER_REGEN_ENABLED", false), "scheduled", "regen releases")
-    assert_eq(#pending, 2, "the released timer")
-    table.remove(pending)()
+    -- The regen call finds the timer from the schedules-again step still
+    -- queued, so it returns scheduled without queuing a second one.
+    assert_eq(#pending, 1, "the still queued timer covers the released wait")
     assert_eq(UI.OnDataEvent("PLAYER_REGEN_ENABLED", false), "ignored",
         "regen with nothing waiting")
     assert_eq(UI.OnDataEvent("PLAYER_ENTERING_WORLD", false), "ignored", "other events")

@@ -1601,14 +1601,11 @@ local function professionEntries(record, options)
     if message then
         return UI.NotRecordedEntries(message), ""
     end
-    -- The can make filter needs the bag index, built once per call:
-    -- Stock.Get memoizes, so the bags are scanned once however many
-    -- recipes read the index afterwards.
     local canMake = options.canMake == true
-    local stock
-    if canMake then
-        stock = ns.Stock and ns.Stock.Get(options.bagsDB) or nil
-    end
+    -- Recipe rows need the stock index for their craft count too, not
+    -- just the can make filter; Stock.Get memoizes, so the bags are
+    -- scanned once however many recipes read the index afterwards.
+    local stock = ns.Stock and ns.Stock.Get(options.bagsDB) or nil
     local facts = { guid = options.guid, stock = stock, canMake = canMake }
     local entries = {}
     local anyUnrecorded = false
