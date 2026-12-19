@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The Professions tab has a new layout. The list has a Recipe and a Can make column, "You know" stays open and "Not learned" is folded, and learned recipes are sorted orange, yellow, green, grey. The right side of each row says where the materials are: "2 from bags" in white, "1 with bank" or "1 with alts" in grey, or a dash when you cannot make it.
+- The recipe pane now sits beside the list at about the same width. It shows the item's icon, how hard the recipe is, where it turns grey and what station it needs, then "Can make" from your bags, with your bank and mail, and with all characters.
+- Each material has its icon, how many you need, and one line per character that holds it, in the character's class color, with where it sits (bags, bank, mail) and how old that record is. A Total line shows when more than one character has it. When everyone together is short, it says how many are short, who can make it, and what it costs to buy.
+- A bank or mail box you never opened is never shown as zero. The pane says it is not recorded yet and how to record it.
+- With Mehlo Gear it says which of your characters a crafted piece would be an upgrade for. With Mehlo Market it shows the leveling route and what the item sells for after the auction house cut. A line appears only when that addon knows the answer.
+- The Can make now button is replaced by a box "Only what I can make, using" with a choice of my bags; my bags, bank and mail; or all characters. If you had Can make now switched on, it stays on and counts your bags.
+- Hover a recipe or a material to see the item.
+
 ## 0.7.0
 
 - The Professions tab now lists every recipe under its profession, learned recipes first, then a "Not learned" line and the rest in grey. Pick a recipe to see what it makes, how hard it is for you, and the reagents it needs. The recipes start folded away so a long list stays short, and the search box now finds recipes by name too.

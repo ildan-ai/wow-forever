@@ -354,8 +354,25 @@ end
 
 -- Layout geometry: the frame width clamped to at least MIN_FRAME_WIDTH; sidebar, list,
 -- detail and insets at each width. Non-number input gives the default.
-function UI.Geometry(frameWidth)
+-- The optional view splits the room on the Professions view: the list
+-- and detail share what is left of the sidebar and insets evenly, so
+-- wide panes fit recipe panes side by side. Every other view keeps the
+-- fixed 245 detail pane.
+function UI.Geometry(frameWidth, view)
     local fw = type(frameWidth) == "number" and math.max(frameWidth, MIN_FRAME_WIDTH) or DEFAULT_FRAME_WIDTH
+    if view == "Professions" then
+        -- Half the room each: the list takes the floor, the detail the
+        -- remainder, so the two always fill the room exactly.
+        local avail = fw - SIDEBAR_WIDTH - 50
+        local list = math.floor(avail / 2)
+        return {
+            frame = fw,
+            sidebar = SIDEBAR_WIDTH,
+            detail = avail - list,
+            list = list,
+            insets = 50,
+        }
+    end
     return {
         frame = fw,
         sidebar = SIDEBAR_WIDTH,
@@ -365,9 +382,9 @@ function UI.Geometry(frameWidth)
     }
 end
 
--- The list well width from Geometry at the given frame width.
-function UI.ListWidth(frameWidth)
-    return UI.Geometry(frameWidth).list
+-- The list well width from Geometry at the given frame width and view.
+function UI.ListWidth(frameWidth, view)
+    return UI.Geometry(frameWidth, view).list
 end
 
 -- True for a finite number: not NaN and not +/- math.huge.
@@ -1085,19 +1102,48 @@ function UI.ShowsGroupButton(view, tab, tabCount)
     return view == "Spells" and tab == nil and tabCount > 0
 end
 
--- The Can make button shows on the Professions view only, and only for
--- a character whose bags this addon has scanned: without a bags save
--- there is nothing to count crafts from.
-function UI.ShowsCanMakeButton(view, hasBags)
+-- The can make filter's controls: a check box plus a source dropdown.
+-- They show on the Professions view only, and only for a character
+-- whose bags this addon has scanned: without a bags save there is
+-- nothing to count crafts from.
+function UI.ShowsCanMakeControls(view, hasBags)
     return view == "Professions" and hasBags == true
 end
 
--- The Can make button's label: the On suffix marks the filter as active.
-function UI.CanMakeLabel(on)
-    if on == true then
-        return "Can make now: On"
+-- The check box's label: it reads on with the dropdown that names the
+-- source the filter counts crafts from.
+UI.CanMakeCheckLabel = "Only what I can make, using"
+
+-- The dropdown's choices: fresh list every call, so callers cannot
+-- mutate the shared one by picking a value.
+function UI.UsingOptions()
+    return {
+        { value = "bags", label = "my bags" },
+        { value = "bankmail", label = "my bags, bank and mail" },
+        { value = "all", label = "all characters" },
+    }
+end
+
+-- A source value's dropdown label; anything unknown falls back to the
+-- bags choice, the same way the filter treats a missing save.
+function UI.UsingLabel(value)
+    if value == "bankmail" then
+        return "my bags, bank and mail"
+    elseif value == "all" then
+        return "all characters"
     end
-    return "Can make now"
+    return "my bags"
+end
+
+-- The detail pane's line when the filter empties the list: it names the
+-- source the filter counted, so the player knows what to fill.
+function UI.EmptyUsingMessage(using)
+    if using == "bankmail" then
+        return "Nothing in your bags, bank or mail makes a recipe right now."
+    elseif using == "all" then
+        return "Nothing on any character makes a recipe right now."
+    end
+    return "Nothing in your bags makes a recipe right now."
 end
 
 -- Where the detail title sits: beside the recipe's icon when one is
@@ -1220,14 +1266,16 @@ function UI.RecipeUsesItem(entry, itemID)
 end
 
 -- Whether a group is closed: the player's last click, else its default.
--- Recipe groups start closed, without listing every key here.
+-- Unlearned recipe groups start closed (a long list that is rarely the
+-- point); known groups and every other key follow CLOSED_BY_DEFAULT,
+-- so known recipe groups start open.
 function UI.IsClosed(closed, key)
     local state
     if type(closed) == "table" then
         state = closed[key]
     end
     if state == nil then
-        if type(key) == "string" and string.sub(key, 1, 8) == "recipes:" then
+        if type(key) == "string" and string.sub(key, 1, 10) == "unlearned:" then
             return true
         end
         return CLOSED_BY_DEFAULT[key] == true
@@ -1439,129 +1487,87 @@ local function spellEntries(record, options)
     return entries, summary
 end
 
--- The can make filter's core: of a learned list, keep only the recipes
--- whose RowInfo craft count is a number above zero, stashing each row's
--- info so addRows never reads the bags twice. Anything unclear keeps
--- nothing out: no pane module, no filter.
-local function keepMakeable(list, profession, facts)
-    local pane = ns.RecipePane
-    if type(pane) ~= "table" or type(pane.RowInfo) ~= "function" then
-        return list
-    end
-    local kept = {}
-    for _, item in ipairs(list) do
-        local info = pane.RowInfo(item.recipe, profession, facts.stock, facts.guid,
-            UI.RecipeDifficulty)
-        if type(info.crafts) == "number" and info.crafts > 0 then
-            item.rowInfo = info
-            kept[#kept + 1] = item
-        end
-    end
-    return kept
-end
-
--- The recipe rows under one profession's row: a collapsible "Recipes"
--- title, then one row per kept recipe, learned ones first. Recipes that
--- are not a table, or whose name is not a string, are skipped the way a
--- repair left them. While searching, only matching recipes are kept and
--- the group is forced open; with no match the whole group is kept and
--- the title alone stands when it is closed. facts carries the can make
--- filter's inputs: the character's guid, the bag index, whether the
--- filter is on at all, and whether the bags know that guid.
+-- The recipe rows under one profession's row: a "You know (K)" title
+-- over the kept known rows, then, when unlearned recipes are kept, a
+-- "Not learned (U)" title over them. ProfList does the sorting (known
+-- rows by difficulty color, then name) and the using filter, so this
+-- only narrows by search and lays the rows out. A group with nothing
+-- kept gets no title at all, so a title never floats above empty
+-- space. While searching, only matching recipes are kept and both
+-- groups are forced open; with the filter active the known group is
+-- forced open and the unlearned one is dropped by ProfList. facts
+-- carries what ProfList needs: the character's guid, the stock index
+-- and the filter source.
 local function recipeEntries(profession, professionName, query, closed, facts)
     if type(profession) ~= "table" or type(profession.recipes) ~= "table" then
-        return {}, false
+        return {}, false, false
     end
-    local learnedList = {}
-    local unlearnedList = {}
-    for index, recipe in ipairs(profession.recipes) do
-        if type(recipe) == "table" and type(recipe.name) == "string" then
-            local item = { recipe = recipe, index = index }
-            if recipe.learned == true then
-                learnedList[#learnedList + 1] = item
-            else
-                unlearnedList[#unlearnedList + 1] = item
-            end
-        end
+    local profList = ns.ProfList
+    if type(profList) ~= "table" or type(profList.Rows) ~= "function" then
+        -- No pane module, no rows: an empty result, the way the old
+        -- guard answered.
+        return {}, false, false
     end
-    if #learnedList == 0 and #unlearnedList == 0 then
-        return {}, false
-    end
-    -- The can make filter is active only when the bags gave an index and
-    -- that index knows the viewed character: an unknown character's bags
-    -- say nothing about what it can craft, so nothing may be filtered out
-    -- on their behalf.
-    local canMake = facts ~= nil and facts.canMake == true
-        and facts.stock ~= nil and facts.known == true
-    -- The can make filter runs before the search, so the search narrows
-    -- what the bags already left: only learned recipes the bags can
-    -- craft stay, and the unlearned ones all go.
-    if canMake then
-        learnedList = keepMakeable(learnedList, profession, facts)
-        unlearnedList = {}
-        if #learnedList == 0 then
-            return {}, false
-        end
-    end
+    local result = profList.Rows({
+        profession = profession,
+        guid = facts.guid,
+        index = facts.index,
+        difficulty = UI.RecipeDifficulty,
+        using = facts.using,
+    })
     local searching = type(query) == "string" and query ~= ""
     local matched = 0
     if searching then
-        for _, item in ipairs(learnedList) do
+        for _, item in ipairs(result.known) do
             if Skills.MatchesSearch(item.recipe.name, query) then
                 matched = matched + 1
             end
         end
-        for _, item in ipairs(unlearnedList) do
+        for _, item in ipairs(result.unlearned) do
             if Skills.MatchesSearch(item.recipe.name, query) then
                 matched = matched + 1
             end
         end
     end
-    -- A search with no match keeps nothing: under the can make filter
-    -- the group must not be listed at all, not forced open whole.
-    if canMake and searching and matched == 0 then
-        return {}, false
+    -- A search with no match keeps nothing: under the filter the
+    -- profession must not be listed at all, not forced open whole.
+    if result.active and searching and matched == 0 then
+        return {}, false, result.active
     end
-    local learnedKept = {}
+    local knownKept = {}
     local unlearnedKept = {}
     local forceOpen = false
     if searching and matched > 0 then
-        -- Only the matching recipes, and the group opens to show them.
-        for _, item in ipairs(learnedList) do
+        -- Only the matching recipes, and the groups open to show them.
+        for _, item in ipairs(result.known) do
             if Skills.MatchesSearch(item.recipe.name, query) then
-                learnedKept[#learnedKept + 1] = item
+                knownKept[#knownKept + 1] = item
             end
         end
-        for _, item in ipairs(unlearnedList) do
+        for _, item in ipairs(result.unlearned) do
             if Skills.MatchesSearch(item.recipe.name, query) then
                 unlearnedKept[#unlearnedKept + 1] = item
             end
         end
         forceOpen = true
     else
-        for _, item in ipairs(learnedList) do
-            learnedKept[#learnedKept + 1] = item
+        for _, item in ipairs(result.known) do
+            knownKept[#knownKept + 1] = item
         end
-        for _, item in ipairs(unlearnedList) do
+        for _, item in ipairs(result.unlearned) do
             unlearnedKept[#unlearnedKept + 1] = item
         end
     end
-    -- A can make pass always has something to show: the group opens the
-    -- way a search with matches does.
-    if canMake then
+    -- An active filter always has something to show when anything is
+    -- kept: the known group opens the way a search with matches does.
+    if result.active then
         forceOpen = true
     end
-    local key = "recipes:" .. professionName
-    local count = #learnedKept + #unlearnedKept
-    local title = titleEntry("Recipes (" .. count .. ")", key, closed)
-    if forceOpen then
-        title.closed = false
+    if #knownKept == 0 and #unlearnedKept == 0 then
+        return {}, false, result.active
     end
-    local entries = { title }
-    if title.closed then
-        return entries, forceOpen
-    end
-    local function addRows(list)
+    local entries = {}
+    local function addRows(list, unlearned)
         for _, item in ipairs(list) do
             local recipe = item.recipe
             local idPart
@@ -1570,50 +1576,56 @@ local function recipeEntries(profession, professionName, query, closed, facts)
             else
                 idPart = "#" .. item.index
             end
-            local grey
-            local nameColor
-            local rankText
-            if recipe.learned == true then
-                grey = false
-                -- Learned rows earn their difficulty color and, when the
-                -- bags allow it, the craft count as their rank. The can
-                -- make filter already read the bags for these rows.
-                local info = item.rowInfo
-                if info == nil then
-                    local pane = ns.RecipePane
-                    if type(pane) == "table" and type(pane.RowInfo) == "function" then
-                        info = pane.RowInfo(recipe, profession,
-                            facts and facts.stock or nil,
-                            facts and facts.guid or nil, UI.RecipeDifficulty)
-                    end
-                end
-                if info then
-                    nameColor = info.color
-                    if type(info.crafts) == "number" and info.crafts > 0 then
-                        rankText = tostring(info.crafts)
-                    end
-                end
-            else
-                grey = true
-            end
-            entries[#entries + 1] = {
+            local entry = {
                 key = "recipe:" .. professionName .. ":" .. idPart,
                 name = recipe.name,
-                grey = grey,
-                nameColor = nameColor,
-                rank = rankText,
                 detail = { kind = "recipe", recipe = recipe, profession = professionName },
             }
+            -- Unlearned rows read grey and carry no color, no rank and
+            -- no right hand text; known rows earn their difficulty
+            -- color and ProfList's right hand text.
+            if unlearned then
+                entry.grey = true
+            else
+                entry.grey = false
+                entry.nameColor = item.color
+                if type(item.right) == "string" and item.right ~= "" then
+                    entry.rank = item.right
+                end
+            end
+            if type(recipe.out) == "number" then
+                entry.itemID = recipe.out
+            end
+            if type(recipe.icon) == "number" then
+                entry.icon = recipe.icon
+            end
+            entries[#entries + 1] = entry
         end
     end
-    addRows(learnedKept)
-    -- A known recipe that gives no skill is grey too, so a line marks
-    -- where the recipes still to learn begin.
-    if #learnedKept > 0 and #unlearnedKept > 0 then
-        entries[#entries + 1] = { message = "Not learned (" .. #unlearnedKept .. ")" }
+    if #knownKept > 0 then
+        local title = titleEntry("You know (" .. #knownKept .. ")",
+            "known:" .. professionName, closed)
+        if forceOpen then
+            title.closed = false
+        end
+        entries[#entries + 1] = title
+        -- A closed title stands alone; its rows stay hidden.
+        if not title.closed then
+            addRows(knownKept, false)
+        end
     end
-    addRows(unlearnedKept)
-    return entries, forceOpen
+    if #unlearnedKept > 0 and not result.active then
+        local title = titleEntry("Not learned (" .. #unlearnedKept .. ")",
+            "unlearned:" .. professionName, closed)
+        if forceOpen then
+            title.closed = false
+        end
+        entries[#entries + 1] = title
+        if not title.closed then
+            addRows(unlearnedKept, true)
+        end
+    end
+    return entries, forceOpen, result.active
 end
 
 local function professionEntries(record, options)
@@ -1622,10 +1634,15 @@ local function professionEntries(record, options)
     if message then
         return UI.NotRecordedEntries(message), ""
     end
-    local canMake = options.canMake == true
-    -- Recipe rows need the stock index for their craft count too, not
-    -- just the can make filter; Stock.Get memoizes, so the bags are
-    -- scanned once however many recipes read the index afterwards.
+    -- Only the three source names count as a filter; anything else
+    -- filters nothing.
+    local using = options.using
+    if using ~= "bags" and using ~= "bankmail" and using ~= "all" then
+        using = nil
+    end
+    -- Recipe rows need the stock index for their craft counts too, not
+    -- just the filter; Stock.Get memoizes, so the bags are scanned once
+    -- however many recipes read the index afterwards.
     local stock = ns.Stock and ns.Stock.Get(options.bagsDB) or nil
     -- Stock.Get builds an index from whatever bags save it is handed, so
     -- an index existing does not mean this character has a record in it;
@@ -1636,20 +1653,29 @@ local function professionEntries(record, options)
     if type(ns.Stock) == "table" and type(ns.Stock.Known) == "function" then
         known = ns.Stock.Known(stock, options.guid) == true
     end
-    local facts = { guid = options.guid, stock = stock, canMake = canMake,
-        known = known }
+    -- The bags filter stays inactive for a character whose bags were
+    -- never scanned: an unscanned list cannot prove a recipe
+    -- unmakeable. The wider sources still filter an unscanned
+    -- character. And the index is withheld in that case, so the rows
+    -- never borrow another character's bag counts as their rank.
+    local active = stock ~= nil and using ~= nil
+        and (using ~= "bags" or known)
+    local facts = { guid = options.guid, index = stock, using = using }
+    if using == "bags" and not known then
+        facts.index = nil
+    end
     local entries = {}
     local anyUnrecorded = false
     local names = UI.SortedProfessionNames(record)
     for index = 1, #names do
         local name = names[index]
         local profession = record.professions[name]
-        local recipeList, recipeMatched = recipeEntries(profession, name, query,
+        local recipeList, recipeMatched, filterActive = recipeEntries(profession, name, query,
             options.closed, facts)
-        -- Without the filter an empty recipeList still shows the
-        -- profession row; with it, only professions with something kept
-        -- are listed, name match or not.
-        if not (canMake and stock ~= nil and known) or #recipeList > 0 then
+        -- With the filter active a profession with nothing kept is not
+        -- listed, searching or not; without it an empty recipeList still
+        -- shows the profession row.
+        if not (filterActive and #recipeList == 0) then
             -- A recipe-name hit shows the profession even when its own
             -- name does not match.
             if Skills.MatchesSearch(name, query) or recipeMatched then
@@ -1685,12 +1711,12 @@ local function professionEntries(record, options)
         -- when no search is narrowing the list; a query that kept nothing
         -- is a search miss and reads as one.
         local queryEmpty = query == nil or query == ""
-        if canMake and stock ~= nil and known and queryEmpty then
-            -- Nothing craftable anywhere: one grey line instead of the
-            -- no-match text, so the filter's result reads as bags, not
-            -- as a search that found nothing.
-            return { { message = "Nothing in your bags makes a recipe right now.",
-                grey = true } }, ""
+        if active and queryEmpty then
+            -- Nothing craftable in the chosen source: one grey line
+            -- naming that source instead of the no-match text, so the
+            -- filter's result reads as bags, not as a search that found
+            -- nothing.
+            return { { message = UI.EmptyUsingMessage(using), grey = true } }, ""
         end
         return noMatch(query, "skills"), ""
     end
@@ -1845,8 +1871,9 @@ end
 -- only matching names, sort is "level" or "name", group is "school" or
 -- "none" (Spells), tab is a spell book tab name or nil for all (Spells),
 -- closed maps a group key to the player's open or closed choice; guid,
--- bagsDB and canMake feed the recipe rows' can make filter (guid is the
--- character's guid, bagsDB the bags save the index is built from); now
+-- bagsDB and using feed the recipe rows' using filter (guid is the
+-- character's guid, bagsDB the bags save the index is built from, and
+-- using the filter source: nil, "bags", "bankmail" or "all"); now
 -- is the current time, so the Professions summary can say how old the
 -- bag counts are.
 function UI.ViewEntries(record, view, options)
@@ -1859,7 +1886,7 @@ function UI.ViewEntries(record, view, options)
         closed = options.closed,
         guid = options.guid,
         bagsDB = options.bagsDB,
-        canMake = options.canMake,
+        using = options.using,
         now = options.now,
     }
     if view == "Trainer" then
@@ -2149,7 +2176,9 @@ local viewTabs = {}
 local controlsRow
 local sortButton
 local groupButton
-local canMakeButton
+-- The Professions view's own frames live in one table because a Lua function
+-- may capture at most 60 upvalues.
+local profView = {}
 local sidebarScroll
 local sidebarChild
 -- The list's scroll frame; refreshes check it for the scrollbar.
@@ -2494,7 +2523,18 @@ end
 -- Hovering a spell row shows the game's spell tooltip.
 local function listRowOnEnter(row)
     local tooltip = _G.GameTooltip
-    if not tooltip or not row.entry or not row.entry.spellID or not tooltip.SetSpellByID then
+    if not tooltip or not row.entry then
+        return
+    end
+    -- Items show the item tooltip, but only when the row carries no
+    -- spell, so the existing spell branch stays in charge there.
+    if type(row.entry.itemID) == "number" and not row.entry.spellID and tooltip.SetHyperlink then
+        tooltip:SetOwner(row, "ANCHOR_RIGHT")
+        tooltip:SetHyperlink("item:" .. row.entry.itemID)
+        tooltip:Show()
+        return
+    end
+    if not row.entry.spellID or not tooltip.SetSpellByID then
         return
     end
     tooltip:SetOwner(row, "ANCHOR_RIGHT")
@@ -2608,7 +2648,7 @@ end
 -- else return the geometry fallback. GetWidth may report 0 before layout.
 local function measuredListWidth()
     local measured = numericGetter(listScroll, "GetWidth")
-    return UI.ChooseWidth(measured, UI.Geometry(numericGetter(frame, "GetWidth")).list - LIST_WELL_CHROME)
+    return UI.ChooseWidth(measured, UI.Geometry(numericGetter(frame, "GetWidth"), selectedView).list - LIST_WELL_CHROME)
 end
 
 -- Draw a view's entries top down: titles and rows come from their own
@@ -2807,21 +2847,27 @@ local function refreshControls()
     -- moves into its place so the row keeps no gap.
     local showGroup = UI.ShowsGroupButton(selectedView, nil, #lines)
     groupButton:SetShown(showGroup)
-    -- Can-make button: shown only when the bags database has a record
-    -- for the selected character, because crafts are counted from that
-    -- character's own record, not from the database as a whole.
+    -- Can-make filter controls: shown only when the bags database has
+    -- records at all, because crafts are counted from those records.
+    -- Computed with a plain if so the flag is always a strict boolean.
     local hasBags = false
     if type(_G.MehloBagsDB) == "table"
         and type(_G.MehloBagsDB.characters) == "table" then
-        if selectedEntry and selectedEntry.guid then
-            if type(_G.MehloBagsDB.characters[selectedEntry.guid]) == "table" then
-                hasBags = true
-            end
-        end
+        hasBags = true
     end
-    local showCanMake = UI.ShowsCanMakeButton(selectedView, hasBags)
-    canMakeButton:SetShown(showCanMake)
-    canMakeButton:SetText(UI.CanMakeLabel(settings().canMakeNow == true))
+    local showCanMake = UI.ShowsCanMakeControls(selectedView, hasBags)
+    profView.check:SetShown(showCanMake)
+    profView.drop:SetShown(showCanMake)
+    profView.check:SetChecked(settings().canMakeOnly == true)
+    -- Rebuilding the menu re-runs the selection translator, so the shown
+    -- source choice follows the saved setting after a view switch.
+    if profView.drop.GenerateMenu then
+        profView.drop:GenerateMenu()
+    end
+    -- The column headers name the list's columns and exist only on the
+    -- Professions view, where the list shows recipes.
+    profView.headerName:SetShown(selectedView == "Professions")
+    profView.headerRight:SetShown(selectedView == "Professions")
     sortButton:ClearAllPoints()
     sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", showGroup and -116 or 0, 0)
     -- Rebuilding the menu re-runs the selection translator, so the shown
@@ -2885,10 +2931,16 @@ local function placeListWell(botOffset)
     if not inFrame then
         return
     end
+    -- The top sits lower on the Professions view, leaving room for the
+    -- column headers above the list.
+    local top = 102
+    if selectedView == "Professions" then
+        top = 122
+    end
     listWell:ClearAllPoints()
-    listWell:SetPoint("TOPLEFT", inFrame, "TOPLEFT", 8, -102)
+    listWell:SetPoint("TOPLEFT", inFrame, "TOPLEFT", 8, -top)
     listWell:SetPoint("BOTTOMLEFT", inFrame, "BOTTOMLEFT", 8, 8 + (botOffset or 0))
-    local listWidth = UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH).list
+    local listWidth = UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH, selectedView).list
     listWell:SetWidth(listWidth)
 
     -- Trainer bar and strip span only the list well's width, not the detail well.
@@ -2899,6 +2951,79 @@ local function placeListWell(botOffset)
             bar:SetWidth(listWidth)
         end
     end
+end
+
+-- Draw the Professions recipe pane through the shared pane view. Returns
+-- true only when the pane was drawn, so refreshDetail can fall back to
+-- the generic detail layout whenever the modules or the model are absent.
+local function drawProfessionPane(entry, record, api, width)
+    if type(ns.ProfPane) ~= "table" or type(ns.ProfPaneView) ~= "table" then
+        return false
+    end
+    if type(ns.ProfPane.Model) ~= "function" or type(ns.ProfPaneView.Draw) ~= "function" then
+        return false
+    end
+    if type(profView.host) ~= "table" then
+        return false
+    end
+    local detail = entry.detail
+    -- The profession record feeds the pane's rank and known-count data.
+    local professionRecord = nil
+    if type(record) == "table" and type(record.professions) == "table"
+            and type(record.professions[detail.profession]) == "table" then
+        professionRecord = record.professions[detail.profession]
+    end
+    -- Read at call time so a missing UnitGUID or a throwing client can
+    -- never break the draw; nil just means "not logged in".
+    local loggedGuid = nil
+    if type(_G.UnitGUID) == "function" then
+        local ok, guid = pcall(_G.UnitGUID, "player")
+        if ok then
+            loggedGuid = guid
+        end
+    end
+    local ctx = {
+        recipe = detail.recipe,
+        professionName = detail.profession,
+        profession = professionRecord,
+        guid = api.Recipe.guid,
+        loggedGuid = loggedGuid,
+        skillsDB = api.Recipe.skillsDB,
+        bagsDB = api.Recipe.bagsDB,
+        now = api.Recipe.now,
+        difficulty = UI.RecipeDifficulty,
+        api = { ItemName = api.ItemName, ItemIcon = api.ItemIcon },
+        ext = {
+            steps = _G.MehloMarket_LevelingStepsFor,
+            buy = _G.MehloMarket_BuyPriceFor,
+            sale = _G.MehloMarket_SaleValueFor,
+            upgrade = _G.MehloGear_CraftedUpgradeFor,
+        },
+    }
+    local model = ns.ProfPane.Model(ctx)
+    if model == nil then
+        return false
+    end
+    -- Hide every generic detail element so only the pane's own frames show.
+    detailName:SetTextColor(1, 1, 1)
+    detailMeta:SetTextColor(unpack(WAITING_COLOR))
+    detailMeta:SetWordWrap(true)
+    detailDesc:Hide()
+    detailStats:Hide()
+    detailStatus:Hide()
+    detailCost:Hide()
+    detailRank:Hide()
+    local height = ns.ProfPaneView.Draw(profView.host, model, width)
+    if type(height) ~= "number" then
+        return false
+    end
+    -- The width is the pane's content width, so the child adds the insets
+    -- back and the height never shrinks below the empty-state floor.
+    detailChild:SetSize(width + 8, math.max(height, 100))
+    if detailScroll then
+        detailScroll:SetVerticalScroll(0)
+    end
+    return true
 end
 
 -- Draw the detail pane for the selected entry. Hides all elements and
@@ -2926,6 +3051,14 @@ local function refreshDetail()
     detailStatus:SetText("")
     detailCost:SetText("")
     detailDesc:SetText("")
+
+    -- Put the Professions pane away and restore the generic layout's
+    -- geometry so every other path draws on unchanged ground.
+    if ns.ProfPaneView and ns.ProfPaneView.Hide and profView.host then
+        ns.ProfPaneView.Hide(profView.host)
+    end
+    detailIcon:SetSize(36, 36)
+    detailMeta:SetWordWrap(false)
 
     if not entry then
         -- Empty state: dim text, no icon, every other element hidden.
@@ -3003,6 +3136,14 @@ local function refreshDetail()
         bagsDB = _G.MehloBagsDB,
         now = type(_G.time) == "function" and _G.time() or nil,
     }
+
+    -- The Professions recipe draws through the shared pane view; when
+    -- that pane drew, the generic detail layout has nothing left to do.
+    if selectedView == "Professions" and type(entry.detail) == "table"
+            and entry.detail.kind == "recipe"
+            and drawProfessionPane(entry, record, api, dsw - 8) then
+        return
+    end
 
     local d = UI.DetailFor(entry, record, api)
     if not d then
@@ -3207,11 +3348,11 @@ end
 
 local function refreshList()
     local record = selectedEntry and selectedEntry.record or nil
-    -- canMake is computed with a plain if so a nil settings value cannot
-    -- leak into the options table as anything but a boolean.
-    local canMake = false
-    if selectedView == "Professions" and settings().canMakeNow == true then
-        canMake = true
+    -- using names the source the can-make filter counts from; a plain
+    -- if keeps nil out of the options table when the filter is off.
+    local using = nil
+    if selectedView == "Professions" and settings().canMakeOnly == true then
+        using = settings().canMakeUsing
     end
     local entries, summary = UI.ViewEntries(record, selectedView, {
         query = searchQuery,
@@ -3220,7 +3361,7 @@ local function refreshList()
         closed = closedGroups,
         guid = selectedEntry and selectedEntry.guid or nil,
         bagsDB = _G.MehloBagsDB,
-        canMake = canMake,
+        using = using,
         -- The time the summary needs to say how old the bag counts are;
         -- nil outside the game so old saves read as fresh there.
         now = type(_G.time) == "function" and _G.time() or nil,
@@ -3764,12 +3905,41 @@ local function buildFrame()
         settings().group = settings().group == "none" and "school" or "none"
         UI.Refresh()
     end)
-    -- Can-make toggle: filters the Professions list to craftable recipes.
-    canMakeButton = CreateFrame("Button", FRAME_NAME .. "CanMake", controlsRow, "UIPanelButtonTemplate")
-    canMakeButton:SetSize(130, 22)
-    canMakeButton:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
-    canMakeButton:SetScript("OnClick", function()
-        settings().canMakeNow = settings().canMakeNow ~= true
+    -- Can-make filter: a check box plus a source dropdown. The check's
+    -- label text sits to its RIGHT, so the check itself anchors far
+    -- enough left of the dropdown to leave the label room to render.
+    profView.drop = CreateFrame("DropdownButton", FRAME_NAME .. "CanMakeUsing", controlsRow, "WowStyle1DropdownTemplate")
+    profView.drop:SetSize(190, 22)
+    profView.drop:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
+    if profView.drop.SetupMenu then
+        profView.drop:SetSelectionTranslator(function(selection)
+            return UI.UsingLabel(selection.data)
+        end)
+        profView.drop:SetupMenu(function(_, root)
+            for _, option in ipairs(UI.UsingOptions()) do
+                root:CreateRadio(option.label,
+                    function(value) return settings().canMakeUsing == value end,
+                    function(value)
+                        settings().canMakeUsing = value
+                        UI.Refresh()
+                    end,
+                    option.value)
+            end
+        end)
+    end
+    profView.check = CreateFrame("CheckButton", FRAME_NAME .. "CanMakeOnly", controlsRow, "UICheckButtonTemplate")
+    profView.check:SetSize(24, 24)
+    profView.check:SetPoint("RIGHT", profView.drop, "LEFT", -188, 0)
+    if profView.check.Text then
+        profView.check.Text:SetText(UI.CanMakeCheckLabel)
+    end
+    profView.check:SetScript("OnClick", function()
+        -- Plain if/else so the saved value stays a strict boolean.
+        if settings().canMakeOnly == true then
+            settings().canMakeOnly = false
+        else
+            settings().canMakeOnly = true
+        end
         UI.Refresh()
     end)
     sortButton = CreateFrame("DropdownButton", FRAME_NAME .. "Sort", controlsRow, "WowStyle1DropdownTemplate")
@@ -3804,6 +3974,19 @@ local function buildFrame()
     listWell:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -102)
     listWell:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
     listWell:SetWidth(geom.list)
+
+    -- Column headers above the list well; hidden until refreshControls
+    -- shows them on the Professions view.
+    profView.headerName = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    profView.headerName:SetText("Recipe")
+    profView.headerName:SetJustifyH("LEFT")
+    profView.headerName:SetPoint("BOTTOMLEFT", listWell, "TOPLEFT", 6, 3)
+    profView.headerName:Hide()
+    profView.headerRight = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    profView.headerRight:SetText("Can make")
+    profView.headerRight:SetJustifyH("RIGHT")
+    profView.headerRight:SetPoint("BOTTOMRIGHT", listWell, "TOPRIGHT", -26, 3)
+    profView.headerRight:Hide()
 
     detailWell = CreateFrame("Frame", FRAME_NAME .. "DetailWell", inset, "InsetFrameTemplate")
     detailWell:SetPoint("TOPLEFT", listWell, "TOPRIGHT", 8, 0)
@@ -3875,6 +4058,24 @@ local function buildFrame()
     detailDivider:SetHeight(1)
     detailDivider:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -56)
     detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, -56)
+
+    -- The Professions pane draws through ProfPaneView, which needs a host
+    -- table plus an invisible hit button that carries the item tooltip.
+    profView.iconHit = CreateFrame("Button", nil, detailChild)
+    if type(ns.ProfPaneView) == "table" and ns.ProfPaneView.AttachTooltip then
+        ns.ProfPaneView.AttachTooltip(profView.iconHit)
+    end
+    profView.iconHit:Hide()
+    profView.state = {}
+    profView.host = {
+        child = detailChild,
+        state = profView.state,
+        icon = detailIcon,
+        iconHit = profView.iconHit,
+        name = detailName,
+        sub = detailMeta,
+        divider = detailDivider,
+    }
 
     detailStats = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     detailStats:SetJustifyH("LEFT")

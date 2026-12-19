@@ -19,7 +19,10 @@ fakeFrame = setmetatable({}, {
 _G.CreateFrame = function() return fakeFrame end
 _G.UISpecialFrames = _G.UISpecialFrames or {}
 
-local CHUNKS = { "Data", "Stock", "Knowers", "RecipeMaterials", "RecipePane", "UI" }
+-- UI.lua reads the profession modules through ns at call time, so they
+-- must all be loaded here before UI.lua, in dependency order.
+local CHUNKS = { "Data", "Stock", "Knowers", "RecipeMaterials", "RecipePane",
+    "ProfFormat", "ProfMaterials", "ProfPane", "ProfList", "UI" }
 for _, name in ipairs(CHUNKS) do
     local chunk = loadfile("MehloSkills/" .. name .. ".lua")
     assert(chunk, "cannot load MehloSkills/" .. name .. ".lua")
@@ -142,28 +145,63 @@ function tests.RecipeUsesItemCoversUnlearnedRecipes(ns, assert_eq)
     assert_eq(UI.RecipeUsesItem(learned, "2840"), false, "a string id is no id")
 end
 
--- A learned recipe the character's bags can craft shows the craft
--- count as its rank and the difficulty color on its name; rows that
--- cannot be crafted keep the color but no rank; unlearned rows stay
--- plain grey rows.
+-- A learned recipe the character's bags can craft shows the white
+-- "N from bags" text as its rank and the difficulty color on its name;
+-- rows that cannot be crafted keep the color but a grey dash; unlearned
+-- rows stay plain grey rows with no rank text at all.
 function tests.ViewEntriesRanksCraftsFromBags(ns, assert_eq)
     local entries = UI.ViewEntries(miningRecord(), "Professions", {
         guid = GUID, bagsDB = bagsDB(),
-        closed = { ["recipes:Mining"] = false },
+        closed = { ["unlearned:Mining"] = false },
     })
     local craftable = findRow(entries, "recipe:Mining:1")
-    assert_eq(craftable.rank, "3", "six bars at two each make three crafts")
+    assert_eq(craftable.rank,
+        ns2.ProfFormat.Paint("ffffff", "3 from bags"),
+        "six bars at two each make three crafts from bags")
     assert_eq(craftable.nameColor.r, 64 / 255, "green name color red")
     assert_eq(craftable.nameColor.g, 192 / 255, "green name color green")
     assert_eq(craftable.nameColor.b, 64 / 255, "green name color blue")
     local short = findRow(entries, "recipe:Mining:2")
-    assert_eq(short.rank, nil, "no bars, no rank")
+    assert_eq(short.rank, ns2.ProfFormat.Grey("-"),
+        "bags scanned but no bars read as a grey dash")
     assert_eq(type(short.nameColor), "table", "a craftable-nothing row keeps its color")
     assert_eq(short.nameColor.g, 192 / 255, "same green")
     local unlearned = findRow(entries, "recipe:Mining:3")
     assert_eq(unlearned.grey, true, "an unlearned row stays grey")
-    assert_eq(unlearned.rank, nil, "an unlearned row has no rank")
+    assert_eq(unlearned.rank == nil or unlearned.rank == "", true,
+        "an unlearned row carries no rank text")
     assert_eq(unlearned.nameColor, nil, "an unlearned row has no name color")
+end
+
+-- The rows sit under two titles now: "You know (K)" counts the kept
+-- learned recipes and "Not learned (U)" counts the kept unlearned ones,
+-- and the old single "Recipes (N)" title is gone.
+function tests.ViewEntriesSplitsKnownAndUnlearnedGroups(ns, assert_eq)
+    local entries = UI.ViewEntries(miningRecord(), "Professions", {
+        guid = GUID, bagsDB = bagsDB(),
+        closed = { ["unlearned:Mining"] = false },
+    })
+    local known = findRow(entries, "known:Mining")
+    assert_eq(known.title, "You know (2)", "the known title counts the learned rows")
+    assert_eq(known.closed, false, "the known group starts open")
+    local unlearned = findRow(entries, "unlearned:Mining")
+    assert_eq(unlearned.title, "Not learned (1)", "the unlearned title counts its rows")
+    assert_eq(unlearned.closed, false, "the explicit closed entry opens the group")
+    assert_eq(findRow(entries, "recipes:Mining"), nil,
+        "the old single group title is gone")
+    -- The known rows come between their title and the unlearned title.
+    local knownIndex, unlearnedIndex, firstRow
+    for index, entry in ipairs(entries) do
+        if entry.key == "known:Mining" then
+            knownIndex = index
+        elseif entry.key == "unlearned:Mining" then
+            unlearnedIndex = index
+        elseif entry.key == "recipe:Mining:1" then
+            firstRow = index
+        end
+    end
+    assert_eq(knownIndex < firstRow and firstRow < unlearnedIndex, true,
+        "known rows sit between the two titles")
 end
 
 -- The Professions summary says how old the viewed character's saved
@@ -224,26 +262,28 @@ function tests.ViewEntriesSaysUndatedBagCounts(ns, assert_eq)
     assert_eq(missing, "", "no bag record for the guid stays silent")
 end
 
--- canMake keeps only learned recipes the bags can craft, forces the
--- group titles open, counts the kept recipes, and drops professions
--- with nothing kept at all.
+-- The using filter keeps only learned recipes the chosen source can
+-- craft, forces the known title open, counts the kept recipes, drops
+-- the unlearned group entirely and drops professions with nothing kept.
 function tests.CanMakeFiltersToCraftableRecipes(ns, assert_eq)
     local record = miningRecord()
     record.professions.Cooking = { skill = 1, max = 75, recipesSeen = 1,
         recipes = { { recipeID = 20, name = "Spiced Wolf Meat", learned = true } } }
     local entries = UI.ViewEntries(record, "Professions", {
-        guid = GUID, bagsDB = bagsDB(), canMake = true,
+        guid = GUID, bagsDB = bagsDB(), using = "bags",
     })
     assert_eq(findRow(entries, "recipe:Mining:1") ~= nil, true, "the craftable recipe stays")
     assert_eq(findRow(entries, "recipe:Mining:2"), nil, "the uncraftable recipe goes")
     assert_eq(findRow(entries, "recipe:Mining:3"), nil, "the unlearned recipe goes")
-    local title = findRow(entries, "recipes:Mining")
-    assert_eq(title.title, "Recipes (1)", "the title counts the kept recipes")
+    assert_eq(findRow(entries, "unlearned:Mining"), nil,
+        "an empty unlearned group gets no title")
+    local title = findRow(entries, "known:Mining")
+    assert_eq(title.title, "You know (1)", "the known title counts the kept recipes")
     assert_eq(title.closed, false, "the group is forced open")
     assert_eq(findRow(entries, "profession:Cooking"), nil, "an empty profession is not listed")
 end
 
--- canMake and query combine: only recipes matching both filters stay.
+-- The using filter and query combine: only recipes matching both stay.
 function tests.CanMakeWorksTogetherWithQuery(ns, assert_eq)
     local record = miningRecord()
     record.professions.Mining.recipes = {
@@ -255,7 +295,7 @@ function tests.CanMakeWorksTogetherWithQuery(ns, assert_eq)
           r = { { id = 2840, qty = 2 } } },
     }
     local entries = UI.ViewEntries(record, "Professions", {
-        guid = GUID, bagsDB = bagsDB(), canMake = true, query = "Bar",
+        guid = GUID, bagsDB = bagsDB(), using = "bags", query = "Bar",
     })
     assert_eq(findRow(entries, "recipe:Mining:1") ~= nil, true, "the matching craft stays")
     assert_eq(findRow(entries, "recipe:Mining:4"), nil, "a craft not matching the query goes")
@@ -268,19 +308,19 @@ function tests.CanMakeWithNothingKeptShowsAMessage(ns, assert_eq)
     local record = miningRecord()
     local empty = { characters = { [GUID] = { lastSeen = 900, bagItems = {} } } }
     local entries = UI.ViewEntries(record, "Professions",
-        { guid = GUID, bagsDB = empty, canMake = true })
+        { guid = GUID, bagsDB = empty, using = "bags" })
     assert_eq(#entries, 1, "only the message line")
     assert_eq(entries[1].message, "Nothing in your bags makes a recipe right now.", "the message")
     assert_eq(entries[1].grey, true, "the message is grey")
 end
 
--- Without a bagsDB canMake is ignored, so old callers see the plain
--- list, rows included, exactly as if canMake had not been passed.
+-- Without a bagsDB the using filter is inactive, so old callers see the
+-- plain list, rows included, exactly as if the filter had not been set.
 function tests.CanMakeWithoutBagsIsIgnored(ns, assert_eq)
-    local options = { closed = { ["recipes:Mining"] = false } }
+    local options = { closed = { ["unlearned:Mining"] = false } }
     local plain = UI.ViewEntries(miningRecord(), "Professions", options)
     local ignored = UI.ViewEntries(miningRecord(), "Professions",
-        { canMake = true, closed = { ["recipes:Mining"] = false } })
+        { using = "bags", closed = { ["unlearned:Mining"] = false } })
     assert_eq(#ignored, #plain, "same length")
     for index = 1, #plain do
         assert_eq(ignored[index].name, plain[index].name, "same row name")
@@ -306,7 +346,7 @@ function tests.OnePassBuildsTheStockIndexOnce(ns, assert_eq)
     local db = bagsDB()
     local before = ns2.Stock.builds
     local entries = UI.ViewEntries(record, "Professions",
-        { guid = GUID, bagsDB = db, closed = { ["recipes:Mining"] = false } })
+        { guid = GUID, bagsDB = db, closed = { ["unlearned:Mining"] = false } })
     local api = { Recipe = {
         guid = GUID, skillsDB = skillsDB(recipes), bagsDB = db, now = 2000000 } }
     UI.DetailFor(findRow(entries, "recipe:Mining:1"), record, api)
@@ -315,18 +355,31 @@ function tests.OnePassBuildsTheStockIndexOnce(ns, assert_eq)
     assert_eq(ns2.Stock.builds - before, 1, "one build for the whole pass")
 end
 
--- The Can make button only makes sense on the Professions view of a
--- character whose bags this addon has scanned.
-function tests.CanMakeButtonAndLabel(ns, assert_eq)
-    assert_eq(UI.ShowsCanMakeButton("Professions", true), true, "professions with bags")
-    assert_eq(UI.ShowsCanMakeButton("Spells", true), false, "no button on spells")
-    assert_eq(UI.ShowsCanMakeButton("Pets", true), false, "no button on pets")
-    assert_eq(UI.ShowsCanMakeButton("Trainer", true), false, "no button on trainer")
-    assert_eq(UI.ShowsCanMakeButton("Professions", false), false, "no bags, no button")
-    assert_eq(UI.ShowsCanMakeButton("Professions", nil), false, "nil bags, no button")
-    assert_eq(UI.CanMakeLabel(false), "Can make now", "off label")
-    assert_eq(UI.CanMakeLabel(nil), "Can make now", "off label without a state")
-    assert_eq(UI.CanMakeLabel(true), "Can make now: On", "on label")
+-- The can make controls only make sense on the Professions view of a
+-- character whose bags this addon has scanned; the check keeps its
+-- label and the using dropdown offers the three filter sources.
+function tests.CanMakeControlsAndLabels(ns, assert_eq)
+    assert_eq(UI.ShowsCanMakeControls("Professions", true), true, "professions with bags")
+    assert_eq(UI.ShowsCanMakeControls("Spells", true), false, "no controls on spells")
+    assert_eq(UI.ShowsCanMakeControls("Pets", true), false, "no controls on pets")
+    assert_eq(UI.ShowsCanMakeControls("Trainer", true), false, "no controls on trainer")
+    assert_eq(UI.ShowsCanMakeControls("Professions", false), false, "no bags, no controls")
+    assert_eq(UI.ShowsCanMakeControls("Professions", nil), false, "nil bags, no controls")
+    assert_eq(UI.CanMakeCheckLabel, "Only what I can make, using", "the check label")
+    local options = UI.UsingOptions()
+    assert_eq(#options, 3, "three using choices")
+    assert_eq(options[1].value, "bags", "the first choice is bags")
+    assert_eq(options[1].label, "my bags", "the bags label")
+    assert_eq(options[2].value, "bankmail", "the second choice is bankmail")
+    assert_eq(options[2].label, "my bags, bank and mail", "the bankmail label")
+    assert_eq(options[3].value, "all", "the third choice is all")
+    assert_eq(options[3].label, "all characters", "the all label")
+    assert_eq(UI.UsingLabel("bags"), "my bags", "the bags label by value")
+    assert_eq(UI.UsingLabel("bankmail"), "my bags, bank and mail",
+        "the bankmail label by value")
+    assert_eq(UI.UsingLabel("all"), "all characters", "the all label by value")
+    assert_eq(UI.UsingLabel("junk"), "my bags", "an unknown value falls back to bags")
+    assert_eq(UI.UsingLabel(nil), "my bags", "a nil value falls back to bags")
 end
 
 -- The detail title sits beside the recipe's icon when one is drawn,
@@ -376,10 +429,10 @@ function tests.OnDataEventDebouncesARefresh(ns, assert_eq)
     _G.C_Timer = savedTimer
 end
 
--- canMake says nothing about a character whose bags were never scanned:
--- a bags save holding only another guid's record must leave the list
--- exactly as if the filter were off, and rows must not grow a rank from
--- someone else's bags.
+-- The using filter says nothing about a character whose bags were never
+-- scanned: a bags save holding only another guid's record must leave
+-- the list exactly as if the filter were off, and rows must not grow a
+-- rank from someone else's bags.
 function tests.CanMakeIgnoredForUnknownCharacter(ns, assert_eq)
     local record = miningRecord()
     local other = { characters = {
@@ -393,10 +446,10 @@ function tests.CanMakeIgnoredForUnknownCharacter(ns, assert_eq)
         knownCalls[#knownCalls + 1] = guid
         return false
     end }, { __index = savedStock })
-    local options = { guid = GUID, bagsDB = other, canMake = true,
-        closed = { ["recipes:Mining"] = false } }
+    local options = { guid = GUID, bagsDB = other, using = "bags",
+        closed = { ["unlearned:Mining"] = false } }
     local plain = UI.ViewEntries(record, "Professions",
-        { guid = GUID, closed = { ["recipes:Mining"] = false } })
+        { guid = GUID, closed = { ["unlearned:Mining"] = false } })
     local ignored = UI.ViewEntries(record, "Professions", options)
     assert_eq(#knownCalls > 0, true, "the known check was consulted")
     assert_eq(#ignored, #plain, "same length as the plain list")
@@ -411,7 +464,7 @@ function tests.CanMakeIgnoredForUnknownCharacter(ns, assert_eq)
 end
 
 -- A search that keeps nothing reads as a search miss, never as a bags
--- answer: the can make message only shows for an empty query.
+-- answer: the using message only shows for an empty query.
 function tests.CanMakeNoMatchSearchUsesTheSearchMessage(ns, assert_eq)
     local record = miningRecord()
     -- Known is filled in by Stock at call time; stub it so the bags save
@@ -421,7 +474,7 @@ function tests.CanMakeNoMatchSearchUsesTheSearchMessage(ns, assert_eq)
         Known = function() return true end,
     }, { __index = savedStock })
     local entries = UI.ViewEntries(record, "Professions", {
-        guid = GUID, bagsDB = bagsDB(), canMake = true, query = "zzz",
+        guid = GUID, bagsDB = bagsDB(), using = "bags", query = "zzz",
     })
     for _, entry in ipairs(entries) do
         assert_eq(entry.message ~= "Nothing in your bags makes a recipe right now.",
@@ -466,6 +519,75 @@ function tests.CombatDuringQueuedRefreshWaits(ns, assert_eq)
     UI.Refresh = savedRefresh
     _G.InCombatLockdown = savedCombat
     _G.C_Timer = savedTimer
+end
+
+-- Known rows sort by difficulty color first, orange before green before
+-- grey, then by name: rows saved in the opposite order still list easy
+-- recipes first.
+function tests.KnownRowsSortByColor(ns, assert_eq)
+    local record = {
+        name = "Rook", surname = "Ash", class = "PRIEST", level = 20,
+        lastSeen = 900, spells = {}, trainer = {},
+        professions = {
+            Mining = {
+                skill = 100, max = 150, skillAtScan = 100, recipesSeen = 3,
+                recipes = {
+                    -- Saved grey first, then green, then orange, the
+                    -- opposite of the order the list must show.
+                    { recipeID = 1, name = "Zed Stone", learned = true, diff = 3,
+                      r = { { id = 2840, qty = 1 } } },
+                    { recipeID = 2, name = "Mid Stone", learned = true, diff = 2,
+                      r = { { id = 2840, qty = 1 } } },
+                    { recipeID = 3, name = "Alpha Stone", learned = true, diff = 0,
+                      r = { { id = 2840, qty = 1 } } },
+                },
+            },
+        },
+    }
+    local entries = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = bagsDB(),
+    })
+    local order = {}
+    for _, entry in ipairs(entries) do
+        if entry.key and string.sub(entry.key, 1, 14) == "recipe:Mining:" then
+            order[#order + 1] = entry.key
+        end
+    end
+    assert_eq(table.concat(order, ","),
+        "recipe:Mining:3,recipe:Mining:2,recipe:Mining:1",
+        "orange, then green, then grey")
+end
+
+-- The two group titles start in fixed states: unlearned starts closed
+-- while known starts open, and the old recipes key is open too now
+-- that its default-closed rule is gone.
+function tests.UnlearnedGroupStartsClosed(ns, assert_eq)
+    local closed = {}
+    assert_eq(UI.IsClosed(closed, "unlearned:Mining"), true,
+        "an unlearned group starts closed")
+    assert_eq(UI.IsClosed(closed, "known:Mining"), false,
+        "a known group starts open")
+    assert_eq(UI.IsClosed(closed, "recipes:Mining"), false,
+        "the old recipes key is open, its closed default is gone")
+end
+
+-- On the Professions view the list and detail split the room beside
+-- the sidebar evenly: list takes floor(avail / 2), detail the rest,
+-- and every width satisfies the layout equation.
+function tests.ProfessionsGeometryShares(ns, assert_eq)
+    for _, width in ipairs({ 780, 870, 1400 }) do
+        local geom = UI.Geometry(width, "Professions")
+        assert_eq(geom.list + geom.detail + 200 + 50, width,
+            "list plus detail plus sidebar plus insets fills the frame at " .. width)
+        assert_eq(math.abs(geom.list - geom.detail) <= 1, true,
+            "the split is even at " .. width)
+        assert_eq(geom.list, math.floor((width - 250) / 2),
+            "list is floor of half the room at " .. width)
+    end
+    -- Other views keep the fixed detail pane.
+    assert_eq(UI.Geometry(870).detail, 245, "no view keeps the fixed detail")
+    assert_eq(UI.Geometry(870, "Spells").detail, 245, "spells keep the fixed detail")
+    assert_eq(UI.Geometry(870).list, 375, "no view keeps the fixed list")
 end
 
 return tests

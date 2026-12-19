@@ -331,10 +331,11 @@ end
 function tests.StockIndexStaysSeparateFromUI(_, assert_eq)
     local ns2, _ = loadStock()
     -- The module stays a pure data layer, so its surface is exactly the
-    -- eight names the index API needs, nothing UI related.
+    -- names the index API needs, nothing UI related.
     local wanted = {
         Build = true, Get = true, Holders = true, BagCount = true,
         TotalCount = true, Crafts = true, Known = true, builds = true,
+        Recorded = true, Guids = true, Counts = true, Memo = true,
     }
     local seen = {}
     for name in pairs(ns2.Stock) do

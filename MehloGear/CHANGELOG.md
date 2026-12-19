@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Weapons now get an upgrade verdict. The addon looked for the wrong word next to a weapon's speed, so it stayed silent on every weapon, and Mehlo Market could then say "sell to vendor" about a weapon that was an upgrade.
+- Mehlo Gear can now tell Mehlo Skills which of your characters a crafted piece of gear would be an upgrade for right now, so the recipe pane can say so. A bind on pickup piece is only judged for the character who crafts it.
 
 ## 0.6.0
 

@@ -10,8 +10,10 @@ assert(dataChunk, "cannot load MehloSkills/Data.lua")
 dataChunk("MehloSkills", ns2)
 assert(type(ns2.Skills) == "table", "Data.lua did not define ns.Skills")
 
--- The recipe pane lives in sibling modules now, and UI.lua reads them
--- through ns at call time, so they must be in ns2 before UI.lua loads.
+-- The profession modules live in sibling files now, and UI.lua reads
+-- them through ns at call time, so they must all be in ns2 before
+-- UI.lua loads. ProfList needs Stock, RecipePane and ProfFormat, and
+-- ProfMaterials and ProfPane hang beside them in the same ns.
 local stockChunk = loadfile("MehloSkills/Stock.lua")
 assert(stockChunk, "cannot load MehloSkills/Stock.lua")
 stockChunk("MehloSkills", ns2)
@@ -32,6 +34,27 @@ local paneChunk = loadfile("MehloSkills/RecipePane.lua")
 assert(paneChunk, "cannot load MehloSkills/RecipePane.lua")
 paneChunk("MehloSkills", ns2)
 assert(type(ns2.RecipePane) == "table", "RecipePane.lua did not define ns.RecipePane")
+
+local profFormatChunk = loadfile("MehloSkills/ProfFormat.lua")
+assert(profFormatChunk, "cannot load MehloSkills/ProfFormat.lua")
+profFormatChunk("MehloSkills", ns2)
+assert(type(ns2.ProfFormat) == "table", "ProfFormat.lua did not define ns.ProfFormat")
+
+local profMaterialsChunk = loadfile("MehloSkills/ProfMaterials.lua")
+assert(profMaterialsChunk, "cannot load MehloSkills/ProfMaterials.lua")
+profMaterialsChunk("MehloSkills", ns2)
+assert(type(ns2.ProfMaterials) == "table",
+    "ProfMaterials.lua did not define ns.ProfMaterials")
+
+local profPaneChunk = loadfile("MehloSkills/ProfPane.lua")
+assert(profPaneChunk, "cannot load MehloSkills/ProfPane.lua")
+profPaneChunk("MehloSkills", ns2)
+assert(type(ns2.ProfPane) == "table", "ProfPane.lua did not define ns.ProfPane")
+
+local profListChunk = loadfile("MehloSkills/ProfList.lua")
+assert(profListChunk, "cannot load MehloSkills/ProfList.lua")
+profListChunk("MehloSkills", ns2)
+assert(type(ns2.ProfList) == "table", "ProfList.lua did not define ns.ProfList")
 
 -- UI.lua only touches SlashCmdList at load time, for the slash command.
 _G.SlashCmdList = _G.SlashCmdList or {}
@@ -2189,7 +2212,10 @@ function tests.PetsViewDetail(_, assert_eq)
 end
 
 -- A leatherworker: two learned recipes (one with output and reagents, one with
--- only a difficulty), two unlearned ones, and two malformed entries.
+-- only a difficulty), two unlearned ones, and two malformed entries. Neither
+-- learned recipe carries a skillAtScan stamp, so both saved diffs read as
+-- stale and the known rows sort by name alone; the color sort has its own
+-- fixture further down.
 local function leatherProfession()
     return {
         icon = 133611, skill = 100, max = 300, recipesSeen = 4,
@@ -2222,59 +2248,121 @@ local function recipeEntry(recipe)
         detail = { kind = "recipe", recipe = recipe, profession = "Leatherworking" } }
 end
 
-function tests.RecipeGroupsStartClosedWithOnlyATitle(ns, assert_eq)
-    local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions", {})
-    assert_eq(#entries, 4, "two professions, each a row plus a title")
+-- The list shape per profession is now: the profession row, a "You know (K)"
+-- title, the known recipe rows, then, when unlearned recipes are kept, a
+-- "Not learned (U)" title and the unlearned rows. Known groups start open
+-- and unlearned ones start closed, and a group with nothing kept gets no
+-- title at all, so the titles never float above empty space.
+function tests.ProfessionGroupsSplitKnownAndUnlearned(ns, assert_eq)
+    -- Only this test needs a row icon, so it is stamped onto the local
+    -- copy of the shared fixture instead of living in the fixture itself.
+    local record = leatherRecord()
+    record.professions.Leatherworking.recipes[2].icon = 133111
+    local entries = SkillsUI.ViewEntries(record, "Professions", {})
+    -- 8 = Cooking (1 profession row + 1 known title + 1 known row, open by
+    -- default) plus Leatherworking (1 row + 1 known title + 2 known rows
+    -- + 1 unlearned title, whose 2 rows stay hidden behind the closed
+    -- group).
+    assert_eq(#entries, 8, "two professions with their split groups")
     assert_eq(entries[1].name, "Cooking", "cooking first by name")
     assert_eq(entries[1].tall, true, "the profession row is tall")
-    assert_eq(entries[2].title, "Recipes (1)", "cooking title counts its recipes")
-    assert_eq(entries[2].closed, true, "cooking group starts closed")
-    assert_eq(entries[2].key, "recipes:Cooking", "cooking title key")
-    assert_eq(entries[3].name, "Leatherworking", "leatherworking second")
-    assert_eq(entries[4].title, "Recipes (4)", "the malformed entries are not counted")
-    assert_eq(entries[4].closed, true, "leatherworking group starts closed")
-    assert_eq(entries[4].key, "recipes:Leatherworking", "leatherworking title key")
-    -- 600 recipes, none of the group states saved: only the row and title.
+    -- Cooking keeps 1 learned recipe, so the title says (1).
+    assert_eq(entries[2].title, "You know (1)", "cooking known title")
+    assert_eq(entries[2].closed, false, "known groups start open")
+    assert_eq(entries[2].key, "known:Cooking", "cooking known title key")
+    assert_eq(entries[3].name, "Spiced Wolf Meat", "the open known group lists its row")
+    assert_eq(entries[3].grey, false, "a known recipe is not grey")
+    -- No bags save at all, so the right hand column is the empty string.
+    assert_eq(entries[3].rank, nil, "no bag data, no rank text")
+    assert_eq(entries[4].name, "Leatherworking", "leatherworking second")
+    -- Leatherworking keeps 2 learned recipes with rows (11 and 12; the
+    -- nameless learned recipe 14 gets no row), so the title says (2).
+    assert_eq(entries[5].title, "You know (2)", "leatherworking known title")
+    assert_eq(entries[5].key, "known:Leatherworking", "leatherworking known title key")
+    -- Both saved diffs are stale here, so the rows sort by name: the
+    -- Handstitched belt before the armor kit.
+    assert_eq(entries[6].name, "Handstitched Leather Belt", "known rows sorted by name")
+    assert_eq(entries[6].key, "recipe:Leatherworking:12", "key from the recipe id")
+    assert_eq(entries[6].rank, nil, "still no rank without bags")
+    assert_eq(entries[7].name, "Light Armor Kit", "second known row")
+    assert_eq(entries[7].key, "recipe:Leatherworking:11", "second key")
+    assert_eq(entries[7].itemID, 2304, "the row carries the output item id")
+    assert_eq(entries[7].icon, 133111, "the row carries the recipe icon")
+    -- 2 unlearned recipes (10 and 13) stay behind the title.
+    assert_eq(entries[8].title, "Not learned (2)", "the unlearned title")
+    assert_eq(entries[8].closed, true, "unlearned groups start closed")
+    assert_eq(entries[8].key, "unlearned:Leatherworking", "unlearned title key")
+    -- 600 recipes, none of the group states saved: 53 = 1 profession row
+    -- + 1 known title + 50 known rows (12, 24, ... 600 are learned)
+    -- + 1 unlearned title; the 550 unlearned rows stay behind the
+    -- closed group.
     local recipes = {}
     for i = 1, 600 do
         recipes[i] = { recipeID = i, name = "Recipe " .. i, learned = (i % 12 == 0) }
     end
     local big = { professions = { Big = { skill = 1, max = 300, recipesSeen = 600,
         recipes = recipes } } }
-    assert_eq(#SkillsUI.ViewEntries(big, "Professions", {}), 2,
-        "no row is built for a closed group")
+    assert_eq(#SkillsUI.ViewEntries(big, "Professions", {}), 53,
+        "the closed unlearned group builds no rows")
 end
 
-function tests.OpenRecipeGroupListsLearnedFirstThenGreyOnes(ns, assert_eq)
+function tests.OpenUnlearnedGroupListsKnownRowsThenUnlearnedRows(ns, assert_eq)
     local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
-        { closed = { ["recipes:Leatherworking"] = false } })
-    assert_eq(#entries, 9, "two rows, two titles, four recipe rows, one divider")
-    assert_eq(entries[3].name, "Leatherworking", "the leatherworking row")
-    assert_eq(entries[4].title, "Recipes (4)", "the group title")
-    assert_eq(entries[4].closed, false, "the group was opened")
-    assert_eq(entries[5].name, "Light Armor Kit", "learned recipe first")
-    assert_eq(entries[5].key, "recipe:Leatherworking:11", "key from the recipe id")
-    assert_eq(entries[5].grey, false, "a learned recipe is not grey")
-    assert_eq(entries[6].name, "Handstitched Leather Belt", "second learned recipe")
-    assert_eq(entries[6].key, "recipe:Leatherworking:12", "second key")
-    assert_eq(entries[6].grey, false, "second learned recipe not grey")
-    assert_eq(entries[7].message, "Not learned (2)", "a line before the unlearned ones")
-    assert_eq(entries[8].name, "Rugged Leather Pants", "unlearned after learned")
-    assert_eq(entries[8].key, "recipe:Leatherworking:10", "third key")
-    assert_eq(entries[8].grey, true, "an unlearned recipe is grey")
-    assert_eq(entries[9].name, "Rugged Bolt", "second unlearned recipe")
-    assert_eq(entries[9].key, "recipe:Leatherworking:13", "fourth key")
-    assert_eq(entries[9].grey, true, "second grey row")
-    assert_eq(entries[5].detail.kind, "recipe", "recipe rows carry a recipe detail")
-    assert_eq(entries[5].detail.recipe.recipeID, 11, "the detail holds the recipe")
-    assert_eq(SkillsUI.RowKind(entries[5]), "plain", "a recipe row is plain")
+        { closed = { ["unlearned:Leatherworking"] = false } })
+    -- 10 = Cooking (row + known title + 1 known row) plus Leatherworking
+    -- (row + known title + 2 known rows + the opened unlearned title
+    -- + its 2 rows).
+    assert_eq(#entries, 10, "two rows, four titles, four recipe rows")
+    assert_eq(entries[4].name, "Leatherworking", "the leatherworking row")
+    -- The same 2 learned recipes as above, so the title says (2).
+    assert_eq(entries[5].title, "You know (2)", "the known title")
+    assert_eq(entries[5].closed, false, "the known group is open by default")
+    assert_eq(entries[6].name, "Handstitched Leather Belt", "known row first")
+    assert_eq(entries[6].grey, false, "a known recipe is not grey")
+    assert_eq(entries[7].name, "Light Armor Kit", "second known row")
+    assert_eq(entries[7].key, "recipe:Leatherworking:11", "second key")
+    assert_eq(entries[7].grey, false, "second known row not grey")
+    -- The same 2 unlearned recipes (10 and 13) now shown.
+    assert_eq(entries[8].title, "Not learned (2)", "the unlearned title")
+    assert_eq(entries[8].closed, false, "the group was opened")
+    assert_eq(entries[8].key, "unlearned:Leatherworking", "the unlearned key")
+    assert_eq(entries[9].name, "Rugged Leather Pants", "unlearned rows after the title")
+    assert_eq(entries[9].key, "recipe:Leatherworking:10", "third key")
+    assert_eq(entries[9].grey, true, "an unlearned recipe is grey")
+    assert_eq(entries[10].name, "Rugged Bolt", "second unlearned row")
+    assert_eq(entries[10].key, "recipe:Leatherworking:13", "fourth key")
+    assert_eq(entries[10].grey, true, "second grey row")
+    assert_eq(entries[9].detail.kind, "recipe", "recipe rows carry a recipe detail")
+    assert_eq(entries[9].detail.recipe.recipeID, 10, "the detail holds the recipe")
+    assert_eq(SkillsUI.RowKind(entries[9]), "plain", "a recipe row is plain")
+end
+
+function tests.ProfessionKnownRowsSortByColorThenName(ns, assert_eq)
+    -- skillAtScan matches the skill so the saved diffs are fresh and
+    -- the colors drive the order, name breaking ties within a color.
+    local record = { name = "Mira", professions = { Test = {
+        skill = 100, max = 300, skillAtScan = 100, recipesSeen = 3,
+        recipes = {
+            { recipeID = 1, name = "Zebra", learned = true, diff = 3 },
+            { recipeID = 2, name = "apple", learned = true, diff = 0 },
+            { recipeID = 3, name = "Banana", learned = true, diff = 1 },
+        } } } }
+    local entries = SkillsUI.ViewEntries(record, "Professions", {})
+    -- 5 = 1 profession row + 1 known title + 3 known rows; no unlearned
+    -- recipes, so no unlearned title.
+    assert_eq(#entries, 5, "row, title and the three known rows")
+    assert_eq(entries[3].name, "apple", "orange sorts first, case blind")
+    assert_eq(entries[4].name, "Banana", "yellow next")
+    assert_eq(entries[5].name, "Zebra", "grey last")
 end
 
 function tests.RecipeWithoutAnIDGetsAPositionKey(ns, assert_eq)
     local record = { professions = { X = { recipesSeen = 1,
         recipes = { { name = "Mystery", learned = false } } } } }
+    -- The only recipe is unlearned, so its row hides behind the
+    -- unlearned group until that group is opened.
     local entries = SkillsUI.ViewEntries(record, "Professions",
-        { closed = { ["recipes:X"] = false } })
+        { closed = { ["unlearned:X"] = false } })
     local found
     for _, e in ipairs(entries) do
         if e.detail and e.detail.kind == "recipe" then
@@ -2287,20 +2375,51 @@ end
 function tests.SearchFindsRecipesEvenInAClosedGroup(ns, assert_eq)
     local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
         { query = "bolt" })
+    -- 3 = the leatherworking row + the unlearned title (forced open)
+    -- + the one hit. The known group kept nothing, so it gets no title.
     assert_eq(#entries, 3, "only the matching profession shows")
     assert_eq(entries[1].name, "Leatherworking", "the profession row")
-    assert_eq(entries[2].title, "Recipes (1)", "only the hit is counted")
+    -- The search kept 1 unlearned recipe (Rugged Bolt), so (1).
+    assert_eq(entries[2].title, "Not learned (1)", "only the hit is kept")
     assert_eq(entries[2].closed, false, "a search hit opens the group")
+    assert_eq(entries[2].key, "unlearned:Leatherworking", "the unlearned key")
     assert_eq(entries[3].name, "Rugged Bolt", "the matching recipe row")
 end
 
-function tests.SearchOnAProfessionNameKeepsItsGroupClosed(ns, assert_eq)
+function tests.SearchKeepsRowsInBothGroupsOpen(ns, assert_eq)
+    -- "leather" hits the known belt and the unlearned pants, and the
+    -- profession name itself, so both groups show their hits.
     local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
-        { query = "cook" })
-    assert_eq(#entries, 2, "the row and the title only")
-    assert_eq(entries[1].name, "Cooking", "the matching profession row")
-    assert_eq(entries[2].title, "Recipes (1)", "the group title")
-    assert_eq(entries[2].closed, true, "a name hit does not open the group")
+        { query = "leather" })
+    -- 5 = the leatherworking row + the known title with its 1 hit
+    -- + the unlearned title with its 1 hit.
+    assert_eq(#entries, 5, "the leatherworking block only")
+    assert_eq(entries[1].name, "Leatherworking", "the profession row")
+    -- "leather" kept 1 known recipe (the belt), so the title says (1).
+    assert_eq(entries[2].title, "You know (1)", "the known title")
+    assert_eq(entries[2].closed, false, "the known group is forced open")
+    assert_eq(entries[3].name, "Handstitched Leather Belt", "the known hit")
+    -- "leather" kept 1 unlearned recipe (the pants), so the title says (1).
+    assert_eq(entries[4].title, "Not learned (1)", "the unlearned title")
+    assert_eq(entries[4].closed, false, "the unlearned group is forced open too")
+    assert_eq(entries[5].name, "Rugged Leather Pants", "the unlearned hit")
+end
+
+function tests.SearchOnAProfessionNameKeepsTheGroupsAtTheirDefaults(ns, assert_eq)
+    -- "working" matches the profession name and no recipe, so nothing
+    -- is narrowed and no group is forced: each keeps its own default.
+    local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+        { query = "working" })
+    -- 5 = the leatherworking row + the known title (open by default)
+    -- + its 2 rows + the unlearned title (closed by default).
+    assert_eq(#entries, 5, "the full leatherworking block")
+    assert_eq(entries[1].name, "Leatherworking", "the matching profession row")
+    -- Nothing was narrowed: the full 2 learned recipes are kept, so (2).
+    assert_eq(entries[2].title, "You know (2)", "the known title")
+    assert_eq(entries[2].closed, false, "known stays at its open default")
+    -- The full 2 unlearned recipes are kept behind the closed title, so (2).
+    assert_eq(entries[5].title, "Not learned (2)", "the unlearned title")
+    assert_eq(entries[5].closed, true, "a name hit does not force the group open")
 end
 
 function tests.SearchWithNoRecipeHitHidesTheProfession(ns, assert_eq)
@@ -2310,23 +2429,72 @@ function tests.SearchWithNoRecipeHitHidesTheProfession(ns, assert_eq)
     assert_eq(entries[1].message, "No skills match \"zzz\".", "the no match message")
     local open = SkillsUI.ViewEntries(leatherRecord(), "Professions", {
         query = "zzz",
-        closed = { ["recipes:Leatherworking"] = false, ["recipes:Cooking"] = false },
+        closed = { ["known:Leatherworking"] = false, ["unlearned:Leatherworking"] = false },
     })
     assert_eq(#open, 1, "an opened group still hides a non matching profession")
     assert_eq(open[1].message, "No skills match \"zzz\".", "same message")
 end
 
 function tests.RecipeGroupClosedStateFollowsThePlayersClick(ns, assert_eq)
-    assert_eq(SkillsUI.IsClosed({}, "recipes:Leatherworking"), true,
-        "recipe groups start closed")
-    assert_eq(SkillsUI.IsClosed({ ["recipes:Leatherworking"] = false },
-        "recipes:Leatherworking"), false, "the player's open state wins")
+    assert_eq(SkillsUI.IsClosed({}, "known:Leatherworking"), false,
+        "known groups start open")
+    assert_eq(SkillsUI.IsClosed({ ["known:Leatherworking"] = true },
+        "known:Leatherworking"), true, "the player's closed state wins")
+    assert_eq(SkillsUI.IsClosed({}, "unlearned:Leatherworking"), true,
+        "unlearned groups start closed")
+    assert_eq(SkillsUI.IsClosed({ ["unlearned:Leatherworking"] = false },
+        "unlearned:Leatherworking"), false, "the player's open state wins")
+    -- The old recipes: prefix has no rule anymore, so an unknown key is
+    -- simply open.
+    assert_eq(SkillsUI.IsClosed({}, "recipes:Leatherworking"), false,
+        "the old recipe key reads as open")
     assert_eq(SkillsUI.IsClosed({}, "trainer:later"), true,
         "the later trainer group stays closed")
     assert_eq(SkillsUI.IsClosed({}, "spells:Mage"), false,
         "spell tabs start open")
-    assert_eq(SkillsUI.IsClosed(nil, "recipes:Cooking"), true,
+    assert_eq(SkillsUI.IsClosed(nil, "unlearned:Cooking"), true,
         "no state table means the default")
+end
+
+-- The can make filter moved from a boolean to a source name, and the
+-- helpers around it changed shape with it. These pin the new contract.
+
+function tests.CanMakeControlsAndUsingHelpers(ns, assert_eq)
+    assert_eq(SkillsUI.ShowsCanMakeControls("Professions", true), true,
+        "the controls show for a scanned profession view")
+    assert_eq(SkillsUI.ShowsCanMakeControls("Professions", false), false,
+        "no bags save, no controls")
+    assert_eq(SkillsUI.ShowsCanMakeControls("Spells", true), false,
+        "other views never show the controls")
+    local options = SkillsUI.UsingOptions()
+    assert_eq(#options, 3, "three sources")
+    assert_eq(options[1].value .. "|" .. options[1].label, "bags|my bags",
+        "bags first")
+    assert_eq(options[2].value .. "|" .. options[2].label,
+        "bankmail|my bags, bank and mail", "bankmail second")
+    assert_eq(options[3].value .. "|" .. options[3].label,
+        "all|all characters", "all third")
+    assert_eq(SkillsUI.UsingLabel("bankmail"), "my bags, bank and mail",
+        "the label of a known value")
+    assert_eq(SkillsUI.UsingLabel("nonsense"), "my bags",
+        "an unknown value falls back to bags")
+    assert_eq(SkillsUI.CanMakeCheckLabel, "Only what I can make, using",
+        "the check box label")
+end
+
+function tests.GeometryProfessionsSharesTheRoom(ns, assert_eq)
+    -- Professions splits the room after the sidebar and insets: the
+    -- list takes the half floor, the detail pane the rest.
+    local g = SkillsUI.Geometry(870, "Professions")
+    assert_eq(g.list, 310, "list = floor((870 - 200 - 50) / 2)")
+    assert_eq(g.detail, 310, "detail = 620 - 310")
+    g = SkillsUI.Geometry(780, "Professions")
+    assert_eq(g.list, 265, "list = floor((780 - 200 - 50) / 2)")
+    assert_eq(g.detail, 265, "detail = 530 - 265")
+    -- Any other view keeps the old single detail width.
+    g = SkillsUI.Geometry(870, "Spells")
+    assert_eq(g.detail, 245, "other views keep detail 245")
+    assert_eq(g.list, 375, "other views keep the wide list")
 end
 
 function tests.RecipeDifficultyWordsAndColors(ns, assert_eq)
@@ -2554,18 +2722,21 @@ function tests.ToggleThenItemInfoRefreshesOnlyTheSelectedRecipe(ns, assert_eq)
     SkillsUI.SelectView("Spells")
 end
 
--- Known grey recipes and recipes still to learn share a grey look, so a
--- line marks where one half ends. Either half alone needs no line.
-function tests.ALineMarksWhereUnlearnedRecipesBegin(ns, assert_eq)
+-- The old "Not learned (N)" divider line is gone: unlearned recipes
+-- now live under their own "Not learned (U)" title, and a group with
+-- nothing kept gets no title at all.
+function tests.UnlearnedRecipesGetTheirOwnTitle(ns, assert_eq)
     local function shape(recipes)
         local record = { name = "Mira", professions = { Mining = {
             skill = 117, max = 150, recipes = recipes } } }
+        -- The unlearned group must be opened to show its rows; the
+        -- known group is open without any saved state.
         local entries = SkillsUI.ViewEntries(record, "Professions",
-            { closed = { ["recipes:Mining"] = false } })
+            { closed = { ["unlearned:Mining"] = false } })
         local out = {}
         for _, entry in ipairs(entries) do
-            if entry.message then
-                out[#out + 1] = "-- " .. entry.message
+            if entry.title then
+                out[#out + 1] = entry.title
             elseif entry.detail and entry.detail.kind == "recipe" then
                 out[#out + 1] = entry.name
             end
@@ -2574,10 +2745,212 @@ function tests.ALineMarksWhereUnlearnedRecipesBegin(ns, assert_eq)
     end
     local known = { recipeID = 1, name = "Smelt Copper", learned = true }
     local unknown = { recipeID = 2, name = "Smelt Thorium", learned = false }
-    assert_eq(shape({ known, unknown }), "Smelt Copper; -- Not learned (1); Smelt Thorium",
-        "the line sits between the halves")
-    assert_eq(shape({ known }), "Smelt Copper", "no line without unlearned recipes")
-    assert_eq(shape({ unknown }), "Smelt Thorium", "no line without learned recipes")
+    assert_eq(shape({ known, unknown }),
+        -- The Mining fixture has 1 learned and 1 unlearned recipe.
+        "You know (1); Smelt Copper; Not learned (1); Smelt Thorium",
+        "each half sits under its own title")
+    -- Only the 1 learned recipe is kept, so the title says (1).
+    assert_eq(shape({ known }), "You know (1); Smelt Copper",
+        "no unlearned title without unlearned recipes")
+    -- Only the 1 unlearned recipe is kept, so the title says (1).
+    assert_eq(shape({ unknown }), "Not learned (1); Smelt Thorium",
+        "no known title when nothing known is kept")
+end
+
+-- A bags save the rows can read: bagItems entries are item id and
+-- count pairs, and an empty bagItems list still counts as scanned.
+local function bagsDBWith(guid, record)
+    return { version = 1, characters = { [guid] = record } }
+end
+
+-- The first known leatherworking row's rank text, or nil when the row
+-- is not there. The known group is open by default, so the row sits
+-- at a fixed index: 8 entries overall, with Light Armor Kit second
+-- of the two known rows (both diffs are stale, so name order rules).
+local function ViewEntriesRank(db, guid)
+    local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+        { guid = guid or "guid-lw", bagsDB = db })
+    if #entries < 7 then
+        return nil
+    end
+    return entries[7].rank
+end
+
+-- The right hand text of a known row names where the materials sit.
+-- No filter is set here, so every row is kept and only the rank text
+-- changes with the bags save.
+function tests.RankTextSaysWhereTheMaterialsSit(ns, assert_eq)
+    local reagents = { { itemID = 2318, count = 4 }, { itemID = 2320, count = 1 } }
+    -- The reagents in the bank: the viewer owns one craft, and bank
+    -- copies outnumber bag copies, so the rank says "with bank".
+    local bank = ViewEntriesRank(bagsDBWith("guid-lw",
+        { bagItems = {}, bankItems = reagents }))
+    assert_eq(bank, "|cff8080801 with bank|r", "bank copies say with bank")
+    -- The same copies in the mail: still the viewer's own, but bank
+    -- no longer outnumbers bags, so the rank says "with mail".
+    local mail = ViewEntriesRank(bagsDBWith("guid-lw",
+        { bagItems = {}, mailItems = reagents }))
+    assert_eq(mail, "|cff8080801 with mail|r", "mail copies say with mail")
+    -- The copies sit on another character: the shared pool makes one
+    -- craft, and the rank says "with alts".
+    local altsDB = { version = 1, characters = {
+        ["guid-lw"] = { bagItems = {} },
+        ["guid-alt"] = { bagItems = reagents } } }
+    assert_eq(ViewEntriesRank(altsDB), "|cff8080801 with alts|r",
+        "another character's copies say with alts")
+    -- The viewed character's bags were scanned and empty, and nothing
+    -- sits anywhere else: a plain dash.
+    assert_eq(ViewEntriesRank(bagsDBWith("guid-lw", { bagItems = {} })),
+        "|cff808080-|r", "scanned and empty says a dash")
+    -- A guid the bags save never saw: the counts are unknown, so a
+    -- question mark instead of a false empty.
+    assert_eq(ViewEntriesRank(bagsDBWith("guid-lw", { bagItems = {} }), "guid-x"),
+        "|cff808080?|r", "never scanned says a question mark")
+end
+
+-- The filter keeps only known recipes the chosen source can make,
+-- drops the unlearned ones, forces the known group open, and hides a
+-- profession with nothing kept.
+function tests.CanMakeFilterKeepsOnlyCraftableKnownRecipes(ns, assert_eq)
+    local db = bagsDBWith("guid-lw", { bagItems = {
+        { itemID = 2318, count = 4 }, { itemID = 2320, count = 1 } } })
+    -- Only this test needs a row icon, so it is stamped onto the local
+    -- copy of the shared fixture instead of living in the fixture itself.
+    local record = leatherRecord()
+    record.professions.Leatherworking.recipes[2].icon = 133111
+    local entries = SkillsUI.ViewEntries(record, "Professions",
+        { using = "bags", guid = "guid-lw", bagsDB = db })
+    -- 3 = the leatherworking row + the known title + the one craftable
+    -- row. Cooking's recipe has no reagents recorded, so it cannot be
+    -- proven makeable and the whole profession drops out.
+    assert_eq(#entries, 3, "only the craftable profession shows")
+    assert_eq(entries[1].name, "Leatherworking", "the kept profession")
+    -- The filter kept 1 known recipe (the craftable armor kit), so (1).
+    assert_eq(entries[2].title, "You know (1)", "the known title")
+    assert_eq(entries[2].closed, false, "the filter forces the group open")
+    assert_eq(entries[3].name, "Light Armor Kit", "the craftable recipe")
+    assert_eq(entries[3].rank, "|cffffffff1 from bags|r",
+        "the bags craft count, painted white")
+    assert_eq(entries[3].itemID, 2304, "the output item id still rides along")
+    assert_eq(entries[3].icon, 133111, "the icon still rides along")
+end
+
+-- An active filter that keeps nothing answers with one grey line, and
+-- the line names the source the filter looked at. A filter only engages
+-- when its sources are recorded: "bags" needs bags, "bankmail" needs
+-- bags AND bank, and "all" needs every character's bags and bank. An
+-- unrecorded source cannot prove a recipe unmakeable, so the filter
+-- stays off and the full list shows.
+function tests.CanMakeFilterMessageNamesTheSource(ns, assert_eq)
+    local db = bagsDBWith("guid-lw", { bagItems = {}, bankSeen = true })
+    local cases = {
+        { using = "bags", message = "Nothing in your bags makes a recipe right now." },
+        { using = "bankmail",
+            message = "Nothing in your bags, bank or mail makes a recipe right now." },
+        { using = "all",
+            message = "Nothing on any character makes a recipe right now." },
+    }
+    for _, case in ipairs(cases) do
+        local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+            { using = case.using, guid = "guid-lw", bagsDB = db })
+        assert_eq(#entries, 1, "one line for " .. case.using)
+        assert_eq(entries[1].message, case.message, case.using .. " names its source")
+        assert_eq(entries[1].grey, true, "the message is grey")
+    end
+    -- An unrecorded character under "bags": the filter stays off, so
+    -- the full list shows (8 = the default two profession blocks).
+    local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+        { using = "bags", guid = "guid-stranger", bagsDB = db })
+    assert_eq(#entries, 8, "an unscanned viewer is not filtered")
+    assert_eq(entries[1].name, "Cooking", "the list is the default one")
+    -- A second db where the viewer's bags were recorded but the bank
+    -- was never seen: "bankmail" and "all" stay off without a recorded
+    -- bank, so the full list shows here too.
+    local noBank = bagsDBWith("guid-lw", { bagItems = {} })
+    entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+        { using = "bankmail", guid = "guid-lw", bagsDB = noBank })
+    assert_eq(#entries, 8, "bankmail without a recorded bank stays off")
+    assert_eq(entries[1].name, "Cooking", "the bankmail list is the default one")
+    entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+        { using = "all", guid = "guid-lw", bagsDB = noBank })
+    assert_eq(#entries, 8, "all without a recorded bank stays off")
+    assert_eq(entries[1].name, "Cooking", "the all list is the default one")
+    -- A stranger has no record at all, so even "bankmail" stays
+    -- unfiltered and the full list shows.
+    entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+        { using = "bankmail", guid = "guid-stranger", bagsDB = db })
+    assert_eq(#entries, 8, "bankmail leaves an unrecorded viewer unfiltered")
+    assert_eq(entries[1].name, "Cooking", "the stranger list is the default one")
+end
+
+-- Draw test: a learned recipe's pane title reaches the name font string
+-- through the fake frame's capturedTexts. The pane view module may not be
+-- in the shared ns2 yet, so the profession modules are loaded lazily,
+-- each only when its table is missing; they only add tables to ns.
+function tests.ToggleThenRecipePaneDrawsThroughTheView(ns, assert_eq)
+    -- Only this test needs ProfPaneView (and, defensively, the pane
+    -- modules that may not be loaded in some environments).
+    if ns2.ProfFormat == nil then
+        local chunk = loadfile("MehloSkills/ProfFormat.lua")
+        assert(chunk, "cannot load MehloSkills/ProfFormat.lua")
+        chunk("MehloSkills", ns2)
+    end
+    if ns2.ProfMaterials == nil then
+        local chunk = loadfile("MehloSkills/ProfMaterials.lua")
+        assert(chunk, "cannot load MehloSkills/ProfMaterials.lua")
+        chunk("MehloSkills", ns2)
+    end
+    if ns2.ProfPane == nil then
+        local chunk = loadfile("MehloSkills/ProfPane.lua")
+        assert(chunk, "cannot load MehloSkills/ProfPane.lua")
+        chunk("MehloSkills", ns2)
+    end
+    if ns2.ProfPaneView == nil then
+        local chunk = loadfile("MehloSkills/ProfPaneView.lua")
+        assert(chunk, "cannot load MehloSkills/ProfPaneView.lua")
+        chunk("MehloSkills", ns2)
+    end
+    -- A copy of the shared fixture: other tests must not see the extra
+    -- recipe, so it is added to the copy, not to SAVED_RECORD.
+    local function copy(value)
+        if type(value) ~= "table" then
+            return value
+        end
+        local out = {}
+        for key, item in pairs(value) do
+            out[key] = copy(item)
+        end
+        return out
+    end
+    local record = copy(SAVED_RECORD)
+    record.professions["First Aid"].recipes[#record.professions["First Aid"].recipes + 1] = {
+        recipeID = 99, name = "Test Recipe", learned = true,
+        diff = 0, trivial = 100, out = 2840, r = { { id = 2840, qty = 1 } },
+    }
+    buildAndDraw({ version = 1, characters = { ["guid-priest"] = record } })
+    capturedTexts = {}
+    SkillsUI.SelectView("Professions")
+    SkillsUI.SetSearch("Test Recipe")
+    local entry
+    for _, e in ipairs(SkillsUI.CurrentEntries()) do
+        if e.name == "Test Recipe" then
+            entry = e
+            break
+        end
+    end
+    assert_eq(type(entry), "table", "the search finds the recipe row")
+    SkillsUI.SelectKey(entry.key)
+    SkillsUI.Refresh()
+    local found = false
+    for _, t in ipairs(capturedTexts) do
+        if type(t) == "string" and t == "Test Recipe" then
+            found = true
+            break
+        end
+    end
+    assert_eq(found, true, "the pane title reached the name font string")
+    SkillsUI.SetSearch("")
+    SkillsUI.SelectView("Spells")
 end
 
 return tests
