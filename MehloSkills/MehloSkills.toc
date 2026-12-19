@@ -19,6 +19,14 @@ ProfMaterials.lua
 ProfPane.lua
 ProfList.lua
 ProfPaneView.lua
+PlanPicks.lua
+PlanModel.lua
+PlanTips.lua
+PlanLeft.lua
+PlanRight.lua
+PlanView.lua
+PlanFrame.lua
+PlanWindow.lua
 Rotations.lua
 UI.lua
 Settings.lua
