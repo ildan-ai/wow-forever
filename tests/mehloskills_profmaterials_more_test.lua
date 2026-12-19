@@ -68,7 +68,9 @@ local function ctxFor(ns2, overrides)
         index = ns2.Stock.Build(bagsDB),
     }
     for key, value in pairs(overrides) do
-        if key ~= "setup" then ctx[key] = value end
+        if key ~= "setup" then
+            if value == false then ctx[key] = nil else ctx[key] = value end
+        end
     end
     return ctx
 end
@@ -162,7 +164,7 @@ end
 function tests.no_bags_index(_, assert_eq)
     local ns2 = loadAll()
     local PM, F = ns2.ProfMaterials, ns2.ProfFormat
-    local out = PM.Build(ctxFor(ns2, { index = nil }))
+    local out = PM.Build(ctxFor(ns2, { index = false }))
     assert_eq(countKind(out.lines, "material"), 1, "one material line")
     assert_eq(countKind(out.lines, "holder"), 0, "no holder lines")
     assert_eq(out.lines[1].right, "need 2", "the need is plain, never short")
@@ -314,7 +316,7 @@ function tests.now_missing_no_age(_, assert_eq)
     local od = GUIDS[2]
     local ctx = ctxFor(ns2, {
         recipe = { r = { { id = ITEM, qty = 5 } } },
-        now = nil,
+        now = false,
         setup = function(recs)
             recs[od].bagItems = {}
             recs[od].bankItems = { { itemID = ITEM, count = 1 } }

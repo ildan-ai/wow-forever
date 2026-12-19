@@ -115,7 +115,7 @@ local function ctxFor(overrides)
     ctx.memo = Stock.Memo(ctx.index, ctx.guid)
     for key, value in pairs(overrides) do
         if key ~= "holdings" then
-            ctx[key] = value
+            if value == false then ctx[key] = nil else ctx[key] = value end
         end
     end
     return ctx
