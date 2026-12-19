@@ -11,7 +11,7 @@ chunk("MehloSkills", ns)
 local CheapestWay = ns.CheapestWay
 assert(type(CheapestWay) == "table", "CheapestWay.lua did not define ns.CheapestWay")
 
-function tests.compare_shows_when_rule_met()
+function tests.compare_shows_when_rule_met(_, assert_eq)
     local r = CheapestWay.Compare({ spend = 10000, back = 5000 }, { spend = 7000, back = 5000 })
     assert_eq(r ~= nil, true, "expected a result")
     assert_eq(r.show, true, "show")
@@ -19,31 +19,31 @@ function tests.compare_shows_when_rule_met()
     assert_eq(r.saveCopper, 3000, "saveCopper")
 end
 
-function tests.compare_hides_when_under_10pct()
+function tests.compare_hides_when_under_10pct(_, assert_eq)
     local r = CheapestWay.Compare({ spend = 10000, back = 5000 }, { spend = 9500, back = 5000 })
     assert_eq(r ~= nil, true, "expected a result")
     assert_eq(r.show, false, "show")
 end
 
-function tests.compare_hides_when_under_1s()
+function tests.compare_hides_when_under_1s(_, assert_eq)
     local r = CheapestWay.Compare({ spend = 1000, back = 500 }, { spend = 950, back = 500 })
     assert_eq(r ~= nil, true, "expected a result")
     assert_eq(r.show, false, "show")
 end
 
-function tests.compare_hides_when_back_loss_exceeds_save()
+function tests.compare_hides_when_back_loss_exceeds_save(_, assert_eq)
     local r = CheapestWay.Compare({ spend = 10000, back = 5000 }, { spend = 8000, back = 2000 })
     assert_eq(r ~= nil, true, "expected a result")
     assert_eq(r.show, false, "show")
 end
 
-function tests.compare_shows_when_no_back()
+function tests.compare_shows_when_no_back(_, assert_eq)
     local r = CheapestWay.Compare({ spend = 10000 }, { spend = 7000 })
     assert_eq(r ~= nil, true, "expected a result")
     assert_eq(r.show, true, "show")
 end
 
-function tests.compare_nil_on_bad_input()
+function tests.compare_nil_on_bad_input(_, assert_eq)
     assert_eq(CheapestWay.Compare(nil, { spend = 100 }), nil, "nil route")
     assert_eq(CheapestWay.Compare({ spend = 100 }, nil), nil, "nil alt")
     assert_eq(CheapestWay.Compare("x", { spend = 100 }), nil, "non-table route")
@@ -51,33 +51,33 @@ function tests.compare_nil_on_bad_input()
     assert_eq(CheapestWay.Compare({ spend = -5 }, { spend = 100 }), nil, "negative spend")
 end
 
-function tests.craft_cost_with_buy_only()
+function tests.craft_cost_with_buy_only(_, assert_eq)
     local r = CheapestWay.CraftCost({ stock = {}, price = function() return { unit = 5 } end },
         { { id = 1, n = 10 } })
     assert_eq(r.mats, 50, "mats")
 end
 
-function tests.craft_cost_with_held()
+function tests.craft_cost_with_held(_, assert_eq)
     local r = CheapestWay.CraftCost(
         { stock = { [1] = 5 }, price = function() return { unit = 5 } end },
         { { id = 1, n = 10 } })
     assert_eq(r.mats, 25, "mats")
 end
 
-function tests.craft_cost_stock_missing()
+function tests.craft_cost_stock_missing(_, assert_eq)
     local r = CheapestWay.CraftCost(
         { stock = { [1] = 99 }, stockMissing = true, price = function() return { unit = 5 } end },
         { { id = 1, n = 5 } })
     assert_eq(r.mats, 25, "mats")
 end
 
-function tests.craft_cost_no_price()
+function tests.craft_cost_no_price(_, assert_eq)
     local r = CheapestWay.CraftCost({ stock = {}, price = function() return nil end },
         { { id = 1, n = 10 } })
     assert_eq(r.mats, nil, "mats")
 end
 
-function tests.craft_cost_with_output_sale()
+function tests.craft_cost_with_output_sale(_, assert_eq)
     local r = CheapestWay.CraftCost(
         { stock = {}, price = function() return { unit = 5 } end,
           saleValue = function() return 200 end },
@@ -86,13 +86,13 @@ function tests.craft_cost_with_output_sale()
     assert_eq(r.retKnown, true, "retKnown")
 end
 
-function tests.return_value_sale_only()
+function tests.return_value_sale_only(_, assert_eq)
     local r = CheapestWay.ReturnValue({ saleValue = function() return 500 end }, 100, 2)
     assert_eq(r ~= nil, true, "expected a result")
     assert_eq(r.sale, 1000, "sale")
 end
 
-function tests.return_value_nil_when_nothing()
+function tests.return_value_nil_when_nothing(_, assert_eq)
     local r = CheapestWay.ReturnValue({ saleValue = function() return nil end }, 100, 2)
     assert_eq(r, nil, "expected nil when both sale and disenchant are unknown")
 end
@@ -109,7 +109,7 @@ local function testSkills()
     }}}}
 end
 
-function tests.alternatives_finds_orange_cheaper()
+function tests.alternatives_finds_orange_cheaper(_, assert_eq)
     local pick = {
         guid = "G1", profession = "Blacksmithing",
         steps = {{
@@ -131,7 +131,7 @@ function tests.alternatives_finds_orange_cheaper()
     local alts = CheapestWay.Alternatives(pick, testSkills(), priceFn, saleFn)
     -- Route: 50 Rough Stone * 10c = 500c, sells back 50c * 10 span * 1 makes = 500c
     -- Alt: Bronze Leggings: 5*5c + 2*3c = 31c per craft * 10 span = 310c, sells back 40c * 10 = 400c
-    -- Save = 500 - 310 = 190c (38 percent), backLoss = 500 - 400 = 100, save + backLoss = 90 >= 0
+    -- Save = 500 - 310 = 190c (38 percent), backLoss = 500 - 400 = 100, save - backLoss = 90 >= 0
     -- So show=true
     assert_eq(type(alts), "table", "returns a table")
     local alt = alts[100]
@@ -140,7 +140,7 @@ function tests.alternatives_finds_orange_cheaper()
     assert_eq(alt.recipe, "Rough Bronze Leggings", "correct recipe name")
 end
 
-function tests.alternatives_no_learned_orange()
+function tests.alternatives_no_learned_orange(_, assert_eq)
     local ns_empty = { characters = { G1 = { name = "X", professions = {
         Blacksmithing = { skill = 100, max = 200, recipes = {
             { recipeID = 1, name = "Grey thing", learned = true, diff = 3, out = 99, r = {{ id=1, qty=1 }} },
@@ -155,7 +155,7 @@ function tests.alternatives_no_learned_orange()
     assert_eq(alts[100], nil, "no alt for grey-only recipes")
 end
 
-function tests.alternatives_nil_on_bad_input()
+function tests.alternatives_nil_on_bad_input(_, assert_eq)
     assert_eq(type(CheapestWay.Alternatives({}, {})), "table", "empty pick gives empty table")
     assert_eq(type(CheapestWay.Alternatives(nil, {})), "table", "nil pick gives empty table")
 end
