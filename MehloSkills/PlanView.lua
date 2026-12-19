@@ -284,7 +284,7 @@ local function drawRow(pane, frame, row, width, y)
         hideSlot(mid)
     end
     -- The rule line costs 4 extra pixels of height on top of the text.
-    if height < 20 then
+    if type(row.check) == "table" and height < 20 then
         height = 20
     end
     if showRule then
