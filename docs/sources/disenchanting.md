@@ -5,7 +5,7 @@ The table lives in `MehloMarket/Disenchant.lua`, keyed by item level. A row answ
 ## Sources
 
 - WP: https://www.wow-professions.com/forever/disenchanting-guide , read 2026-12-19. One table for armor and weapons, keyed by the item's required level.
-- TS: Timesaver's Forever page, read 2026-12-19 (its exact address was not recorded when read; record it at the next read). Gives disenchant results per item taken from Wowhead's Forever data.
+- TS: https://timesaver.gg/tools/wow-forever/professions/enchanting , read 2026-12-19. Gives disenchant shares per crafted item, credited to Wowhead's Forever data; no counts.
 
 Mapping: required level plus 5 gives the item level band used in the code. Required 1-10 is item level up to 15, required 11-15 is 16-20, and so on, up to required 56-60 as item level 61-65. A research pass read this from Forever Mastery; the existing code bands use the same steps.
 

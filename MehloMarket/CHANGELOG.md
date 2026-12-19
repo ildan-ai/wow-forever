@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
-- The dust, essence and shard an item can give when you disenchant it were wrong for Forever. Mehlo Market now uses Forever's own ranges and chances. Where no second source confirms a range, Mehlo Market gives no disenchant value and no advice: no "Disenchant" line, and no "sell to vendor", "auction it" or "disenchant it" line, for that item on a character that could disenchant it. Blue and purple items are in that group for now. The price lines still show.
+- The dust, essence and shard an item can give when you disenchant it were wrong for Forever. Mehlo Market now follows published Forever guides. Where no second source confirms a range, Mehlo Market gives no disenchant value and no advice: no "Disenchant" line, and no "sell to vendor", "auction it" or "disenchant it" line, for that item on a character that could disenchant it. Blue and purple items are in that group for now. The price lines still show.
 
 ## 0.5.0
 
