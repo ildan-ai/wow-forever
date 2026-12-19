@@ -119,6 +119,101 @@ local H = {
 
 ProfList.helpers = H
 
--- Rows goes here
+-- The row builder behind Rows, kept separate so the wrapper can catch
+-- anything a damaged record throws.
+local function build(ctx)
+    local empty = { known = {}, unlearned = {}, active = false }
+    local profession = ctx.profession
+    if type(profession) ~= "table" or type(profession.recipes) ~= "table" then
+        return empty
+    end
+    local index = ctx.index
+    -- One memo per Rows call, shared by every recipe, so the index is
+    -- walked once no matter how long the recipe list is.
+    local memo = nil
+    if type(index) == "table" then
+        memo = ns.Stock.Memo(index, ctx.guid)
+    end
+    local H = ProfList.helpers
+    local known = {}
+    local unlearned = {}
+    for i, recipe in ipairs(profession.recipes) do
+        if type(recipe) == "table" and type(recipe.name) == "string" then
+            if recipe.learned == true then
+                local word, hex, stale = ns.RecipePane.Effective(recipe, profession, ctx.difficulty)
+                local item = { recipe = recipe, index = i }
+                item.rank = H.rankOf(word)
+                -- Spelled with ifs so a stale false can never leak into
+                -- the color field as a false value.
+                if not stale then
+                    item.color = H.hexToColor(hex)
+                else
+                    item.color = nil
+                end
+                if memo then
+                    item.crafts = H.craftsFor(recipe, memo)
+                else
+                    item.crafts = nil
+                end
+                if index then
+                    item.right = H.rightText(item.crafts, index, ctx.guid)
+                else
+                    item.right = ""
+                end
+                known[#known + 1] = item
+            else
+                unlearned[#unlearned + 1] = {
+                    recipe = recipe,
+                    index = i,
+                    right = "",
+                    rank = 5,
+                }
+            end
+        end
+    end
+    -- The stock filter only engages when bags were actually scanned,
+    -- because an unscanned list cannot prove a recipe unmakeable.
+    local active = false
+    local using = ctx.using
+    if type(index) == "table" and (using == "bags" or using == "bankmail" or using == "all") then
+        if using ~= "bags" or ns.Stock.Recorded(index, ctx.guid, "bags") == true then
+            active = true
+        end
+    end
+    if active then
+        local field = nil
+        if using == "bags" then
+            field = "bags"
+        elseif using == "bankmail" then
+            field = "own"
+        else
+            field = "all"
+        end
+        local kept = {}
+        for _, item in ipairs(known) do
+            if item.crafts and item.crafts[field] and item.crafts[field] > 0 then
+                kept[#kept + 1] = item
+            end
+        end
+        known = kept
+        unlearned = {}
+        H.sortKnown(known)
+    end
+    return { known = known, unlearned = unlearned, active = active }
+end
+
+-- Rows builds the display lists for one profession. The whole build
+-- runs inside one pcall so damaged saved data answers empty lists
+-- instead of breaking the pane.
+function ProfList.Rows(ctx)
+    if type(ctx) ~= "table" then
+        return { known = {}, unlearned = {}, active = false }
+    end
+    local ok, result = pcall(build, ctx)
+    if not ok then
+        return { known = {}, unlearned = {}, active = false }
+    end
+    return result
+end
 
 return ProfList
