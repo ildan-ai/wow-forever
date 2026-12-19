@@ -318,4 +318,92 @@ function tests.OnDataEventDebouncesARefresh(ns, assert_eq)
     _G.C_Timer = savedTimer
 end
 
+-- canMake says nothing about a character whose bags were never scanned:
+-- a bags save holding only another guid's record must leave the list
+-- exactly as if the filter were off, and rows must not grow a rank from
+-- someone else's bags.
+function tests.CanMakeIgnoredForUnknownCharacter(ns, assert_eq)
+    local record = miningRecord()
+    local other = { characters = {
+        ["other-guid"] = { lastSeen = 900, bagItems = { { itemID = 2840, count = 6 } } },
+    } }
+    -- Known is filled in by Stock at call time; stub it so this test does
+    -- not depend on the real bags-save lookup landing first.
+    local savedStock = ns2.Stock
+    local knownCalls = {}
+    ns2.Stock = setmetatable({ Known = function(stock, guid)
+        knownCalls[#knownCalls + 1] = guid
+        return false
+    end }, { __index = savedStock })
+    local options = { guid = GUID, bagsDB = other, canMake = true,
+        closed = { ["recipes:Mining"] = false } }
+    local plain = UI.ViewEntries(record, "Professions",
+        { guid = GUID, closed = { ["recipes:Mining"] = false } })
+    local ignored = UI.ViewEntries(record, "Professions", options)
+    assert_eq(#knownCalls > 0, true, "the known check was consulted")
+    assert_eq(#ignored, #plain, "same length as the plain list")
+    for index = 1, #plain do
+        assert_eq(ignored[index].name, plain[index].name, "same row name")
+        assert_eq(ignored[index].rank, plain[index].rank, "same rank")
+        assert_eq(ignored[index].title, plain[index].title, "same title")
+    end
+    local craftable = findRow(ignored, "recipe:Mining:1")
+    assert_eq(craftable.rank, nil, "an unknown character's rows get no rank")
+    ns2.Stock = savedStock
+end
+
+-- A search that keeps nothing reads as a search miss, never as a bags
+-- answer: the can make message only shows for an empty query.
+function tests.CanMakeNoMatchSearchUsesTheSearchMessage(ns, assert_eq)
+    local record = miningRecord()
+    -- Known is filled in by Stock at call time; stub it so the bags save
+    -- counts as known for this character without the real lookup.
+    local savedStock = ns2.Stock
+    ns2.Stock = setmetatable({
+        Known = function() return true end,
+    }, { __index = savedStock })
+    local entries = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = bagsDB(), canMake = true, query = "zzz",
+    })
+    for _, entry in ipairs(entries) do
+        assert_eq(entry.message ~= "Nothing in your bags makes a recipe right now.",
+            true, "no entry carries the bags message")
+    end
+    -- The expected text is whatever noMatch produces for this query today.
+    local expected = UI.ViewEntries(record, "Professions", { query = "zzz" })
+    assert_eq(#entries, #expected, "same shape as the plain search miss")
+    for index = 1, #expected do
+        assert_eq(entries[index].message, expected[index].message,
+            "the search message, not the bags one")
+    end
+    ns2.Stock = savedStock
+end
+
+-- A queued refresh that fires mid combat must not refresh: it waits for
+-- the regen event, which then schedules the refresh instead.
+function tests.CombatDuringQueuedRefreshWaits(ns, assert_eq)
+    local savedTimer = _G.C_Timer
+    local savedCombat = _G.InCombatLockdown
+    local savedRefresh = UI.Refresh
+    local pending = {}
+    _G.C_Timer = { After = function(_, fn) pending[#pending + 1] = fn end }
+    _G.InCombatLockdown = function() return true end
+    local refreshCalls = 0
+    UI.Refresh = function() refreshCalls = refreshCalls + 1 end
+    assert_eq(UI.OnDataEvent("BAG_UPDATE_DELAYED", false), "scheduled", "queues")
+    assert_eq(#pending, 1, "one timer")
+    -- The timer fires while combat is on: no refresh, just a wait mark.
+    table.remove(pending)()
+    assert_eq(refreshCalls, 0, "no refresh in combat")
+    assert_eq(#pending, 0, "the queue drained without refreshing")
+    -- Combat ends: the wait releases and the refresh is scheduled.
+    _G.InCombatLockdown = function() return false end
+    assert_eq(UI.OnDataEvent("PLAYER_REGEN_ENABLED", false), "scheduled",
+        "regen schedules the waiting refresh")
+    assert_eq(refreshCalls, 0, "still nothing ran, it is only scheduled")
+    UI.Refresh = savedRefresh
+    _G.InCombatLockdown = savedCombat
+    _G.C_Timer = savedTimer
+end
+
 return tests

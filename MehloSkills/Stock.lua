@@ -110,12 +110,15 @@ end
 -- field is a separate shape this module does not read.
 function Stock.Build(bagsDB)
     Stock.builds = Stock.builds + 1
-    local index = { items = {} }
+    local index = { items = {}, known = {} }
     if type(bagsDB) ~= "table" or type(bagsDB.characters) ~= "table" then
         return index
     end
     for guid, record in pairs(bagsDB.characters) do
         if type(guid) == "string" and type(record) == "table" then
+            -- An absent character must not read as an empty one, so
+            -- every string guid with a record counts as known.
+            index.known[guid] = true
             if type(record.bagItems) == "table" then
                 addList(index, record, guid, "bags", record.bagItems)
             end
@@ -275,6 +278,14 @@ function Stock.TotalCount(index, itemID, viewerGuid)
     return total
 end
 
+-- True only when the index marks this guid as a character it saw.
+function Stock.Known(index, guid)
+    if type(index) ~= "table" or type(index.known) ~= "table" then
+        return false
+    end
+    return index.known[guid] == true
+end
+
 -- How many crafts the reagents allow: the scarce reagent decides. Any
 -- damaged entry makes the answer unknown, so all entries are checked
 -- first; holes are rejected by comparing ipairs length to pairs keys.
@@ -302,13 +313,19 @@ function Stock.Crafts(reagents, countOf)
             return nil
         end
     end
-    local best = nil
+    -- Pool demand per item id: when a schematic lists the same item in
+    -- two slots, both slots draw from the same stock.
+    local need = {}
     for _, reagent in ipairs(reagents) do
-        local have = countOf(reagent.id)
+        need[reagent.id] = (need[reagent.id] or 0) + reagent.qty
+    end
+    local best = nil
+    for id, qty in pairs(need) do
+        local have = countOf(id)
         if type(have) ~= "number" then
             have = 0
         end
-        local crafts = math.floor(have / reagent.qty)
+        local crafts = math.floor(have / qty)
         -- Keep the smallest ratio seen so far as the limiting factor.
         if not best or crafts < best then
             best = crafts

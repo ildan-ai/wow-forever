@@ -147,6 +147,24 @@ function tests.RecipeFactsUnknownValuesStayNil(_, assert_eq)
     assert_eq(entry.icon, nil, "a non numeric icon is dropped")
 end
 
+function tests.RecipeMakesVariableOutput(_, assert_eq)
+    -- The pane claims an exact multiplier from makes, so a variable
+    -- output range saves no makes at all; an exact range does.
+    local function schematicSays(quantityMin, quantityMax)
+        local recipes = Scan.ReadRecipes(factsApi({
+            GetRecipeSchematic = function(_, _)
+                return { outputItemID = 2841, quantityMin = quantityMin,
+                    quantityMax = quantityMax,
+                    reagentSlotSchematics = SCHEMATIC.reagentSlotSchematics }
+            end,
+        }))
+        return recipes[1].makes
+    end
+    assert_eq(schematicSays(2, 4), nil, "a variable output saves no makes")
+    assert_eq(schematicSays(2, 2), 2, "an exact output saves its quantity")
+    assert_eq(schematicSays(3, nil), 3, "a quantity without a max saves its quantity")
+end
+
 function tests.RecipeRequirementsFiltering(_, assert_eq)
     local empty = Scan.ReadRecipes(factsApi({
         GetRecipeRequirements = function() return {} end,

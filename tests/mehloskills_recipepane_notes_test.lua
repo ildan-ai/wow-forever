@@ -140,6 +140,60 @@ function tests.PaneCanMakeLine(_, assert_eq)
         "an unlearned recipe has no can make line")
 end
 
+function tests.PaneFreshBankKeepsOldBagsNote(_, assert_eq)
+    local ns2 = loadModules()
+    local now = 8640000
+    local day = 86400
+    local bagsDB = { characters = {} }
+    local skillsDB = { characters = {} }
+    -- A fresh bank scan must not hide an old bags stamp: the bank note
+    -- stays silent, but the last seen note still appears.
+    local fb = bagsChar(bagsDB, "fb", now - 3 * day, now - 100)
+    fb.bagItems = { { itemID = 2840, count = 1 } }
+    fb.bankItems = { { itemID = 2840, count = 2 } }
+    skillChar(skillsDB, "fb", "Fb")
+    local recipe = { name = "Bar", learned = true, out = 900, r = { { id = 2840, qty = 1 } } }
+    local detail = ns2.RecipePane.Detail(ctxFor(ns2, bagsDB, skillsDB, recipe, "va", now))
+    assert_eq(hasLine(detail.description, "Fb last seen 3 days ago"), true,
+        "an old bags stamp survives a fresh bank scan")
+    assert_eq(hasLine(detail.description, "Fb's bank seen 0 days ago"), false,
+        "a fresh bank gives no bank note")
+end
+
+function tests.PaneCanMakeLineUnknownViewer(_, assert_eq)
+    local ns2 = loadModules()
+    local bagsDB = { characters = {} }
+    local skillsDB = { characters = {} }
+    -- Another character holds everything, but the viewer has no record
+    -- in the bags save at all, so their own bags are unknown, not empty.
+    local ob = bagsChar(bagsDB, "ob", 100, nil)
+    ob.bagItems = { { itemID = 2840, count = 20 }, { itemID = 3000, count = 50 } }
+    skillChar(skillsDB, "ob", "Ob")
+    skillChar(skillsDB, "va", "Val")
+    local recipe = {
+        name = "Bar", learned = true, out = 900,
+        r = { { id = 2840, qty = 2 }, { id = 3000, qty = 5 } },
+    }
+    local detail = ns2.RecipePane.Detail(ctxFor(ns2, bagsDB, skillsDB, recipe, "va", nil))
+    assert_eq(hasLine(detail.description,
+        "Can make: bags not saved for this character, 10 with everyone's"), true,
+        "an unsaved viewer gets the not saved wording")
+    assert_eq(hasLine(detail.description, "Can make: 10 from your bags"), false,
+        "no own bag count is claimed for an unsaved viewer")
+    -- The viewer's own bag count is unknown, so the reagent line is
+    -- never green even though the raw bag math would pass.
+    assert_eq(string.find(detail.description, "|cff40c040Item 2840", 1, true), nil,
+        "an unsaved viewer's reagent line is not green")
+    -- The unlearned wording stays the same for an unsaved viewer.
+    local unlearned = {
+        name = "Zed", learned = false,
+        r = { { id = 2840, qty = 2 }, { id = 3000, qty = 5 } },
+    }
+    local detailU = ns2.RecipePane.Detail(ctxFor(ns2, bagsDB, skillsDB, unlearned, "va", nil))
+    assert_eq(hasLine(detailU.description, "Materials for 10 crafts with everyone's"), true,
+        "the unlearned wording is unchanged for an unsaved viewer")
+end
+
 function tests.PaneKnownBy(_, assert_eq)
     local ns2 = loadModules()
     local bagsDB = { characters = {} }

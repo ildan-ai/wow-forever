@@ -272,7 +272,8 @@ end
 --             slot leaves no r.
 --   icon    = info.icon when a positive number.
 --   trivial = info.maxTrivialLevel when a positive number.
---   makes   = schematic.quantityMin when a number above 1.
+--   makes   = schematic.quantityMin when a number above 1 and either
+--             no quantityMax or one equal to quantityMin.
 --   needs   = list of requirements from api.GetRecipeRequirements
 --             inside pcall, each { name = name, type = type }; a throw
 --             or any malformed entry leaves no needs.
@@ -416,7 +417,12 @@ function Scan.ReadRecipes(api)
                         entry.out = schematic.outputItemID
                     end
                     local qty = schematic.quantityMin
-                    if type(qty) == "number" and qty > 1 then
+                    local qtyMax = schematic.quantityMax
+                    -- The pane claims an exact multiplier from makes,
+                    -- so a variable output (min differs from max) saves
+                    -- no makes at all rather than a wrong exact count.
+                    if type(qty) == "number" and qty > 1
+                        and (qtyMax == nil or qtyMax == qty) then
                         entry.makes = qty
                     end
                     local r = recipeBasicReagents(schematic, basicType)

@@ -1147,6 +1147,12 @@ function UI.OnDataEvent(event, inCombat)
     if type(timer) == "table" and type(timer.After) == "function" then
         timer.After(1, function()
             refreshQueued = false
+            -- A refresh touches secured widgets, which combat forbids: it
+            -- waits for the regen event instead of running mid fight.
+            if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() then
+                refreshWaiting = true
+                return
+            end
             UI.Refresh()
         end)
     else
@@ -1460,8 +1466,8 @@ end
 -- repair left them. While searching, only matching recipes are kept and
 -- the group is forced open; with no match the whole group is kept and
 -- the title alone stands when it is closed. facts carries the can make
--- filter's inputs: the character's guid, the bag index and whether the
--- filter is on at all.
+-- filter's inputs: the character's guid, the bag index, whether the
+-- filter is on at all, and whether the bags know that guid.
 local function recipeEntries(profession, professionName, query, closed, facts)
     if type(profession) ~= "table" or type(profession.recipes) ~= "table" then
         return {}, false
@@ -1481,7 +1487,12 @@ local function recipeEntries(profession, professionName, query, closed, facts)
     if #learnedList == 0 and #unlearnedList == 0 then
         return {}, false
     end
-    local canMake = facts ~= nil and facts.canMake == true and facts.stock ~= nil
+    -- The can make filter is active only when the bags gave an index and
+    -- that index knows the viewed character: an unknown character's bags
+    -- say nothing about what it can craft, so nothing may be filtered out
+    -- on their behalf.
+    local canMake = facts ~= nil and facts.canMake == true
+        and facts.stock ~= nil and facts.known == true
     -- The can make filter runs before the search, so the search narrows
     -- what the bags already left: only learned recipes the bags can
     -- craft stay, and the unlearned ones all go.
@@ -1606,7 +1617,17 @@ local function professionEntries(record, options)
     -- just the can make filter; Stock.Get memoizes, so the bags are
     -- scanned once however many recipes read the index afterwards.
     local stock = ns.Stock and ns.Stock.Get(options.bagsDB) or nil
-    local facts = { guid = options.guid, stock = stock, canMake = canMake }
+    -- Stock.Get builds an index from whatever bags save it is handed, so
+    -- an index existing does not mean this character has a record in it;
+    -- Known is what says the viewed guid's bags were scanned. Known is
+    -- read at call time through ns.Stock because another module fills it
+    -- in, and the guard keeps older builds without it working.
+    local known = false
+    if type(ns.Stock) == "table" and type(ns.Stock.Known) == "function" then
+        known = ns.Stock.Known(stock, options.guid) == true
+    end
+    local facts = { guid = options.guid, stock = stock, canMake = canMake,
+        known = known }
     local entries = {}
     local anyUnrecorded = false
     local names = UI.SortedProfessionNames(record)
@@ -1618,7 +1639,7 @@ local function professionEntries(record, options)
         -- Without the filter an empty recipeList still shows the
         -- profession row; with it, only professions with something kept
         -- are listed, name match or not.
-        if not (canMake and stock ~= nil) or #recipeList > 0 then
+        if not (canMake and stock ~= nil and known) or #recipeList > 0 then
             -- A recipe-name hit shows the profession even when its own
             -- name does not match.
             if Skills.MatchesSearch(name, query) or recipeMatched then
@@ -1650,7 +1671,11 @@ local function professionEntries(record, options)
         end
     end
     if #entries == 0 then
-        if canMake and stock ~= nil then
+        -- The bags message is the filter's answer, so it only makes sense
+        -- when no search is narrowing the list; a query that kept nothing
+        -- is a search miss and reads as one.
+        local queryEmpty = query == nil or query == ""
+        if canMake and stock ~= nil and known and queryEmpty then
             -- Nothing craftable anywhere: one grey line instead of the
             -- no-match text, so the filter's result reads as bags, not
             -- as a search that found nothing.
@@ -2741,10 +2766,18 @@ local function refreshControls()
     -- moves into its place so the row keeps no gap.
     local showGroup = UI.ShowsGroupButton(selectedView, nil, #lines)
     groupButton:SetShown(showGroup)
-    -- Can-make button: shown only when the bags database is loaded and
-    -- the view can use it.
-    local hasBags = type(_G.MehloBagsDB) == "table"
-        and type(_G.MehloBagsDB.characters) == "table"
+    -- Can-make button: shown only when the bags database has a record
+    -- for the selected character, because crafts are counted from that
+    -- character's own record, not from the database as a whole.
+    local hasBags = false
+    if type(_G.MehloBagsDB) == "table"
+        and type(_G.MehloBagsDB.characters) == "table" then
+        if selectedEntry and selectedEntry.guid then
+            if type(_G.MehloBagsDB.characters[selectedEntry.guid]) == "table" then
+                hasBags = true
+            end
+        end
+    end
     local showCanMake = UI.ShowsCanMakeButton(selectedView, hasBags)
     canMakeButton:SetShown(showCanMake)
     canMakeButton:SetText(UI.CanMakeLabel(settings().canMakeNow == true))

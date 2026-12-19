@@ -83,10 +83,11 @@ function RecipePane.Effective(recipe, profession, difficulty)
     if word == nil then
         return nil
     end
-    -- The saved diff is only trustworthy when the skill has not moved
-    -- since the scan that wrote it; a missing stamp counts as moved.
+    -- The saved diff is only trustworthy when the skill is known and
+    -- has not moved since the scan that wrote it; a missing skill or a
+    -- missing stamp both count as moved, so they read as stale.
     local skillAtScan = type(profession) == "table" and profession.skillAtScan or nil
-    local stale = skillAtScan ~= skill
+    local stale = not (type(skill) == "number" and skillAtScan == skill)
     return word, hex, stale
 end
 
@@ -99,20 +100,32 @@ function RecipePane.RowInfo(recipe, profession, index, guid, difficulty)
         -- An unlearned row stays plain and silent.
         return info
     end
-    local _, hex = RecipePane.Effective(recipe, profession, difficulty)
-    local r, g, b = hexToColor(hex)
-    if r then
-        info.color = { r = r, g = g, b = b }
+    local _, hex, stale = RecipePane.Effective(recipe, profession, difficulty)
+    -- A stale difficulty must not color the row: the saved diff may no
+    -- longer match the character's real skill. An exact grey from the
+    -- trivial rule has stale false and still colors.
+    if not stale then
+        local r, g, b = hexToColor(hex)
+        if r then
+            info.color = { r = r, g = g, b = b }
+        end
     end
     -- Crafts need both a bag index to count in and a reagent list to
     -- count against; without either the count is simply unknown.
     if index ~= nil and type(recipe.r) == "table" then
         local stock = ns.Stock
-        local n = call(stock.Crafts, recipe.r, function(id)
-            return call(stock.BagCount, index, id, guid)
-        end)
-        if type(n) == "number" then
-            info.crafts = n
+        -- When the bags save has no record for this character its bags
+        -- are unknown, not empty, so no craft count is claimed. Known
+        -- is read through ns.Stock at call time; without it the count
+        -- behaves as before.
+        local known = call(stock and stock.Known, index, guid)
+        if known ~= false then
+            local n = call(stock.Crafts, recipe.r, function(id)
+                return call(stock.BagCount, index, id, guid)
+            end)
+            if type(n) == "number" then
+                info.crafts = n
+            end
         end
     end
     return info

@@ -112,15 +112,30 @@ local function bagIndex(ctx)
     return nil
 end
 
+-- Whether the bags save has a record for one character at all. A
+-- missing record means the bags are unknown, not empty. The Known
+-- function is read through ns.Stock at call time so load order never
+-- matters, and its absence falls back to today's known behaviour.
+local function knownBags(index, guid)
+    local stock = ns.Stock
+    if type(stock) ~= "table" or type(stock.Known) ~= "function" then
+        return true
+    end
+    local known = call(stock.Known, index, guid)
+    return known ~= false
+end
+
 -- One counted reagent line: colored green when own bags cover it,
--- plain when others alone cover it, red when everyone is short.
+-- plain when others alone cover it, red when everyone is short. Green
+-- needs a real bags record for the viewer, because an unknown save is
+-- not the same as full bags.
 local function materialLine(ctx, index, reagent)
     local guid = ctx.guid
     local have = countOf(ns.Stock.TotalCount, index, reagent.id, guid)
     local mine = countOf(ns.Stock.BagCount, index, reagent.id, guid)
     local name, found = RecipeMaterials.ItemName(ctx, reagent.id)
     local text = name .. " " .. tostring(have) .. " / " .. tostring(reagent.qty)
-    if mine >= reagent.qty then
+    if knownBags(index, guid) and mine >= reagent.qty then
         text = wrap(GREEN, text)
     elseif have < reagent.qty then
         text = wrap(RED, text)
@@ -233,9 +248,11 @@ local function crafts(ctx, index, reagents, countFn)
     return 0
 end
 
--- The stale record notes, one per character at most: a bank holder
--- decides the note, otherwise a bags or mail holder does, and the
--- viewed character is never nagged about their own bags and mail.
+-- The stale record notes, one per character at most. A bank holder
+-- decides the bank note first, as today. A fresh bank stamp says
+-- nothing on its own but must not hide an old bags or mail stamp, so
+-- an old other place still gets the last seen note, except for the
+-- viewed character, who is never nagged about their own bags and mail.
 local function noteFor(row, ctx)
     local now = ctx.now
     local guid = row.guid
@@ -247,8 +264,9 @@ local function noteFor(row, ctx)
         if age >= DAY then
             return row.name .. "'s bank seen " .. tostring(math.floor(age / DAY)) .. " days ago"
         end
-        -- A fresh bank scan wins over an old bags stamp, so nothing.
-        return nil
+        -- A fresh bank scan gives no bank note, but the bags and mail
+        -- check below still runs: fresh does not mean the other places
+        -- are current too.
     end
     if guid == ctx.guid or not row.otherHolder then
         return nil
@@ -291,9 +309,16 @@ local function addCrafts(lines, ctx, reagents, index)
     local everyone = crafts(ctx, index, reagents, "TotalCount")
     lines[#lines + 1] = ""
     if ctx.recipe.learned == true then
-        local own = crafts(ctx, index, reagents, "BagCount")
-        lines[#lines + 1] = "Can make: " .. tostring(own) .. " from your bags, "
-            .. tostring(everyone) .. " with everyone's"
+        if knownBags(index, ctx.guid) then
+            local own = crafts(ctx, index, reagents, "BagCount")
+            lines[#lines + 1] = "Can make: " .. tostring(own) .. " from your bags, "
+                .. tostring(everyone) .. " with everyone's"
+        else
+            -- No record in the bags save means the viewer's own bags
+            -- are unknown, not empty, so no own count is claimed.
+            lines[#lines + 1] = "Can make: bags not saved for this character, "
+                .. tostring(everyone) .. " with everyone's"
+        end
     else
         lines[#lines + 1] = "Materials for " .. tostring(everyone) .. " crafts with everyone's"
     end

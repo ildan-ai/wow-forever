@@ -137,6 +137,49 @@ function tests.PaneRowInfo(_, assert_eq)
     assert_eq(info.crafts, nil, "a recipe without reagents gives no crafts")
 end
 
+function tests.PaneRowInfoStaleDifficulty(_, assert_eq)
+    local ns2, Pane = loadModules()
+    local recipe = learnedRecipe()
+    recipe.trivial = 300
+    recipe.r = { { id = 1, qty = 2 } }
+    -- A stale saved diff must not color the row: the color would claim
+    -- a difficulty the character may have outgrown.
+    local info = Pane.RowInfo(recipe, profession(93, 90), nil, "viewer", difficulty)
+    assert_eq(info.color, nil, "a stale diff gives no row color")
+    -- A missing skillAtScan and a missing skill both count as stale.
+    info = Pane.RowInfo(recipe, { skill = 93, max = 300 }, nil, "viewer", difficulty)
+    assert_eq(info.color, nil, "a missing skillAtScan gives no row color")
+    info = Pane.RowInfo(recipe, {}, nil, "viewer", difficulty)
+    assert_eq(info.color, nil, "a missing skill gives no row color")
+    -- A fresh diff still colors the row.
+    info = Pane.RowInfo(recipe, profession(93), nil, "viewer", difficulty)
+    assert_eq(info.color ~= nil, true, "a fresh diff still colors")
+    -- The trivial grey rule is exact, so it colors even when the scan
+    -- is from before the skill moved.
+    local grey = learnedRecipe()
+    grey.trivial = 115
+    info = Pane.RowInfo(grey, profession(120, 90), nil, "viewer", difficulty)
+    assert_eq(info.color ~= nil, true, "the trivial grey still colors")
+    assert_eq(info.color.r, 128 / 255, "the grey color reaches the row")
+end
+
+function tests.PaneRowInfoUnknownCharacter(_, assert_eq)
+    local ns2, Pane = loadModules()
+    -- The bags save has a record for another guid only, so the viewed
+    -- character's bags are unknown, not empty: no craft count.
+    local db = { characters = { other = { bagItems = { { itemID = 1, count = 4 } } } } }
+    local index = ns2.Stock.Build(db)
+    local recipe = learnedRecipe()
+    recipe.trivial = 300
+    recipe.r = { { id = 1, qty = 2 } }
+    local info = Pane.RowInfo(recipe, profession(93), index, "viewer", difficulty)
+    assert_eq(info.crafts, nil, "an unknown character gets no craft count")
+    -- A character with a real record still gets its count.
+    local own = { characters = { viewer = { bagItems = { { itemID = 1, count = 4 } } } } }
+    info = Pane.RowInfo(recipe, profession(93), ns2.Stock.Build(own), "viewer", difficulty)
+    assert_eq(info.crafts, 2, "a saved character still gets its craft count")
+end
+
 function tests.PaneSkillLineLearned(_, assert_eq)
     local _, Pane = loadModules()
     local function statsFor(prof, recipe)
@@ -169,10 +212,11 @@ function tests.PaneSkillLineLearned(_, assert_eq)
     stats = statsFor(profession(93), noTrivial)
     assert_eq(stats[1], "Mining 93 - |cff40c040Green|r",
         "a missing trivial ends the line at the word")
-    -- No skill recorded: the profession name stands alone before the dash.
+    -- No skill recorded: the profession name stands alone before the
+    -- dash, and a missing skill counts as stale, so the note appears.
     stats = statsFor({}, noTrivial)
-    assert_eq(stats[1], "Mining - |cff40c040Green|r",
-        "a missing skill leaves just the profession name")
+    assert_eq(stats[1], "Mining - |cff40c040Green|r when last opened",
+        "a missing skill leaves just the profession name, stale")
 end
 
 function tests.PaneSkillLineUnlearned(_, assert_eq)

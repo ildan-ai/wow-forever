@@ -240,6 +240,44 @@ function tests.StockCrafts(_, assert_eq)
         "a reagent that is not a table means unknown")
 end
 
+function tests.StockCraftsPoolsRepeatedItem(_, assert_eq)
+    local _, Stock = loadStock()
+    -- The same item in two slots pools its demand: two copies of a
+    -- reagent listed twice need four copies, not two.
+    local doubled = { { id = 1, qty = 2 }, { id = 1, qty = 2 } }
+    assert_eq(Stock.Crafts(doubled, function(id)
+        if id == 1 then return 3 end
+        return 0
+    end), 0, "two slots of one item pool their demand")
+    assert_eq(Stock.Crafts(doubled, function(id)
+        if id == 1 then return 4 end
+        return 0
+    end), 1, "enough copies satisfy both slots together")
+    -- A mixed list keeps distinct ids apart while pooling repeats.
+    local mixed = { { id = 1, qty = 2 }, { id = 2, qty = 1 }, { id = 1, qty = 1 } }
+    assert_eq(Stock.Crafts(mixed, function(id)
+        if id == 1 then return 6 end
+        if id == 2 then return 5 end
+        return 0
+    end), 2, "repeats pool while other ids stay separate")
+end
+
+function tests.StockKnownCharacters(_, assert_eq)
+    local _, Stock = loadStock()
+    -- A character with a record counts as known even when it holds
+    -- nothing at all.
+    local db = { characters = { a = record(1000, 500), b = "not a record" } }
+    local index = Stock.Build(db)
+    assert_eq(Stock.Known(index, "a"), true,
+        "a character with a record is known without any items")
+    assert_eq(Stock.Known(index, "b"), false,
+        "a guid whose record is not a table is not known")
+    assert_eq(Stock.Known(index, "zzz"), false,
+        "an unknown guid is not known")
+    assert_eq(Stock.Known(nil, "a"), false,
+        "a nil index is not known")
+end
+
 function tests.StockGetBuildsOncePerData(_, assert_eq)
     local _, Stock = loadStock()
     local db = { characters = { a = record(1000, 500) } }
@@ -278,10 +316,10 @@ end
 function tests.StockIndexStaysSeparateFromUI(_, assert_eq)
     local ns2, _ = loadStock()
     -- The module stays a pure data layer, so its surface is exactly the
-    -- seven names the index API needs, nothing UI related.
+    -- eight names the index API needs, nothing UI related.
     local wanted = {
         Build = true, Get = true, Holders = true, BagCount = true,
-        TotalCount = true, Crafts = true, builds = true,
+        TotalCount = true, Crafts = true, Known = true, builds = true,
     }
     local seen = {}
     for name in pairs(ns2.Stock) do
