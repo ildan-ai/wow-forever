@@ -1002,99 +1002,33 @@ function UI.DetailFor(entry, record, api)
         if type(recipe) ~= "table" then
             return nil
         end
+        -- RecipePane owns the icon, the Makes line, the difficulty stats
+        -- and the reagent lines now; the pane module always loads from
+        -- the toc, so a missing module simply leaves no detail.
+        local pane = ns.RecipePane
+        if type(pane) ~= "table" or type(pane.Detail) ~= "function" then
+            return nil
+        end
         local apiInj = type(api) == "table" and api or {}
-        -- The output item's icon when the client has it cached; a missing
-        -- or failed call leaves the pane iconless.
-        local icon
-        if type(recipe.out) == "number" and type(apiInj.ItemIcon) == "function" then
-            local ok, value = pcall(apiInj.ItemIcon, recipe.out)
-            if ok then
-                icon = value
-            end
+        -- guid, skillsDB, bagsDB and now come from the injected Recipe
+        -- api; old callers pass none of them and the pane degrades.
+        local injected = type(apiInj.Recipe) == "table" and apiInj.Recipe or nil
+        local professions = type(record) == "table" and record.professions or nil
+        local professionRecord
+        if type(professions) == "table" then
+            professionRecord = professions[detail.profession]
         end
-        local pending = false
-        -- What the recipe makes, from the output item's cached name; a
-        -- name equal to the recipe's own name would repeat the title.
-        local meta
-        if type(recipe.out) == "number" then
-            local outName
-            if type(apiInj.ItemName) == "function" then
-                local ok, value = pcall(apiInj.ItemName, recipe.out)
-                if ok and type(value) == "string" and value ~= "" then
-                    outName = value
-                end
-            end
-            if outName == nil then
-                meta = "Makes: Item " .. recipe.out
-                pending = true
-            elseif outName ~= recipe.name then
-                meta = "Makes: " .. outName
-            end
-        end
-        -- Difficulty word and color from the saved diff number.
-        local stats
-        local word, hex = UI.RecipeDifficulty(recipe.diff)
-        if word ~= nil then
-            if word == "Grey" then
-                stats = { "Difficulty: |cff" .. hex .. word .. "|r (no skill gain)" }
-            else
-                stats = { "Difficulty: |cff" .. hex .. word .. "|r" }
-            end
-        end
-        local description
-        if recipe.learned ~= true then
-            description = "Reagents are not recorded for a recipe you have not learned."
-        else
-            -- One "qty x name" line per valid reagent; an uncached name
-            -- falls back to the item id and marks the pane pending.
-            local reagentLines = {}
-            if type(recipe.r) == "table" then
-                for _, entry in ipairs(recipe.r) do
-                    if type(entry) == "table" and type(entry.id) == "number" then
-                        local qty
-                        if type(entry.qty) == "number" and entry.qty > 0 then
-                            qty = entry.qty
-                        else
-                            qty = 1
-                        end
-                        local name
-                        if type(apiInj.ItemName) == "function" then
-                            local ok, value = pcall(apiInj.ItemName, entry.id)
-                            if ok and type(value) == "string" and value ~= "" then
-                                name = value
-                            end
-                        end
-                        if name == nil then
-                            name = "Item " .. entry.id
-                            pending = true
-                        end
-                        reagentLines[#reagentLines + 1] = qty .. " x " .. name
-                    end
-                end
-            end
-            if #reagentLines > 0 then
-                description = "Needs:\n" .. table.concat(reagentLines, "\n")
-            else
-                description = "Reagents not recorded yet."
-            end
-        end
-        local status
-        if recipe.learned == true then
-            status = "Learned"
-        else
-            status = "Not learned"
-        end
-        return {
-            icon = icon,
-            name = recipe.name or "",
-            status = status,
-            learned = recipe.learned == true,
-            meta = meta,
-            stats = stats,
-            description = description,
-            pending = pending,
-            kind = "recipe",
-        }
+        return pane.Detail({
+            recipe = recipe,
+            professionName = detail.profession,
+            profession = professionRecord,
+            guid = injected and injected.guid or nil,
+            skillsDB = injected and injected.skillsDB or nil,
+            bagsDB = injected and injected.bagsDB or nil,
+            now = injected and injected.now or nil,
+            difficulty = UI.RecipeDifficulty,
+            api = apiInj,
+        })
     end
 
     if kind == "profession" then
@@ -1151,6 +1085,78 @@ function UI.ShowsGroupButton(view, tab, tabCount)
     return view == "Spells" and tab == nil and tabCount > 0
 end
 
+-- The Can make button shows on the Professions view only, and only for
+-- a character whose bags this addon has scanned: without a bags save
+-- there is nothing to count crafts from.
+function UI.ShowsCanMakeButton(view, hasBags)
+    return view == "Professions" and hasBags == true
+end
+
+-- The Can make button's label: the On suffix marks the filter as active.
+function UI.CanMakeLabel(on)
+    if on == true then
+        return "Can make now: On"
+    end
+    return "Can make now"
+end
+
+-- Where the detail title sits: beside the recipe's icon when one is
+-- drawn, against the pane's edge when none is.
+function UI.DetailTitleLayout(hasIcon)
+    if hasIcon == true then
+        return { nameAnchor = "icon", textLeft = 46 }
+    end
+    return { nameAnchor = "child", textLeft = 4 }
+end
+
+-- Bag and trade skill data events that ask for a refresh; anything else
+-- is ignored. Kept as data so the check works before any frame exists.
+local DATA_EVENTS = {
+    BAG_UPDATE_DELAYED = true,
+    BANKFRAME_CLOSED = true,
+    MAIL_INBOX_UPDATE = true,
+    TRADE_SKILL_SHOW = true,
+    TRADE_SKILL_LIST_UPDATE = true,
+}
+local refreshQueued = false
+local refreshWaiting = false
+
+-- One bag or trade skill event: schedule one debounced refresh. The one
+-- second delay lets the bag addon finish saving before the list rereads
+-- it, and many events in a row queue a single timer. Combat defers the
+-- refresh to PLAYER_REGEN_ENABLED instead of refreshing mid fight.
+function UI.OnDataEvent(event, inCombat)
+    if event == "PLAYER_REGEN_ENABLED" then
+        if not refreshWaiting then
+            return "ignored"
+        end
+        refreshWaiting = false
+    elseif not DATA_EVENTS[event] then
+        return "ignored"
+    elseif inCombat == true then
+        refreshWaiting = true
+        return "waiting"
+    end
+    -- Already queued: the pending timer will refresh with the newest
+    -- data, so nothing new is scheduled.
+    if refreshQueued then
+        return "scheduled"
+    end
+    refreshQueued = true
+    local timer = _G.C_Timer
+    if type(timer) == "table" and type(timer.After) == "function" then
+        timer.After(1, function()
+            refreshQueued = false
+            UI.Refresh()
+        end)
+    else
+        -- No timer api (tests, odd environments): refresh right away.
+        refreshQueued = false
+        UI.Refresh()
+    end
+    return "scheduled"
+end
+
 -- A recipe group's difficulty words and colors, by saved diff number.
 local RECIPE_DIFFICULTY = {
     [0] = { "Orange", "ff8040" },
@@ -1172,9 +1178,10 @@ function UI.RecipeDifficulty(diff)
     return entry[1], entry[2]
 end
 
--- Whether the pane of a learned recipe shows this item: true only when the
--- entry is a recipe detail for a learned recipe whose output item or
--- reagent list is the item, so its pane redraws when the name arrives.
+-- Whether the pane of a recipe shows this item: true only when the
+-- entry is a recipe detail whose output item or reagent list is the
+-- item, so its pane redraws when the name arrives. Unlearned recipes
+-- count too, because they carry out and r as well.
 function UI.RecipeUsesItem(entry, itemID)
     if type(itemID) ~= "number" then
         return false
@@ -1189,9 +1196,6 @@ function UI.RecipeUsesItem(entry, itemID)
         return false
     end
     if type(entry.detail.recipe) ~= "table" then
-        return false
-    end
-    if entry.detail.recipe.learned ~= true then
         return false
     end
     if entry.detail.recipe.out == itemID then
@@ -1429,13 +1433,36 @@ local function spellEntries(record, options)
     return entries, summary
 end
 
+-- The can make filter's core: of a learned list, keep only the recipes
+-- whose RowInfo craft count is a number above zero, stashing each row's
+-- info so addRows never reads the bags twice. Anything unclear keeps
+-- nothing out: no pane module, no filter.
+local function keepMakeable(list, profession, facts)
+    local pane = ns.RecipePane
+    if type(pane) ~= "table" or type(pane.RowInfo) ~= "function" then
+        return list
+    end
+    local kept = {}
+    for _, item in ipairs(list) do
+        local info = pane.RowInfo(item.recipe, profession, facts.stock, facts.guid,
+            UI.RecipeDifficulty)
+        if type(info.crafts) == "number" and info.crafts > 0 then
+            item.rowInfo = info
+            kept[#kept + 1] = item
+        end
+    end
+    return kept
+end
+
 -- The recipe rows under one profession's row: a collapsible "Recipes"
 -- title, then one row per kept recipe, learned ones first. Recipes that
 -- are not a table, or whose name is not a string, are skipped the way a
 -- repair left them. While searching, only matching recipes are kept and
 -- the group is forced open; with no match the whole group is kept and
--- the title alone stands when it is closed.
-local function recipeEntries(profession, professionName, query, closed)
+-- the title alone stands when it is closed. facts carries the can make
+-- filter's inputs: the character's guid, the bag index and whether the
+-- filter is on at all.
+local function recipeEntries(profession, professionName, query, closed, facts)
     if type(profession) ~= "table" or type(profession.recipes) ~= "table" then
         return {}, false
     end
@@ -1453,6 +1480,17 @@ local function recipeEntries(profession, professionName, query, closed)
     end
     if #learnedList == 0 and #unlearnedList == 0 then
         return {}, false
+    end
+    local canMake = facts ~= nil and facts.canMake == true and facts.stock ~= nil
+    -- The can make filter runs before the search, so the search narrows
+    -- what the bags already left: only learned recipes the bags can
+    -- craft stay, and the unlearned ones all go.
+    if canMake then
+        learnedList = keepMakeable(learnedList, profession, facts)
+        unlearnedList = {}
+        if #learnedList == 0 then
+            return {}, false
+        end
     end
     local searching = type(query) == "string" and query ~= ""
     local matched = 0
@@ -1492,6 +1530,11 @@ local function recipeEntries(profession, professionName, query, closed)
             unlearnedKept[#unlearnedKept + 1] = item
         end
     end
+    -- A can make pass always has something to show: the group opens the
+    -- way a search with matches does.
+    if canMake then
+        forceOpen = true
+    end
     local key = "recipes:" .. professionName
     local count = #learnedKept + #unlearnedKept
     local title = titleEntry("Recipes (" .. count .. ")", key, closed)
@@ -1512,8 +1555,28 @@ local function recipeEntries(profession, professionName, query, closed)
                 idPart = "#" .. item.index
             end
             local grey
+            local nameColor
+            local rankText
             if recipe.learned == true then
                 grey = false
+                -- Learned rows earn their difficulty color and, when the
+                -- bags allow it, the craft count as their rank. The can
+                -- make filter already read the bags for these rows.
+                local info = item.rowInfo
+                if info == nil then
+                    local pane = ns.RecipePane
+                    if type(pane) == "table" and type(pane.RowInfo) == "function" then
+                        info = pane.RowInfo(recipe, profession,
+                            facts and facts.stock or nil,
+                            facts and facts.guid or nil, UI.RecipeDifficulty)
+                    end
+                end
+                if info then
+                    nameColor = info.color
+                    if type(info.crafts) == "number" and info.crafts > 0 then
+                        rankText = tostring(info.crafts)
+                    end
+                end
             else
                 grey = true
             end
@@ -1521,6 +1584,8 @@ local function recipeEntries(profession, professionName, query, closed)
                 key = "recipe:" .. professionName .. ":" .. idPart,
                 name = recipe.name,
                 grey = grey,
+                nameColor = nameColor,
+                rank = rankText,
                 detail = { kind = "recipe", recipe = recipe, profession = professionName },
             }
         end
@@ -1536,42 +1601,65 @@ local function professionEntries(record, options)
     if message then
         return UI.NotRecordedEntries(message), ""
     end
+    -- The can make filter needs the bag index, built once per call:
+    -- Stock.Get memoizes, so the bags are scanned once however many
+    -- recipes read the index afterwards.
+    local canMake = options.canMake == true
+    local stock
+    if canMake then
+        stock = ns.Stock and ns.Stock.Get(options.bagsDB) or nil
+    end
+    local facts = { guid = options.guid, stock = stock, canMake = canMake }
     local entries = {}
     local anyUnrecorded = false
     local names = UI.SortedProfessionNames(record)
     for index = 1, #names do
         local name = names[index]
         local profession = record.professions[name]
-        local recipeList, recipeMatched = recipeEntries(profession, name, query, options.closed)
-        -- A recipe-name hit shows the profession even when its own name does not match.
-        if Skills.MatchesSearch(name, query) or recipeMatched then
-            local _, total = Skills.RecipeCounts(profession)
-            local skillText = ""
-            local fraction = 0
-            if type(profession.skill) == "number" and type(profession.max) == "number" then
-                skillText = UI.SkillLabel(profession.skill, profession.max)
-                fraction = UI.SkillBarFraction(profession.skill, profession.max)
-            end
-            -- A profession without recipes seen counts as unrecorded.
-            if total == 0 and type(profession.recipesSeen) ~= "number" then
-                anyUnrecorded = true
-            end
-            entries[#entries + 1] = {
-                key = "profession:" .. name,
-                icon = type(profession) == "table" and profession.icon or nil,
-                name = name,
-                skillText = skillText,
-                fraction = fraction,
-                tall = true,
-                right = "",
-                detail = { kind = "profession", name = name, profession = profession },
-            }
-            for recipeIndex = 1, #recipeList do
-                entries[#entries + 1] = recipeList[recipeIndex]
+        local recipeList, recipeMatched = recipeEntries(profession, name, query,
+            options.closed, facts)
+        -- Without the filter an empty recipeList still shows the
+        -- profession row; with it, only professions with something kept
+        -- are listed, name match or not.
+        if not (canMake and stock ~= nil) or #recipeList > 0 then
+            -- A recipe-name hit shows the profession even when its own
+            -- name does not match.
+            if Skills.MatchesSearch(name, query) or recipeMatched then
+                local _, total = Skills.RecipeCounts(profession)
+                local skillText = ""
+                local fraction = 0
+                if type(profession.skill) == "number" and type(profession.max) == "number" then
+                    skillText = UI.SkillLabel(profession.skill, profession.max)
+                    fraction = UI.SkillBarFraction(profession.skill, profession.max)
+                end
+                -- A profession without recipes seen counts as unrecorded.
+                if total == 0 and type(profession.recipesSeen) ~= "number" then
+                    anyUnrecorded = true
+                end
+                entries[#entries + 1] = {
+                    key = "profession:" .. name,
+                    icon = type(profession) == "table" and profession.icon or nil,
+                    name = name,
+                    skillText = skillText,
+                    fraction = fraction,
+                    tall = true,
+                    right = "",
+                    detail = { kind = "profession", name = name, profession = profession },
+                }
+                for recipeIndex = 1, #recipeList do
+                    entries[#entries + 1] = recipeList[recipeIndex]
+                end
             end
         end
     end
     if #entries == 0 then
+        if canMake and stock ~= nil then
+            -- Nothing craftable anywhere: one grey line instead of the
+            -- no-match text, so the filter's result reads as bags, not
+            -- as a search that found nothing.
+            return { { message = "Nothing in your bags makes a recipe right now.",
+                grey = true } }, ""
+        end
         return noMatch(query, "skills"), ""
     end
     if anyUnrecorded then
@@ -1696,7 +1784,9 @@ end
 -- after the name instead of in the rank column. options: query keeps
 -- only matching names, sort is "level" or "name", group is "school" or
 -- "none" (Spells), tab is a spell book tab name or nil for all (Spells),
--- closed maps a group key to the player's open or closed choice.
+-- closed maps a group key to the player's open or closed choice; guid,
+-- bagsDB and canMake feed the recipe rows' can make filter (guid is the
+-- character's guid, bagsDB the bags save the index is built from).
 function UI.ViewEntries(record, view, options)
     options = type(options) == "table" and options or {}
     local resolved = {
@@ -1705,6 +1795,9 @@ function UI.ViewEntries(record, view, options)
         group = options.group,
         tab = options.tab,
         closed = options.closed,
+        guid = options.guid,
+        bagsDB = options.bagsDB,
+        canMake = options.canMake,
     }
     if view == "Trainer" then
         return trainerEntries(record, resolved)
