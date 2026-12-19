@@ -10,6 +10,29 @@ assert(dataChunk, "cannot load MehloSkills/Data.lua")
 dataChunk("MehloSkills", ns2)
 assert(type(ns2.Skills) == "table", "Data.lua did not define ns.Skills")
 
+-- The recipe pane lives in sibling modules now, and UI.lua reads them
+-- through ns at call time, so they must be in ns2 before UI.lua loads.
+local stockChunk = loadfile("MehloSkills/Stock.lua")
+assert(stockChunk, "cannot load MehloSkills/Stock.lua")
+stockChunk("MehloSkills", ns2)
+assert(type(ns2.Stock) == "table", "Stock.lua did not define ns.Stock")
+
+local knowersChunk = loadfile("MehloSkills/Knowers.lua")
+assert(knowersChunk, "cannot load MehloSkills/Knowers.lua")
+knowersChunk("MehloSkills", ns2)
+assert(type(ns2.Knowers) == "table", "Knowers.lua did not define ns.Knowers")
+
+local materialsChunk = loadfile("MehloSkills/RecipeMaterials.lua")
+assert(materialsChunk, "cannot load MehloSkills/RecipeMaterials.lua")
+materialsChunk("MehloSkills", ns2)
+assert(type(ns2.RecipeMaterials) == "table",
+    "RecipeMaterials.lua did not define ns.RecipeMaterials")
+
+local paneChunk = loadfile("MehloSkills/RecipePane.lua")
+assert(paneChunk, "cannot load MehloSkills/RecipePane.lua")
+paneChunk("MehloSkills", ns2)
+assert(type(ns2.RecipePane) == "table", "RecipePane.lua did not define ns.RecipePane")
+
 -- UI.lua only touches SlashCmdList at load time, for the slash command.
 _G.SlashCmdList = _G.SlashCmdList or {}
 local uiChunk = loadfile("MehloSkills/UI.lua")
@@ -2225,7 +2248,7 @@ end
 function tests.OpenRecipeGroupListsLearnedFirstThenGreyOnes(ns, assert_eq)
     local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
         { closed = { ["recipes:Leatherworking"] = false } })
-    assert_eq(#entries, 8, "two rows, two titles, four recipe rows")
+    assert_eq(#entries, 9, "two rows, two titles, four recipe rows, one divider")
     assert_eq(entries[3].name, "Leatherworking", "the leatherworking row")
     assert_eq(entries[4].title, "Recipes (4)", "the group title")
     assert_eq(entries[4].closed, false, "the group was opened")
@@ -2235,12 +2258,13 @@ function tests.OpenRecipeGroupListsLearnedFirstThenGreyOnes(ns, assert_eq)
     assert_eq(entries[6].name, "Handstitched Leather Belt", "second learned recipe")
     assert_eq(entries[6].key, "recipe:Leatherworking:12", "second key")
     assert_eq(entries[6].grey, false, "second learned recipe not grey")
-    assert_eq(entries[7].name, "Rugged Leather Pants", "unlearned after learned")
-    assert_eq(entries[7].key, "recipe:Leatherworking:10", "third key")
-    assert_eq(entries[7].grey, true, "an unlearned recipe is grey")
-    assert_eq(entries[8].name, "Rugged Bolt", "second unlearned recipe")
-    assert_eq(entries[8].key, "recipe:Leatherworking:13", "fourth key")
-    assert_eq(entries[8].grey, true, "second grey row")
+    assert_eq(entries[7].message, "Not learned (2)", "a line before the unlearned ones")
+    assert_eq(entries[8].name, "Rugged Leather Pants", "unlearned after learned")
+    assert_eq(entries[8].key, "recipe:Leatherworking:10", "third key")
+    assert_eq(entries[8].grey, true, "an unlearned recipe is grey")
+    assert_eq(entries[9].name, "Rugged Bolt", "second unlearned recipe")
+    assert_eq(entries[9].key, "recipe:Leatherworking:13", "fourth key")
+    assert_eq(entries[9].grey, true, "second grey row")
     assert_eq(entries[5].detail.kind, "recipe", "recipe rows carry a recipe detail")
     assert_eq(entries[5].detail.recipe.recipeID, 11, "the detail holds the recipe")
     assert_eq(SkillsUI.RowKind(entries[5]), "plain", "a recipe row is plain")
@@ -2345,8 +2369,11 @@ function tests.DetailForRecipeShowsOutputDifficultyAndReagents(ns, assert_eq)
     assert_eq(d.status, "Learned", "a learned recipe")
     assert_eq(d.learned, true, "learned flag")
     assert_eq(d.kind, "recipe", "recipe kind")
-    assert_eq(d.stats[1], "Difficulty: |cffff8040Orange|r", "orange difficulty")
-    assert_eq(d.description, "Needs:\n4 x Medium Leather\n1 x Item 2320",
+    assert_eq(d.stats[1], "Leatherworking - |cffff8040Orange|r when last opened",
+        "the skill line carries the orange difficulty; a missing skill counts as stale, so the last opened note is added")
+    assert_eq(d.description,
+        "Needs:\n4 x Medium Leather\n1 x Item 2320"
+        .. "\n|cff808080Install Mehlo Bags to see who has the materials.|r",
         "uncached name falls back to the id")
     assert_eq(d.pending, true, "item 2320 is not cached")
     assert_eq(d.meta, "Makes: Item 2304", "an uncached output name shows its id")
@@ -2357,7 +2384,9 @@ function tests.DetailForRecipeShowsOutputDifficultyAndReagents(ns, assert_eq)
             return nil
         end }
     d = SkillsUI.DetailFor(entry, nil, full)
-    assert_eq(d.description, "Needs:\n4 x Medium Leather\n1 x Thick Leather",
+    assert_eq(d.description,
+        "Needs:\n4 x Medium Leather\n1 x Thick Leather"
+        .. "\n|cff808080Install Mehlo Bags to see who has the materials.|r",
         "cached names show")
     assert_eq(d.pending, false, "nothing pending")
     assert_eq(d.meta, "Makes: Reinforced Armor Kit", "the cached output name shows")
@@ -2389,8 +2418,8 @@ function tests.DetailForRecipeWithNothingRecordedNeverReadsAsNeedsNothing(ns, as
     local d = SkillsUI.DetailFor(entry, nil, {})
     assert_eq(d.icon, nil, "no output, no icon")
     assert_eq(d.status, "Learned", "learned")
-    assert_eq(d.stats[1], "Difficulty: |cff808080Grey|r (no skill gain)",
-        "grey says no skill gain")
+    assert_eq(d.stats[1], "Leatherworking - |cff808080Grey|r when last opened",
+        "grey says no skill gain; a missing skill counts as stale, so the last opened note is added")
     assert_eq(d.description, "Reagents not recorded yet.", "no reagents recorded")
     assert_eq(d.pending, false, "nothing pending")
     local empty = recipeEntry({ recipeID = 30, name = "Empty", learned = true, r = {} })
@@ -2401,11 +2430,15 @@ function tests.DetailForRecipeWithNothingRecordedNeverReadsAsNeedsNothing(ns, as
     assert_eq(SkillsUI.DetailFor(junk, nil, {}).description,
         "Reagents not recorded yet.", "junk reagents count as none")
     local noDiff = recipeEntry({ recipeID = 32, name = "NoDiff", learned = true })
-    assert_eq(SkillsUI.DetailFor(noDiff, nil, {}).stats, nil,
-        "no difficulty, no stats")
+    -- No saved diff and no record, so the stats hold only the
+    -- profession name the pane always shows for a learned recipe.
+    assert_eq(SkillsUI.DetailFor(noDiff, nil, {}).stats[1], "Leatherworking",
+        "no difficulty, just the profession name")
     local recipe11 = leatherProfession().recipes[2]
     d = SkillsUI.DetailFor(recipeEntry(recipe11), nil, nil)
-    assert_eq(d.description, "Needs:\n4 x Item 2318\n1 x Item 2320",
+    assert_eq(d.description,
+        "Needs:\n4 x Item 2318\n1 x Item 2320"
+        .. "\n|cff808080Install Mehlo Bags to see who has the materials.|r",
         "a nil api works with item ids")
 end
 
@@ -2416,14 +2449,19 @@ function tests.DetailForUnlearnedRecipeSaysReagentsAreNotRecorded(ns, assert_eq)
     assert_eq(d.learned, false, "learned flag false")
     assert_eq(d.stats, nil, "no difficulty stored")
     assert_eq(d.icon, nil, "no output recorded")
-    assert_eq(d.description, "Reagents are not recorded for a recipe you have not learned.",
-        "the unlearned sentence")
+    -- Unlearned recipes show their saved reagents now, and without any
+    -- the pane says the materials were never recorded.
+    assert_eq(d.description,
+        "Materials are not recorded yet. "
+        .. "Open this profession once on this character to record them.",
+        "no saved reagents, so the recording hint")
     assert_eq(d.pending, false, "nothing pending")
     local withR = recipeEntry({ recipeID = 15, name = "Weird", learned = false,
         r = { { id = 5, qty = 2 } } })
     assert_eq(SkillsUI.DetailFor(withR, nil, {}).description,
-        "Reagents are not recorded for a recipe you have not learned.",
-        "reagents are ignored for unlearned recipes")
+        "Needs:\n2 x Item 5"
+        .. "\n|cff808080Install Mehlo Bags to see who has the materials.|r",
+        "saved reagents show even unlearned")
     local noRecipe = { key = "recipe:X:1", detail = { kind = "recipe" } }
     assert_eq(SkillsUI.DetailFor(noRecipe, nil, {}), nil, "no recipe, no detail")
 end
@@ -2433,13 +2471,17 @@ function tests.DetailForRecipeKeepsGoingWhenTheItemCallsFail(ns, assert_eq)
         ItemIcon = function() error("boom") end }
     local d = SkillsUI.DetailFor(recipeEntry(leatherProfession().recipes[2]),
         nil, boom)
-    assert_eq(d.description, "Needs:\n4 x Item 2318\n1 x Item 2320",
+    assert_eq(d.description,
+        "Needs:\n4 x Item 2318\n1 x Item 2320"
+        .. "\n|cff808080Install Mehlo Bags to see who has the materials.|r",
         "failing calls fall back to item ids")
     assert_eq(d.icon, nil, "a failing icon call leaves the icon nil")
     local noQty = recipeEntry({ recipeID = 40, name = "NoQty", learned = true,
         r = { { id = 5 } } })
-    assert_eq(SkillsUI.DetailFor(noQty, nil, {}).description, "Needs:\n1 x Item 5",
-        "a missing qty reads as one")
+    -- A reagent without a quantity is not a usable list, so the pane
+    -- falls back to the nothing recorded sentence.
+    assert_eq(SkillsUI.DetailFor(noQty, nil, {}).description,
+        "Reagents not recorded yet.", "a missing qty reads as no list")
 end
 
 function tests.RecipeUsesItemOnlyForALearnedRecipesReagents(ns, assert_eq)
@@ -2459,10 +2501,12 @@ function tests.RecipeUsesItemOnlyForALearnedRecipesReagents(ns, assert_eq)
     assert_eq(SkillsUI.RecipeUsesItem(recipeEntry(noReagents), 56), false,
         "a non-output item without reagents")
     local unlearned = { recipeID = 32, name = "Y", learned = false, out = 55 }
-    assert_eq(SkillsUI.RecipeUsesItem(recipeEntry(unlearned), 55), false,
-        "an unlearned recipe never uses its output")
+    -- Unlearned recipes carry out and r too, so their panes redraw on
+    -- the same item names.
+    assert_eq(SkillsUI.RecipeUsesItem(recipeEntry(unlearned), 55), true,
+        "an unlearned recipe uses its output too")
     assert_eq(SkillsUI.RecipeUsesItem(recipeEntry(recipe10), 2318), false,
-        "an unlearned recipe never uses items")
+        "an unlearned recipe without reagents uses nothing")
     assert_eq(SkillsUI.RecipeUsesItem(nil, 1), false, "no entry")
     assert_eq(SkillsUI.RecipeUsesItem(recipeEntry(recipe11), "2318"), false,
         "the item id must be a number")
@@ -2488,14 +2532,18 @@ function tests.ToggleThenItemInfoRefreshesOnlyTheSelectedRecipe(ns, assert_eq)
     SkillsUI.SelectKey("recipe:Leatherworking:11")
     assert_eq(SkillsUI.SelectedKey(), "recipe:Leatherworking:11",
         "the recipe row is selectable once the search opened its group")
-    assert_eq(contains(capturedTexts, "Needs:\n4 x Item 2318\n1 x Item 2320"), true,
+    assert_eq(contains(capturedTexts,
+        "Needs:\n4 x Item 2318\n1 x Item 2320"
+        .. "\n|cff808080Install Mehlo Bags to see who has the materials.|r"), true,
         "uncached names show their item ids")
     cache[2318] = "Medium Leather"
     capturedTexts = {}
     SkillsUI.OnItemInfo(9999)
     assert_eq(#capturedTexts, 0, "an item the recipe does not use redraws nothing")
     SkillsUI.OnItemInfo(2318)
-    assert_eq(contains(capturedTexts, "Needs:\n4 x Medium Leather\n1 x Item 2320"), true,
+    assert_eq(contains(capturedTexts,
+        "Needs:\n4 x Medium Leather\n1 x Item 2320"
+        .. "\n|cff808080Install Mehlo Bags to see who has the materials.|r"), true,
         "the name arrives and the pane shows it")
     SkillsUI.SelectKey(nil)
     capturedTexts = {}
@@ -2504,6 +2552,32 @@ function tests.ToggleThenItemInfoRefreshesOnlyTheSelectedRecipe(ns, assert_eq)
     _G.C_Item = nil
     SkillsUI.SetSearch("")
     SkillsUI.SelectView("Spells")
+end
+
+-- Known grey recipes and recipes still to learn share a grey look, so a
+-- line marks where one half ends. Either half alone needs no line.
+function tests.ALineMarksWhereUnlearnedRecipesBegin(ns, assert_eq)
+    local function shape(recipes)
+        local record = { name = "Mira", professions = { Mining = {
+            skill = 117, max = 150, recipes = recipes } } }
+        local entries = SkillsUI.ViewEntries(record, "Professions",
+            { closed = { ["recipes:Mining"] = false } })
+        local out = {}
+        for _, entry in ipairs(entries) do
+            if entry.message then
+                out[#out + 1] = "-- " .. entry.message
+            elseif entry.detail and entry.detail.kind == "recipe" then
+                out[#out + 1] = entry.name
+            end
+        end
+        return table.concat(out, "; ")
+    end
+    local known = { recipeID = 1, name = "Smelt Copper", learned = true }
+    local unknown = { recipeID = 2, name = "Smelt Thorium", learned = false }
+    assert_eq(shape({ known, unknown }), "Smelt Copper; -- Not learned (1); Smelt Thorium",
+        "the line sits between the halves")
+    assert_eq(shape({ known }), "Smelt Copper", "no line without unlearned recipes")
+    assert_eq(shape({ unknown }), "Smelt Thorium", "no line without learned recipes")
 end
 
 return tests
