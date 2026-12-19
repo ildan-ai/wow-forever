@@ -251,11 +251,11 @@ end
 -- The stale record notes, one per character at most. A bank holder
 -- decides the bank note first, as today. A fresh bank stamp says
 -- nothing on its own but must not hide an old bags or mail stamp, so
--- an old other place still gets the last seen note, except for the
--- viewed character, who is never nagged about their own bags and mail.
+-- an old other place still gets the last seen note. The viewed
+-- character is included too: an offline character's own bags and mail
+-- can be old just like anyone else's, so its counts may be stale.
 local function noteFor(row, ctx)
     local now = ctx.now
-    local guid = row.guid
     if row.bankHolder then
         if row.bankSeen == nil then
             return row.name .. "'s records are undated"
@@ -268,7 +268,10 @@ local function noteFor(row, ctx)
         -- check below still runs: fresh does not mean the other places
         -- are current too.
     end
-    if guid == ctx.guid or not row.otherHolder then
+    -- No viewed-character exclusion here: the viewed character's own
+    -- bags and mail come from its last save too, and that save can be
+    -- days old when the character was offline.
+    if not row.otherHolder then
         return nil
     end
     if row.otherSeen == nil then

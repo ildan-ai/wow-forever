@@ -264,8 +264,8 @@ end
 
 function tests.StockKnownCharacters(_, assert_eq)
     local _, Stock = loadStock()
-    -- A character with a record counts as known even when it holds
-    -- nothing at all.
+    -- A character with a bag-scanned record counts as known even when
+    -- it holds nothing at all.
     local db = { characters = { a = record(1000, 500), b = "not a record" } }
     local index = Stock.Build(db)
     assert_eq(Stock.Known(index, "a"), true,
@@ -276,6 +276,21 @@ function tests.StockKnownCharacters(_, assert_eq)
         "an unknown guid is not known")
     assert_eq(Stock.Known(nil, "a"), false,
         "a nil index is not known")
+end
+
+function tests.StockKnownNeedsABagList(_, assert_eq)
+    local _, Stock = loadStock()
+    -- A record with no bag list was never bag-scanned, so its bags are
+    -- unknown, not empty; only a record with a bag list counts as known.
+    local db = { characters = {
+        unscanned = { lastSeen = 1 },
+        scanned = { lastSeen = 1, bagItems = {} },
+    } }
+    local index = Stock.Build(db)
+    assert_eq(Stock.Known(index, "unscanned"), false,
+        "a record without a bag list is not known")
+    assert_eq(Stock.Known(index, "scanned"), true,
+        "a record with a bag list is known even when it is empty")
 end
 
 function tests.StockGetBuildsOncePerData(_, assert_eq)

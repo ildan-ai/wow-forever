@@ -116,10 +116,12 @@ function Stock.Build(bagsDB)
     end
     for guid, record in pairs(bagsDB.characters) do
         if type(guid) == "string" and type(record) == "table" then
-            -- An absent character must not read as an empty one, so
-            -- every string guid with a record counts as known.
-            index.known[guid] = true
+            -- A record without a bag list was never bag-scanned, so its
+            -- bags are unknown, not empty; only a record that carries a
+            -- bag list (even an empty one) counts as known, so an old
+            -- bag count can never read as a current one.
             if type(record.bagItems) == "table" then
+                index.known[guid] = true
                 addList(index, record, guid, "bags", record.bagItems)
             end
             local bankItems = bankSource(record)

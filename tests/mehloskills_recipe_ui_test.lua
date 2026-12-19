@@ -166,6 +166,30 @@ function tests.ViewEntriesRanksCraftsFromBags(ns, assert_eq)
     assert_eq(unlearned.nameColor, nil, "an unlearned row has no name color")
 end
 
+-- The Professions summary says how old the viewed character's saved
+-- bags are, since the craft counts come from that save; a save below a
+-- day old and a missing now stay silent.
+function tests.ViewEntriesSaysHowOldTheBagCountsAre(ns, assert_eq)
+    local record = miningRecord()
+    local bags = bagsDB()
+    local _, old = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = bags, now = 900 + 3 * 86400 + 5,
+    })
+    assert_eq(old, "Bag counts from 3 days ago", "a three day old save says so")
+    local _, oneDay = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = bags, now = 900 + 86400,
+    })
+    assert_eq(oneDay, "Bag counts from 1 day ago", "exactly one day reads as singular")
+    local _, fresh = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = bags, now = 900 + 100,
+    })
+    assert_eq(fresh, "", "a save below one day old gets no caveat")
+    local _, noNow = UI.ViewEntries(record, "Professions", {
+        guid = GUID, bagsDB = bags,
+    })
+    assert_eq(noNow, "", "no now gives no caveat")
+end
+
 -- canMake keeps only learned recipes the bags can craft, forces the
 -- group titles open, counts the kept recipes, and drops professions
 -- with nothing kept at all.

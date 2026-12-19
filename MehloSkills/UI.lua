@@ -1692,7 +1692,29 @@ local function professionEntries(record, options)
     if anyUnrecorded then
         entries[#entries + 1] = { message = string.format(PROFESSIONS_HOW, UI.DisplayName(record)), grey = true }
     end
-    return entries, ""
+    -- The craft counts in this list come from the viewed character's
+    -- saved bags, so the summary says how old that save is; a fresh
+    -- save and a missing one need no caveat.
+    local summary = ""
+    if type(options.guid) == "string" and type(options.now) == "number"
+        and type(options.bagsDB) == "table"
+        and type(options.bagsDB.characters) == "table" then
+        local bagRecord = options.bagsDB.characters[options.guid]
+        if type(bagRecord) == "table" and type(bagRecord.lastSeen) == "number" then
+            local age = options.now - bagRecord.lastSeen
+            if age >= 86400 then
+                local days = math.floor(age / 86400)
+                -- A plain if instead of and/or: the word choice is a
+                -- value, not a boolean, and "0 days ago" must stay.
+                local span = " days ago"
+                if days == 1 then
+                    span = " day ago"
+                end
+                summary = "Bag counts from " .. days .. span
+            end
+        end
+    end
+    return entries, summary
 end
 
 -- A pet's title: its name and family, its level, and for a hunter's pet
@@ -1813,7 +1835,9 @@ end
 -- "none" (Spells), tab is a spell book tab name or nil for all (Spells),
 -- closed maps a group key to the player's open or closed choice; guid,
 -- bagsDB and canMake feed the recipe rows' can make filter (guid is the
--- character's guid, bagsDB the bags save the index is built from).
+-- character's guid, bagsDB the bags save the index is built from); now
+-- is the current time, so the Professions summary can say how old the
+-- bag counts are.
 function UI.ViewEntries(record, view, options)
     options = type(options) == "table" and options or {}
     local resolved = {
@@ -1825,6 +1849,7 @@ function UI.ViewEntries(record, view, options)
         guid = options.guid,
         bagsDB = options.bagsDB,
         canMake = options.canMake,
+        now = options.now,
     }
     if view == "Trainer" then
         return trainerEntries(record, resolved)
@@ -3185,6 +3210,9 @@ local function refreshList()
         guid = selectedEntry and selectedEntry.guid or nil,
         bagsDB = _G.MehloBagsDB,
         canMake = canMake,
+        -- The time the summary needs to say how old the bag counts are;
+        -- nil outside the game so old saves read as fresh there.
+        now = type(_G.time) == "function" and _G.time() or nil,
     })
 
     -- Adjust the list well's bottom to make room for the trainer bar or strip.

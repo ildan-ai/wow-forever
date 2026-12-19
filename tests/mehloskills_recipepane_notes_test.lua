@@ -67,8 +67,9 @@ function tests.PaneOlderRecordNotes(_, assert_eq)
     local day = 86400
     local bagsDB = { characters = {} }
     local skillsDB = { characters = {} }
-    -- The viewed character scanned long ago, but own records never
-    -- get a note: the pane does not nag you about yourself.
+    -- The viewed character scanned long ago: like anyone else, its old
+    -- bags save gets the last seen note, so the counts do not read as
+    -- current.
     local va = bagsChar(bagsDB, "va", now - 10 * day, nil)
     va.bagItems = { { itemID = 2840, count = 3 } }
     skillChar(skillsDB, "va", "Val")
@@ -98,8 +99,8 @@ function tests.PaneOlderRecordNotes(_, assert_eq)
         "a holder without a stamp gets the undated note")
     assert_eq(hasLine(detail.description, "Ou last seen 0 days ago"), false,
         "an age below one day gives no note")
-    assert_eq(hasLine(detail.description, "Val last seen 10 days ago"), false,
-        "the viewed character's own old bags give no note")
+    assert_eq(hasLine(detail.description, "Val last seen 10 days ago"), true,
+        "the viewed character's own old bags now give the note: an offline character's bags save is old too, so its counts must not read as current")
     assert_eq(hasLine(detail.description, "Val's bank seen 10 days ago"), false,
         "the viewed character never appears in the notes")
 end
