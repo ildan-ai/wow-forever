@@ -310,9 +310,7 @@ function RecipePane.Detail(ctx)
 
     -- Pending means some name was missing somewhere; never show a false
     -- positive just because the materials module is absent.
-    if pending or matPending == true then
-        detail.pending = true
-    end
+    detail.pending = (pending == true) or (matPending == true)
     return detail
 end
 

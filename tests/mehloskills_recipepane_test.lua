@@ -230,7 +230,7 @@ function tests.PaneMetaAndIcon(_, assert_eq)
     assert_eq(detail.meta, "Makes: Copper Bar x2",
         "a makes above one adds the x2 note")
     assert_eq(detail.icon, 1337, "a numeric icon from the api wins")
-    assert_eq(detail.pending == nil, true, "a known name sets no pending")
+    assert_eq(detail.pending, false, "a known name sets no pending")
     -- An uncached name falls back to the item id and marks it pending.
     detail = detailFor(recipe, { ItemName = function() return nil end })
     assert_eq(detail.meta, "Makes: Item 2840 x2", "an unknown name falls back to the id")

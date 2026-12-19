@@ -308,6 +308,10 @@ local function sanitizeSettings(source)
     if type(settings.showRotation) ~= "boolean" then
         settings.showRotation = true
     end
+    -- canMakeNow defaults to false; any non-boolean value becomes false.
+    if type(settings.canMakeNow) ~= "boolean" then
+        settings.canMakeNow = false
+    end
     -- The window size and position survive sanitization so the frame
     -- reopens where the player left it. A corrupted save must never reach
     -- the window code, which clamps to the screen at apply time, so only

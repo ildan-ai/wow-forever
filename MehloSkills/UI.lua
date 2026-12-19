@@ -2083,6 +2083,7 @@ local viewTabs = {}
 local controlsRow
 local sortButton
 local groupButton
+local canMakeButton
 local sidebarScroll
 local sidebarChild
 -- The list's scroll frame; refreshes check it for the scrollbar.
@@ -2689,6 +2690,12 @@ local function drawEntries(entries)
                     row.nameText:SetTextColor(unpack(READY_COLOR))
                     row.rankText:SetTextColor(unpack(READY_COLOR))
                 end
+                -- Recipe name colors win over the default, but only when
+                -- the READY color above did not already apply.
+                if not entry.ready and entry.grey ~= true
+                    and type(entry.nameColor) == "table" then
+                    row.nameText:SetTextColor(entry.nameColor.r, entry.nameColor.g, entry.nameColor.b)
+                end
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, y)
                 row:SetPoint("TOPRIGHT", listChild, "TOPRIGHT", 0, y)
@@ -2734,6 +2741,13 @@ local function refreshControls()
     -- moves into its place so the row keeps no gap.
     local showGroup = UI.ShowsGroupButton(selectedView, nil, #lines)
     groupButton:SetShown(showGroup)
+    -- Can-make button: shown only when the bags database is loaded and
+    -- the view can use it.
+    local hasBags = type(_G.MehloBagsDB) == "table"
+        and type(_G.MehloBagsDB.characters) == "table"
+    local showCanMake = UI.ShowsCanMakeButton(selectedView, hasBags)
+    canMakeButton:SetShown(showCanMake)
+    canMakeButton:SetText(UI.CanMakeLabel(settings().canMakeNow == true))
     sortButton:ClearAllPoints()
     sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", showGroup and -116 or 0, 0)
     -- Rebuilding the menu re-runs the selection translator, so the shown
@@ -2907,6 +2921,14 @@ local function refreshDetail()
             return icon
         end
     end
+    -- Recipe inputs: the selected entry's guid, the saved skills and the
+    -- shared bags database, plus the current time for cooldown checks.
+    api.Recipe = {
+        guid = selectedEntry and selectedEntry.guid or nil,
+        skillsDB = ns.db,
+        bagsDB = _G.MehloBagsDB,
+        now = type(_G.time) == "function" and _G.time() or nil,
+    }
 
     local d = UI.DetailFor(entry, record, api)
     if not d then
@@ -2938,24 +2960,37 @@ local function refreshDetail()
         detailIcon:Hide()
     end
 
-    -- Name: anchored TOPLEFT at icon's TOPRIGHT + 6, RIGHT at contentWidth - 4.
+    -- Name: anchored next to the icon when one is shown, at the pane's
+    -- left edge otherwise (an entry without an icon must not indent).
+    local layout = UI.DetailTitleLayout(d.icon ~= nil)
     detailName:SetText(d.name or "")
     detailName:ClearAllPoints()
-    detailName:SetPoint("TOPLEFT", detailIcon, "TOPRIGHT", 6, 0)
+    if layout.nameAnchor == "icon" then
+        detailName:SetPoint("TOPLEFT", detailIcon, "TOPRIGHT", 6, 0)
+    else
+        detailName:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -4)
+    end
     detailName:SetPoint("RIGHT", detailChild, "RIGHT", -4, 0)
     detailName:Show()
 
-    -- Find the bottom of the tallest element in the icon area.
-    local iconBottom = -4 - 36 -- icon y = -4, height 36
+    -- Find the bottom of the tallest element in the icon area. Without an
+    -- icon the name height alone sets the area bottom.
+    local iconBottom
+    if d.icon then
+        iconBottom = -4 - 36 -- icon y = -4, height 36
+    end
     local nameHeight = numericGetter(detailName, "GetStringHeight") or 14
     local nameBottom = -4 - nameHeight -- name y = -4
-    local areaBottom = math.min(iconBottom, nameBottom)
+    local areaBottom = nameBottom
+    if iconBottom and iconBottom < areaBottom then
+        areaBottom = iconBottom
+    end
 
     -- Rank under the name (or under the icon if no rank).
     if d.rank and d.rank ~= "" then
         detailRank:SetText(d.rank)
         detailRank:ClearAllPoints()
-        detailRank:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 46, areaBottom)
+        detailRank:SetPoint("TOPLEFT", detailChild, "TOPLEFT", layout.textLeft, areaBottom)
         detailRank:Show()
         local rankHeight = numericGetter(detailRank, "GetStringHeight") or 14
         areaBottom = areaBottom - rankHeight
@@ -2968,6 +3003,8 @@ local function refreshDetail()
 
     -- Meta line: school and level.
     if d.meta then
+        -- Wrap long meta lines inside the pane.
+        detailMeta:SetWidth(descWidth)
         detailMeta:SetText(d.meta)
         detailMeta:ClearAllPoints()
         detailMeta:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
@@ -2987,6 +3024,8 @@ local function refreshDetail()
 
     -- Stats: cast time and range.
     if d.stats and #d.stats > 0 then
+        -- Wrap long stats lines inside the pane.
+        detailStats:SetWidth(descWidth)
         detailStats:SetText(table.concat(d.stats, "  ·  "))
         detailStats:ClearAllPoints()
         detailStats:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, lastY)
@@ -3094,11 +3133,20 @@ end
 
 local function refreshList()
     local record = selectedEntry and selectedEntry.record or nil
+    -- canMake is computed with a plain if so a nil settings value cannot
+    -- leak into the options table as anything but a boolean.
+    local canMake = false
+    if selectedView == "Professions" and settings().canMakeNow == true then
+        canMake = true
+    end
     local entries, summary = UI.ViewEntries(record, selectedView, {
         query = searchQuery,
         sort = settings().sort,
         group = settings().group,
         closed = closedGroups,
+        guid = selectedEntry and selectedEntry.guid or nil,
+        bagsDB = _G.MehloBagsDB,
+        canMake = canMake,
     })
 
     -- Adjust the list well's bottom to make room for the trainer bar or strip.
@@ -3490,9 +3538,32 @@ local function buildFrame()
     if type(frame.RegisterEvent) == "function" and type(frame.SetScript) == "function" then
         pcall(frame.RegisterEvent, frame, "UPDATE_SHAPESHIFT_FORM")
         pcall(frame.RegisterEvent, frame, "GET_ITEM_INFO_RECEIVED")
+        -- Data events: bag, bank, mail and trade skill changes can all
+        -- change what the player can make right now.
+        pcall(frame.RegisterEvent, frame, "BAG_UPDATE_DELAYED")
+        pcall(frame.RegisterEvent, frame, "BANKFRAME_CLOSED")
+        pcall(frame.RegisterEvent, frame, "MAIL_INBOX_UPDATE")
+        pcall(frame.RegisterEvent, frame, "TRADE_SKILL_SHOW")
+        pcall(frame.RegisterEvent, frame, "TRADE_SKILL_LIST_UPDATE")
+        pcall(frame.RegisterEvent, frame, "PLAYER_REGEN_ENABLED")
         frame:SetScript("OnEvent", function(_, event, itemID)
             if event == "GET_ITEM_INFO_RECEIVED" then
                 UI.OnItemInfo(itemID)
+                return
+            end
+            -- Data events only record that data changed; the debounced
+            -- timer does the refresh so nothing heavy runs in combat.
+            if event == "BAG_UPDATE_DELAYED"
+                or event == "BANKFRAME_CLOSED"
+                or event == "MAIL_INBOX_UPDATE"
+                or event == "TRADE_SKILL_SHOW"
+                or event == "TRADE_SKILL_LIST_UPDATE"
+                or event == "PLAYER_REGEN_ENABLED" then
+                local inCombat = false
+                if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() then
+                    inCombat = true
+                end
+                UI.OnDataEvent(event, inCombat)
                 return
             end
             if type(frame.IsShown) == "function" and frame:IsShown() then
@@ -3614,6 +3685,14 @@ local function buildFrame()
     groupButton:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
     groupButton:SetScript("OnClick", function()
         settings().group = settings().group == "none" and "school" or "none"
+        UI.Refresh()
+    end)
+    -- Can-make toggle: filters the Professions list to craftable recipes.
+    canMakeButton = CreateFrame("Button", FRAME_NAME .. "CanMake", controlsRow, "UIPanelButtonTemplate")
+    canMakeButton:SetSize(130, 22)
+    canMakeButton:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
+    canMakeButton:SetScript("OnClick", function()
+        settings().canMakeNow = settings().canMakeNow ~= true
         UI.Refresh()
     end)
     sortButton = CreateFrame("DropdownButton", FRAME_NAME .. "Sort", controlsRow, "WowStyle1DropdownTemplate")
