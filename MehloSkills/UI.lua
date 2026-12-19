@@ -1163,6 +1163,7 @@ local DATA_EVENTS = {
     MAIL_INBOX_UPDATE = true,
     TRADE_SKILL_SHOW = true,
     TRADE_SKILL_LIST_UPDATE = true,
+    SKILL_LINES_CHANGED = true,
 }
 -- The Plan tab rebuilds its plan only when asked; a data event marks it
 -- stale so the next refresh rebuilds once, in the same debounced refresh
@@ -3816,6 +3817,7 @@ local function buildFrame()
         pcall(frame.RegisterEvent, frame, "MAIL_INBOX_UPDATE")
         pcall(frame.RegisterEvent, frame, "TRADE_SKILL_SHOW")
         pcall(frame.RegisterEvent, frame, "TRADE_SKILL_LIST_UPDATE")
+        pcall(frame.RegisterEvent, frame, "SKILL_LINES_CHANGED")
         pcall(frame.RegisterEvent, frame, "PLAYER_REGEN_ENABLED")
         frame:SetScript("OnEvent", function(_, event, itemID)
             if event == "GET_ITEM_INFO_RECEIVED" then
@@ -3829,6 +3831,7 @@ local function buildFrame()
                 or event == "MAIL_INBOX_UPDATE"
                 or event == "TRADE_SKILL_SHOW"
                 or event == "TRADE_SKILL_LIST_UPDATE"
+                or event == "SKILL_LINES_CHANGED"
                 or event == "PLAYER_REGEN_ENABLED" then
                 local inCombat = false
                 if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() then

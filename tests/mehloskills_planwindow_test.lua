@@ -403,6 +403,45 @@ function tests.hooks_toggle_and_levels(_, assert_eq)
     end)
 end
 
+-- The level choice resets each saved pick's goal to the skill now plus
+-- the chosen count, reading the skills the env carries.
+function tests.level_choice_resets_goals(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local db, settings, env = world()
+        -- A saved pick with a stale goal: the skill was 10 when the
+        -- goal of 30 (10 plus 20) was saved, and it has risen since.
+        settings.planPicks = { { guid = "G1", profession = "Mining", goal = 30 } }
+        F.prof(db, "G1", "Mining", 40, 75, nil)
+        local host = ns2.PlanWindow.Create(newFrame("Frame"), function() return env end)
+        host.hooks.onLevels(5)
+        assert_eq(settings.planLevels, 5, "the choice is stored")
+        assert_eq(#settings.planPicks == 1 and settings.planPicks[1].guid == "G1"
+            and settings.planPicks[1].profession == "Mining", true,
+            "the pick survives the reset")
+        assert_eq(settings.planPicks[1].goal, 45,
+            "the goal resets to the skill now plus the chosen count")
+    end)
+end
+
+-- A skill change alone must rebuild the plan: the skill now sits in the
+-- signature, so the stale model cannot survive a refresh.
+function tests.skill_change_rebuilds(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local db, _, env = world()
+        local host = newHost(function() return env end)
+        local builds = countBuilds(ns2)
+        ns2.PlanWindow.Refresh(host)
+        assert_eq(builds(), 1, "the first refresh builds once")
+        F.prof(db, "G1", "Mining", 11, 75, nil)
+        ns2.PlanWindow.Refresh(host)
+        assert_eq(builds(), 2, "a risen skill rebuilds the plan without an Invalidate")
+        ns2.PlanWindow.Refresh(host)
+        assert_eq(builds(), 2, "an unchanged second refresh does not rebuild")
+    end)
+end
+
 -- i. Damaged and deleted data degrade instead of throwing.
 function tests.damaged_and_deleted_data(_, assert_eq)
     withGlobals(function()

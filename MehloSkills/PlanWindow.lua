@@ -137,7 +137,7 @@ local function signature(ctx)
     add(ctx.levels)
     local picks = ns.PlanPicks.Active(ctx.settings, ctx.skills, ctx.loggedGuid, ctx.steps)
     for _, pick in ipairs(picks) do
-        add(pick.guid .. "/" .. pick.profession)
+        add(pick.guid .. "/" .. pick.profession .. "/" .. tostring(pick.goal) .. "/" .. tostring(ns.PlanPicks.SkillNow(ctx.skills, pick.guid, pick.profession)))
     end
     add(ctx.stock)
     add(ctx.steps)
@@ -230,7 +230,8 @@ function PlanWindow.Create(parent, envFn, onDeferred)
         hooked(function()
             local env = envFn and envFn() or nil
             local settings = env and env.settings or nil
-            if ns.PlanPicks.SetLevels(settings, n) then
+            if ns.PlanPicks.SetLevels(settings, n, env and env.skills, env and env.loggedGuid,
+                stepsFn()) then
                 PlanWindow.Invalidate(host)
                 host.state.resetScroll = true
                 refreshOrDefer(host)

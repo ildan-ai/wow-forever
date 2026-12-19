@@ -3103,4 +3103,13 @@ function tests.UIPlanItemInfoGoesToThePlanTab(ns, assert_eq)
     end)
 end
 
+-- The skill lines event is a data event: in combat it answers waiting
+-- like the other data events do, and unknown events stay ignored.
+function tests.UIPlanSkillLinesChangedIsADataEvent(_, assert_eq)
+    assert_eq(SkillsUI.OnDataEvent("SKILL_LINES_CHANGED", true), "waiting",
+        "combat waits")
+    assert_eq(SkillsUI.OnDataEvent("SOME_OTHER_EVENT", false), "ignored",
+        "other events")
+end
+
 return tests

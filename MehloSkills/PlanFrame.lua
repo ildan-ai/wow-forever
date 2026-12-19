@@ -48,7 +48,7 @@ local function buildPane(host, side, anchor, box, topOffset)
         end,
     }
     local scroll = _G.CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", box, "TOPLEFT", 4, -topOffset)
+    scroll:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -topOffset)
     scroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -24, 4)
     local child = _G.CreateFrame("Frame", nil, scroll)
     child:SetSize(240, 10)
@@ -89,7 +89,7 @@ function PlanFrame.Create(parent, hooks)
     -- Top line: lead text, level dropdown, tail text, so the whole
     -- line reads as "Plan the next N skill points" with N as the
     -- chosen level count.
-    local lead = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local lead = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     lead:SetText("Plan the next")
     lead:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -4)
     host.lead = lead
@@ -126,7 +126,7 @@ function PlanFrame.Create(parent, hooks)
             end
         end)
     end
-    local tail = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local tail = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     tail:SetText("skill points")
     tail:SetPoint("LEFT", drop, "RIGHT", 8, 0)
     host.tail = tail
@@ -163,7 +163,7 @@ function PlanFrame.Create(parent, hooks)
     -- Tips open away from the neighbouring pane, so the left pane's
     -- anchors go left and the right pane's go right.
     buildPane(host, "left", "ANCHOR_LEFT", leftBox, 26)
-    buildPane(host, "right", "ANCHOR_RIGHT", rightBox, 4)
+    buildPane(host, "right", "ANCHOR_RIGHT", rightBox, 8)
 
     -- The frame resizes with the window; the panes report the same
     -- through their own OnSizeChanged, so the caller gets one

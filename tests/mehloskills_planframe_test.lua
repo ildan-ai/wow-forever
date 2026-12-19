@@ -39,8 +39,9 @@ local function newFrame(kind)
     function f:SetTextColor(r, g, b, a) f.textColor = { r = r, g = g, b = b, a = a } end
     function f:SetJustifyH(j) f.justifyH = j end
     function f:SetWordWrap(w) f.wrap = w end
-    function f:CreateFontString()
+    function f:CreateFontString(_, _, template)
         local child = newFrame("FontString")
+        child.template = template
         f.children[#f.children + 1] = child
         return child
     end
@@ -90,7 +91,9 @@ function tests.create_wires_the_layout(_, assert_eq)
         assert_eq(host.frame.shown, false, "the frame starts hidden")
         -- The top line texts.
         assert_eq(host.lead.text, "Plan the next", "the lead text reads Plan the next")
+        assert_eq(host.lead.template, "GameFontNormal", "the lead uses the gold font object")
         assert_eq(host.tail.text, "skill points", "the tail text reads skill points")
+        assert_eq(host.tail.template, "GameFontNormal", "the tail uses the gold font object")
         assert_eq(host.hint.text,
             "Professions checked below. Everything you hold is used once.",
             "the hint text names the pane rules")
@@ -123,11 +126,11 @@ function tests.create_wires_the_layout(_, assert_eq)
         -- The scroll frames: the left one clears the 26 high headers, the
         -- right one starts right at the top, and both share the other insets.
         local lsTl = lastPoint(host.left.scroll, "TOPLEFT")
-        assert_eq(lsTl and lsTl.x == 4 and lsTl.y == -26, true,
+        assert_eq(lsTl and lsTl.x == 8 and lsTl.y == -26, true,
             "the left scroll starts 26 down inside the left box")
         local rsTl = lastPoint(host.right.scroll, "TOPLEFT")
-        assert_eq(rsTl and rsTl.x == 4 and rsTl.y == -4, true,
-            "the right scroll starts 4 down inside the right box")
+        assert_eq(rsTl and rsTl.x == 8 and rsTl.y == -8, true,
+            "the right scroll starts 8 down inside the right box")
         assert_eq(lastPoint(host.left.scroll, "BOTTOMRIGHT").x, -24,
             "the left scroll leaves 24 for the scrollbar")
         assert_eq(lastPoint(host.left.scroll, "BOTTOMRIGHT").y, 4,
