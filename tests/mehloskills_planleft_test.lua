@@ -297,7 +297,7 @@ tests.contested_note = function(_, assert_eq)
     local rows = ns2.PlanLeft.Rows(model, ctx)
 
     local note = index(rows,
-        "|cffc79c6eMehl Oc|r is picked first and gets the 15 Bronze Bar you hold.")
+        "|cffc79c6eMehl Oc|r is picked first and gets the Bronze Bar you hold (15).")
     assert_eq(note ~= nil, true, "the contested note exists")
     assert_eq(rows[note].style, "note", "it is a note row")
     assert_eq(rows[note].tip.title, "Bronze Bar", "the tip is titled by the item")

@@ -117,7 +117,7 @@ local function contestedRow(model, ctx, c)
         style = "note",
         indent = 26,
         left = who(ctx, c.first.guid) .. " is picked first and gets the "
-            .. tostring(c.first.got) .. " " .. itemName(ctx, c.item) .. " you hold.",
+            .. itemName(ctx, c.item) .. " you hold (" .. tostring(c.first.got) .. ").",
         tip = tip("Contested", model, ctx, c),
     }
 end
