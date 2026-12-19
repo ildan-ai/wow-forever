@@ -2871,4 +2871,74 @@ function tests.CanMakeFilterMessageNamesTheSource(ns, assert_eq)
         "the bankmail message")
 end
 
+-- Draw test: a learned recipe's pane title reaches the name font string
+-- through the fake frame's capturedTexts. The pane view module may not be
+-- in the shared ns2 yet, so the profession modules are loaded lazily,
+-- each only when its table is missing; they only add tables to ns.
+function tests.ToggleThenRecipePaneDrawsThroughTheView(ns, assert_eq)
+    -- Only this test needs ProfPaneView (and, defensively, the pane
+    -- modules that may not be loaded in some environments).
+    if ns2.ProfFormat == nil then
+        local chunk = loadfile("MehloSkills/ProfFormat.lua")
+        assert(chunk, "cannot load MehloSkills/ProfFormat.lua")
+        chunk("MehloSkills", ns2)
+    end
+    if ns2.ProfMaterials == nil then
+        local chunk = loadfile("MehloSkills/ProfMaterials.lua")
+        assert(chunk, "cannot load MehloSkills/ProfMaterials.lua")
+        chunk("MehloSkills", ns2)
+    end
+    if ns2.ProfPane == nil then
+        local chunk = loadfile("MehloSkills/ProfPane.lua")
+        assert(chunk, "cannot load MehloSkills/ProfPane.lua")
+        chunk("MehloSkills", ns2)
+    end
+    if ns2.ProfPaneView == nil then
+        local chunk = loadfile("MehloSkills/ProfPaneView.lua")
+        assert(chunk, "cannot load MehloSkills/ProfPaneView.lua")
+        chunk("MehloSkills", ns2)
+    end
+    -- A copy of the shared fixture: other tests must not see the extra
+    -- recipe, so it is added to the copy, not to SAVED_RECORD.
+    local function copy(value)
+        if type(value) ~= "table" then
+            return value
+        end
+        local out = {}
+        for key, item in pairs(value) do
+            out[key] = copy(item)
+        end
+        return out
+    end
+    local record = copy(SAVED_RECORD)
+    record.professions["First Aid"].recipes[#record.professions["First Aid"].recipes + 1] = {
+        recipeID = 99, name = "Test Recipe", learned = true,
+        diff = 0, trivial = 100, out = 2840, r = { { id = 2840, qty = 1 } },
+    }
+    buildAndDraw({ version = 1, characters = { ["guid-priest"] = record } })
+    capturedTexts = {}
+    SkillsUI.SelectView("Professions")
+    SkillsUI.SetSearch("Test Recipe")
+    local entry
+    for _, e in ipairs(SkillsUI.CurrentEntries()) do
+        if e.name == "Test Recipe" then
+            entry = e
+            break
+        end
+    end
+    assert_eq(type(entry), "table", "the search finds the recipe row")
+    SkillsUI.SelectKey(entry.key)
+    SkillsUI.Refresh()
+    local found = false
+    for _, t in ipairs(capturedTexts) do
+        if type(t) == "string" and t == "Test Recipe" then
+            found = true
+            break
+        end
+    end
+    assert_eq(found, true, "the pane title reached the name font string")
+    SkillsUI.SetSearch("")
+    SkillsUI.SelectView("Spells")
+end
+
 return tests
