@@ -2176,7 +2176,10 @@ local viewTabs = {}
 local controlsRow
 local sortButton
 local groupButton
-local canMakeButton
+local canMakeCheck
+local canMakeDrop
+local listHeaderName
+local listHeaderRight
 local sidebarScroll
 local sidebarChild
 -- The list's scroll frame; refreshes check it for the scrollbar.
@@ -2635,7 +2638,7 @@ end
 -- else return the geometry fallback. GetWidth may report 0 before layout.
 local function measuredListWidth()
     local measured = numericGetter(listScroll, "GetWidth")
-    return UI.ChooseWidth(measured, UI.Geometry(numericGetter(frame, "GetWidth")).list - LIST_WELL_CHROME)
+    return UI.ChooseWidth(measured, UI.Geometry(numericGetter(frame, "GetWidth"), selectedView).list - LIST_WELL_CHROME)
 end
 
 -- Draw a view's entries top down: titles and rows come from their own
@@ -2834,21 +2837,27 @@ local function refreshControls()
     -- moves into its place so the row keeps no gap.
     local showGroup = UI.ShowsGroupButton(selectedView, nil, #lines)
     groupButton:SetShown(showGroup)
-    -- Can-make button: shown only when the bags database has a record
-    -- for the selected character, because crafts are counted from that
-    -- character's own record, not from the database as a whole.
+    -- Can-make filter controls: shown only when the bags database has
+    -- records at all, because crafts are counted from those records.
+    -- Computed with a plain if so the flag is always a strict boolean.
     local hasBags = false
     if type(_G.MehloBagsDB) == "table"
         and type(_G.MehloBagsDB.characters) == "table" then
-        if selectedEntry and selectedEntry.guid then
-            if type(_G.MehloBagsDB.characters[selectedEntry.guid]) == "table" then
-                hasBags = true
-            end
-        end
+        hasBags = true
     end
-    local showCanMake = UI.ShowsCanMakeButton(selectedView, hasBags)
-    canMakeButton:SetShown(showCanMake)
-    canMakeButton:SetText(UI.CanMakeLabel(settings().canMakeNow == true))
+    local showCanMake = UI.ShowsCanMakeControls(selectedView, hasBags)
+    canMakeCheck:SetShown(showCanMake)
+    canMakeDrop:SetShown(showCanMake)
+    canMakeCheck:SetChecked(settings().canMakeOnly == true)
+    -- Rebuilding the menu re-runs the selection translator, so the shown
+    -- source choice follows the saved setting after a view switch.
+    if canMakeDrop.GenerateMenu then
+        canMakeDrop:GenerateMenu()
+    end
+    -- The column headers name the list's columns and exist only on the
+    -- Professions view, where the list shows recipes.
+    listHeaderName:SetShown(selectedView == "Professions")
+    listHeaderRight:SetShown(selectedView == "Professions")
     sortButton:ClearAllPoints()
     sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", showGroup and -116 or 0, 0)
     -- Rebuilding the menu re-runs the selection translator, so the shown
@@ -2912,10 +2921,16 @@ local function placeListWell(botOffset)
     if not inFrame then
         return
     end
+    -- The top sits lower on the Professions view, leaving room for the
+    -- column headers above the list.
+    local top = 102
+    if selectedView == "Professions" then
+        top = 122
+    end
     listWell:ClearAllPoints()
-    listWell:SetPoint("TOPLEFT", inFrame, "TOPLEFT", 8, -102)
+    listWell:SetPoint("TOPLEFT", inFrame, "TOPLEFT", 8, -top)
     listWell:SetPoint("BOTTOMLEFT", inFrame, "BOTTOMLEFT", 8, 8 + (botOffset or 0))
-    local listWidth = UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH).list
+    local listWidth = UI.Geometry(numericGetter(frame, "GetWidth") or DEFAULT_FRAME_WIDTH, selectedView).list
     listWell:SetWidth(listWidth)
 
     -- Trainer bar and strip span only the list well's width, not the detail well.
@@ -3234,11 +3249,11 @@ end
 
 local function refreshList()
     local record = selectedEntry and selectedEntry.record or nil
-    -- canMake is computed with a plain if so a nil settings value cannot
-    -- leak into the options table as anything but a boolean.
-    local canMake = false
-    if selectedView == "Professions" and settings().canMakeNow == true then
-        canMake = true
+    -- using names the source the can-make filter counts from; a plain
+    -- if keeps nil out of the options table when the filter is off.
+    local using = nil
+    if selectedView == "Professions" and settings().canMakeOnly == true then
+        using = settings().canMakeUsing
     end
     local entries, summary = UI.ViewEntries(record, selectedView, {
         query = searchQuery,
@@ -3247,7 +3262,7 @@ local function refreshList()
         closed = closedGroups,
         guid = selectedEntry and selectedEntry.guid or nil,
         bagsDB = _G.MehloBagsDB,
-        canMake = canMake,
+        using = using,
         -- The time the summary needs to say how old the bag counts are;
         -- nil outside the game so old saves read as fresh there.
         now = type(_G.time) == "function" and _G.time() or nil,
@@ -3791,12 +3806,41 @@ local function buildFrame()
         settings().group = settings().group == "none" and "school" or "none"
         UI.Refresh()
     end)
-    -- Can-make toggle: filters the Professions list to craftable recipes.
-    canMakeButton = CreateFrame("Button", FRAME_NAME .. "CanMake", controlsRow, "UIPanelButtonTemplate")
-    canMakeButton:SetSize(130, 22)
-    canMakeButton:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
-    canMakeButton:SetScript("OnClick", function()
-        settings().canMakeNow = settings().canMakeNow ~= true
+    -- Can-make filter: a check box plus a source dropdown. The check's
+    -- label text sits to its RIGHT, so the check itself anchors far
+    -- enough left of the dropdown to leave the label room to render.
+    canMakeDrop = CreateFrame("DropdownButton", FRAME_NAME .. "CanMakeUsing", controlsRow, "WowStyle1DropdownTemplate")
+    canMakeDrop:SetSize(190, 22)
+    canMakeDrop:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
+    if canMakeDrop.SetupMenu then
+        canMakeDrop:SetSelectionTranslator(function(selection)
+            return UI.UsingLabel(selection.data)
+        end)
+        canMakeDrop:SetupMenu(function(_, root)
+            for _, option in ipairs(UI.UsingOptions()) do
+                root:CreateRadio(option.label,
+                    function(value) return settings().canMakeUsing == value end,
+                    function(value)
+                        settings().canMakeUsing = value
+                        UI.Refresh()
+                    end,
+                    option.value)
+            end
+        end)
+    end
+    canMakeCheck = CreateFrame("CheckButton", FRAME_NAME .. "CanMakeOnly", controlsRow, "UICheckButtonTemplate")
+    canMakeCheck:SetSize(24, 24)
+    canMakeCheck:SetPoint("RIGHT", canMakeDrop, "LEFT", -(190 + 4), 0)
+    if canMakeCheck.Text then
+        canMakeCheck.Text:SetText(UI.CanMakeCheckLabel)
+    end
+    canMakeCheck:SetScript("OnClick", function()
+        -- Plain if/else so the saved value stays a strict boolean.
+        if settings().canMakeOnly == true then
+            settings().canMakeOnly = false
+        else
+            settings().canMakeOnly = true
+        end
         UI.Refresh()
     end)
     sortButton = CreateFrame("DropdownButton", FRAME_NAME .. "Sort", controlsRow, "WowStyle1DropdownTemplate")
@@ -3831,6 +3875,19 @@ local function buildFrame()
     listWell:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -102)
     listWell:SetPoint("BOTTOMLEFT", inset, "BOTTOMLEFT", 8, 8)
     listWell:SetWidth(geom.list)
+
+    -- Column headers above the list well; hidden until refreshControls
+    -- shows them on the Professions view.
+    listHeaderName = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    listHeaderName:SetText("Recipe")
+    listHeaderName:SetJustifyH("LEFT")
+    listHeaderName:SetPoint("BOTTOMLEFT", listWell, "TOPLEFT", 6, 3)
+    listHeaderName:Hide()
+    listHeaderRight = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    listHeaderRight:SetText("Can make")
+    listHeaderRight:SetJustifyH("RIGHT")
+    listHeaderRight:SetPoint("BOTTOMRIGHT", listWell, "TOPRIGHT", -26, 3)
+    listHeaderRight:Hide()
 
     detailWell = CreateFrame("Frame", FRAME_NAME .. "DetailWell", inset, "InsetFrameTemplate")
     detailWell:SetPoint("TOPLEFT", listWell, "TOPRIGHT", 8, 0)
