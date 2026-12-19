@@ -216,14 +216,149 @@ local function addHolders(lines, ctx, id)
     return nil
 end
 
--- Part two fills this in: the maker and buy hint lines for one
--- reagent. It stays empty for now so part one ships the core alone.
-local function addExtras(lines, ctx, reagentInfo)
+-- Grey behind a pcall, nil when the painter is missing or throws, so
+-- a painted piece can be type checked before it is concatenated.
+local function grey(text)
+    return callSafe(ns.ProfFormat.Grey, text)
 end
 
--- Part two fills this in: the unrecorded bank notes after all
--- reagents. It stays empty for now so part one ships the core alone.
+-- The names of the other makers, painted, in the order the makers
+-- answer listed them.
+local function whoList(ctx, guids)
+    local names = {}
+    if type(guids) ~= "table" then
+        return names
+    end
+    for _, guid in ipairs(guids) do
+        names[#names + 1] = callSafe(ns.ProfFormat.Who, ctx, guid)
+    end
+    return names
+end
+
+-- The maker hint for one reagent: when the item is short it says who
+-- can craft the missing copies, and when the bags alone fall short of
+-- the need it says how many the viewer could craft from their bags.
+local function addExtras(lines, ctx, reagentInfo)
+    if type(ctx.index) ~= "table" then
+        return nil
+    end
+    local id = reagentInfo.id
+    local need = reagentInfo.need
+    local shortN = reagentInfo.shortN
+    local memo = reagentInfo.memo
+    local mk = callSafe(ctx.makers, id)
+    if shortN > 0 then
+        if type(mk) == "table" and mk.viewerKnows == true then
+            local text
+            if type(mk.viewerCrafts) == "number" and mk.viewerCrafts > 0 then
+                text = "You can make " .. mk.viewerCrafts .. " more from your bags"
+            else
+                text = "You can make it"
+            end
+            local others = whoList(ctx, mk.others)
+            if #others > 0 then
+                text = text .. ". So can " .. callSafe(ns.ProfFormat.Join, others)
+            end
+            lines[#lines + 1] = { kind = "note", left = text }
+        elseif type(mk) == "table" then
+            local others = whoList(ctx, mk.others)
+            if #others > 0 then
+                local joined = callSafe(ns.ProfFormat.Join, others)
+                lines[#lines + 1] = { kind = "note", left = joined .. " can make it" }
+            end
+        end
+    elseif type(memo) == "table"
+        and type(memo.bags) == "number" and memo.bags < need
+        and type(mk) == "table" and mk.viewerKnows == true
+        and type(mk.viewerCrafts) == "number" and mk.viewerCrafts > 0 then
+        -- Bank copies cover the need, but the bags alone do not, so
+        -- crafting more from bags is still a live option for the viewer.
+        lines[#lines + 1] = {
+            kind = "note",
+            left = "You can make " .. mk.viewerCrafts .. " more from your bags",
+        }
+    end
+    if shortN > 0 and type(ctx.ext) == "table" then
+        local price = callSafe(ctx.ext.buy, id)
+        if type(price) == "table"
+            and type(price.unit) == "number" and price.unit > 0
+            and price.unit == price.unit and price.unit ~= math.huge
+            and price.unit ~= -math.huge then
+            local left
+            if shortN == 1 then
+                left = "Buy it"
+            else
+                left = "Buy " .. shortN
+            end
+            if type(ctx.now) == "number" and type(price.seen) == "number" then
+                local age = callSafe(ns.ProfFormat.Age, ctx.now, price.seen)
+                local painted = grey("(" .. (age or "") .. ")")
+                if type(painted) == "string" then
+                    left = left .. " " .. painted
+                end
+            end
+            local right = callSafe(ns.ProfFormat.Money, price.unit * shortN)
+            if type(right) == "string" then
+                lines[#lines + 1] = { kind = "row", left = left, right = right }
+            end
+        end
+    end
+    return nil
+end
+
+-- The notes after all reagents: when something is short, name every
+-- character whose bank has never been scanned, so the viewer knows
+-- which banks to open before trusting the totals.
 local function addBankNotes(lines, ctx, anyShort)
+    if anyShort ~= true or type(ctx.index) ~= "table" then
+        return nil
+    end
+    local guids = callSafe(ns.Stock.Guids, ctx.index)
+    if type(guids) ~= "table" then
+        guids = {}
+    end
+    local missing = {}
+    for _, guid in ipairs(guids) do
+        local recorded = callSafe(ns.Stock.Recorded, ctx.index, guid, "bank")
+        if recorded ~= true then
+            missing[#missing + 1] = guid
+        end
+    end
+    if #missing == 0 then
+        return nil
+    end
+    table.sort(missing, function(a, b)
+        local nameA = callSafe(ns.ProfFormat.NameOf, ctx, a) or a
+        local nameB = callSafe(ns.ProfFormat.NameOf, ctx, b) or b
+        if nameA ~= nameB then
+            return nameA < nameB
+        end
+        return a < b
+    end)
+    if #missing == 1 then
+        local guid = missing[1]
+        local painted = callSafe(ns.ProfFormat.Who, ctx, guid)
+        local owned = grey("'s bank: not recorded yet.")
+        if type(painted) == "string" and type(owned) == "string" then
+            lines[#lines + 1] = { kind = "note", left = painted .. owned }
+        end
+        local name = callSafe(ns.ProfFormat.NameOf, ctx, guid)
+        local advice = grey("Open the bank on " .. (name or guid) .. " to record it.")
+        if type(advice) == "string" then
+            lines[#lines + 1] = { kind = "note", left = advice }
+        end
+        return nil
+    end
+    local painted = grey("Banks not recorded yet: ")
+    local joined = callSafe(ns.ProfFormat.Join, whoList(ctx, missing))
+    local closed = grey(".")
+    local advice = grey("Open the bank on each one to record it.")
+    if type(painted) == "string" and type(joined) == "string"
+        and type(closed) == "string" and type(advice) == "string" then
+        lines[#lines + 1] = { kind = "note", left = painted .. joined .. closed }
+        lines[#lines + 1] = { kind = "note", left = advice }
+    end
+    return nil
 end
 
 -- The body of Build, run inside one pcall so any surprise anywhere
