@@ -167,27 +167,21 @@ tests.send_order_stable = function(_, assert_eq)
 
     -- The need is 10 and each holding covers part of it in a fixed order.
     assert_eq(#res.sendNow, 3, "three sends")
-    assert_eq(F.same(res.sendNow[1], {
-        from = "G2",
-        to = "G1",
-        item = 100,
-        count = 4,
-        place = "bags",
-    }), true, "first send from G2 bags")
-    assert_eq(F.same(res.sendNow[2], {
-        from = "G3",
-        to = "G1",
-        item = 100,
-        count = 4,
-        place = "bags",
-    }), true, "second send from G3 bags")
-    assert_eq(F.same(res.sendNow[3], {
-        from = "G3",
-        to = "G1",
-        item = 100,
-        count = 2,
-        place = "mail",
-    }), true, "third send from G3 mail")
+    assert_eq(res.sendNow[1].from, "G2", "first send from G2")
+    assert_eq(res.sendNow[1].to, "G1", "first send to G1")
+    assert_eq(res.sendNow[1].item, 100, "first send item")
+    assert_eq(res.sendNow[1].count, 4, "first send count")
+    assert_eq(res.sendNow[1].place, "bags", "first send place")
+    assert_eq(res.sendNow[2].from, "G3", "second send from G3")
+    assert_eq(res.sendNow[2].to, "G1", "second send to G1")
+    assert_eq(res.sendNow[2].item, 100, "second send item")
+    assert_eq(res.sendNow[2].count, 4, "second send count")
+    assert_eq(res.sendNow[2].place, "bags", "second send place")
+    assert_eq(res.sendNow[3].from, "G3", "third send from G3")
+    assert_eq(res.sendNow[3].to, "G1", "third send to G1")
+    assert_eq(res.sendNow[3].item, 100, "third send item")
+    assert_eq(res.sendNow[3].count, 2, "third send count")
+    assert_eq(res.sendNow[3].place, "mail", "third send place")
 
     -- Building the same world twice must give byte-identical results.
     local db2, bags2 = world()
