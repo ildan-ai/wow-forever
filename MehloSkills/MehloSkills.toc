@@ -9,6 +9,7 @@
 
 Data.lua
 Scan.lua
+Stock.lua
 Rotations.lua
 UI.lua
 Settings.lua
