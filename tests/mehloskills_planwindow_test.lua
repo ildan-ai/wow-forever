@@ -272,7 +272,7 @@ function tests.item_names_request_once_then_redraw(_, assert_eq)
         local requests = {}
         _G.C_Item = {
             GetItemInfo = function() return nil end,
-            RequestLoadItemDataByID = function(_, id) requests[#requests + 1] = id end,
+            RequestLoadItemDataByID = function(id) requests[#requests + 1] = id end,
         }
         ns2.PlanWindow.Refresh(host)
         ns2.PlanWindow.Refresh(host)
@@ -280,7 +280,7 @@ function tests.item_names_request_once_then_redraw(_, assert_eq)
         assert_eq(requests[1], 2770, "the requested id is 2770")
         _G.C_Item = {
             GetItemInfo = function() return "Copper Ore" end,
-            RequestLoadItemDataByID = function(_, id) requests[#requests + 1] = id end,
+            RequestLoadItemDataByID = function(id) requests[#requests + 1] = id end,
         }
         local before = builds()
         assert_eq(ns2.PlanWindow.OnItemInfo(host), "now",
@@ -299,7 +299,7 @@ function tests.item_names_schedule_through_the_timer(_, assert_eq)
         local host = newHost(function() return env end)
         local builds = countBuilds(ns2)
         local queued = {}
-        _G.C_Timer = { After = function(_, sec, fn) queued[#queued + 1] = fn end }
+        _G.C_Timer = { After = function(sec, fn) queued[#queued + 1] = fn end }
         ns2.PlanWindow.Refresh(host)
         assert_eq(type(findLeft(host.right.state.pool, "5 item 2770")) == "number", true,
             "without names the row shows the plain fallback")
