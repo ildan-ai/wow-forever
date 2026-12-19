@@ -7,7 +7,10 @@ F.strings = {
     ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:",
     ITEM_SPELL_TRIGGER_ONUSE = "Use:",
     ITEM_SPELL_TRIGGER_ONPROC = "Chance on hit:",
-    WEAPON_SPEED = "Speed",
+    -- The client's own values: tooltips print SPEED, while WEAPON_SPEED is
+    -- the character sheet's label.
+    SPEED = "Speed",
+    WEAPON_SPEED = "Attack Speed",
     ITEM_CLASSES_ALLOWED = "Classes: %s",
     ITEM_RACES_ALLOWED = "Races: %s",
     ITEM_MIN_LEVEL = "Requires Level %d",

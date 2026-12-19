@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Weapons now get an upgrade verdict. The addon looked for the wrong word next to a weapon's speed, so it stayed silent on every weapon, and Mehlo Market could then say "sell to vendor" about a weapon that was an upgrade.
+
 ## 0.6.0
 
 - The Gear sheet shows a Pull line above the sequence line when Mehlo Skills offers one, for example "Pull: Power Word: Shield", with the same grey "not yet checked in game" note. It shows only where three or more independent publishers name the pull step, and stays blank elsewhere. Without Mehlo Skills the sheet still shows the muted hint on the sequence line. The sheet is another 14 pixels taller for the new line, so the smallest window height grows by the same amount.
