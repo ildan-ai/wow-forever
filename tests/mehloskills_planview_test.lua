@@ -451,4 +451,61 @@ function tests.long_lists(_, assert_eq)
     end)
 end
 
+-- The pool is bounded by the longest list ever drawn and is reused, so
+-- a long plan costs its frames once and shorter plans only hide them.
+function tests.pool_never_exceeds_the_longest_plan_drawn(_, assert_eq)
+    withClient(function()
+        local _, View = loadView()
+        local pane = newPane()
+        local function plainRows(n)
+            local rows = {}
+            for i = 1, n do
+                rows[i] = { left = "row " .. i }
+            end
+            return rows
+        end
+        -- The first, longest draw grows the pool to exactly the row count.
+        View.Draw(pane, plainRows(300), 400)
+        assert_eq(#pane.state.pool, 300, "the first 300 row draw grows the pool to 300")
+        local first, last = pane.state.pool[1], pane.state.pool[300]
+        -- A shorter draw hides the leftovers but keeps every frame.
+        View.Draw(pane, plainRows(10), 400)
+        assert_eq(#pane.state.pool, 300, "drawing 10 rows keeps the pool at 300")
+        for i = 11, 300 do
+            assert_eq(pane.state.pool[i].shown, false, "frame " .. i .. " is hidden by the short draw")
+        end
+        for i = 1, 10 do
+            assert_eq(pane.state.pool[i].shown, true, "frame " .. i .. " is shown by the short draw")
+        end
+        -- Redrawing the long plan twice reuses the same frames, never new ones.
+        View.Draw(pane, plainRows(300), 400)
+        assert_eq(#pane.state.pool, 300, "the second 300 row draw keeps the pool at 300")
+        assert_eq(pane.state.pool[1] == first and pane.state.pool[300] == last, true,
+            "the second long draw reuses the same end frames")
+        View.Draw(pane, plainRows(300), 400)
+        assert_eq(#pane.state.pool, 300, "the third 300 row draw keeps the pool at 300")
+        assert_eq(pane.state.pool[1] == first and pane.state.pool[300] == last, true,
+            "the third long draw still reuses the same end frames")
+        -- A mixed 150 row plan with check boxes and column rows also stays inside the pool.
+        local mixed = {}
+        for i = 1, 150 do
+            if i % 3 == 0 then
+                mixed[i] = { left = "Mining", right = "117 to 137", indent = 8,
+                    check = { guid = "G" .. i, profession = "Mining", checked = true, enabled = true } }
+            elseif i % 3 == 1 then
+                mixed[i] = { left = "20 Coarse Stone", mid = "M", right = "T" }
+            else
+                mixed[i] = { left = "row " .. i }
+            end
+        end
+        View.Draw(pane, mixed, 400)
+        assert_eq(#pane.state.pool, 300, "the mixed 150 row draw keeps the pool at 300")
+        assert_eq(pane.state.pool[1] == first and pane.state.pool[300] == last, true,
+            "the mixed draw still reuses the same end frames")
+        -- One row more than ever drawn grows the pool by exactly one, no more.
+        View.Draw(pane, plainRows(301), 400)
+        assert_eq(#pane.state.pool, 301, "drawing 301 rows grows the pool to exactly 301")
+    end)
+end
+
 return tests
