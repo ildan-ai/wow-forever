@@ -2922,7 +2922,7 @@ local function refreshDetail()
         end
     end
     -- Recipe inputs: the selected entry's guid, the saved skills and the
-    -- shared bags database, plus the current time for cooldown checks.
+    -- shared bags database, plus the current time used to date old bag records.
     api.Recipe = {
         guid = selectedEntry and selectedEntry.guid or nil,
         skillsDB = ns.db,
