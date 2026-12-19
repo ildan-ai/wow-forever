@@ -14,6 +14,7 @@ Knowers.lua
 RecipeMaterials.lua
 RecipePane.lua
 ProfFormat.lua
+ProfMaterials.lua
 Rotations.lua
 UI.lua
 Settings.lua
