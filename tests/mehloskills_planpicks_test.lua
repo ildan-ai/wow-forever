@@ -47,6 +47,44 @@ local function assertPicksEqual(assert_eq, picks, pairsWanted, message)
     end
 end
 
+-- One character whose professions carry skill and max values, so a
+-- goal can be computed against real numbers.
+local function skilledFixture(miningSkill, smithingSkill)
+    return {
+        characters = {
+            A = { professions = {
+                Mining = { skill = miningSkill or 100, max = 150 },
+                Smithing = { skill = smithingSkill or 50, max = 75 },
+            } },
+        },
+    }
+end
+
+-- Compare picks field by field including the goal, where a nil goal
+-- in the wanted list means the pick must carry no goal at all.
+local function assertGoalPicksEqual(assert_eq, picks, wanted, message)
+    assert_eq(type(picks), "table", message .. ": the answer is a table")
+    assert_eq(#picks, #wanted, message .. ": the pick count")
+    for i, wanted in ipairs(wanted) do
+        local pick = picks[i]
+        assert_eq(type(pick), "table", message .. ": pick " .. i .. " is a table")
+        assert_eq(pick.guid, wanted.guid, message .. ": pick " .. i .. " guid")
+        assert_eq(pick.profession, wanted.profession, message .. ": pick " .. i .. " profession")
+        assert_eq(pick.goal, wanted.goal, message .. ": pick " .. i .. " goal")
+    end
+end
+
+-- Build two checked picks with goals on an otherwise empty list,
+-- checking order first, so goal tests start from a known state.
+local function twoCheckedPicks(PlanPicks, skills)
+    local settings = { planPicks = {} }
+    assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", true),
+        true, "the base state Mining pick is set")
+    assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Smithing", true),
+        true, "the base state Smithing pick is set")
+    return settings
+end
+
 local tests = {}
 
 function tests.PlanPicksLevels(_, assert_eq)
@@ -218,6 +256,192 @@ function tests.PlanPicksSetOrderIsCheckOrder(_, assert_eq)
     assertPicksEqual(assert_eq, settings.planPicks,
         { { "B", "Mining" }, { "A", "Smithing" }, { "A", "Mining" } },
         "the saved order is the check order")
+end
+
+function tests.goal_is_skill_plus_levels_when_checked(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    local skills = skilledFixture()
+    -- An empty saved list means no first use default, so each check
+    -- really adds a pick with the skill at that moment plus 20.
+    local settings = { planPicks = {} }
+    assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", true),
+        true, "Mining is checked")
+    assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Smithing", true),
+        true, "Smithing is checked")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = 120 },
+        { guid = "A", profession = "Smithing", goal = 70 },
+    }, "each goal is skill plus levels at check time")
+    -- The saved copies carry the same goals.
+    assert_eq(settings.planPicks[1].goal, 120, "the saved Mining goal")
+    assert_eq(settings.planPicks[2].goal, 70, "the saved Smithing goal")
+end
+
+function tests.goal_unchanged_when_skill_rises(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    local skills = skilledFixture()
+    local settings = twoCheckedPicks(PlanPicks, skills)
+    -- The character trains, but a saved goal stays where it was put.
+    skills.characters.A.Mining.skill = 130
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = 120 },
+        { guid = "A", profession = "Smithing", goal = 70 },
+    }, "a risen skill does not move a saved goal")
+end
+
+function tests.set_levels_resets_all_goals(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    local skills = skilledFixture()
+    local settings = twoCheckedPicks(PlanPicks, skills)
+    assert_eq(PlanPicks.SetLevels(settings, 50, skills, "A", stepsFixture),
+        true, "a new level count is accepted")
+    assert_eq(settings.planLevels, 50, "the level count was saved")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = 150 },
+        { guid = "A", profession = "Smithing", goal = 100 },
+    }, "both goals are skill plus the new count")
+    -- The skills rise, then the same count is chosen again: the goals
+    -- still reset, because the goal is skill now plus the count.
+    skills.characters.A.Mining.skill = 110
+    skills.characters.A.Smithing.skill = 60
+    assert_eq(PlanPicks.SetLevels(settings, 50, skills, "A", stepsFixture),
+        true, "choosing the same count again is accepted")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = 160 },
+        { guid = "A", profession = "Smithing", goal = 110 },
+    }, "the same count resets the goals against the risen skills")
+end
+
+function tests.unchecking_and_checking_again_resets_one_goal(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    local skills = skilledFixture()
+    local settings = twoCheckedPicks(PlanPicks, skills)
+    assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", false),
+        true, "Mining is unchecked")
+    skills.characters.A.Mining.skill = 130
+    assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", true),
+        true, "Mining is checked again")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Smithing", goal = 70 },
+        { guid = "A", profession = "Mining", goal = 150 },
+    }, "only the rechecked pick got a fresh goal")
+end
+
+function tests.ensure_gives_default_picks_a_goal_once(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    local skills = skilledFixture()
+    local settings = {}
+    -- The first use default is virtual, so its picks carry no goal.
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = nil },
+        { guid = "A", profession = "Smithing", goal = nil },
+    }, "the default picks have no goal yet")
+    assert_eq(PlanPicks.Ensure(settings, skills, "A", stepsFixture),
+        true, "the first Ensure saves")
+    assertGoalPicksEqual(assert_eq, settings.planPicks, {
+        { guid = "A", profession = "Mining", goal = 120 },
+        { guid = "A", profession = "Smithing", goal = 70 },
+    }, "the default was materialized with goals")
+    assert_eq(PlanPicks.Ensure(settings, skills, "A", stepsFixture),
+        false, "the second Ensure has nothing to add")
+    -- A risen skill must not move an existing goal, even on Ensure.
+    skills.characters.A.Mining.skill = 130
+    assert_eq(PlanPicks.Ensure(settings, skills, "A", stepsFixture),
+        false, "a third Ensure still has nothing to add")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = 120 },
+        { guid = "A", profession = "Smithing", goal = 70 },
+    }, "the goals are identical after the skill rose")
+end
+
+function tests.ensure_fills_a_damaged_goal(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    -- Five professions for A with steps for all of them, and B Mining
+    -- carrying the one valid goal that must be kept.
+    local skills = {
+        characters = {
+            A = { professions = {
+                Mining = { skill = 100, max = 150 },
+                Smithing = { skill = 50, max = 75 },
+                Cooking = { skill = 10, max = 20 },
+                Herbalism = { skill = 30, max = 40 },
+                Alchemy = { skill = 20, max = 30 },
+            } },
+            B = { professions = { Mining = { skill = 7, max = 10 } } },
+        },
+    }
+    local function stepsAll()
+        return { {} }
+    end
+    local settings = { planPicks = {
+        { guid = "A", profession = "Mining", goal = "x" },
+        { guid = "A", profession = "Smithing", goal = -3 },
+        { guid = "A", profession = "Cooking", goal = 1.5 },
+        { guid = "A", profession = "Herbalism", goal = math.huge },
+        { guid = "A", profession = "Alchemy", goal = 0 / 0 },
+        { guid = "B", profession = "Mining", goal = 55 },
+    } }
+    assert_eq(PlanPicks.Ensure(settings, skills, "A", stepsAll),
+        true, "Ensure fills the damaged goals")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsAll), {
+        { guid = "A", profession = "Mining", goal = 120 },
+        { guid = "A", profession = "Smithing", goal = 70 },
+        { guid = "A", profession = "Cooking", goal = 30 },
+        { guid = "A", profession = "Herbalism", goal = 50 },
+        { guid = "A", profession = "Alchemy", goal = 40 },
+        { guid = "B", profession = "Mining", goal = 55 },
+    }, "every damaged goal was replaced and the valid goal kept")
+end
+
+function tests.hole_in_saved_picks_keeps_later_picks(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    local skills = skilledFixture()
+    -- Slot 2 is a hole, so an ipairs walk would stop after Mining and
+    -- Smithing must still show.
+    local settings = { planPicks = {
+        [1] = { guid = "A", profession = "Mining" },
+        [3] = { guid = "A", profession = "Smithing" },
+    } }
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = nil },
+        { guid = "A", profession = "Smithing", goal = nil },
+    }, "a hole never hides later picks")
+end
+
+function tests.unknown_skill_gives_no_goal(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    local skills = skilledFixture()
+    skills.characters.A.Mining = { max = 150 }
+    local settings = { planPicks = {} }
+    assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", true),
+        true, "a pick with an unknown skill is still checked")
+    assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Smithing", true),
+        true, "a pick with a known skill is checked")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = nil },
+        { guid = "A", profession = "Smithing", goal = 70 },
+    }, "an unknown skill gives no goal")
+    -- A new level count re-aims the known skill and leaves the unknown
+    -- one without a goal.
+    assert_eq(PlanPicks.SetLevels(settings, 5, skills, "A", stepsFixture),
+        true, "the level count is accepted")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = nil },
+        { guid = "A", profession = "Smithing", goal = 55 },
+    }, "an unknown skill keeps no goal after SetLevels")
+end
+
+function tests.goal_is_not_capped_by_max(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    local skills = skilledFixture(140)
+    local settings = { planPicks = {} }
+    assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", true),
+        true, "Mining is checked")
+    assert_eq(PlanPicks.SetLevels(settings, 50, skills, "A", stepsFixture),
+        true, "the level count is set")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = 190 },
+    }, "the goal goes past the maximum and stays uncapped")
 end
 
 return tests
