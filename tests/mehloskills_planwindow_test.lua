@@ -76,9 +76,14 @@ local function withGlobals(fn)
         MehloMarket_LevelingStepsFor = _G.MehloMarket_LevelingStepsFor,
         MehloMarket_BuyPriceFor = _G.MehloMarket_BuyPriceFor,
     }
+    _G.C_Item = nil
+    _G.C_Timer = nil
+    _G.InCombatLockdown = nil
+    _G.MehloMarket_BuyPriceFor = nil
+    _G.MehloMarket_LevelingStepsFor = nil
     _G.CreateFrame = function(kind) return newFrame(kind) end
     _G.GameTooltip = newTooltip()
-    fn()
+    local ok, err = pcall(fn)
     _G.CreateFrame = old.CreateFrame
     _G.GameTooltip = old.GameTooltip
     _G.InCombatLockdown = old.InCombatLockdown
@@ -86,6 +91,7 @@ local function withGlobals(fn)
     _G.C_Timer = old.C_Timer
     _G.MehloMarket_LevelingStepsFor = old.MehloMarket_LevelingStepsFor
     _G.MehloMarket_BuyPriceFor = old.MehloMarket_BuyPriceFor
+    if not ok then error(err, 0) end
 end
 
 -- A fresh namespace per test, loaded in dependency order.
