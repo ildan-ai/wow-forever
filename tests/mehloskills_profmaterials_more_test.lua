@@ -376,4 +376,20 @@ function tests.none_note_plain_when_all_recorded(_, assert_eq)
         "fully recorded stock keeps the plain none note")
 end
 
+-- 22. An index with no character data cannot prove absence either: the
+-- none note hedges, because nothing was scanned for anyone.
+function tests.none_note_says_recorded_when_no_characters(_, assert_eq)
+    local ns2 = loadAll()
+    local PM, F = ns2.ProfMaterials, ns2.ProfFormat
+    -- An empty bagsDB builds an index whose guids list is empty, so
+    -- Build sees a table index that knows no characters at all.
+    local ctx = ctxFor(ns2, { index = ns2.Stock.Build({ characters = {} }) })
+    local out = PM.Build(ctx)
+    assert_eq(countKind(out.lines, "holder"), 0, "nobody holds the item")
+    assert_eq(out.lines[2].kind, "note", "the none note still appears")
+    assert_eq(out.lines[2].left,
+        F.Grey("None recorded on any character"),
+        "an empty guids list hedges the none note")
+end
+
 return tests

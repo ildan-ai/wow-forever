@@ -168,7 +168,10 @@ local function addHolders(lines, ctx, id)
             text = "None recorded on any character"
         else
             local guids = callSafe(ns.Stock.Guids, ctx.index)
-            if type(guids) ~= "table" then
+            -- An empty guids list means no character data at all, so
+            -- absence is not proven either; it hedges like a damaged
+            -- index, because nothing was scanned for anyone.
+            if type(guids) ~= "table" or #guids == 0 then
                 text = "None recorded on any character"
             else
                 for _, guid in ipairs(guids) do
