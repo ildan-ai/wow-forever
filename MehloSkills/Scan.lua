@@ -263,20 +263,53 @@ end
 -- every id returned info with a numeric recipeID and a boolean learned
 -- flag, so a window that is still filling is never mistaken for the
 -- whole list.
--- Learned recipes also carry:
---   diff = info.relativeDifficulty when it is a number, else nil.
---   out  = schematic.outputItemID when a number, from
---          api.GetRecipeSchematic(recipeID, false) inside pcall.
---   r    = list of basic reagent slots from the schematic, each
---          { id = itemID, qty = quantityRequired }, built only when
---          every basic slot is well formed; a throw or any malformed
---          slot leaves no r.
+-- Every recipe also carries:
+--   out     = schematic.outputItemID when a number, from
+--             api.GetRecipeSchematic(recipeID, false) inside pcall.
+--   r       = list of basic reagent slots from the schematic, each
+--             { id = itemID, qty = quantityRequired }, built only when
+--             every basic slot is well formed; a throw or any malformed
+--             slot leaves no r.
+--   icon    = info.icon when a positive number.
+--   trivial = info.maxTrivialLevel when a positive number.
+--   makes   = schematic.quantityMin when a number above 1.
+--   needs   = list of requirements from api.GetRecipeRequirements
+--             inside pcall, each { name = name, type = type }; a throw
+--             or any malformed entry leaves no needs.
+--   diff is learned only: info.relativeDifficulty when it is a number.
 -- The real client schematic shape for a basic slot is:
 --   { reagentType = 1, quantityRequired = <number>, reagents = { { itemID = <number> } } }
 -- quantityRequired lives on the SLOT, not on the reagent.  A reagent-level
 -- quantityRequired is not expected; if present it must match the slot value,
 -- otherwise the slot is malformed (fails closed).
 -- A schematic that throws does not make the read incomplete.
+-- Requirements are read through pcall so a client throw leaves needs
+-- nil without marking the read incomplete; only well formed entries
+-- with a non empty name and a numeric type are kept, and the met flag
+-- is never stored.
+local function readRequirements(api, recipeID)
+    if type(api.GetRecipeRequirements) ~= "function" then
+        return nil
+    end
+    local ok, list = pcall(api.GetRecipeRequirements, recipeID)
+    if not ok or type(list) ~= "table" then
+        return nil
+    end
+    local needs = {}
+    for index = 1, #list do
+        local item = list[index]
+        if type(item) == "table"
+            and type(item.name) == "string" and item.name ~= ""
+            and type(item.type) == "number" then
+            needs[#needs + 1] = { name = item.name, type = item.type }
+        end
+    end
+    if #needs == 0 then
+        return nil
+    end
+    return needs
+end
+
 local function recipeBasicReagents(schematic, basicType)
     local r = {}
     local slots = schematic.reagentSlotSchematics
@@ -365,22 +398,36 @@ function Scan.ReadRecipes(api)
                 name = info.name,
                 learned = info.learned,
             }
-            if info.learned == true then
-                if type(info.relativeDifficulty) == "number" then
-                    entry.diff = info.relativeDifficulty
-                end
-                if type(api.GetRecipeSchematic) == "function" then
-                    local ok, schematic = pcall(api.GetRecipeSchematic, recipeID, false)
-                    if ok and type(schematic) == "table" then
-                        if type(schematic.outputItemID) == "number" then
-                            entry.out = schematic.outputItemID
-                        end
-                        local r = recipeBasicReagents(schematic, basicType)
-                        if r then
-                            entry.r = r
-                        end
+            if type(info.icon) == "number" and info.icon > 0 then
+                entry.icon = info.icon
+            end
+            if type(info.maxTrivialLevel) == "number"
+                and info.maxTrivialLevel > 0 then
+                entry.trivial = info.maxTrivialLevel
+            end
+            if info.learned == true
+                and type(info.relativeDifficulty) == "number" then
+                entry.diff = info.relativeDifficulty
+            end
+            if type(api.GetRecipeSchematic) == "function" then
+                local ok, schematic = pcall(api.GetRecipeSchematic, recipeID, false)
+                if ok and type(schematic) == "table" then
+                    if type(schematic.outputItemID) == "number" then
+                        entry.out = schematic.outputItemID
+                    end
+                    local qty = schematic.quantityMin
+                    if type(qty) == "number" and qty > 1 then
+                        entry.makes = qty
+                    end
+                    local r = recipeBasicReagents(schematic, basicType)
+                    if r then
+                        entry.r = r
                     end
                 end
+            end
+            local needs = readRequirements(api, recipeID)
+            if needs then
+                entry.needs = needs
             end
             recipes[#recipes + 1] = entry
         end
@@ -761,6 +808,7 @@ local function buildApi()
         UnitFactionGroup = _G.UnitFactionGroup,
         GetRealZoneText = _G.GetRealZoneText,
         GetRecipeSchematic = tradeSkill.GetRecipeSchematic,
+        GetRecipeRequirements = tradeSkill.GetRecipeRequirements,
         CraftingReagentBasic = _G.Enum and _G.Enum.CraftingReagentType
             and _G.Enum.CraftingReagentType.Basic,
         UnitCreatureFamily = _G.UnitCreatureFamily,

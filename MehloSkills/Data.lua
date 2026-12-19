@@ -88,10 +88,14 @@ local function sanitizeTrainer(source)
 end
 
 -- Recipe entries: the learned flag is stored as a real boolean so an
--- old or damaged flag cannot leak in as something truthy. Learned
--- recipes may carry the output item (out), relative difficulty (diff),
--- and basic reagents (r). Each r entry must have a positive numeric id
--- and a positive integer qty; any malformed entry drops the whole r.
+-- old or damaged flag cannot leak in as something truthy. Every
+-- recipe, learned or not, may carry the output item (out), basic
+-- reagents (r), the icon, the trivia level (trivial), the craft
+-- quantity (makes) and the requirements (needs). Only learned recipes
+-- are expected to carry relative difficulty (diff). Each r entry must
+-- have a positive numeric id and a positive integer qty; any malformed
+-- entry drops the whole r. Each needs entry must have a non empty
+-- string name and a numeric type.
 local function sanitizeRecipes(source)
     local recipes = {}
     if type(source) == "table" then
@@ -109,6 +113,29 @@ local function sanitizeRecipes(source)
                 local diff = entry.diff
                 if type(diff) == "number" and diff >= 0 and diff <= 3 and diff == math.floor(diff) then
                     clean.diff = diff
+                end
+                if type(entry.icon) == "number" and entry.icon > 0 then
+                    clean.icon = entry.icon
+                end
+                if type(entry.trivial) == "number" and entry.trivial > 0 then
+                    clean.trivial = entry.trivial
+                end
+                if type(entry.makes) == "number" and entry.makes > 1 then
+                    clean.makes = entry.makes
+                end
+                if type(entry.needs) == "table" then
+                    local cleanNeeds = {}
+                    for ni = 1, #entry.needs do
+                        local item = entry.needs[ni]
+                        if type(item) == "table"
+                            and type(item.name) == "string" and item.name ~= ""
+                            and type(item.type) == "number" then
+                            cleanNeeds[#cleanNeeds + 1] = { name = item.name, type = item.type }
+                        end
+                    end
+                    if #cleanNeeds > 0 then
+                        clean.needs = cleanNeeds
+                    end
                 end
                 local r = entry.r
                 if type(r) == "table" and #r > 0 then
