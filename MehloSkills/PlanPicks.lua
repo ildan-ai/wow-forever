@@ -51,6 +51,8 @@ function PlanPicks.SetLevels(settings, n, skills, loggedGuid, stepsFn)
         local skill = PlanPicks.SkillNow(skills, pick.guid, pick.profession)
         if skill then
             pick.goal = skill + n
+        else
+            pick.goal = nil
         end
     end
     -- A pick whose skill is unknown keeps no goal, and an empty list

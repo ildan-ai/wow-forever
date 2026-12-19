@@ -431,6 +431,20 @@ function tests.unknown_skill_gives_no_goal(_, assert_eq)
     }, "an unknown skill keeps no goal after SetLevels")
 end
 
+function tests.set_levels_clears_the_goal_when_the_skill_is_unknown(_, assert_eq)
+    local _, PlanPicks = loadPlanPicks()
+    local skills = skilledFixture()
+    local settings = twoCheckedPicks(assert_eq, PlanPicks, skills)
+    -- Mining's skill becomes unknown, so its old goal must be gone.
+    skills.characters.A.professions.Mining.skill = nil
+    assert_eq(PlanPicks.SetLevels(settings, 5, skills, "A", stepsFixture),
+        true, "the level count is accepted")
+    assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
+        { guid = "A", profession = "Mining", goal = nil },
+        { guid = "A", profession = "Smithing", goal = 55 },
+    }, "the unknown skill lost its old goal and the known one was re-aimed")
+end
+
 function tests.goal_is_not_capped_by_max(_, assert_eq)
     local _, PlanPicks = loadPlanPicks()
     local skills = skilledFixture(140)
