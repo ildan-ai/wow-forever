@@ -54,7 +54,7 @@ local function pricedDB(now)
         prices = {
             [2589] = { unit = 200, seen = now - 7200, auctions = 3 },
             [11083] = { unit = 40, seen = now - 60, auctions = 2 },
-            [10998] = { unit = 150, seen = now - 60, auctions = 1 },
+            [11082] = { unit = 150, seen = now - 60, auctions = 1 },
             [11084] = { unit = 900, seen = now - 60, auctions = 1 },
         },
         enchanters = { ["guid-enchanter"] = 225 },
@@ -63,7 +63,7 @@ local function pricedDB(now)
 end
 
 local NOW = 100000
-local CHEST = { quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST", vendor = 50 }
+local CHEST = { quality = 2, itemLevel = 30, equipLoc = "INVTYPE_CHEST", vendor = 50 }
 
 -- Compares two line tables on every field the tooltip renders.
 local function sameLine(a, b)
@@ -188,7 +188,7 @@ local function withHandlerWorld(fn)
         }
         _G.C_Item = {
             GetItemInfo = function()
-                return nil, nil, 2, 25, nil, nil, nil, nil,
+                return nil, nil, 2, 30, nil, nil, nil, nil,
                     state.equipLoc, nil, 50
             end,
             GetItemLinkByGUID = function()

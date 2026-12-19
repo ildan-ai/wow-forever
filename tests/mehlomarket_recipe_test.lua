@@ -40,7 +40,7 @@ local function pricedDB(now)
         prices = { [2589] = { unit = 200, seen = now - 7200, auctions = 3 },
             [3830] = { unit = 200, seen = now - 60, auctions = 3 },
             [11083] = { unit = 40, seen = now - 60, auctions = 2 },
-            [10998] = { unit = 150, seen = now - 60, auctions = 1 },
+            [11082] = { unit = 150, seen = now - 60, auctions = 1 },
             [11084] = { unit = 900, seen = now - 60, auctions = 1 } },
         enchanters = { ["guid-enchanter"] = 225 }, settings = { vendor = true } }
 end
@@ -105,7 +105,7 @@ local function withHandler(specFn, skillDB)
         -- then quality at pos 3, itemLevel at pos 4, equipLoc at pos 9,
         -- sellPrice at pos 11 -- same positions as before.
         _G.C_Item = { GetItemInfo = function()
-                return state.itemName, nil, 2, 25, nil, nil, nil, nil, "INVTYPE_CHEST", nil, 50 end,
+                return state.itemName, nil, 2, 30, nil, nil, nil, nil, "INVTYPE_CHEST", nil, 50 end,
             GetItemInfoInstant = function() return 3830, "Recipe", "Alchemy", nil, nil, state.classID, 0 end,
             -- GetItemSpell always returns the generic learn spell, proving
             -- the old spell-matching path is not doing the work.
