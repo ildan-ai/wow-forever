@@ -499,4 +499,122 @@ tests.same_first_names = function(_, assert_eq)
         "the second row carries the Oa surname")
 end
 
+-- The stub PlanModel.Build gives a reached pick: ok, flagged reached,
+-- no steps, no gaps, index nil.
+local function reachedStub(guid, profession, from, target)
+    return {
+        ok = true,
+        reached = true,
+        guid = guid,
+        profession = profession,
+        from = from,
+        target = target,
+        steps = {},
+        gaps = {},
+    }
+end
+
+-- A small result with one open pick, so a hand built entries list can
+-- mix a reached stub and a real planner pick.
+local function openResult()
+    return {
+        picks = {
+            {
+                ok = true,
+                guid = "G1",
+                profession = "Smithing",
+                from = 103,
+                target = 123,
+                capped = false,
+                noSteps = false,
+                steps = {
+                    { from = 103, to = 123, recipe = "Rough Stone",
+                        startsAt = 100, minCrafts = 2, known = "yes", needs = {} },
+                },
+                gaps = {},
+            },
+        },
+        contested = {},
+        craft = {},
+    }
+end
+
+-- m. A reached pick draws its heading with the reached goal text and
+-- one note, and no step or gap rows at all.
+tests.reached_pick_draws_goal_text = function(_, assert_eq)
+    local ns2, ctx = world()
+    local model = { result = openResult(), entries = {
+        { pick = reachedStub("G1", "Mining", 117, 123), index = nil },
+    } }
+    local rows = ns2.PlanLeft.Rows(model, ctx)
+
+    local mining = index(rows, "Mining")
+    assert_eq(mining ~= nil, true, "the Mining heading exists")
+    assert_eq(rows[mining].right, "reached 123", "the heading shows the reached goal")
+    assert_eq(F.same(rows[mining].check,
+        { guid = "G1", profession = "Mining", checked = true, enabled = true }),
+        true, "the reached pick is still checked and enabled")
+    assert_eq(rows[mining + 1].left,
+        "Goal reached. Pick a number or check it again for a new goal.",
+        "the reached note follows the heading")
+    assert_eq(rows[mining + 1].style, "note", "the reached note is a note row")
+    assert_eq(rows[mining + 1].indent, 26, "the reached note indents under the pick")
+    assert_eq(count(rows, "Goal reached. Pick a number or check it again for a new goal."), 1,
+        "the reached note appears once, right after the heading")
+    assert_eq(index(rows, "|cff808080Skill|r 103 to 123  Rough Stone"), nil,
+        "a reached pick draws no step rows")
+end
+
+-- n. A reached pick and an open pick of the same character draw in
+-- entries order, the reached one first, the open one with its steps.
+tests.one_reached_one_open_together = function(_, assert_eq)
+    local ns2, ctx = world()
+    local result = openResult()
+    local model = { result = result, entries = {
+        { pick = reachedStub("G1", "Mining", 117, 123), index = nil },
+        { pick = result.picks[1], index = 1 },
+    } }
+    local rows = ns2.PlanLeft.Rows(model, ctx)
+
+    local mining = index(rows, "Mining")
+    local smithing = index(rows, "Smithing")
+    assert_eq(mining ~= nil and smithing ~= nil, true, "both headings exist")
+    assert_eq(mining < smithing, true, "the reached pick comes first")
+    assert_eq(rows[mining].right, "reached 123", "the reached heading text")
+    assert_eq(rows[smithing].right, "103 to 123", "the open heading shows its range")
+    local step = index(rows, "|cff808080Skill|r 103 to 123  Rough Stone")
+    assert_eq(step ~= nil, true, "the open pick still shows its step rows")
+    assert_eq(smithing < step, true, "the step sits under the open heading")
+end
+
+-- o. An entries element whose pick is nil is skipped, not drawn and
+-- never thrown on.
+tests.entries_with_a_nil_pick_are_skipped = function(_, assert_eq)
+    local ns2, ctx = world()
+    local model = { result = openResult(), entries = {
+        { pick = reachedStub("G1", "Mining", 117, 123), index = nil },
+        { pick = nil, index = nil },
+    } }
+    local rows = ns2.PlanLeft.Rows(model, ctx)
+
+    assert_eq(index(rows, "Mining") ~= nil, true,
+        "the reached pick before the damaged entry still draws")
+    assert_eq(index(rows, "Smithing"), nil,
+        "the nil pick draws nothing")
+end
+
+-- p. A model without the entries field still draws from result.picks
+-- the old way, positions and all.
+tests.rows_without_entries_still_work = function(_, assert_eq)
+    local ns2, ctx = world()
+    local model = { result = buildResult() }
+    local rows = ns2.PlanLeft.Rows(model, ctx)
+
+    local mn = index(rows, "Mining")
+    assert_eq(mn ~= nil, true, "the Mining pick row exists")
+    assert_eq(rows[mn].right, "117 to 137", "the Mining range from result.picks")
+    assert_eq(index(rows, "|cff808080Skill|r 125 to 137  Iron Bar") ~= nil, true,
+        "the step rows draw as before")
+end
+
 return tests

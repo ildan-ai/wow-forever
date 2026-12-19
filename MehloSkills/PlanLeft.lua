@@ -84,9 +84,13 @@ local function mergedRoute(pick)
     return list
 end
 
--- The contested entries aimed at one pick, in result order.
+-- The contested entries aimed at one pick, in result order. A pick with
+-- no planner position (a reached one) has no contested rows at all.
 local function contestedFor(result, pickIndex)
     local out = {}
+    if pickIndex == nil then
+        return out
+    end
     if type(result.contested) == "table" then
         for _, c in ipairs(result.contested) do
             if type(c) == "table" and type(c.later) == "table" and c.later.pick == pickIndex then
@@ -200,6 +204,18 @@ local function pickBlock(model, ctx, pick, pickIndex)
             enabled = true,
         },
     }
+    -- A reached pick has no planner steps behind it: the heading shows
+    -- the goal it already met and one note tells the reader what to do
+    -- next, before any contested or step logic runs.
+    if pick.reached == true then
+        block[1].right = "reached " .. pick.target
+        block[#block + 1] = {
+            style = "note",
+            indent = 26,
+            left = "Goal reached. Pick a number or check it again for a new goal.",
+        }
+        return block
+    end
     if pick.noSteps == true then
         block[#block + 1] = {
             style = "note",
@@ -346,26 +362,50 @@ local function notInPlan(ctx, characters, inOrder)
     }
 end
 
+-- The pick pairs of one model, in order: entries when the model carries
+-- them, else the planner result picks with their position. Damaged
+-- entries are skipped, never drawn.
+local function pickPairs(model)
+    local out = {}
+    if type(model.entries) == "table" then
+        for _, entry in ipairs(model.entries) do
+            local pick = type(entry) == "table" and entry.pick or nil
+            if type(pick) == "table" and pick.ok == true then
+                out[#out + 1] = { index = entry.index, pick = pick }
+            end
+        end
+        return out
+    end
+    local result = model.result
+    if type(result) == "table" and type(result.picks) == "table" then
+        for i, pick in ipairs(result.picks) do
+            if type(pick) == "table" and pick.ok == true then
+                out[#out + 1] = { index = i, pick = pick }
+            end
+        end
+    end
+    return out
+end
+
 -- The pick order drives everything: guids appear in the order the
 -- planner first used them, and the selected character is appended when
 -- it has no picks of its own so its unchecked professions still show.
-local function pickOrder(result, ctx, characters)
+local function pickOrder(model, ctx, characters)
     local order = {}
     local seen = {}
     local byGuid = {}
-    if type(result.picks) == "table" then
-        for i, pick in ipairs(result.picks) do
-            if type(pick) == "table" and pick.ok == true and type(pick.guid) == "string" then
-                local list = byGuid[pick.guid]
-                if list == nil then
-                    list = {}
-                    byGuid[pick.guid] = list
-                end
-                list[#list + 1] = { index = i, pick = pick }
-                if not seen[pick.guid] then
-                    seen[pick.guid] = true
-                    order[#order + 1] = pick.guid
-                end
+    for _, pair in ipairs(pickPairs(model)) do
+        local pick = pair.pick
+        if type(pick.guid) == "string" then
+            local list = byGuid[pick.guid]
+            if list == nil then
+                list = {}
+                byGuid[pick.guid] = list
+            end
+            list[#list + 1] = pair
+            if not seen[pick.guid] then
+                seen[pick.guid] = true
+                order[#order + 1] = pick.guid
             end
         end
     end
@@ -425,7 +465,7 @@ local function buildRows(model, ctx)
         }
     end
 
-    local order, byGuid, inOrder = pickOrder(result, ctx, characters)
+    local order, byGuid, inOrder = pickOrder(model, ctx, characters)
     for position, guid in ipairs(order) do
         rows[#rows + 1] = characterRow(ctx, characters, guid, position == 1)
         local picked = {}
