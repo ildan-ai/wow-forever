@@ -2248,7 +2248,7 @@ end
 function tests.OpenRecipeGroupListsLearnedFirstThenGreyOnes(ns, assert_eq)
     local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
         { closed = { ["recipes:Leatherworking"] = false } })
-    assert_eq(#entries, 8, "two rows, two titles, four recipe rows")
+    assert_eq(#entries, 9, "two rows, two titles, four recipe rows, one divider")
     assert_eq(entries[3].name, "Leatherworking", "the leatherworking row")
     assert_eq(entries[4].title, "Recipes (4)", "the group title")
     assert_eq(entries[4].closed, false, "the group was opened")
@@ -2258,12 +2258,13 @@ function tests.OpenRecipeGroupListsLearnedFirstThenGreyOnes(ns, assert_eq)
     assert_eq(entries[6].name, "Handstitched Leather Belt", "second learned recipe")
     assert_eq(entries[6].key, "recipe:Leatherworking:12", "second key")
     assert_eq(entries[6].grey, false, "second learned recipe not grey")
-    assert_eq(entries[7].name, "Rugged Leather Pants", "unlearned after learned")
-    assert_eq(entries[7].key, "recipe:Leatherworking:10", "third key")
-    assert_eq(entries[7].grey, true, "an unlearned recipe is grey")
-    assert_eq(entries[8].name, "Rugged Bolt", "second unlearned recipe")
-    assert_eq(entries[8].key, "recipe:Leatherworking:13", "fourth key")
-    assert_eq(entries[8].grey, true, "second grey row")
+    assert_eq(entries[7].message, "Not learned (2)", "a line before the unlearned ones")
+    assert_eq(entries[8].name, "Rugged Leather Pants", "unlearned after learned")
+    assert_eq(entries[8].key, "recipe:Leatherworking:10", "third key")
+    assert_eq(entries[8].grey, true, "an unlearned recipe is grey")
+    assert_eq(entries[9].name, "Rugged Bolt", "second unlearned recipe")
+    assert_eq(entries[9].key, "recipe:Leatherworking:13", "fourth key")
+    assert_eq(entries[9].grey, true, "second grey row")
     assert_eq(entries[5].detail.kind, "recipe", "recipe rows carry a recipe detail")
     assert_eq(entries[5].detail.recipe.recipeID, 11, "the detail holds the recipe")
     assert_eq(SkillsUI.RowKind(entries[5]), "plain", "a recipe row is plain")
@@ -2551,6 +2552,32 @@ function tests.ToggleThenItemInfoRefreshesOnlyTheSelectedRecipe(ns, assert_eq)
     _G.C_Item = nil
     SkillsUI.SetSearch("")
     SkillsUI.SelectView("Spells")
+end
+
+-- Known grey recipes and recipes still to learn share a grey look, so a
+-- line marks where one half ends. Either half alone needs no line.
+function tests.ALineMarksWhereUnlearnedRecipesBegin(ns, assert_eq)
+    local function shape(recipes)
+        local record = { name = "Mira", professions = { Mining = {
+            skill = 117, max = 150, recipes = recipes } } }
+        local entries = SkillsUI.ViewEntries(record, "Professions",
+            { closed = { ["recipes:Mining"] = false } })
+        local out = {}
+        for _, entry in ipairs(entries) do
+            if entry.message then
+                out[#out + 1] = "-- " .. entry.message
+            elseif entry.detail and entry.detail.kind == "recipe" then
+                out[#out + 1] = entry.name
+            end
+        end
+        return table.concat(out, "; ")
+    end
+    local known = { recipeID = 1, name = "Smelt Copper", learned = true }
+    local unknown = { recipeID = 2, name = "Smelt Thorium", learned = false }
+    assert_eq(shape({ known, unknown }), "Smelt Copper; -- Not learned (1); Smelt Thorium",
+        "the line sits between the halves")
+    assert_eq(shape({ known }), "Smelt Copper", "no line without unlearned recipes")
+    assert_eq(shape({ unknown }), "Smelt Thorium", "no line without learned recipes")
 end
 
 return tests

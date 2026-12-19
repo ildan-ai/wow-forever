@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The Professions tab now lists every recipe under its profession, learned recipes first and the ones you have not learned in grey. Pick a recipe to see what it makes, how hard it is for you, and the reagents it needs. The recipes start folded away so a long list stays short, and the search box now finds recipes by name too.
+- The Professions tab now lists every recipe under its profession, learned recipes first, then a "Not learned" line and the rest in grey. Pick a recipe to see what it makes, how hard it is for you, and the reagents it needs. The recipes start folded away so a long list stays short, and the search box now finds recipes by name too.
 - The recipe pane now shows where you stand. A recipe you know shows your skill, its colour and the skill where it turns grey. A recipe you have not learned shows your skill against the maximum and where it turns grey, with no guessed colour. It also lists what the recipe makes, the stations and tools it needs, and who else knows it.
 - With Mehlo Bags installed, the pane shows every material with how many all your characters hold against what one craft needs, who holds it and where (bags, bank or mail), a note when a record is older than a day, who can make a missing material, and how many crafts you can make from your bags and with everyone's.
 - Learned recipes are coloured by difficulty in the list and show how many you can make from your bags on the right. A new Can make now button on the Professions tab shows only the recipes you can make from your bags right now.

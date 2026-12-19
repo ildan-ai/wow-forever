@@ -1607,6 +1607,11 @@ local function recipeEntries(profession, professionName, query, closed, facts)
         end
     end
     addRows(learnedKept)
+    -- A known recipe that gives no skill is grey too, so a line marks
+    -- where the recipes still to learn begin.
+    if #learnedKept > 0 and #unlearnedKept > 0 then
+        entries[#entries + 1] = { message = "Not learned (" .. #unlearnedKept .. ")" }
+    end
     addRows(unlearnedKept)
     return entries, forceOpen
 end
