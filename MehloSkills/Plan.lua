@@ -87,7 +87,7 @@ local function checkPick(skills, pick)
     end
     local profs = record.professions
     local prof = type(profs) == "table" and profs[pick.profession] or nil
-    if type(prof) ~= "table" or not isNum(prof.skill) or not isNum(prof.max) then
+    if type(prof) ~= "table" or not isNum(prof.skill) or not isNum(prof.max) or prof.skill < 0 then
         return { record = record }, "no-profession"
     end
     if not isInt(pick.levels) or pick.levels < 1 then
@@ -133,6 +133,173 @@ local function newPick(pick, info)
     }
 end
 
+-- Find the saved recipe record for a route entry. Prefer a learned match
+-- over an unlearned one so a real known recipe wins over a mere sighting.
+local function savedRecipeFor(prof, entry)
+    local list = prof.recipes
+    if type(list) ~= "table" then
+        return nil
+    end
+    local kept = nil
+    for _, rec in ipairs(list) do
+        if type(rec) == "table" then
+            local match = false
+            if entry.out ~= nil then
+                match = rec.out == entry.out
+            else
+                match = rec.name == entry.recipe and entry.recipe ~= ""
+            end
+            if match then
+                if kept == nil then
+                    kept = rec
+                elseif rec.learned == true and kept.learned ~= true then
+                    kept = rec
+                end
+                if kept.learned == true then
+                    return kept
+                end
+            end
+        end
+    end
+    return kept
+end
+
+local function knownState(prof, saved)
+    if type(saved) == "table" then
+        if saved.learned == true then
+            return "yes"
+        end
+        return "no"
+    end
+    if type(prof.recipesSeen) == "number" and prof.recipesSeen > 0 then
+        return "no"
+    end
+    return "unknown"
+end
+
+local function yieldFor(saved, from)
+    if type(saved) ~= "table" or saved.learned ~= true then
+        return nil
+    end
+    if isNum(saved.trivial) and from >= saved.trivial then
+        return "grey"
+    end
+    local d = saved.diff
+    if d == 1 then
+        return "yellow"
+    elseif d == 2 then
+        return "green"
+    elseif d == 3 then
+        return "grey"
+    end
+    return nil
+end
+
+local function betterEntry(a, b, infoOf)
+    local ia = infoOf[a.index]
+    local ib = infoOf[b.index]
+    if ia.rank ~= ib.rank then
+        return ia.rank < ib.rank
+    end
+    if ia.crafts ~= ib.crafts then
+        return ia.crafts > ib.crafts
+    end
+    return a.index < b.index
+end
+
+-- Collect the skill points where coverage can change. Only entry bounds
+-- and the range ends matter, so this stays fast even for huge ranges.
+local function cutPoints(entries, from, target)
+    local set = {}
+    local function add(v)
+        set[v] = true
+    end
+    add(from)
+    add(target)
+    for _, e in ipairs(entries) do
+        if e.from > from and e.from < target then
+            add(e.from)
+        end
+        if e.to > from and e.to < target then
+            add(e.to)
+        end
+    end
+    local cuts = {}
+    for v in pairs(set) do
+        cuts[#cuts + 1] = v
+    end
+    table.sort(cuts)
+    return cuts
+end
+
+local function chooseSteps(entries, prof, from, target, onHand)
+    local steps = {}
+    local gaps = {}
+    local chosen = {}
+    local infoOf = {}
+    for _, entry in ipairs(entries) do
+        local saved = savedRecipeFor(prof, entry)
+        local state = knownState(prof, saved)
+        local rank = 1
+        if state == "yes" then
+            rank = 0
+        end
+        infoOf[entry.index] = { saved = saved, state = state, rank = rank, crafts = onHand(entry) }
+    end
+    local cuts = cutPoints(entries, from, target)
+    for i = 1, #cuts - 1 do
+        local a = cuts[i]
+        local b = cuts[i + 1]
+        local best = nil
+        for _, entry in ipairs(entries) do
+            if entry.from <= a and entry.to >= b then
+                if best == nil or betterEntry(entry, best, infoOf) then
+                    best = entry
+                end
+            end
+        end
+        if best == nil then
+            local last = gaps[#gaps]
+            if last ~= nil and last.to == a then
+                last.to = b
+            else
+                gaps[#gaps + 1] = { from = a, to = b, reason = "no-step" }
+            end
+        else
+            local info = infoOf[best.index]
+            local lastStep = steps[#steps]
+            if lastStep ~= nil and chosen[#chosen] == best and lastStep.to == a then
+                lastStep.to = b
+                lastStep.minCrafts = b - lastStep.from
+            else
+                local recipeID = nil
+                if type(info.saved) == "table" and isNum(info.saved.recipeID) then
+                    recipeID = info.saved.recipeID
+                end
+                local makes = 1
+                if type(info.saved) == "table" and isNum(info.saved.makes) and info.saved.makes >= 1 then
+                    makes = math.floor(info.saved.makes)
+                end
+                steps[#steps + 1] = {
+                    from = a,
+                    to = b,
+                    recipe = best.recipe,
+                    out = best.out,
+                    recipeID = recipeID,
+                    startsAt = best.from,
+                    minCrafts = b - a,
+                    makes = makes,
+                    known = info.state,
+                    yield = yieldFor(info.saved, a),
+                    needs = {},
+                }
+                chosen[#chosen + 1] = best
+            end
+        end
+    end
+    return steps, gaps, chosen
+end
+
 local function usableStock(input)
     return type(ns.Stock) == "table" and type(input.stock) == "table"
 end
@@ -171,7 +338,21 @@ function Plan.Build(input)
         if reason then
             result.picks[i] = badPick(pick, info, reason)
         else
-            result.picks[i] = newPick(pick, info)
+            local good = newPick(pick, info)
+            local entries = entriesFor(input.steps, pick.profession)
+            if #entries == 0 then
+                good.noSteps = true
+                if good.target > good.from then
+                    good.gaps = { { from = good.from, to = good.target, reason = "no-step" } }
+                end
+            else
+                local steps, gaps = chooseSteps(entries, info.prof, good.from, good.target, function()
+                    return 0
+                end)
+                good.steps = steps
+                good.gaps = gaps
+            end
+            result.picks[i] = good
         end
     end
     return result
