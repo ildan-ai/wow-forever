@@ -52,11 +52,13 @@ Hover a quest item in your bags to see its quest, your progress, the quest level
 
 ### Mehlo Skills
 
-Open with `/mskills` or the addon menu by the minimap. Spells with ranks, the trainer's list from your last visit (what to train next and its cost), professions with every recipe, your skill and its materials (with Mehlo Bags, also which character holds them and how many you can make now), and hunter pets and warlock minions with what they can be taught, per character.
+Open with `/mskills` or the addon menu by the minimap. Spells with ranks, the trainer's list from your last visit (what to train next and its cost), professions with every recipe, your skill and its materials (with Mehlo Bags, also which character holds them and how many you can make now), and hunter pets and warlock minions with what they can be taught, per character. The Plan tab takes the professions you check on any of your characters and lists what to buy, send, craft and learn for the next skill points (the steps and prices need Mehlo Market, the holdings need Mehlo Bags).
 
 ![Mehlo Skills Spells view grouped by school with ranks and levels](docs/screenshots/mehlo-skills-spells.png)
 
 ![Mehlo Skills Professions view with a recipe's skill, materials and who holds them](docs/screenshots/mehlo-skills-professions.png)
+
+![Mehlo Skills Plan view with the checked professions, the shopping list and what to send between characters](docs/screenshots/mehlo-skills-plan.png)
 
 ![Mehlo Skills Pets view with each minion's abilities and the grimoires to buy next](docs/screenshots/mehlo-skills-pets.png)
 

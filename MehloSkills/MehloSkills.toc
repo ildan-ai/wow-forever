@@ -3,7 +3,7 @@
 ## Notes: What every character knows: spells, trainer lists and professions, the mellow way.
 ## Author: Mehl
 ## SavedVariables: MehloSkillsDB
-## Version: 0.7.0
+## Version: 0.8.0
 ## AddonCompartmentFunc: MehloSkills_OnCompartmentClick
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 
@@ -19,6 +19,14 @@ ProfMaterials.lua
 ProfPane.lua
 ProfList.lua
 ProfPaneView.lua
+PlanPicks.lua
+PlanModel.lua
+PlanTips.lua
+PlanLeft.lua
+PlanRight.lua
+PlanView.lua
+PlanFrame.lua
+PlanWindow.lua
 Rotations.lua
 UI.lua
 Settings.lua
