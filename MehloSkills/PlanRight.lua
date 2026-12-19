@@ -429,7 +429,14 @@ local function buildRows(model, ctx)
         end
     end
 
-    if #rows == 0 then
+    local onlyWarnings = true
+    for _, row in ipairs(rows) do
+        if row.style ~= "warn" then
+            onlyWarnings = false
+            break
+        end
+    end
+    if onlyWarnings then
         rows[#rows + 1] = {
             style = "note",
             left = "Nothing to buy, send, craft or learn for these picks.",
