@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On gear that Mehlo Gear has no clear answer for, Mehlo Market no longer says "sell to vendor", "auction it" or "disenchant it". It shows a grey line, "Mehlo: no clear answer, compare before you sell", and the price lines stay. Grey junk items keep their advice. Bags, quivers, shirts, tabards, relics and profession tools keep today's behavior, and so does everything when Mehlo Gear is not installed, is turned off for its tooltip line, or is an older version.
+
 ## 0.4.2
 
 - Mehlo Market no longer shows a disenchant estimate or says "disenchant it" for items made by Enchanting, such as the Magic Wands. The game refuses to disenchant them, so the advice now falls back to selling or auctioning.

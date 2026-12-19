@@ -22,6 +22,8 @@ local function finite(v)
     return type(v) == "number" and v == v and v > -math.huge and v < math.huge
 end
 
+local NO_ANSWER_TEXT = "Mehlo: no clear answer, compare before you sell"
+
 local ADVICE_TEXT = {
     vendor = "Mehlo: sell to vendor",
     auction = "Mehlo: auction it",
@@ -298,11 +300,20 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
     else
         -- On gear Mehlo Gear calls an upgrade the advice line steps
         -- aside, so the tooltip does not contradict itself; the price
-        -- lines stay. Only the exact boolean true counts.
+        -- lines stay. Only the exact boolean true counts. When Gear
+        -- reports no answer the grey no-answer line replaces the advice
+        -- line that would have shown; the advice line never shows twice.
         local upgradeWins = type(opts) == "table" and opts.gearUpgrade == true
         local advice = not upgradeWins and Market.Advise(vendor, gatedAuction, disenchant, mine) or nil
+        local noAnswer = type(opts) == "table" and opts.gearNoAnswer == true
+            and type(info.equipLoc) == "string" and info.equipLoc ~= ""
+            and type(info.quality) == "number" and info.quality ~= 0
         if advice and shows.advice ~= false then
-            lines[#lines + 1] = line(ADVICE_TEXT[advice], ADVICE_COLOR)
+            if noAnswer then
+                lines[#lines + 1] = line(NO_ANSWER_TEXT, DOUBTFUL)
+            else
+                lines[#lines + 1] = line(ADVICE_TEXT[advice], ADVICE_COLOR)
+            end
         end
     end
     return lines
@@ -615,21 +626,27 @@ local function onItemTooltip(tooltip, data)
     local loading = Market.SnapshotLoading(db, now)
     -- Only gear the Mehlo Gear function exists for gets asked, and only
     -- on a slot an upgrade could fill: an absent function, an error, or
-    -- any answer other than the exact string "upgrade" changes nothing.
+    -- any answer other than the exact string "upgrade" changes nothing,
+    -- except that a nil answer with the exact status "none" marks
+    -- "Gear has no answer".
     local gearUpgrade = false
+    local gearNoAnswer = false
     if type(info.equipLoc) == "string" and info.equipLoc ~= ""
         and type(_G.MehloGear_UpgradeVerdict) == "function" then
         local link = displayedLink(data)
         if type(link) == "string" and link ~= "" then
-            local verdictOk, verdict = pcall(_G.MehloGear_UpgradeVerdict, link, data.lines)
+            local verdictOk, verdict, status = pcall(_G.MehloGear_UpgradeVerdict, link, data.lines)
             if verdictOk and verdict == "upgrade" then
                 gearUpgrade = true
+            elseif verdictOk and verdict == nil and status == "none" then
+                gearNoAnswer = true
             end
         end
     end
     local lines = Tooltip.MarketLines(db, data.id, info, now, guid, moneyText,
         stackCount(tooltip), { bind = bind, loading = loading, numberText = numberText,
-            keep = keepVerdict, gearUpgrade = gearUpgrade })
+            keep = keepVerdict, gearUpgrade = gearUpgrade,
+            gearNoAnswer = gearNoAnswer })
     if #lines == 0 then
         return
     end

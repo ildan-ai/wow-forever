@@ -150,7 +150,7 @@ function tests.SheetModelSavedSnapshot(_, assert_eq)
     local m = UI.SheetModel(brannEntry(), false, nil, {}, dateFn)
     assert_eq(m.buildLine, "Arms 11 / Fury 0 / Protection 0", "the talent line")
     assert_eq(m.priorityLine,
-        "Priority (your ruling): Damage per second > Strength = Attack Power",
+        "Priority: Damage per second > Strength = Attack Power",
         "the agreed priority line")
     assert_eq(m.footer, "Stats as of %Y-%m-%d %H:%M@100", "the stamped footer")
     assert_eq(#m.rows >= 2, true, "at least the header and one stat row")
