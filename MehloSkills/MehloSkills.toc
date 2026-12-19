@@ -12,6 +12,7 @@ Scan.lua
 Stock.lua
 Knowers.lua
 RecipeMaterials.lua
+RecipePane.lua
 Rotations.lua
 UI.lua
 Settings.lua
