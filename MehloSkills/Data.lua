@@ -90,7 +90,7 @@ end
 -- Recipe entries: the learned flag is stored as a real boolean so an
 -- old or damaged flag cannot leak in as something truthy. Every
 -- recipe, learned or not, may carry the output item (out), basic
--- reagents (r), the icon, the trivia level (trivial), the craft
+-- reagents (r), the icon, the grey skill (trivial), the craft
 -- quantity (makes) and the requirements (needs). Only learned recipes
 -- are expected to carry relative difficulty (diff). Each r entry must
 -- have a positive numeric id and a positive integer qty; any malformed

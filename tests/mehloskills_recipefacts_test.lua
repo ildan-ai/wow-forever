@@ -38,8 +38,8 @@ local function applyOverrides(api, overrides)
 end
 
 -- One recipe seen through a fully stocked client: an unlearned smelt
--- with an output item, two basic reagent slots, an icon, a trivia
--- level, a multi quantity and one forge requirement.
+-- with an output item, two basic reagent slots, an icon, the skill
+-- where it turns grey, a multi quantity and one forge requirement.
 local INFO = {
     recipeID = 9001,
     name = "Smelt Bronze",
@@ -91,7 +91,7 @@ function tests.RecipeFactsSavedForUnlearned(_, assert_eq)
     assert_eq(entry.r[2].id, 3576, "second reagent id")
     assert_eq(entry.r[2].qty, 1, "second reagent qty")
     assert_eq(entry.icon, 135, "icon saved for an unlearned recipe")
-    assert_eq(entry.trivial, 115, "trivia level saved for an unlearned recipe")
+    assert_eq(entry.trivial, 115, "trivial skill saved for an unlearned recipe")
     assert_eq(entry.makes, 2, "craft quantity saved for an unlearned recipe")
     assert_eq(#entry.needs, 1, "requirements saved")
     assert_eq(entry.needs[1].name, "Forge", "requirement name kept")
@@ -119,7 +119,7 @@ function tests.RecipeFactsSavedForLearned(_, assert_eq)
     assert_eq(entry.out, 2841, "output item saved")
     assert_eq(entry.r[1].id, 2840, "first reagent id saved")
     assert_eq(entry.icon, 135, "icon saved")
-    assert_eq(entry.trivial, 115, "trivia level saved")
+    assert_eq(entry.trivial, 115, "trivial skill saved")
     assert_eq(entry.makes, 2, "craft quantity saved")
     assert_eq(entry.needs[1].name, "Forge", "requirement name saved")
 end
@@ -142,7 +142,7 @@ function tests.RecipeFactsUnknownValuesStayNil(_, assert_eq)
         end,
     }))
     local entry = recipes[1]
-    assert_eq(entry.trivial, nil, "a zero trivia level means unknown")
+    assert_eq(entry.trivial, nil, "a zero trivial skill means unknown")
     assert_eq(entry.makes, nil, "a quantity of one is not worth saving")
     assert_eq(entry.icon, nil, "a non numeric icon is dropped")
 end
@@ -169,9 +169,9 @@ function tests.RecipeRequirementsFiltering(_, assert_eq)
     assert_eq(thrown[1].needs, nil, "a throwing call leaves no needs list")
     assert_eq(thrownComplete, true, "a throwing requirements call is not incomplete")
 
-    local noFn = Scan.ReadRecipes(factsApi({
-        GetRecipeRequirements = nil,
-    }))
+    local api = factsApi({})
+    api.GetRecipeRequirements = nil
+    local noFn = Scan.ReadRecipes(api)
     assert_eq(noFn[1].needs, nil, "a missing client call leaves no needs list")
 end
 
@@ -184,24 +184,26 @@ function tests.RecipeSchematicThrowKeepsFacts(_, assert_eq)
     assert_eq(entry.out, nil, "no output item without a schematic")
     assert_eq(entry.r, nil, "no reagents without a schematic")
     assert_eq(entry.icon, 135, "icon saved from info alone")
-    assert_eq(entry.trivial, 115, "trivia level saved from info alone")
+    assert_eq(entry.trivial, 115, "trivial skill saved from info alone")
 end
 
 function tests.RecipeFactsAbsentWithoutClientData(_, assert_eq)
-    local recipes, complete = Scan.ReadRecipes(factsApi({
+    local api = factsApi({
         GetRecipeInfo = function()
             return { recipeID = 9001, name = "Smelt Bronze", learned = false }
         end,
         GetRecipeSchematic = function()
             return { outputItemID = 2841, reagentSlotSchematics = {} }
         end,
-    }))
+    })
+    api.GetRecipeRequirements = nil
+    local recipes, complete = Scan.ReadRecipes(api)
     assert_eq(complete, true, "a sparse read is still complete")
     local entry = recipes[1]
     assert_eq(entry.icon, nil, "no icon when the client gives none")
-    assert_eq(entry.trivial, nil, "no trivia level when the client gives none")
+    assert_eq(entry.trivial, nil, "no trivial skill when the client gives none")
     assert_eq(entry.makes, nil, "no quantity when the schematic gives none")
-    assert_eq(entry.needs, nil, "no requirements when the client gives none")
+    assert_eq(entry.needs, nil, "no needs when the requirements function is absent")
 end
 
 function tests.EnsureDBKeepsRecipeFacts(_, assert_eq)
@@ -225,7 +227,7 @@ function tests.EnsureDBKeepsRecipeFacts(_, assert_eq)
     Skills.EnsureDB(db)
     local recipe = db.characters.g1.professions.Mining.recipes[1]
     assert_eq(recipe.icon, 135, "icon survives the load repair")
-    assert_eq(recipe.trivial, 115, "trivia level survives the load repair")
+    assert_eq(recipe.trivial, 115, "trivial skill survives the load repair")
     assert_eq(recipe.makes, 2, "craft quantity survives the load repair")
     assert_eq(recipe.out, 2841, "output item survives the load repair")
     assert_eq(recipe.r[1].id, 2840, "reagent id survives the load repair")
@@ -252,7 +254,7 @@ function tests.EnsureDBDropsDamagedRecipeFacts(_, assert_eq)
     Skills.EnsureDB(db)
     local recipe = db.characters.g1.professions.Mining.recipes[1]
     assert_eq(recipe.icon, nil, "a non numeric icon is dropped")
-    assert_eq(recipe.trivial, nil, "a negative trivia level is dropped")
+    assert_eq(recipe.trivial, nil, "a negative trivial skill is dropped")
     assert_eq(recipe.makes, nil, "a quantity of one or less is dropped")
     assert_eq(recipe.needs, nil, "requirements without valid entries drop")
     assert_eq(recipe.recipeID, 9001, "the recipe id survives")
@@ -276,7 +278,7 @@ function tests.EnsureDBKeepsOldRecipeShape(_, assert_eq)
     local recipe = db.characters.g1.professions.Mining.recipes[1]
     assert_eq(recipe.diff, 2, "the old difficulty survives")
     assert_eq(recipe.icon, nil, "no icon appears for old data")
-    assert_eq(recipe.trivial, nil, "no trivia level appears for old data")
+    assert_eq(recipe.trivial, nil, "no trivial skill appears for old data")
     assert_eq(recipe.makes, nil, "no quantity appears for old data")
     assert_eq(recipe.needs, nil, "no requirements appear for old data")
 end
@@ -322,7 +324,7 @@ function tests.UpdateProfessionRecipesSavesFacts(_, assert_eq)
     assert_eq(recipe.out, 2841, "output item stored")
     assert_eq(recipe.r[1].id, 2840, "reagent id stored")
     assert_eq(recipe.icon, 135, "icon stored")
-    assert_eq(recipe.trivial, 115, "trivia level stored")
+    assert_eq(recipe.trivial, 115, "trivial skill stored")
     assert_eq(recipe.makes, 2, "craft quantity stored")
     assert_eq(recipe.needs[1].name, "Forge", "requirement name stored")
     assert_eq(recipe.needs[1].type, 0, "requirement type stored")
