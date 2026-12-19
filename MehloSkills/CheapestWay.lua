@@ -109,11 +109,60 @@ function CheapestWay.ReturnValue(ctx, itemID, makes)
     return { sale = sale, disenchant = disenchant }
 end
 
+-- Make-or-buy for one reagent: does a learned recipe craft the item, and
+-- does its raw material cost at buy prices beat the market price? recipes
+-- is the profession's saved recipe list (prof.recipes). Returns
+-- { craftCost, craftName, perUnit, buyCost, makes } or nil when no learned
+-- recipe outputs the item or any price is missing. craftCost is the cost
+-- of one craft; perUnit divides it by the yield so it compares against
+-- the per-unit buyCost.
+function CheapestWay.PartCost(itemId, recipes, priceFn)
+    if type(itemId) ~= "number" or type(recipes) ~= "table" or type(priceFn) ~= "function" then
+        return nil
+    end
+    local buy = priceFn(itemId)
+    if type(buy) ~= "table" or type(buy.unit) ~= "number" then
+        return nil
+    end
+    for _, rec in ipairs(recipes) do
+        if type(rec) == "table" and rec.learned == true and rec.out == itemId
+            and type(rec.r) == "table" then
+            local craftCost = 0
+            local priced = true
+            for _, r in ipairs(rec.r) do
+                if type(r) ~= "table" or type(r.id) ~= "number" or type(r.qty) ~= "number" then
+                    priced = false
+                    break
+                end
+                local p = priceFn(r.id)
+                if type(p) ~= "table" or type(p.unit) ~= "number" then
+                    priced = false
+                    break
+                end
+                craftCost = craftCost + p.unit * r.qty
+            end
+            if priced and #rec.r > 0 then
+                local makes = (type(rec.makes) == "number" and rec.makes >= 1) and math.floor(rec.makes) or 1
+                return {
+                    craftCost = craftCost,
+                    craftName = type(rec.name) == "string" and rec.name or "",
+                    perUnit = craftCost / makes,
+                    buyCost = buy.unit,
+                    makes = makes,
+                }
+            end
+        end
+    end
+    return nil
+end
+
 -- For each step in a pick, find the best cheaper alternative among the
 -- character's learned orange recipes. Buy-all cost (held stock is ignored
 -- for the headline -- held-at-sale-value is computed in the hover).
 -- Returns table keyed by step.from -> { recipe, spend, back, savePct,
--- saveCopper, show }, or {} when nothing is cheaper.
+-- saveCopper, show, parts }, or {} when nothing is cheaper. parts lists
+-- the alternative recipe's reagents that a learned recipe crafts cheaper
+-- per unit than buying: { itemId, name, buyCost, craftCost, makes }.
 --
 -- pick: the planner's pick table with steps[].needs
 -- skills: the skills db (skills.characters[guid].professions[prof].recipes)
@@ -204,6 +253,7 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
         end
 
         local bestAlt = nil
+        local bestCand = nil
         for _, cand in ipairs(orange) do
             if cand.name ~= stepName then
                 -- Candidate cost: each reagent * span crafts
@@ -243,11 +293,31 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
                         saveCopper = cmp.saveCopper,
                         show = cmp.show,
                     }
+                    bestCand = cand
                 end
             end
         end
 
         if bestAlt ~= nil then
+            -- Make-or-buy: for each reagent of the alternative's own
+            -- recipe (never the route step's needs), is there a learned
+            -- recipe that crafts it cheaper per unit than buying it?
+            local parts = {}
+            for _, r in ipairs(bestCand.r) do
+                local part = CheapestWay.PartCost(r.id, prof.recipes, priceFn)
+                if part ~= nil and part.perUnit < part.buyCost then
+                    parts[#parts + 1] = {
+                        itemId = r.id,
+                        name = part.craftName,
+                        buyCost = part.buyCost,
+                        craftCost = part.perUnit,
+                        makes = part.makes,
+                    }
+                end
+            end
+            if #parts > 0 then
+                bestAlt.parts = parts
+            end
             result[from] = bestAlt
         end
     end

@@ -160,4 +160,175 @@ function tests.alternatives_nil_on_bad_input(_, assert_eq)
     assert_eq(type(CheapestWay.Alternatives(nil, {})), "table", "nil pick gives empty table")
 end
 
+-- PartCost: make-or-buy for a single reagent.
+
+local function partRecipes()
+    return {
+        { recipeID = 10, name = "Bronze Bar", learned = true, diff = 1,
+          out = 2841, makes = 2, r = { { id = 2840, qty = 1 }, { id = 2842, qty = 1 } } },
+        { recipeID = 11, name = "Unlearned bars", learned = false, diff = 0,
+          out = 2843, makes = 1, r = { { id = 2840, qty = 1 } } },
+    }
+end
+
+local function partPrices(id)
+    if id == 2841 then return { unit = 230 } end  -- Bronze Bar buy 2s 30c
+    if id == 2840 then return { unit = 50 } end   -- Copper Bar 50c
+    if id == 2842 then return { unit = 60 } end   -- Tin Bar 60c
+    return nil
+end
+
+function tests.part_cost_crafts_cheaper_per_unit(_, assert_eq)
+    local part = CheapestWay.PartCost(2841, partRecipes(), partPrices)
+    assert_eq(part ~= nil, true, "expected a result")
+    assert_eq(part.craftCost, 110, "craftCost per craft")
+    assert_eq(part.craftName, "Bronze Bar", "craftName")
+    assert_eq(part.perUnit, 55, "perUnit")
+    assert_eq(part.buyCost, 230, "buyCost")
+    assert_eq(part.makes, 2, "makes")
+end
+
+function tests.part_cost_nil_when_no_learned_recipe(_, assert_eq)
+    assert_eq(CheapestWay.PartCost(2843, partRecipes(), partPrices), nil, "unlearned recipe ignored")
+    assert_eq(CheapestWay.PartCost(9999, partRecipes(), partPrices), nil, "unknown item")
+end
+
+function tests.part_cost_nil_on_missing_prices(_, assert_eq)
+    assert_eq(CheapestWay.PartCost(2841, partRecipes(), function() return nil end),
+        nil, "missing buy price")
+    assert_eq(CheapestWay.PartCost(2841, partRecipes(), function(id)
+        if id == 2842 then return nil end
+        return { unit = 10 }
+    end), nil, "missing reagent price")
+end
+
+function tests.part_cost_nil_on_bad_input(_, assert_eq)
+    assert_eq(CheapestWay.PartCost(nil, partRecipes(), partPrices), nil, "nil item")
+    assert_eq(CheapestWay.PartCost(2841, nil, partPrices), nil, "nil recipes")
+    assert_eq(CheapestWay.PartCost(2841, partRecipes(), nil), nil, "nil priceFn")
+end
+
+-- Alternatives: parts on the best alternative.
+
+-- Same blacksmithing fixture, plus a learned Bronze Bar recipe that is
+-- yellow (diff 1) so it crafts a reagent but never competes as an
+-- alternative itself.
+local function testSkillsWithParts()
+    local skills = testSkills()
+    local recipes = skills.characters.G1.professions.Blacksmithing.recipes
+    recipes[#recipes + 1] = {
+        recipeID = 12, name = "Bronze Bar", learned = true, diff = 1,
+        out = 2841, makes = 2, r = { { id = 2840, qty = 1 }, { id = 2842, qty = 1 } },
+    }
+    return skills
+end
+
+local function partsPriceFn(id)
+    if id == 2835 then return { unit = 10 } end
+    if id == 2841 then return { unit = 230 } end
+    if id == 2840 then return { unit = 50 } end
+    if id == 2842 then return { unit = 60 } end
+    return nil
+end
+
+local function partsSaleFn(id)
+    if id == 2000 then return 50 end
+    if id == 3000 then return 40 end
+    return nil
+end
+
+local function partsPick()
+    return {
+        guid = "G1", profession = "Blacksmithing",
+        steps = {{
+            from = 100, to = 110, recipe = "Heavy Grinding Stone", out = 2000, makes = 1,
+            needs = {{ item = 2835, need = 50 }}
+        }}
+    }
+end
+
+function tests.alternatives_attaches_cheaper_parts(_, assert_eq)
+    local alts = CheapestWay.Alternatives(partsPick(), testSkillsWithParts(),
+        partsPriceFn, partsSaleFn)
+    local alt = alts[100]
+    assert_eq(alt ~= nil, true, "found alternative")
+    assert_eq(type(alt.parts), "table", "parts attached")
+    assert_eq(#alt.parts, 1, "only Bronze Bar is craftable")
+    local part = alt.parts[1]
+    assert_eq(part.itemId, 2841, "itemId")
+    assert_eq(part.name, "Bronze Bar", "name")
+    assert_eq(part.buyCost, 230, "buyCost")
+    assert_eq(part.craftCost, 55, "craftCost per unit")
+    assert_eq(part.makes, 2, "makes")
+end
+
+function tests.alternatives_no_parts_without_craftable_reagent(_, assert_eq)
+    local alts = CheapestWay.Alternatives(partsPick(), testSkills(), partsPriceFn, partsSaleFn)
+    local alt = alts[100]
+    assert_eq(alt ~= nil, true, "found alternative")
+    assert_eq(alt.parts, nil, "no parts when nothing is craftable")
+end
+
+function tests.alternatives_no_parts_when_craft_costs_more(_, assert_eq)
+    -- Buying Bronze Bar at 40c beats crafting it (110c for 2 = 55c each).
+    local alts = CheapestWay.Alternatives(partsPick(), testSkillsWithParts(),
+        function(id)
+            if id == 2841 then return { unit = 40 } end
+            return partsPriceFn(id)
+        end, partsSaleFn)
+    local alt = alts[100]
+    assert_eq(alt ~= nil, true, "found alternative")
+    assert_eq(alt.parts, nil, "no parts when buying is cheaper")
+end
+
+-- PlanTips.CheaperWay renders the make-or-buy lines. PlanTips is pure, so
+-- it loads with an empty namespace.
+
+local planTipsNs = {}
+local planTipsChunk = loadfile("MehloSkills/PlanTips.lua")
+assert(planTipsChunk, "cannot load MehloSkills/PlanTips.lua")
+planTipsChunk("MehloSkills", planTipsNs)
+local PlanTips = planTipsNs.PlanTips
+assert(type(PlanTips) == "table", "PlanTips.lua did not define ns.PlanTips")
+
+function tests.cheaper_way_appends_part_lines(_, assert_eq)
+    local tip = PlanTips.CheaperWay({
+        recipe = "Rough Bronze Leggings", saveCopper = 3000, savePct = 0.30, spend = 7000,
+        parts = { { itemId = 2841, name = "Bronze Bar", buyCost = 230, craftCost = 55, makes = 2 } },
+    })
+    assert_eq(tip ~= nil, true, "expected a tip")
+    local found = false
+    for _, line in ipairs(tip.lines) do
+        if line == "Bronze Bar: buy 230c, make 55c per unit (saves 175c)" then
+            found = true
+        end
+    end
+    assert_eq(found, true, "make-or-buy line with per-unit note")
+end
+
+function tests.cheaper_way_part_line_single_make(_, assert_eq)
+    local tip = PlanTips.CheaperWay({
+        recipe = "X", saveCopper = 3000, savePct = 0.30, spend = 7000,
+        parts = { { itemId = 2841, name = "Bronze Bar", buyCost = 230, craftCost = 55, makes = 1 } },
+    })
+    local found = false
+    for _, line in ipairs(tip.lines) do
+        if line == "Bronze Bar: buy 230c, make 55c (saves 175c)" then
+            found = true
+        end
+    end
+    assert_eq(found, true, "no per-unit note when the craft makes one")
+end
+
+function tests.cheaper_way_no_part_lines_without_parts(_, assert_eq)
+    local tip = PlanTips.CheaperWay({
+        recipe = "X", saveCopper = 3000, savePct = 0.30, spend = 7000,
+        parts = {},
+    })
+    for _, line in ipairs(tip.lines) do
+        assert_eq(string.find(line, "saves", 1, true) ~= nil, false,
+            "no make-or-buy line without parts")
+    end
+end
+
 return tests
