@@ -168,9 +168,11 @@ function tests.create_refuses_bad_input(_, assert_eq)
     end)
     _G.CreateFrame = oldCreate
     assert_eq(ok, true, "Create without a client does not throw: " .. tostring(err))
-    assert_eq(Frame.Create(nil, {}), nil, "Create without a parent returns nil")
-    local host = Frame.Create(parent, nil)
-    assert_eq(type(host) == "table", true, "Create with nil hooks still builds the host")
+    withClient(function()
+        assert_eq(Frame.Create(nil, {}), nil, "Create without a parent returns nil")
+        local host = Frame.Create(parent, nil)
+        assert_eq(type(host) == "table", true, "Create with nil hooks still builds the host")
+    end)
 end
 
 function tests.dropdown_menu_lists_choices(_, assert_eq)
