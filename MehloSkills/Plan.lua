@@ -550,6 +550,95 @@ local function guidName(skills, guid)
     return displayName(record, guid)
 end
 
+-- A craft that needs a craft that needs a craft stops here.
+local MAX_CRAFT_DEPTH = 6
+
+-- Keys of one table come out as a sorted array, so every walk over
+-- saved maps stays in a fixed order.
+local function sortedKeys(map)
+    local keys = {}
+    if type(map) ~= "table" then
+        return keys
+    end
+    for k in pairs(map) do
+        if type(k) == "string" or type(k) == "number" then
+            keys[#keys + 1] = k
+        end
+    end
+    table.sort(keys)
+    return keys
+end
+
+-- Build the maker index from saved skills: which known recipe makes
+-- which item, in which quantity. Guarded field by field because the
+-- saved data may be damaged.
+local function buildMakers(skills)
+    local makers = {}
+    local chars = type(skills) == "table" and skills.characters or nil
+    if type(chars) ~= "table" then
+        return makers
+    end
+    for _, guid in ipairs(sortedKeys(chars)) do
+        local record = chars[guid]
+        if type(record) == "table" then
+            local profs = record.professions
+            if type(profs) == "table" then
+                for _, profName in ipairs(sortedKeys(profs)) do
+                    local prof = profs[profName]
+                    if type(prof) == "table" and type(prof.recipes) == "table" then
+                        for _, rec in ipairs(prof.recipes) do
+                            if type(rec) == "table" and rec.learned == true
+                                and isNum(rec.out) and rec.out > 0
+                                and isNum(rec.recipeID) then
+                                local r = cleanReagents(rec.r, "qty")
+                                if #r > 0 then
+                                    local selfFed = false
+                                    for _, reagent in ipairs(r) do
+                                        if reagent.id == rec.out then
+                                            selfFed = true
+                                        end
+                                    end
+                                    if not selfFed then
+                                        local makes = 1
+                                        if isNum(rec.makes) and rec.makes >= 1 then
+                                            makes = math.floor(rec.makes)
+                                        end
+                                        local recipe = ""
+                                        if type(rec.name) == "string" then
+                                            recipe = rec.name
+                                        end
+                                        local list = makers[rec.out]
+                                        if list == nil then
+                                            list = {}
+                                            makers[rec.out] = list
+                                        end
+                                        list[#list + 1] = {
+                                            guid = guid,
+                                            recipe = recipe,
+                                            recipeID = rec.recipeID,
+                                            r = r,
+                                            makes = makes,
+                                        }
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for _, list in pairs(makers) do
+        table.sort(list, function(a, b)
+            if a.guid ~= b.guid then
+                return a.guid < b.guid
+            end
+            return a.recipeID < b.recipeID
+        end)
+    end
+    return makers
+end
+
 local function newContext(input, result, ledger)
     return {
         skills = input.skills,
@@ -558,6 +647,10 @@ local function newContext(input, result, ledger)
         shorts = {},
         sendIndex = {},
         wants = {},
+        makers = buildMakers(input.skills),
+        craftIndex = {},
+        visiting = {},
+        loops = {},
     }
 end
 
@@ -622,6 +715,76 @@ local function takeFor(ctx, crafter, item, need)
     return grabs, short
 end
 
+-- Pick who crafts an item: the requester when it can, else the first
+-- maker in the stable maker order.
+local function pickMaker(ctx, item, requester)
+    local list = ctx.makers[item]
+    if list == nil then
+        return nil
+    end
+    for _, maker in ipairs(list) do
+        if maker.guid == requester then
+            return maker
+        end
+    end
+    return list[1]
+end
+
+-- One craft entry per maker and requester pair, grown by count when
+-- the same pair plans more of the same item.
+local function addCraft(ctx, maker, item, crafts, requester, count)
+    local key = maker.guid .. "/" .. maker.recipeID .. "/" .. requester
+    local entry = ctx.craftIndex[key]
+    if entry ~= nil then
+        entry.crafts = entry.crafts + crafts
+        entry.count = entry.count + count
+        return
+    end
+    entry = {
+        guid = maker.guid,
+        name = guidName(ctx.skills, maker.guid),
+        recipe = maker.recipe,
+        recipeID = maker.recipeID,
+        out = item,
+        crafts = crafts,
+        makes = maker.makes,
+        forGuid = requester,
+        forName = guidName(ctx.skills, requester),
+        count = count,
+    }
+    ctx.result.craft[#ctx.result.craft + 1] = entry
+    ctx.craftIndex[key] = entry
+end
+
+-- Plan a craft for a shortage. Returns what is still short after the
+-- planned batch, which is all of short when nothing could be planned.
+local function craftFor(ctx, requester, item, short, depth)
+    local maker = pickMaker(ctx, item, requester)
+    if maker == nil or depth > MAX_CRAFT_DEPTH then
+        return short
+    end
+    if ctx.visiting[item] then
+        ctx.loops[item] = true
+        return short
+    end
+    ctx.visiting[item] = true
+    local crafts = math.ceil(short / maker.makes)
+    for _, reagent in ipairs(maker.r) do
+        local _, left = takeFor(ctx, maker.guid, reagent.id, crafts * reagent.n)
+        if left > 0 then
+            left = craftFor(ctx, maker.guid, reagent.id, left, depth + 1)
+        end
+        if left > 0 then
+            addShort(ctx, reagent.id, left)
+        end
+    end
+    ctx.visiting[item] = nil
+    addCraft(ctx, maker, item, crafts, requester, short)
+    addMade(ctx.ledger, maker.guid, item, crafts * maker.makes)
+    local _, left = takeFor(ctx, requester, item, short)
+    return left
+end
+
 -- Spend the pick's stock step by step in pick order. Units made by an
 -- earlier step stay available to later steps and later picks.
 local function useStock(ctx, pickIndex, pick, chosen)
@@ -636,10 +799,14 @@ local function useStock(ctx, pickIndex, pick, chosen)
                     got = got + grab.count
                 end
             end
-            step.needs[#step.needs + 1] = { item = reagent.id, need = need, short = short }
-            addWant(ctx, reagent.id, pickIndex, pick.guid, need, got)
+            local left = short
             if short > 0 then
-                addShort(ctx, reagent.id, short)
+                left = craftFor(ctx, pick.guid, reagent.id, short, 1)
+            end
+            step.needs[#step.needs + 1] = { item = reagent.id, need = need, short = short, crafted = short - left }
+            addWant(ctx, reagent.id, pickIndex, pick.guid, need, got)
+            if left > 0 then
+                addShort(ctx, reagent.id, left)
             end
         end
         if entry.out ~= nil then
@@ -751,6 +918,7 @@ function Plan.Build(input)
         end
     end
     finishBuys(ctx, input)
+    result.loops = sortedKeys(ctx.loops)
     return result
 end
 
