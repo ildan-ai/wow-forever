@@ -2836,12 +2836,13 @@ function tests.CanMakeFilterKeepsOnlyCraftableKnownRecipes(ns, assert_eq)
 end
 
 -- An active filter that keeps nothing answers with one grey line, and
--- the line names the source the filter looked at. A bags filter on a
--- character whose bags were never recorded stays inactive instead,
--- because an unscanned list cannot prove a recipe unmakeable; the
--- wider sources still filter.
+-- the line names the source the filter looked at. A filter only engages
+-- when its sources are recorded: "bags" needs bags, "bankmail" needs
+-- bags AND bank, and "all" needs every character's bags and bank. An
+-- unrecorded source cannot prove a recipe unmakeable, so the filter
+-- stays off and the full list shows.
 function tests.CanMakeFilterMessageNamesTheSource(ns, assert_eq)
-    local db = bagsDBWith("guid-lw", { bagItems = {} })
+    local db = bagsDBWith("guid-lw", { bagItems = {}, bankSeen = true })
     local cases = {
         { using = "bags", message = "Nothing in your bags makes a recipe right now." },
         { using = "bankmail",
@@ -2862,13 +2863,24 @@ function tests.CanMakeFilterMessageNamesTheSource(ns, assert_eq)
         { using = "bags", guid = "guid-stranger", bagsDB = db })
     assert_eq(#entries, 8, "an unscanned viewer is not filtered")
     assert_eq(entries[1].name, "Cooking", "the list is the default one")
-    -- The wider sources still filter an unrecorded character.
+    -- A second db where the viewer's bags were recorded but the bank
+    -- was never seen: "bankmail" and "all" stay off without a recorded
+    -- bank, so the full list shows here too.
+    local noBank = bagsDBWith("guid-lw", { bagItems = {} })
+    entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+        { using = "bankmail", guid = "guid-lw", bagsDB = noBank })
+    assert_eq(#entries, 8, "bankmail without a recorded bank stays off")
+    assert_eq(entries[1].name, "Cooking", "the bankmail list is the default one")
+    entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+        { using = "all", guid = "guid-lw", bagsDB = noBank })
+    assert_eq(#entries, 8, "all without a recorded bank stays off")
+    assert_eq(entries[1].name, "Cooking", "the all list is the default one")
+    -- A stranger has no record at all, so even "bankmail" stays
+    -- unfiltered and the full list shows.
     entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
         { using = "bankmail", guid = "guid-stranger", bagsDB = db })
-    assert_eq(#entries, 1, "bankmail filters even an unscanned viewer")
-    assert_eq(entries[1].message,
-        "Nothing in your bags, bank or mail makes a recipe right now.",
-        "the bankmail message")
+    assert_eq(#entries, 8, "bankmail leaves an unrecorded viewer unfiltered")
+    assert_eq(entries[1].name, "Cooking", "the stranger list is the default one")
 end
 
 -- Draw test: a learned recipe's pane title reaches the name font string
