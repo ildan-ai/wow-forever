@@ -66,7 +66,7 @@ local HEADER_SEPARATOR = " · "
 -- Between the parts of a group title or a summary.
 local PART_SEPARATOR = "  ·  "
 
-local VIEWS = { "Spells", "Trainer", "Professions", "Pets" }
+local VIEWS = { "Spells", "Trainer", "Professions", "Pets", "Plan" }
 local NOT_RECORDED = "Not recorded yet."
 local SPELLS_HOW = "Log in on %s."
 local TRAINER_HOW = "Talk to your class trainer on %s."
@@ -1164,6 +1164,15 @@ local DATA_EVENTS = {
     TRADE_SKILL_SHOW = true,
     TRADE_SKILL_LIST_UPDATE = true,
 }
+-- The Plan tab rebuilds its plan only when asked; a data event marks it
+-- stale so the next refresh rebuilds once, in the same debounced refresh
+-- the other views use.
+function UI.InvalidatePlan()
+    if type(UI.planHost) == "table" and type(ns.PlanWindow) == "table" then
+        ns.PlanWindow.Invalidate(UI.planHost)
+    end
+end
+
 local refreshQueued = false
 local refreshWaiting = false
 
@@ -1199,11 +1208,13 @@ function UI.OnDataEvent(event, inCombat)
                 refreshWaiting = true
                 return
             end
+            UI.InvalidatePlan()
             UI.Refresh()
         end)
     else
         -- No timer api (tests, odd environments): refresh right away.
         refreshQueued = false
+        UI.InvalidatePlan()
         UI.Refresh()
     end
     return "scheduled"
@@ -2827,7 +2838,7 @@ end
 local function refreshControls()
     local record = selectedEntry and selectedEntry.record or nil
     local lines = selectedView == "Spells" and Skills.SpellLines(record) or {}
-    sortButton:SetShown(selectedView ~= "Professions")
+    sortButton:SetShown(selectedView ~= "Professions" and selectedView ~= "Plan")
     groupButton:SetText(UI.GroupLabel(settings().group))
     -- Grouping needs spell book tabs to group by; when it hides, Sort
     -- moves into its place so the row keeps no gap.
@@ -3317,6 +3328,7 @@ function UI.OnItemInfo(itemID)
     if not frame:IsShown() then
         return
     end
+    if selectedView == "Plan" then if type(UI.planHost) == "table" and type(ns.PlanWindow) == "table" then ns.PlanWindow.OnItemInfo(UI.planHost) end return end
     if type(selectedKey) ~= "string" then
         return
     end
@@ -3574,6 +3586,56 @@ local function refreshStrip()
     stripFrame:Show()
 end
 
+-- The Plan tab draws through ns.PlanWindow into its own frames. While it
+-- shows, the shared list and detail wells, the search box, the header
+-- line and the summary step aside; for every other view they come back
+-- and the tab closes. Answers true when the Plan tab is the one showing.
+local function refreshPlan()
+    local plan = ns.PlanWindow
+    local host = UI.planHost
+    if selectedView == "Plan" and type(plan) == "table" and not host then
+        host = plan.Create(frame.Inset, function()
+            return {
+                skills = ns.db,
+                bags = _G.MehloBagsDB,
+                settings = settings(),
+                loggedGuid = currentGuid(),
+                selectedGuid = selectedGuid,
+                now = type(_G.time) == "function" and _G.time() or nil,
+            }
+        end, function() refreshWaiting = true end)
+        UI.planHost = host
+    end
+    local onPlan = selectedView == "Plan" and type(plan) == "table" and type(host) == "table"
+    listWell:SetShown(not onPlan)
+    detailWell:SetShown(not onPlan)
+    if profView.search then
+        profView.search:SetShown(not onPlan)
+    end
+    if not onPlan then
+        if type(host) == "table" and type(plan) == "table" and UI.planOpen == true then
+            plan.Close(host)
+        end
+        UI.planOpen = false
+        return false
+    end
+    headerText:SetText("")
+    summaryText:SetText("")
+    local status
+    if UI.planOpen == true then
+        status = plan.Refresh(host)
+    else
+        UI.planOpen = true
+        status = plan.Open(host)
+    end
+    -- Combat forbids touching the frames; the same wait flag the data
+    -- events use brings the refresh back when combat ends.
+    if status == "combat" then
+        refreshWaiting = true
+    end
+    return true
+end
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
@@ -3581,9 +3643,11 @@ function UI.Refresh()
     refreshCharacters()
     refreshHeader()
     refreshControls()
-    refreshList()
-    refreshDetail()
-    refreshSummary()
+    if not refreshPlan() then
+        refreshList()
+        refreshDetail()
+        refreshSummary()
+    end
     refreshTrainerBar()
     refreshStrip()
 end
@@ -3730,6 +3794,9 @@ local function buildFrame()
 
     -- OnShow: scan and refresh.
     frame:SetScript("OnShow", function()
+        -- Reopening the window on the Plan tab must rebuild the plan,
+        -- because nothing else marks it stale between sessions.
+        UI.InvalidatePlan()
         frame:Raise()
         if ns.Scan and ns.Scan.RefreshCurrent then
             ns.Scan.RefreshCurrent()
@@ -3811,6 +3878,7 @@ local function buildFrame()
             frame:SetPropagateKeyboardInput(true)
             return
         end
+        if selectedView == "Plan" then frame:SetPropagateKeyboardInput(true) return end
         if key == "UP" then
             UI.MoveSelection(-1)
             frame:SetPropagateKeyboardInput(false)
@@ -3878,6 +3946,9 @@ local function buildFrame()
     search:HookScript("OnTextChanged", function(self)
         UI.SetSearch(self:GetText())
     end)
+    -- The Plan tab hides the shared search box, so it must know where
+    -- the box lives to put it away and bring it back.
+    profView.search = search
 
     -- Controls row: sort and group.
     controlsRow = CreateFrame("Frame", nil, inset)
