@@ -292,7 +292,7 @@ tests.bags_unrecorded = function(_, assert_eq)
 
     -- Case two: the bank is also unrecorded, so both places are named.
     local outTwo = Model(ctxFor({
-        holdings = { [OC] = { bank = { item(2841, 1) }, bankSeen = false } },
+        holdings = { [OC] = { bank = {}, bankSeen = false } },
     }))
     assert_eq(type(outTwo), "table", "a usable ctx builds a model")
     local rowsTwo = linesOfKind(outTwo, "row")

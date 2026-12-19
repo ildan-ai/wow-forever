@@ -290,10 +290,181 @@ local function makeMakers(ctx, memo, index)
     end
 end
 
--- Part two fills this in: the Worth making heading and its upgrade,
--- leveling and sale rows. Called last, after the materials block.
+-- Painted helpers for the worth rows, so a missing ProfFormat degrades
+-- to raw text instead of a concat with nil. Who paints one entry's name
+-- or nil when the guid is not a string.
+local function whoOf(ctx, guid)
+    local painted = callSafe(ns.ProfFormat.Who, ctx, guid)
+    if type(painted) == "string" then
+        return painted
+    end
+    return nil
+end
+
+local function joinOf(parts)
+    local painted = callSafe(ns.ProfFormat.Join, parts)
+    if type(painted) == "string" then
+        return painted
+    end
+    return nil
+end
+
+local function moneyOf(unit)
+    local painted = callSafe(ns.ProfFormat.Money, unit)
+    if type(painted) == "string" then
+        return painted
+    end
+    return nil
+end
+
+local function ageOf(now, seen)
+    local painted = callSafe(ns.ProfFormat.Age, now, seen)
+    if type(painted) == "string" then
+        return painted
+    end
+    return nil
+end
+
+-- The upgrade row: which worn slot the recipe output improves, who
+-- wears it now and how long ago their gear was seen. The extension
+-- takes the recipe output and, for a learned recipe, the viewer as the
+-- likely crafter, so it can prefer their own version.
+local function upgradeRow(ctx, recipe, learned)
+    local ext = ctx.ext
+    if type(ext) ~= "table" then
+        return nil
+    end
+    local crafter = nil
+    if learned then
+        crafter = ctx.guid
+    end
+    local answer = callSafe(ext.upgrade, recipe.out, crafter)
+    if type(answer) ~= "table" or type(answer.slot) ~= "string"
+        or type(answer.who) ~= "table" or #answer.who < 1 then
+        return nil
+    end
+    -- Only entries that name a wearer as a string can be listed; an
+    -- answer left with none of them gives no row at all.
+    local names = {}
+    local oldest = nil
+    local allSeen = true
+    local count = 0
+    for _, entry in ipairs(answer.who) do
+        if type(entry) == "table" and type(entry.guid) == "string" then
+            local painted = whoOf(ctx, entry.guid)
+            if painted ~= nil then
+                count = count + 1
+                names[count] = painted
+            end
+            -- The age needs every kept wearer stamped, oldest first.
+            if type(entry.seen) == "number" then
+                if oldest == nil or entry.seen < oldest then
+                    oldest = entry.seen
+                end
+            else
+                allSeen = false
+            end
+        else
+            allSeen = false
+        end
+    end
+    if count < 1 then
+        return nil
+    end
+    local right = nil
+    local namesText = joinOf(names)
+    if namesText == nil then
+        return nil
+    end
+    if allSeen and type(ctx.now) == "number" and oldest ~= nil then
+        local age = ageOf(ctx.now, oldest)
+        if age ~= nil then
+            right = grey("gear seen " .. age)
+        end
+    end
+    if right == nil then
+        right = grey("gear age unknown")
+    end
+    return { kind = "row", left = answer.slot .. " upgrade for " .. namesText, right = right }
+end
+
+-- The leveling row: the extension's step list filtered to the steps
+-- that craft this recipe's output, kept in list order.
+local function levelingRow(ctx, recipe)
+    local ext = ctx.ext
+    if type(ext) ~= "table" then
+        return nil
+    end
+    local answer = callSafe(ext.steps, ctx.professionName)
+    if type(answer) ~= "table" then
+        return nil
+    end
+    local parts = {}
+    for _, entry in ipairs(answer) do
+        if type(entry) == "table" and entry.out == recipe.out
+            and type(entry.from) == "number" and type(entry.to) == "number" then
+            parts[#parts + 1] = "skill " .. entry.from .. " to " .. entry.to
+        end
+    end
+    if #parts < 1 then
+        return nil
+    end
+    local text = joinOf(parts)
+    if text == nil then
+        return nil
+    end
+    return { kind = "row", left = "Leveling route", right = text }
+end
+
+-- The sale row: what one craft sells for after the auction cut, with
+-- the price age when both the now and the answer's seen are known.
+local function saleRow(ctx, recipe)
+    local ext = ctx.ext
+    if type(ext) ~= "table" then
+        return nil
+    end
+    local answer = callSafe(ext.sale, recipe.out)
+    if type(answer) ~= "table" or type(answer.unit) ~= "number"
+        or answer.unit <= 0 or answer.unit == math.huge then
+        return nil
+    end
+    local money = moneyOf(answer.unit)
+    if money == nil then
+        return nil
+    end
+    local left = "Sells for, after the cut"
+    if type(ctx.now) == "number" and type(answer.seen) == "number" then
+        local age = ageOf(ctx.now, answer.seen)
+        if age ~= nil then
+            left = left .. " " .. grey("(" .. age .. ")")
+        end
+    end
+    return { kind = "row", left = left, right = money }
+end
+
+-- The Worth making section: up to three rows collected first, so the
+-- heading only appears when at least one hint actually produced
+-- something. Called last, after the materials block.
 local function addWorth(lines, ctx, recipe, learned)
-    -- deliberately empty for now
+    local rows = {}
+    local row = upgradeRow(ctx, recipe, learned)
+    if row ~= nil then
+        rows[#rows + 1] = row
+    end
+    row = levelingRow(ctx, recipe)
+    if row ~= nil then
+        rows[#rows + 1] = row
+    end
+    row = saleRow(ctx, recipe)
+    if row ~= nil then
+        rows[#rows + 1] = row
+    end
+    if #rows > 0 then
+        addHeading(lines, "Worth making?")
+        for _, worthRow in ipairs(rows) do
+            lines[#lines + 1] = worthRow
+        end
+    end
 end
 
 -- The body of Model, run inside one pcall so any surprise anywhere
