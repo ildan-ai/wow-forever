@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mehlo Market can now tell Mehlo Skills three things: the leveling steps for a profession, what an item costs to buy, and what it sells for after the auction house cut. Each answer appears only when the price is recent.
+
 ## 0.4.2
 
 - Mehlo Market no longer shows a disenchant estimate or says "disenchant it" for items made by Enchanting, such as the Magic Wands. The game refuses to disenchant them, so the advice now falls back to selling or auctioning.

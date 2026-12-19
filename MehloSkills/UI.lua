@@ -2969,7 +2969,7 @@ local function drawProfessionPane(entry, record, api, width)
     local detail = entry.detail
     -- The profession record feeds the pane's rank and known-count data.
     local professionRecord = nil
-    if type(record.professions) == "table"
+    if type(record) == "table" and type(record.professions) == "table"
             and type(record.professions[detail.profession]) == "table" then
         professionRecord = record.professions[detail.profession]
     end
