@@ -539,8 +539,10 @@ tests.both_missing = function(_, assert_eq)
         "Holdings are not recorded yet, because Mehlo Bags is not installed. "
         .. "The plan lists everything to buy.",
         "holdings warning text")
-    assert_eq(rows[2].style, "note", "market note style")
-    assert_eq(rows[2].left, "Mehlo Market is not installed, so there are no prices.",
+    assert_eq(string.find(rows[2].left or "", "1. Buy", 1, true), 1,
+        "buy heading row")
+    assert_eq(rows[3].style, "note", "market note style")
+    assert_eq(rows[3].left, "Mehlo Market is not installed, so there are no prices.",
         "market note text")
 end
 
@@ -603,7 +605,9 @@ tests.nothing_to_do = function(_, assert_eq)
     warned.sendAfter = {}
     warned.craft = {}
     warned.learn = {}
+    warned.undated = {}
     warned.banksUnrecorded = {}
+    warned.stockMissing = true
     warned.oldest = nil
     warned.oldestPrice = nil
     local warnedRows = ns2.PlanRight.Rows(
@@ -612,7 +616,8 @@ tests.nothing_to_do = function(_, assert_eq)
     assert_eq(#warnedRows, 2, "warnings-only row count")
     assert_eq(warnedRows[1].style, "warn", "warnings-only warn style")
     assert_eq(warnedRows[1].left,
-        "Mehl Oa's bank has no date. Open it on Mehl Oa to be sure of these counts.",
+        "Holdings are not recorded yet, because Mehlo Bags is not installed. "
+        .. "The plan lists everything to buy.",
         "warnings-only warn text")
     assert_eq(warnedRows[2].style, "note", "warnings-only note style")
     assert_eq(warnedRows[2].left,

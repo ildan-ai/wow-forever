@@ -145,16 +145,15 @@ end
 local function buyItems(model, ctx)
     local result = model.result
     local items = {}
-    for _, entry in ipairs(type(result.buy) == "table" and result.buy or {}) do
-        items[#items + 1] = entry
-    end
-    for _, entry in ipairs(type(result.unpriced) == "table" and result.unpriced or {}) do
-        items[#items + 1] = entry
-    end
     -- Wrap instead of writing into the entries: the planner result is a
     -- shared model, and the row builder must not leave marks on it.
-    for index, entry in ipairs(items) do
-        items[index] = { entry = entry, name = itemName(ctx, entry.item) }
+    for _, entry in ipairs(type(result.buy) == "table" and result.buy or {}) do
+        items[#items + 1] = { entry = entry, name = itemName(ctx, entry.item),
+            unpriced = false }
+    end
+    for _, entry in ipairs(type(result.unpriced) == "table" and result.unpriced or {}) do
+        items[#items + 1] = { entry = entry, name = itemName(ctx, entry.item),
+            unpriced = true }
     end
     table.sort(items, function(a, b)
         local lowA = string.lower(a.name)
@@ -173,6 +172,14 @@ end
 -- written to.
 local function buyRow(rows, ctx, wrapped)
     local entry = wrapped.entry
+    if wrapped.unpriced == true then
+        rows[#rows + 1] = {
+            left = entry.count .. " " .. wrapped.name,
+            right = "no price",
+            itemID = entry.item,
+        }
+        return
+    end
     local label = entry.count .. " " .. wrapped.name
     if type(entry.old) ~= "boolean" or entry.old ~= true then
         local each = moneyText(entry.unit)
