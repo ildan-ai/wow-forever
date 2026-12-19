@@ -2523,7 +2523,18 @@ end
 -- Hovering a spell row shows the game's spell tooltip.
 local function listRowOnEnter(row)
     local tooltip = _G.GameTooltip
-    if not tooltip or not row.entry or not row.entry.spellID or not tooltip.SetSpellByID then
+    if not tooltip or not row.entry then
+        return
+    end
+    -- Items show the item tooltip, but only when the row carries no
+    -- spell, so the existing spell branch stays in charge there.
+    if type(row.entry.itemID) == "number" and not row.entry.spellID and tooltip.SetHyperlink then
+        tooltip:SetOwner(row, "ANCHOR_RIGHT")
+        tooltip:SetHyperlink("item:" .. row.entry.itemID)
+        tooltip:Show()
+        return
+    end
+    if not row.entry.spellID or not tooltip.SetSpellByID then
         return
     end
     tooltip:SetOwner(row, "ANCHOR_RIGHT")
@@ -2942,6 +2953,79 @@ local function placeListWell(botOffset)
     end
 end
 
+-- Draw the Professions recipe pane through the shared pane view. Returns
+-- true only when the pane was drawn, so refreshDetail can fall back to
+-- the generic detail layout whenever the modules or the model are absent.
+local function drawProfessionPane(entry, record, api, width)
+    if type(ns.ProfPane) ~= "table" or type(ns.ProfPaneView) ~= "table" then
+        return false
+    end
+    if type(ns.ProfPane.Model) ~= "function" or type(ns.ProfPaneView.Draw) ~= "function" then
+        return false
+    end
+    if type(profView.host) ~= "table" then
+        return false
+    end
+    local detail = entry.detail
+    -- The profession record feeds the pane's rank and known-count data.
+    local professionRecord = nil
+    if type(record.professions) == "table"
+            and type(record.professions[detail.profession]) == "table" then
+        professionRecord = record.professions[detail.profession]
+    end
+    -- Read at call time so a missing UnitGUID or a throwing client can
+    -- never break the draw; nil just means "not logged in".
+    local loggedGuid = nil
+    if type(_G.UnitGUID) == "function" then
+        local ok, guid = pcall(_G.UnitGUID, "player")
+        if ok then
+            loggedGuid = guid
+        end
+    end
+    local ctx = {
+        recipe = detail.recipe,
+        professionName = detail.profession,
+        profession = professionRecord,
+        guid = api.Recipe.guid,
+        loggedGuid = loggedGuid,
+        skillsDB = api.Recipe.skillsDB,
+        bagsDB = api.Recipe.bagsDB,
+        now = api.Recipe.now,
+        difficulty = UI.RecipeDifficulty,
+        api = { ItemName = api.ItemName, ItemIcon = api.ItemIcon },
+        ext = {
+            steps = _G.MehloMarket_LevelingStepsFor,
+            buy = _G.MehloMarket_BuyPriceFor,
+            sale = _G.MehloMarket_SaleValueFor,
+            upgrade = _G.MehloGear_CraftedUpgradeFor,
+        },
+    }
+    local model = ns.ProfPane.Model(ctx)
+    if model == nil then
+        return false
+    end
+    -- Hide every generic detail element so only the pane's own frames show.
+    detailName:SetTextColor(1, 1, 1)
+    detailMeta:SetTextColor(unpack(WAITING_COLOR))
+    detailMeta:SetWordWrap(true)
+    detailDesc:Hide()
+    detailStats:Hide()
+    detailStatus:Hide()
+    detailCost:Hide()
+    detailRank:Hide()
+    local height = ns.ProfPaneView.Draw(profView.host, model, width)
+    if type(height) ~= "number" then
+        return false
+    end
+    -- The width is the pane's content width, so the child adds the insets
+    -- back and the height never shrinks below the empty-state floor.
+    detailChild:SetSize(width + 8, math.max(height, 100))
+    if detailScroll then
+        detailScroll:SetVerticalScroll(0)
+    end
+    return true
+end
+
 -- Draw the detail pane for the selected entry. Hides all elements and
 -- sets them per type.
 local function refreshDetail()
@@ -2967,6 +3051,14 @@ local function refreshDetail()
     detailStatus:SetText("")
     detailCost:SetText("")
     detailDesc:SetText("")
+
+    -- Put the Professions pane away and restore the generic layout's
+    -- geometry so every other path draws on unchanged ground.
+    if ns.ProfPaneView and ns.ProfPaneView.Hide and profView.host then
+        ns.ProfPaneView.Hide(profView.host)
+    end
+    detailIcon:SetSize(36, 36)
+    detailMeta:SetWordWrap(false)
 
     if not entry then
         -- Empty state: dim text, no icon, every other element hidden.
@@ -3044,6 +3136,14 @@ local function refreshDetail()
         bagsDB = _G.MehloBagsDB,
         now = type(_G.time) == "function" and _G.time() or nil,
     }
+
+    -- The Professions recipe draws through the shared pane view; when
+    -- that pane drew, the generic detail layout has nothing left to do.
+    if selectedView == "Professions" and type(entry.detail) == "table"
+            and entry.detail.kind == "recipe"
+            and drawProfessionPane(entry, record, api, dsw - 8) then
+        return
+    end
 
     local d = UI.DetailFor(entry, record, api)
     if not d then
@@ -3958,6 +4058,24 @@ local function buildFrame()
     detailDivider:SetHeight(1)
     detailDivider:SetPoint("TOPLEFT", detailChild, "TOPLEFT", 4, -56)
     detailDivider:SetPoint("TOPRIGHT", detailChild, "TOPRIGHT", -4, -56)
+
+    -- The Professions pane draws through ProfPaneView, which needs a host
+    -- table plus an invisible hit button that carries the item tooltip.
+    profView.iconHit = CreateFrame("Button", nil, detailChild)
+    if type(ns.ProfPaneView) == "table" and ns.ProfPaneView.AttachTooltip then
+        ns.ProfPaneView.AttachTooltip(profView.iconHit)
+    end
+    profView.iconHit:Hide()
+    profView.state = {}
+    profView.host = {
+        child = detailChild,
+        state = profView.state,
+        icon = detailIcon,
+        iconHit = profView.iconHit,
+        name = detailName,
+        sub = detailMeta,
+        divider = detailDivider,
+    }
 
     detailStats = detailChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     detailStats:SetJustifyH("LEFT")
