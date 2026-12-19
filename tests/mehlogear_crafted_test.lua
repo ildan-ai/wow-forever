@@ -34,7 +34,7 @@ local GLOBAL_NAMES = { "C_Item", "C_TooltipInfo", "UnitGUID", "GameTooltip",
     "ITEM_BIND_ON_EQUIP", "ITEM_SOULBOUND", "ITEM_ACCOUNTBOUND",
     "ITEM_BNETACCOUNTBOUND", "ITEM_BIND_TO_ACCOUNT", "ITEM_BIND_TO_BNETACCOUNT",
     "ITEM_BIND_ON_PICKUP", "GetRealmName", "GetNormalizedRealmName",
-    "INVTYPE_CHEST", "INVTYPE_WRIST" }
+    "INVTYPE_CHEST", "INVTYPE_WRIST", "INVTYPE_WEAPON" }
 for name in pairs(F.strings) do
     GLOBAL_NAMES[#GLOBAL_NAMES + 1] = name
 end
@@ -62,6 +62,12 @@ end
 local items = {
     ["[Cand]"] = { stats = { [S.AGI] = 50, [S.STA] = 20, [S.ARMOR] = 300 } },
     ["[WornBetter]"] = { stats = { [S.AGI] = 500, [S.STA] = 100, [S.ARMOR] = 900 } },
+    -- A crafted one-hand sword and a lower-level worn sword, both with
+    -- the speed the fixture prints the way item tooltips do.
+    ["[CandWeapon]"] = { stats = { [S.AGI] = 50, [S.STA] = 20, [S.ARMOR] = 300,
+        ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 40 }, speed = 2.60 },
+    ["[WornWeapon]"] = { stats = { [S.AGI] = 10, [S.STA] = 10, [S.ARMOR] = 100,
+        ["ITEM_MOD_DAMAGE_PER_SECOND_SHORT"] = 20 }, speed = 2.60 },
 }
 
 -- Installs the client world the crafted answer reads, runs fn inside
@@ -80,6 +86,7 @@ local function withWorld(spec, fn)
         _G.ITEM_ACCOUNTBOUND = "Binds to your account"
         _G.INVTYPE_CHEST = "Chest"
         _G.INVTYPE_WRIST = "Wrist"
+        _G.INVTYPE_WEAPON = "Weapon"
         _G.C_TooltipInfo = {
             GetHyperlink = function(link)
                 local raw = api.GetTooltipLines(link)
@@ -378,6 +385,27 @@ function tests.damaged_records_skipped(_, assert_eq)
         assert_eq(#a.who, 2, "the good records still answer")
         assert_eq(a.who[1].name, "Aldo Wren", "the alt still gains")
         assert_eq(a.who[2].name, "Main One", "the current record still gains")
+    end)
+end
+
+function tests.crafted_weapon_gets_an_answer(_, assert_eq)
+    -- A crafted one-hand weapon: the tooltip line the client prints is
+    -- "Speed 2.60" next to the weapon's speed (the SPEED string), not
+    -- the character sheet's "Attack Speed" (WEAPON_SPEED). The worn
+    -- sword is lower level and weaker but swings at the same speed, so
+    -- the verdict is an upgrade and the answer names the weapon slot.
+    withGains(chestSpec({
+        link = "[CandWeapon]",
+        equipLoc = "INVTYPE_WEAPON", classID = 2, subclassID = 7,
+    }), {
+        meSlots = { [16] = F.slot(9003, "[WornWeapon]", "INVTYPE_WEAPON") },
+    }, function()
+        local a = GearTooltip.CraftedUpgradeFor(9002)
+        assert_eq(type(a), "table",
+            "a crafted weapon with a readable speed answers a table")
+        assert_eq(a.slot, "Weapon",
+            "the slot is the client's localized weapon name")
+        assert_eq(type(a.who), "table", "who is always a table")
     end)
 end
 
