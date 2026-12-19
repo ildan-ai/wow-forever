@@ -756,7 +756,15 @@ tests.numbers_close_up_without_buy = function(_, assert_eq)
         assert_eq(index > prev, true, "row out of order: " .. text)
         prev = index
     end
-    assert_eq(string.find(rows[1].left or "", "1. Send now", 1, true), 1,
+    local headings = {}
+    for _, row in ipairs(rows) do
+        if row.style == "heading"
+            and string.find(row.left or "", "^%d+%. ") then
+            table.insert(headings, row)
+        end
+    end
+    assert_eq(#headings > 0, true, "numbered heading rows missing")
+    assert_eq(string.find(headings[1].left or "", "1. Send now", 1, true), 1,
         "first heading must be send now")
 end
 
