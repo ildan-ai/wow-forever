@@ -215,4 +215,22 @@ function tests.PaneBuildsStockOnce(_, assert_eq)
     assert_eq(ns2.Stock.builds, 1, "two Detail calls build the index once")
 end
 
+-- Characters can share a first name and differ only by surname, so every
+-- place that names one must carry both.
+function tests.SharedFirstNamesKeepTheirSurnames(_, assert_eq)
+    local ns2 = loadAll()
+    local bagsDB, skillsDB = makeDBs({
+        { guid = "a", name = "Mira", bags = { { itemID = 1, count = 2 } } },
+        { guid = "b", name = "Mira", bags = { { itemID = 1, count = 3 } } },
+    })
+    skillsDB.characters.a.surname = "Ash"
+    skillsDB.characters.b.surname = "Birch"
+    local d = detail(ns2, bagsDB, skillsDB, { { id = 1, qty = 1 } }, "a")
+    assert_eq(d.description:find("  Mira Ash 2 in bags; Mira Birch 3 in bags", 1, true) ~= nil,
+        true, "holders are told apart by surname")
+    skillsDB.characters.b.surname = ""
+    assert_eq(ns2.RecipeMaterials.NameOf({ skillsDB = skillsDB }, "b"), "Mira",
+        "an empty surname adds nothing")
+end
+
 return tests

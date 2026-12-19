@@ -65,6 +65,7 @@ end
 
 -- A character name from the skills save, else the bags save, else the
 -- placeholder. Only non-empty strings count as names.
+-- The surname joins in because characters can share a first name.
 function RecipeMaterials.NameOf(ctx, guid)
     if type(ctx) == "table" and type(guid) == "string" then
         for _, key in ipairs({ "skillsDB", "bagsDB" }) do
@@ -73,6 +74,9 @@ function RecipeMaterials.NameOf(ctx, guid)
                 local record = db.characters[guid]
                 if type(record) == "table" and type(record.name) == "string"
                     and record.name ~= "" then
+                    if type(record.surname) == "string" and record.surname ~= "" then
+                        return record.name .. " " .. record.surname
+                    end
                     return record.name
                 end
             end
