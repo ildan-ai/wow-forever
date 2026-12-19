@@ -82,69 +82,40 @@ local function nameFor(api, id)
 end
 
 -- The non-zero places of one character, in the fixed bags, bank, mail
--- order, written as "bags 14, bank 1".
+-- order, written as "bags 14, bank 1". Each part but the logged-in
+-- character's own bags carries its own age after the count, so a place
+-- with a stamp reads "bank 1 2h" and a stampless place reads "mail 2
+-- age unknown"; the own-bags place never carries an age because its
+-- count is always current.
 local placeOrder = { "bags", "bank", "mail" }
 
-local function placesText(places)
+local function placesText(ctx, group)
     local parts = {}
-    for _, place in ipairs(placeOrder) do
-        local count = places[place]
-        if type(count) == "number" and count > 0 then
-            parts[#parts + 1] = place .. " " .. count
-        end
-    end
-    return table.concat(parts, ", ")
-end
-
--- The age suffix for one holder: the stamps of the places that are not
--- the logged-in character's own bags count, the oldest one decides the
--- wording, and any stampless place reads as age unknown.
-local function ageSuffix(ctx, group)
-    local now = ctx.now
-    if type(now) ~= "number" then
-        return ""
-    end
-    local counted = 0
-    local oldest = nil
-    local undated = false
     for _, place in ipairs(placeOrder) do
         local count = group.places[place]
         if type(count) == "number" and count > 0 then
-            local ownBags = group.guid == ctx.loggedGuid and place == "bags"
-            if not ownBags then
-                counted = counted + 1
+            local part = place .. " " .. count
+            if type(ctx.now) == "number"
+                and not (group.guid == ctx.loggedGuid and place == "bags") then
+                -- Paint first, then check the answer, so a missing
+                -- painter can never turn into a concatenation with nil.
                 local stamp = group.stamps[place]
+                local ageText = "age unknown"
                 if type(stamp) == "number" then
-                    if oldest == nil or stamp < oldest then
-                        oldest = stamp
+                    local age = callSafe(ns.ProfFormat.Age, ctx.now, stamp)
+                    if type(age) == "string" then
+                        ageText = age
                     end
-                else
-                    undated = true
+                end
+                local painted = callSafe(ns.ProfFormat.Grey, ageText)
+                if type(painted) == "string" then
+                    part = part .. " " .. painted
                 end
             end
+            parts[#parts + 1] = part
         end
     end
-    if counted == 0 then
-        return ""
-    end
-    -- Paint first, then check the answer, so a missing Grey can never
-    -- turn into a concatenation with nil.
-    if undated then
-        local painted = callSafe(ns.ProfFormat.Grey, "age unknown")
-        if type(painted) ~= "string" then
-            return ""
-        end
-        return " " .. painted
-    end
-    local age = callSafe(ns.ProfFormat.Age, now, oldest)
-    if type(age) ~= "string" then
-        return ""
-    end
-    local painted = callSafe(ns.ProfFormat.Grey, age)
-    if type(painted) ~= "string" then
-        return ""
-    end
-    return " " .. painted
+    return table.concat(parts, ", ")
 end
 
 -- Sort the holder groups so the viewed character leads and the rest
@@ -206,8 +177,7 @@ local function addHolders(lines, ctx, id)
             kind = "holder",
             left = callSafe(ns.ProfFormat.Who, ctx, group.guid, suffix),
             right = tostring(group.total)
-                .. " (" .. placesText(group.places) .. ")"
-                .. ageSuffix(ctx, group),
+                .. " (" .. placesText(ctx, group) .. ")",
         }
     end
     if #groups > 1 then
