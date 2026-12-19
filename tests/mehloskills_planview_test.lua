@@ -236,8 +236,9 @@ function tests.check_box_rows(_, assert_eq)
         assert_eq(off.state.pool[1].check.enabled, false, "a disabled row makes a disabled box")
         -- A row without a check hides the box the frame already owns.
         local bare = newPane()
-        View.Draw(bare, { row, { left = "next" } }, 300)
-        assert_eq(bare.state.pool[2].check.shown, false, "a plain row hides the leftover check box")
+        View.Draw(bare, { row }, 300)
+        View.Draw(bare, { { left = "plain" } }, 300)
+        assert_eq(bare.state.pool[1].check.shown, false, "a plain row hides the leftover check box")
         -- Clicking routes through the pane callback with the row check data.
         local toggles = {}
         pane.onToggle = function(guid, profession, checked)

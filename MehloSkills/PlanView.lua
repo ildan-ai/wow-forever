@@ -32,6 +32,7 @@ local STYLE_COLOR = {
     warn = { 1, 0.72, 0.3 },
     dim = { 0.6, 0.6, 0.6 },
     bad = { 1, 0.25, 0.25 },
+    heading = { 1, 0.82, 0 },
 }
 
 -- Builds one pooled row frame: rule texture, three font strings and the
