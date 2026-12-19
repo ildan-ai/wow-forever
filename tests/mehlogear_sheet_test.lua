@@ -84,17 +84,17 @@ function tests.PriorityLineMatchesTheRuledRows(_, assert_eq)
     assert_eq(owner, nil, "paladin is not owner ruled")
 
     text, owner = Sheet.PriorityLine(record("ROGUE", 60, 1))
-    assert_eq(text, "Priority (your ruling): Hit > Agility > Crit", "rogue text")
+    assert_eq(text, "Priority: Hit > Agility > Crit", "rogue text")
     assert_eq(owner, true, "rogue is owner ruled")
 
     text, owner = Sheet.PriorityLine(record("WARRIOR", 30, 1))
-    assert_eq(text, "Priority (your ruling): Damage per second > Strength = Attack Power",
+    assert_eq(text, "Priority: Damage per second > Strength = Attack Power",
         "warrior leveling text")
     assert_eq(owner, true, "warrior leveling is owner ruled")
 
     text, owner = Sheet.PriorityLine(record("DRUID", 30, 2))
     assert_eq(text,
-        "Priority (your ruling): Strength = Agility = Attack Power > Stamina = Intellect = Spirit",
+        "Priority: Strength = Agility = Attack Power > Stamina = Intellect = Spirit",
         "druid tie text collapses duplicate names")
     assert_eq(owner, true, "druid is owner ruled")
 

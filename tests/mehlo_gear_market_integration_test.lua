@@ -374,9 +374,10 @@ function tests.ClassThatCannotEquipKeepsMarketAdvice(ns, assert_eq)
     assert(ok, err)
 end
 
--- (c) A class switched off inside the test: Gear gives no verdict, so Market
---     keeps its advice line.  HUNTER is switched off inside the test.
-function tests.UnverifiedClassKeepsMarketAdvice(ns, assert_eq)
+-- (c) A class switched off inside the test: Gear judges the chest kind and
+--     has no answer for an unverified class, so Market says "no clear
+--     answer" in place of its advice.  HUNTER is switched off inside the test.
+function tests.UnverifiedClassShowsNoClearAnswer(ns, assert_eq)
     F.withUnverified(Gear, "HUNTER", function()
         withWorld(chestSpec(), function()
             local golden = buildGolden(chestSpec())
@@ -384,10 +385,22 @@ function tests.UnverifiedClassKeepsMarketAdvice(ns, assert_eq)
             marketNs.db = pricedDB(100000)
             _G.MehloGear_UpgradeVerdict = realUpgradeVerdict
             local result = hover()
-            assert_eq(#result, #golden, "same number of lines without verification")
+            assert_eq(#result, #golden, "same number of lines as the golden")
+            local expected = {}
+            local replaced = 0
             for i = 1, #golden do
-                assert_eq(result[i], golden[i],
-                    "element " .. i .. " matches the golden exactly")
+                if golden[i] == "Mehlo: auction it" then
+                    expected[i] = "Mehlo: no clear answer, compare before you sell"
+                    replaced = replaced + 1
+                else
+                    expected[i] = golden[i]
+                end
+            end
+            assert_eq(replaced, 1,
+                "exactly one element, the auction advice, was replaced")
+            for i = 1, #golden do
+                assert_eq(result[i], expected[i],
+                    "element " .. i .. " matches the golden with the advice replaced")
             end
             gearNs.db = nil
             marketNs.db = nil

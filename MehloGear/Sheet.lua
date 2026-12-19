@@ -330,7 +330,7 @@ function Sheet.PriorityLine(record, buildKey)
     end
     local joined = table.concat(parts, " > ")
     if ag.owner == true then
-        return "Priority (your ruling): " .. joined, true
+        return "Priority: " .. joined, true
     end
     return "Priority: " .. joined, nil
 end

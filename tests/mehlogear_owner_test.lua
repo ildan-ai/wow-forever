@@ -1,7 +1,7 @@
 local _ = ...
 
 -- Owner tests: agreement rows ruled by the owner carry `owner = true` as
--- data, and verdict reasons say "Your ruling" for them instead of
+-- data, and verdict reasons say "Based on" for them instead of
 -- "Sources agree".
 
 local F = loadfile("tests/mehlogear_fixture.lua")()
@@ -106,8 +106,8 @@ function tests.SourcedRowsDoNotCarryTheOwnerFlag(_, assert_eq)
     end
 end
 
--- Owner row verdict reason says "Your ruling".
-function tests.OwnerRowVerdictSaysYourRuling(_, assert_eq)
+-- Owner row verdict reason says "Based on".
+function tests.OwnerRowVerdictSaysBasedOn(_, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
 
@@ -121,13 +121,13 @@ function tests.OwnerRowVerdictSaysYourRuling(_, assert_eq)
     withVerifiedDirect(Gear, "ROGUE", function()
         local v = Gear.Judge(api, record, chest(2))
         assert_eq(v.verdict, "upgrade", "owner case verdict is upgrade")
-        assert_eq(v.reason, "Your ruling: Hit > Agility > Crit; far better than your chest",
-            "owner case reason says Your ruling")
+        assert_eq(v.reason, "Based on: Hit > Agility > Crit; far better than your chest",
+            "owner case reason says Based on")
     end)
 end
 
--- Owner tie row verdict reason starts with "Your ruling" joined with "and".
-function tests.OwnerTieRowVerdictSaysYourRulingWithAnd(_, assert_eq)
+-- Owner tie row verdict reason starts with "Based on" joined with "and".
+function tests.OwnerTieRowVerdictSaysBasedOnWithAnd(_, assert_eq)
     local gearNs = F.load()
     local Gear = gearNs.Gear
 
@@ -141,9 +141,9 @@ function tests.OwnerTieRowVerdictSaysYourRulingWithAnd(_, assert_eq)
     withVerifiedDirect(Gear, "WARRIOR", function()
         local v = Gear.Judge(api, record, chest(2))
         assert_eq(type(v), "table", "owner tie case returns a table")
-        local prefix = "Your ruling: Damage per second > Strength and Attack Power;"
+        local prefix = "Based on: Damage per second > Strength and Attack Power;"
         assert_eq(string.sub(v.reason, 1, #prefix) == prefix, true,
-            "owner tie case reason starts with Your ruling prefix")
+            "owner tie case reason starts with Based on prefix")
     end)
 end
 

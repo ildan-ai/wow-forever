@@ -17,6 +17,20 @@ ns.Tooltip = Tooltip
 -- single advice line carries "Mehlo:".
 local GREEN = { r = 0, g = 0.8, b = 0 }
 local GREY = { r = 0.6, g = 0.6, b = 0.6 }
+local AMBER = { r = 1, g = 0.7, b = 0.2 }
+
+-- The status Mehlo Market reads to tell "Gear is on and has no answer"
+-- from "Gear is off or does not judge this item".
+local NO_ANSWER = "none"
+
+-- Weapon skill line ids by weapon item subclass id, for
+-- C_SkillInfo.GetSkillLineInfoByID. Subclasses 14 and 20 and all others
+-- are absent.
+local WEAPON_SKILL_LINE = {
+    [0] = 44, [1] = 172, [2] = 45, [3] = 46, [4] = 54,
+    [5] = 160, [6] = 229, [7] = 43, [8] = 55, [10] = 136,
+    [13] = 162, [15] = 173, [16] = 176, [18] = 226, [19] = 228,
+}
 
 -- The line for one verdict: "Mehlo: upgrade (medium confidence)" in green,
 -- "Mehlo: not an upgrade (high confidence)" in grey, with detail = reason
@@ -57,6 +71,73 @@ function Tooltip.VerdictLine(verdict)
         detail = verdict.reason
     end
     return { text = text, r = color.r, g = color.g, b = color.b, detail = detail }
+end
+
+-- The weapon skill warning for an own upgrade: amber when the matching
+-- skill is 25 or more points short. Only for weapons (classID 2) with a
+-- known skill line. Called at most once per hover, so the reads stay
+-- cheap; everything that could touch a protected value stays inside
+-- one pcall.
+function Tooltip.WeaponSkillLine(classID, subclassID)
+    if classID ~= 2 then
+        return nil
+    end
+    if type(subclassID) ~= "number" then
+        return nil
+    end
+    local id = WEAPON_SKILL_LINE[subclassID]
+    if not id then
+        return nil
+    end
+    local ok, line = pcall(function()
+        local skills = _G.C_SkillInfo
+        if type(skills) ~= "table"
+            or type(skills.GetSkillLineInfoByID) ~= "function" then
+            return nil
+        end
+        local info = skills.GetSkillLineInfoByID(id)
+        if type(info) ~= "table" then
+            return nil
+        end
+        local name = info.name
+        if type(name) ~= "string" or name == "" then
+            return nil
+        end
+        local rank = info.rank
+        local maxRank = info.maxRank
+        if type(rank) ~= "number" or type(maxRank) ~= "number" then
+            return nil
+        end
+        if not (rank == rank and rank > -math.huge and rank < math.huge) then
+            return nil
+        end
+        if not (maxRank == maxRank and maxRank > -math.huge and maxRank < math.huge) then
+            return nil
+        end
+        local modifier = info.modifier
+        if modifier == nil then
+            modifier = 0
+        elseif type(modifier) ~= "number" then
+            return nil
+        elseif not (modifier == modifier and modifier > -math.huge and modifier < math.huge) then
+            return nil
+        end
+        local current = rank + modifier
+        if maxRank - current >= 25 then
+            return {
+                text = "Your " .. name .. " skill is "
+                    .. string.format("%d", current) .. " of "
+                    .. string.format("%d", maxRank)
+                    .. ". You will miss more until it rises.",
+                r = AMBER.r, g = AMBER.g, b = AMBER.b,
+            }
+        end
+        return nil
+    end)
+    if not ok then
+        return nil
+    end
+    return line
 end
 
 -- Level and equip location of the hovered item, read the way the
@@ -358,13 +439,13 @@ end
 -- stays inside: a raising client API answers nothing at all.
 function Tooltip.Verdicts(link, lines)
     if type(link) ~= "string" or link == "" then
-        return nil
+        return nil, false
     end
     if type(ns.db) ~= "table" then
-        return nil
+        return nil, false
     end
     if not (Gear and Gear.Judge) then
-        return nil
+        return nil, false
     end
     local ok, result = pcall(function()
         local itemID = tonumber(link:match("item:(%d+)"))
@@ -411,12 +492,12 @@ function Tooltip.Verdicts(link, lines)
         if own == nil and #alts == 0 then
             return nil
         end
-        return { own = own, alts = alts }
+        return { own = own, alts = alts, classID = facts.classID, subclassID = facts.subclassID }
     end)
     if not ok then
-        return nil
+        return nil, false
     end
-    return result
+    return result, true
 end
 
 -- The one Market-facing line for the alt upgrades: green, naming the
@@ -463,10 +544,32 @@ function Tooltip.AltLine(alts)
     return { text = text, r = GREEN.r, g = GREEN.g, b = GREEN.b, detail = detail }
 end
 
+-- True when the hovered item is a kind Gear judges at all. Read the same
+-- way Verdicts reads it, and false on any trouble, so a failure never
+-- claims "no answer".
+local function judgedKind(link)
+    local ok, judged = pcall(function()
+        local itemID = tonumber(link:match("item:(%d+)"))
+        local facts = itemFacts(itemID, link)
+        if type(Gear.JudgesKind) ~= "function" then
+            return false
+        end
+        return Gear.JudgesKind({
+            equipLoc = facts.equipLoc,
+            classID = facts.classID,
+            subclassID = facts.subclassID,
+        }) == true
+    end)
+    return ok and judged == true
+end
+
 -- The one-word answer Mehlo Market stands on, published so another addon
--- can ask without reaching into this addon's tables.
+-- can ask without reaching into this addon's tables. The second return
+-- value is a status: nil when Gear is off or the call failed (Market
+-- behaves as today), NO_ANSWER when Gear ran and judged this item kind
+-- but had no answer for it.
 function Tooltip.UpgradeVerdict(link, lines)
-    local ok, answer = pcall(function()
+    local ok, answer, status = pcall(function()
         if type(ns.db) ~= "table" then
             return nil
         end
@@ -474,8 +577,11 @@ function Tooltip.UpgradeVerdict(link, lines)
         if type(ns.db.settings) == "table" and ns.db.settings.tooltipLine == false then
             return nil
         end
-        local verdicts = Tooltip.Verdicts(link, lines)
+        local verdicts, ran = Tooltip.Verdicts(link, lines)
         if type(verdicts) ~= "table" then
+            if ran == true and judgedKind(link) then
+                return nil, NO_ANSWER
+            end
             return nil
         end
         local own = verdicts.own
@@ -488,12 +594,15 @@ function Tooltip.UpgradeVerdict(link, lines)
         if type(own) == "table" and own.verdict == "not" then
             return "not"
         end
+        if ran == true and judgedKind(link) then
+            return nil, NO_ANSWER
+        end
         return nil
     end)
     if not ok then
         return nil
     end
-    return answer
+    return answer, status
 end
 
 -- The crafted-upgrade answer Mehlo Skills asks for: which recorded
@@ -673,6 +782,14 @@ local function onItemTooltip(tooltip, data)
         tooltip:AddLine(line.text, line.r, line.g, line.b)
         if line.detail then
             tooltip:AddLine(line.detail, 0.6, 0.6, 0.6)
+        end
+    end
+    if type(verdicts.own) == "table"
+        and verdicts.own.verdict == "upgrade"
+        and verdicts.own.atLevel == nil then
+        local skillLine = Tooltip.WeaponSkillLine(verdicts.classID, verdicts.subclassID)
+        if skillLine then
+            tooltip:AddLine(skillLine.text, skillLine.r, skillLine.g, skillLine.b)
         end
     end
     local altLine = Tooltip.AltLine(verdicts.alts)
