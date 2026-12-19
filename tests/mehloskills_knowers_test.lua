@@ -151,7 +151,7 @@ function tests.KnowersDamagedSkipped(_, assert_eq)
         "the one well formed learned entry is kept")
     assert_eq(index.byRecipe[101], nil,
         "an unlearned entry with an out is skipped")
-    assert_eq(index.byRecipe[102], nil,
+    assert_eq(joined(index.byRecipe[102]), "g1",
         "a learned entry without an out misses the out index only")
     assert_eq(joined(index.byOut[5001]), "g1",
         "the kept entry lands in the out index too")

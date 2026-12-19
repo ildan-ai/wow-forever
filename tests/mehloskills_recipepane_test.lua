@@ -10,7 +10,7 @@ local ns = ...
 -- frame API, so no UI stubs are needed.
 local function loadModules()
     local ns2 = {}
-    local names = { "Stock", "Knowers", "RecipePane" }
+    local names = { "Stock", "Knowers", "RecipeMaterials", "RecipePane" }
     for _, name in ipairs(names) do
         local chunk = loadfile("MehloSkills/" .. name .. ".lua")
         assert(chunk, "cannot load MehloSkills/" .. name .. ".lua")
@@ -59,7 +59,7 @@ local function learnedRecipe()
         out = 2840,
         learned = true,
         diff = 2,
-        trivial = 300,
+        trivial = 115,
         makes = 1,
     }
 end
@@ -108,7 +108,7 @@ function tests.PaneEffectiveDifficulty(_, assert_eq)
 end
 
 function tests.PaneRowInfo(_, assert_eq)
-    local _, Pane = loadModules()
+    local ns2, Pane = loadModules()
     -- An unlearned row has neither a color nor a craft count.
     local unlearned = learnedRecipe()
     unlearned.learned = false
@@ -119,7 +119,7 @@ function tests.PaneRowInfo(_, assert_eq)
     -- the viewed character's bags alone, bank copies do not count.
     local db = { characters = { viewer = { bagItems = { { itemID = 1, count = 4 } },
         bankItems = { { itemID = 1, count = 10 } } } } }
-    local index = ns.Stock.Build(db)
+    local index = ns2.Stock.Build(db)
     local recipe = learnedRecipe()
     recipe.trivial = 300
     recipe.r = { { id = 1, qty = 2 } }
@@ -192,7 +192,7 @@ function tests.PaneSkillLineUnlearned(_, assert_eq)
     local stats = statsFor(profession(93), unlearned)
     assert_eq(stats[1], "Your Mining is 93 of 300",
         "the unlearned line states skill and max")
-    assert_eq(stats[2], "grey at 300", "a trivial above zero gets its own line")
+    assert_eq(stats[2], "grey at 115", "a trivial above zero gets its own line")
     for _, line in ipairs(stats) do
         assert_eq(string.find(line, "|cff", 1, true), nil,
             "no color escape appears in an unlearned line")
@@ -200,7 +200,7 @@ function tests.PaneSkillLineUnlearned(_, assert_eq)
     -- No max recorded: the line stops at the skill.
     local noMax = learnedRecipe()
     noMax.learned = false
-    stats = statsFor(profession(93), noMax)
+    stats = statsFor({ skill = 93 }, noMax)
     assert_eq(stats[1], "Your Mining is 93", "a missing max shortens the line")
     -- No trivial recorded: only the skill line remains.
     noMax.trivial = nil
@@ -233,7 +233,7 @@ function tests.PaneMetaAndIcon(_, assert_eq)
     assert_eq(detail.pending == nil, true, "a known name sets no pending")
     -- An uncached name falls back to the item id and marks it pending.
     detail = detailFor(recipe, { ItemName = function() return nil end })
-    assert_eq(detail.meta, "Makes: Item 2840", "an unknown name falls back to the id")
+    assert_eq(detail.meta, "Makes: Item 2840 x2", "an unknown name falls back to the id")
     assert_eq(detail.pending, true, "an unknown name marks the detail pending")
     -- The same name as the title says nothing new when makes is one.
     recipe.makes = 1
@@ -267,7 +267,7 @@ function tests.PaneNearbyAndTool(_, assert_eq)
         api = {},
     })
     local lines = {}
-    for line in string.gmatch(detail.description, "[^\n]+") do
+    for line in (detail.description .. "\n"):gmatch("(.-)\n") do
         lines[#lines + 1] = line
     end
     assert_eq(lines[1], "Nearby: Forge", "a type 0 need is a nearby line")

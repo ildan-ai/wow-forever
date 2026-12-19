@@ -9,7 +9,7 @@ local ns = ...
 -- cache in module state and one test must not see another's data.
 local function loadModules()
     local ns2 = {}
-    for _, name in ipairs({ "Stock", "Knowers", "RecipePane" }) do
+    for _, name in ipairs({ "Stock", "Knowers", "RecipeMaterials", "RecipePane" }) do
         local chunk = loadfile("MehloSkills/" .. name .. ".lua")
         assert(chunk, "cannot load MehloSkills/" .. name .. ".lua")
         chunk("MehloSkills", ns2)
