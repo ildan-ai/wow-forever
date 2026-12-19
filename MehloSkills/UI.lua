@@ -2176,10 +2176,9 @@ local viewTabs = {}
 local controlsRow
 local sortButton
 local groupButton
-local canMakeCheck
-local canMakeDrop
-local listHeaderName
-local listHeaderRight
+-- The Professions view's own frames live in one table because a Lua function
+-- may capture at most 60 upvalues.
+local profView = {}
 local sidebarScroll
 local sidebarChild
 -- The list's scroll frame; refreshes check it for the scrollbar.
@@ -2846,18 +2845,18 @@ local function refreshControls()
         hasBags = true
     end
     local showCanMake = UI.ShowsCanMakeControls(selectedView, hasBags)
-    canMakeCheck:SetShown(showCanMake)
-    canMakeDrop:SetShown(showCanMake)
-    canMakeCheck:SetChecked(settings().canMakeOnly == true)
+    profView.check:SetShown(showCanMake)
+    profView.drop:SetShown(showCanMake)
+    profView.check:SetChecked(settings().canMakeOnly == true)
     -- Rebuilding the menu re-runs the selection translator, so the shown
     -- source choice follows the saved setting after a view switch.
-    if canMakeDrop.GenerateMenu then
-        canMakeDrop:GenerateMenu()
+    if profView.drop.GenerateMenu then
+        profView.drop:GenerateMenu()
     end
     -- The column headers name the list's columns and exist only on the
     -- Professions view, where the list shows recipes.
-    listHeaderName:SetShown(selectedView == "Professions")
-    listHeaderRight:SetShown(selectedView == "Professions")
+    profView.headerName:SetShown(selectedView == "Professions")
+    profView.headerRight:SetShown(selectedView == "Professions")
     sortButton:ClearAllPoints()
     sortButton:SetPoint("RIGHT", controlsRow, "RIGHT", showGroup and -116 or 0, 0)
     -- Rebuilding the menu re-runs the selection translator, so the shown
@@ -3809,14 +3808,14 @@ local function buildFrame()
     -- Can-make filter: a check box plus a source dropdown. The check's
     -- label text sits to its RIGHT, so the check itself anchors far
     -- enough left of the dropdown to leave the label room to render.
-    canMakeDrop = CreateFrame("DropdownButton", FRAME_NAME .. "CanMakeUsing", controlsRow, "WowStyle1DropdownTemplate")
-    canMakeDrop:SetSize(190, 22)
-    canMakeDrop:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
-    if canMakeDrop.SetupMenu then
-        canMakeDrop:SetSelectionTranslator(function(selection)
+    profView.drop = CreateFrame("DropdownButton", FRAME_NAME .. "CanMakeUsing", controlsRow, "WowStyle1DropdownTemplate")
+    profView.drop:SetSize(190, 22)
+    profView.drop:SetPoint("RIGHT", controlsRow, "RIGHT", 0, 0)
+    if profView.drop.SetupMenu then
+        profView.drop:SetSelectionTranslator(function(selection)
             return UI.UsingLabel(selection.data)
         end)
-        canMakeDrop:SetupMenu(function(_, root)
+        profView.drop:SetupMenu(function(_, root)
             for _, option in ipairs(UI.UsingOptions()) do
                 root:CreateRadio(option.label,
                     function(value) return settings().canMakeUsing == value end,
@@ -3828,13 +3827,13 @@ local function buildFrame()
             end
         end)
     end
-    canMakeCheck = CreateFrame("CheckButton", FRAME_NAME .. "CanMakeOnly", controlsRow, "UICheckButtonTemplate")
-    canMakeCheck:SetSize(24, 24)
-    canMakeCheck:SetPoint("RIGHT", canMakeDrop, "LEFT", -(190 + 4), 0)
-    if canMakeCheck.Text then
-        canMakeCheck.Text:SetText(UI.CanMakeCheckLabel)
+    profView.check = CreateFrame("CheckButton", FRAME_NAME .. "CanMakeOnly", controlsRow, "UICheckButtonTemplate")
+    profView.check:SetSize(24, 24)
+    profView.check:SetPoint("RIGHT", profView.drop, "LEFT", -188, 0)
+    if profView.check.Text then
+        profView.check.Text:SetText(UI.CanMakeCheckLabel)
     end
-    canMakeCheck:SetScript("OnClick", function()
+    profView.check:SetScript("OnClick", function()
         -- Plain if/else so the saved value stays a strict boolean.
         if settings().canMakeOnly == true then
             settings().canMakeOnly = false
@@ -3878,16 +3877,16 @@ local function buildFrame()
 
     -- Column headers above the list well; hidden until refreshControls
     -- shows them on the Professions view.
-    listHeaderName = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    listHeaderName:SetText("Recipe")
-    listHeaderName:SetJustifyH("LEFT")
-    listHeaderName:SetPoint("BOTTOMLEFT", listWell, "TOPLEFT", 6, 3)
-    listHeaderName:Hide()
-    listHeaderRight = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    listHeaderRight:SetText("Can make")
-    listHeaderRight:SetJustifyH("RIGHT")
-    listHeaderRight:SetPoint("BOTTOMRIGHT", listWell, "TOPRIGHT", -26, 3)
-    listHeaderRight:Hide()
+    profView.headerName = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    profView.headerName:SetText("Recipe")
+    profView.headerName:SetJustifyH("LEFT")
+    profView.headerName:SetPoint("BOTTOMLEFT", listWell, "TOPLEFT", 6, 3)
+    profView.headerName:Hide()
+    profView.headerRight = inset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    profView.headerRight:SetText("Can make")
+    profView.headerRight:SetJustifyH("RIGHT")
+    profView.headerRight:SetPoint("BOTTOMRIGHT", listWell, "TOPRIGHT", -26, 3)
+    profView.headerRight:Hide()
 
     detailWell = CreateFrame("Frame", FRAME_NAME .. "DetailWell", inset, "InsetFrameTemplate")
     detailWell:SetPoint("TOPLEFT", listWell, "TOPRIGHT", 8, 0)
