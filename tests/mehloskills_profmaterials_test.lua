@@ -165,11 +165,11 @@ tests.one_holder_with_bank_age = function(_, assert_eq)
     assert_eq(mat.gap, nil, "the first material line has no gap")
     local holder = out.lines[2]
     local left = ProfFormat.Who(ctx, OC, " (you)")
-    local right = "15 (bags 14, bank 1) "
-        .. ProfFormat.Grey(ProfFormat.Age(NOW, NOW - 82800))
+    local right = "15 (bags 14, bank 1 "
+        .. ProfFormat.Grey(ProfFormat.Age(NOW, NOW - 82800)) .. ")"
     assert_eq(holder.kind, "holder", "the second line is the holder")
     assert_eq(holder.left, left, "the viewed character reads with a you suffix")
-    assert_eq(holder.right, right, "the right lists places and the bank age")
+    assert_eq(holder.right, right, "the right lists places and each place age")
     assert_eq(#linesOfKind(out, "holder"), 1, "a single holder gets no Total line")
     assert_eq(out.others, false, "only the viewed character holds copies")
     assert_eq(#out.short, 0, "nothing is short")
@@ -193,7 +193,7 @@ tests.five_holders_total_line = function(_, assert_eq)
     assert_eq(holders[1].left, ProfFormat.Who(ctx, OC, " (you)"), "the viewed character sorts first")
     assert_eq(holders[1].right, "2 (bags 2)", "the logged-in bags carry no age")
     assert_eq(holders[2].left, ProfFormat.Who(ctx, OD, ""), "the second holder is Od")
-    local odRight = "3 (bags 3) " .. ProfFormat.Grey(ProfFormat.Age(NOW, NOW - 3600))
+    local odRight = "3 (bags 3 " .. ProfFormat.Grey(ProfFormat.Age(NOW, NOW - 3600)) .. ")"
     assert_eq(holders[2].right, odRight, "another character's bags carry their age")
     assert_eq(holders[3].left, ProfFormat.Who(ctx, ON, ""), "the third holder is On")
     assert_eq(holders[4].left, ProfFormat.Who(ctx, OS, ""), "the fourth holder is Os")

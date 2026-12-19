@@ -251,7 +251,7 @@ function tests.undated_bank_says_age_unknown(_, assert_eq)
     })
     local out = PM.Build(ctx)
     assert_eq(countKind(out.lines, "holder"), 1, "Od alone holds the item")
-    assert_eq(out.lines[2].right, "2 (bank 2) " .. F.Grey("age unknown"),
+    assert_eq(out.lines[2].right, "2 (bank 2 " .. F.Grey("age unknown") .. ")",
         "the stampless bank reads as age unknown")
 end
 
@@ -271,7 +271,7 @@ function tests.viewer_not_logged_in(_, assert_eq)
     })
     local out = PM.Build(ctx)
     assert_eq(out.lines[2].left, F.Who(ctx, od), "the viewed character leads")
-    assert_eq(out.lines[2].right, "3 (bags 3) " .. F.Grey(F.Age(NOW, 999900)),
+    assert_eq(out.lines[2].right, "3 (bags 3 " .. F.Grey(F.Age(NOW, 999900)) .. ")",
         "the viewed bags still show an age")
     assert_eq(out.lines[3].left, F.Who(ctx, oc, " (you)"), "the you mark")
     assert_eq(out.lines[3].right, "3 (bags 3)", "own bags carry no age")
