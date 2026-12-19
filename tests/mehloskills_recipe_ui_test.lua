@@ -401,6 +401,10 @@ function tests.CombatDuringQueuedRefreshWaits(ns, assert_eq)
     assert_eq(UI.OnDataEvent("PLAYER_REGEN_ENABLED", false), "scheduled",
         "regen schedules the waiting refresh")
     assert_eq(refreshCalls, 0, "still nothing ran, it is only scheduled")
+    -- Run the leftover queued timer so refreshQueued does not stay true
+    -- for later tests: combat is off now, so the refresh runs.
+    table.remove(pending)()
+    assert_eq(refreshCalls, 1, "the queued refresh ran once out of combat")
     UI.Refresh = savedRefresh
     _G.InCombatLockdown = savedCombat
     _G.C_Timer = savedTimer

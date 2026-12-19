@@ -1517,6 +1517,11 @@ local function recipeEntries(profession, professionName, query, closed, facts)
             end
         end
     end
+    -- A search with no match keeps nothing: under the can make filter
+    -- the group must not be listed at all, not forced open whole.
+    if canMake and searching and matched == 0 then
+        return {}, false
+    end
     local learnedKept = {}
     local unlearnedKept = {}
     local forceOpen = false

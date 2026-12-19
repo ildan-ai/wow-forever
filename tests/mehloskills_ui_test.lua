@@ -2368,8 +2368,8 @@ function tests.DetailForRecipeShowsOutputDifficultyAndReagents(ns, assert_eq)
     assert_eq(d.status, "Learned", "a learned recipe")
     assert_eq(d.learned, true, "learned flag")
     assert_eq(d.kind, "recipe", "recipe kind")
-    assert_eq(d.stats[1], "Leatherworking - |cffff8040Orange|r",
-        "the skill line carries the orange difficulty")
+    assert_eq(d.stats[1], "Leatherworking - |cffff8040Orange|r when last opened",
+        "the skill line carries the orange difficulty; a missing skill counts as stale, so the last opened note is added")
     assert_eq(d.description,
         "Needs:\n4 x Medium Leather\n1 x Item 2320"
         .. "\n|cff808080Install Mehlo Bags to see who has the materials.|r",
@@ -2417,8 +2417,8 @@ function tests.DetailForRecipeWithNothingRecordedNeverReadsAsNeedsNothing(ns, as
     local d = SkillsUI.DetailFor(entry, nil, {})
     assert_eq(d.icon, nil, "no output, no icon")
     assert_eq(d.status, "Learned", "learned")
-    assert_eq(d.stats[1], "Leatherworking - |cff808080Grey|r",
-        "grey says no skill gain")
+    assert_eq(d.stats[1], "Leatherworking - |cff808080Grey|r when last opened",
+        "grey says no skill gain; a missing skill counts as stale, so the last opened note is added")
     assert_eq(d.description, "Reagents not recorded yet.", "no reagents recorded")
     assert_eq(d.pending, false, "nothing pending")
     local empty = recipeEntry({ recipeID = 30, name = "Empty", learned = true, r = {} })
