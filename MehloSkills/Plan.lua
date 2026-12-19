@@ -157,32 +157,46 @@ local function newPick(pick, info)
     }
 end
 
--- Find the saved recipe record for a route entry. Prefer a learned match
--- over an unlearned one so a real known recipe wins over a mere sighting.
+-- Find the saved recipe record for a route entry. Matching by name comes
+-- first because an unlearned recipe bearing the route's own name beats a
+-- learned recipe that merely shares the output; matching by output is the
+-- fallback when no name matched. A learned match ends the scan at once.
+local function firstMatch(list, test)
+    local kept = nil
+    for _, rec in ipairs(list) do
+        if type(rec) == "table" and test(rec) then
+            if kept == nil then
+                kept = rec
+            elseif rec.learned == true and kept.learned ~= true then
+                kept = rec
+            end
+            if kept.learned == true then
+                return kept
+            end
+        end
+    end
+    return kept
+end
+
 local function savedRecipeFor(prof, entry)
     local list = prof.recipes
     if type(list) ~= "table" then
         return nil
     end
-    local kept = nil
-    for _, rec in ipairs(list) do
-        if type(rec) == "table" then
-            local byOut = entry.out ~= nil and rec.out == entry.out
-            local byName = entry.recipe ~= "" and rec.name == entry.recipe
-            local match = byOut or byName
-            if match then
-                if kept == nil then
-                    kept = rec
-                elseif rec.learned == true and kept.learned ~= true then
-                    kept = rec
-                end
-                if kept.learned == true then
-                    return kept
-                end
-            end
+    if entry.recipe ~= "" then
+        local byName = firstMatch(list, function(rec)
+            return rec.name == entry.recipe
+        end)
+        if byName ~= nil then
+            return byName
         end
     end
-    return kept
+    if entry.out ~= nil then
+        return firstMatch(list, function(rec)
+            return rec.out == entry.out
+        end)
+    end
+    return nil
 end
 
 local function knownState(prof, saved)

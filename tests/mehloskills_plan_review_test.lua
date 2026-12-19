@@ -146,4 +146,63 @@ tests.contested_crafted_counts_as_made = function(_, assert_eq)
     assert_eq(c.later.short, 0, "craft output covers the shortfall")
 end
 
+-- A learned recipe matching by name beats an unlearned one matching only by
+-- output, and the yellow color of the other recipe must not leak into the step.
+tests.name_beats_shared_output = function(_, assert_eq)
+    local step = { F.step("Blacksmithing", "Silver Bar", 2842, 100, 110, { { id = 5, n = 1 } }) }
+    local picks = { { guid = "G1", profession = "Blacksmithing", levels = 10 } }
+    local db1 = {}
+    F.char(db1, "G1", "Mehl", "Oc")
+    F.prof(db1, "G1", "Blacksmithing", 100, 300, {
+        F.recipe(1, "Silver Bar", false, 2842, nil, nil),
+        F.recipe(2, "Smelt Silver", true, 2842, nil, { diff = 1 }),
+    })
+    local db2 = {}
+    F.char(db2, "G1", "Mehl", "Oc")
+    F.prof(db2, "G1", "Blacksmithing", 100, 300, {
+        F.recipe(2, "Smelt Silver", true, 2842, nil, { diff = 1 }),
+        F.recipe(1, "Silver Bar", false, 2842, nil, nil),
+    })
+    local res1 = F.build(db1, nil, step, nil, picks)
+    local res2 = F.build(db2, nil, step, nil, picks)
+    assert_eq(res1.picks[1].steps[1].known, "no", "first order reports unlearned")
+    assert_eq(#res1.learn, 1, "first order offers one learn")
+    assert_eq(res1.learn[1].recipe, "Silver Bar", "first order learn recipe")
+    assert_eq(res1.picks[1].steps[1].yield, nil, "first order color does not leak")
+    assert_eq(res2.picks[1].steps[1].known, "no", "second order reports unlearned")
+    assert_eq(#res2.learn, 1, "second order offers one learn")
+    assert_eq(res2.learn[1].recipe, "Silver Bar", "second order learn recipe")
+    assert_eq(res2.picks[1].steps[1].yield, nil, "second order color does not leak")
+end
+
+-- An unlearned recipe matching only by output still yields its color and asks
+-- to be learned when no name match exists.
+tests.output_match_when_name_differs = function(_, assert_eq)
+    local db = {}
+    F.char(db, "G1", "Mehl", "Oc")
+    F.prof(db, "G1", "Blacksmithing", 100, 300, {
+        F.recipe(2, "Smelt Silver", true, 2842, nil, { diff = 1 }),
+    })
+    local steps = { F.step("Blacksmithing", "Silver Bar", 2842, 100, 110, { { id = 5, n = 1 } }) }
+    local res = F.build(db, nil, steps, nil, { { guid = "G1", profession = "Blacksmithing", levels = 10 } })
+    assert_eq(res.picks[1].steps[1].known, "yes", "output match is craftable")
+    assert_eq(res.picks[1].steps[1].yield, "yellow", "output match carries color")
+    assert_eq(#res.learn, 0, "no learn entry")
+end
+
+-- A learned recipe matching by name beats an unlearned one sharing the output
+-- even when the learned recipe's saved output differs from the route output.
+tests.learned_name_beats_unlearned_output = function(_, assert_eq)
+    local db = {}
+    F.char(db, "G1", "Mehl", "Oc")
+    F.prof(db, "G1", "Blacksmithing", 100, 300, {
+        F.recipe(3, "Other Thing", false, 2842, nil, nil),
+        F.recipe(1, "Silver Bar", true, 9999, nil, nil),
+    })
+    local steps = { F.step("Blacksmithing", "Silver Bar", 2842, 100, 110, { { id = 5, n = 1 } }) }
+    local res = F.build(db, nil, steps, nil, { { guid = "G1", profession = "Blacksmithing", levels = 10 } })
+    assert_eq(res.picks[1].steps[1].known, "yes", "learned name match is craftable")
+    assert_eq(#res.learn, 0, "no learn entry")
+end
+
 return tests
