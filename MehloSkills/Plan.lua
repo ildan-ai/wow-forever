@@ -14,6 +14,22 @@ local function isInt(v)
     return isNum(v) and v == math.floor(v)
 end
 
+-- Keys of one table come out as a sorted array, so every walk over
+-- saved maps stays in a fixed order.
+local function sortedKeys(map)
+    local keys = {}
+    if type(map) ~= "table" then
+        return keys
+    end
+    for k in pairs(map) do
+        if type(k) == "string" or type(k) == "number" then
+            keys[#keys + 1] = k
+        end
+    end
+    table.sort(keys)
+    return keys
+end
+
 local function displayName(record, guid)
     local first = type(record) == "table" and record.name or nil
     if type(first) ~= "string" or first == "" then
@@ -229,7 +245,44 @@ local function cutPoints(entries, from, target)
     return cuts
 end
 
-local function chooseSteps(entries, prof, from, target, onHand)
+-- A recipe's output count is a fact about the recipe, not about one
+-- character, but only characters whose profession window was opened on
+-- a newer version carry it. So pool the count from every character's
+-- saved copy of the same recipe id, learned or not, keeping the largest
+-- count seen. Damaged rows add nothing.
+local function makesById(skills)
+    local byID = {}
+    local chars = type(skills) == "table" and skills.characters or nil
+    if type(chars) ~= "table" then
+        return byID
+    end
+    for _, guid in ipairs(sortedKeys(chars)) do
+        local record = chars[guid]
+        if type(record) == "table" then
+            local profs = record.professions
+            if type(profs) == "table" then
+                for _, profName in ipairs(sortedKeys(profs)) do
+                    local prof = profs[profName]
+                    if type(prof) == "table" and type(prof.recipes) == "table" then
+                        for _, rec in ipairs(prof.recipes) do
+                            if type(rec) == "table" and isNum(rec.recipeID)
+                                and isNum(rec.makes) and rec.makes >= 1 then
+                                local makes = math.floor(rec.makes)
+                                local known = byID[rec.recipeID]
+                                if known == nil or makes > known then
+                                    byID[rec.recipeID] = makes
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return byID
+end
+
+local function chooseSteps(entries, prof, from, target, onHand, knownMakes)
     local steps = {}
     local gaps = {}
     local chosen = {}
@@ -276,6 +329,8 @@ local function chooseSteps(entries, prof, from, target, onHand)
                 local makes = 1
                 if type(info.saved) == "table" and isNum(info.saved.makes) and info.saved.makes >= 1 then
                     makes = math.floor(info.saved.makes)
+                elseif recipeID ~= nil and knownMakes[recipeID] ~= nil then
+                    makes = knownMakes[recipeID]
                 end
                 steps[#steps + 1] = {
                     from = a,
@@ -553,27 +608,12 @@ end
 -- A craft that needs a craft that needs a craft stops here.
 local MAX_CRAFT_DEPTH = 6
 
--- Keys of one table come out as a sorted array, so every walk over
--- saved maps stays in a fixed order.
-local function sortedKeys(map)
-    local keys = {}
-    if type(map) ~= "table" then
-        return keys
-    end
-    for k in pairs(map) do
-        if type(k) == "string" or type(k) == "number" then
-            keys[#keys + 1] = k
-        end
-    end
-    table.sort(keys)
-    return keys
-end
-
 -- Build the maker index from saved skills: which known recipe makes
 -- which item, in which quantity. Guarded field by field because the
 -- saved data may be damaged.
 local function buildMakers(skills)
     local makers = {}
+    local known = makesById(skills)
     local chars = type(skills) == "table" and skills.characters or nil
     if type(chars) ~= "table" then
         return makers
@@ -602,6 +642,8 @@ local function buildMakers(skills)
                                         local makes = 1
                                         if isNum(rec.makes) and rec.makes >= 1 then
                                             makes = math.floor(rec.makes)
+                                        elseif known[rec.recipeID] ~= nil then
+                                            makes = known[rec.recipeID]
                                         end
                                         local recipe = ""
                                         if type(rec.name) == "string" then
@@ -1017,6 +1059,7 @@ function Plan.Build(input)
     local ledger = newLedger(input)
     local ctx = newContext(input, result, ledger)
     local picks = type(input.picks) == "table" and input.picks or {}
+    local knownMakes = makesById(input.skills)
     for i, pick in ipairs(picks) do
         local info, reason = checkPick(input.skills, pick)
         if reason then
@@ -1032,7 +1075,7 @@ function Plan.Build(input)
             else
                 local steps, gaps, chosen = chooseSteps(entries, info.prof, good.from, good.target, function(entry)
                     return craftsFrom(ledger, pick.guid, entry.r)
-                end)
+                end, knownMakes)
                 good.steps = steps
                 good.gaps = gaps
                 useStock(ctx, i, good, chosen)
