@@ -3,10 +3,13 @@ local _, ns = ...
 local Disenchant = {}
 ns.Disenchant = Disenchant
 
--- Approximate classic-style disenchant odds, written down by hand from
--- the classic game mechanics so advice works before Forever publishes
--- its own numbers. If Forever's real odds differ, correct the bands
--- below; nothing else reads them. Chances in a band always sum to 1.
+-- Disenchant results for WoW Forever, by item level. The sources, the
+-- rows and what each row still lacks live in docs/sources/disenchanting.md.
+-- A row answers only when a second Forever source agrees with the
+-- primary guide (confirmed = true). An unconfirmed row stays here as a
+-- record and answers nothing, so Market gives no disenchant value or
+-- advice for it. Blue and epic items have no row at all: no Forever
+-- source gives their counts. Chances in an answered row sum to 1.
 --
 -- Reagent item ids:
 --   dusts: Strange 10940, Soul 11083, Vision 11137, Dream 11176,
@@ -15,8 +18,7 @@ ns.Disenchant = Disenchant
 --             Mystic 11134/11135, Nether 11174/11175,
 --             Eternal 16202/16203
 --   shards: Small/Large Glimmering 10978/11084, Glowing 11138/11139,
---           Radiant 11177/11178, Brilliant 14343/14344,
---           Nexus Crystal 20725
+--           Radiant 11177/11178, Brilliant 14343/14344
 
 local STRANGE_DUST, SOUL_DUST, VISION_DUST, DREAM_DUST, ILLUSION_DUST =
     10940, 11083, 11137, 11176, 16204
@@ -29,159 +31,44 @@ local SMALL_GLIMMERING, LARGE_GLIMMERING = 10978, 11084
 local SMALL_GLOWING, LARGE_GLOWING = 11138, 11139
 local SMALL_RADIANT, LARGE_RADIANT = 11177, 11178
 local SMALL_BRILLIANT, LARGE_BRILLIANT = 14343, 14344
-local NEXUS_CRYSTAL = 20725
 
--- Uncommon (green) items, one band per classic item level range. Armor
--- leans on dust (about 75 percent of the band's chance, essence about
--- 20, shard about 5); weapons swap the dust and essence weights.
-local GREEN_ARMOR = {
-    { max = 15, outcomes = {
-        { itemID = STRANGE_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
-        { itemID = LESSER_MAGIC, chance = 0.20, minCount = 1, maxCount = 2 },
-        { itemID = SMALL_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 20, outcomes = {
-        { itemID = STRANGE_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
-        { itemID = GREATER_MAGIC, chance = 0.20, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 25, outcomes = {
-        { itemID = SOUL_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
-        { itemID = LESSER_ASTRAL, chance = 0.20, minCount = 1, maxCount = 2 },
-        { itemID = LARGE_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 30, outcomes = {
-        { itemID = SOUL_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
-        { itemID = GREATER_ASTRAL, chance = 0.20, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_GLOWING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 35, outcomes = {
-        { itemID = VISION_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
-        { itemID = LESSER_MYSTIC, chance = 0.20, minCount = 1, maxCount = 2 },
-        { itemID = LARGE_GLOWING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 40, outcomes = {
-        { itemID = VISION_DUST, chance = 0.75, minCount = 2, maxCount = 4 },
-        { itemID = GREATER_MYSTIC, chance = 0.20, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_RADIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 45, outcomes = {
-        { itemID = DREAM_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
-        { itemID = LESSER_NETHER, chance = 0.20, minCount = 1, maxCount = 2 },
-        { itemID = LARGE_RADIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 50, outcomes = {
-        { itemID = DREAM_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
-        { itemID = GREATER_NETHER, chance = 0.20, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 55, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
-        { itemID = LESSER_ETERNAL, chance = 0.20, minCount = 1, maxCount = 2 },
-        { itemID = LARGE_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 60, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.75, minCount = 2, maxCount = 5 },
-        { itemID = GREATER_ETERNAL, chance = 0.20, minCount = 1, maxCount = 1 },
-        { itemID = LARGE_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-}
-
-local GREEN_WEAPON = {
-    { max = 15, outcomes = {
-        { itemID = STRANGE_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_MAGIC, chance = 0.75, minCount = 1, maxCount = 2 },
-        { itemID = SMALL_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 20, outcomes = {
-        { itemID = STRANGE_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = GREATER_MAGIC, chance = 0.75, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 25, outcomes = {
-        { itemID = SOUL_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_ASTRAL, chance = 0.75, minCount = 1, maxCount = 2 },
-        { itemID = LARGE_GLIMMERING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 30, outcomes = {
-        { itemID = SOUL_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = GREATER_ASTRAL, chance = 0.75, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_GLOWING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 35, outcomes = {
-        { itemID = VISION_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_MYSTIC, chance = 0.75, minCount = 1, maxCount = 2 },
-        { itemID = LARGE_GLOWING, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 40, outcomes = {
-        { itemID = VISION_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = GREATER_MYSTIC, chance = 0.75, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_RADIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 45, outcomes = {
-        { itemID = DREAM_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_NETHER, chance = 0.75, minCount = 1, maxCount = 2 },
-        { itemID = LARGE_RADIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 50, outcomes = {
-        { itemID = DREAM_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = GREATER_NETHER, chance = 0.75, minCount = 1, maxCount = 1 },
-        { itemID = SMALL_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 55, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = LESSER_ETERNAL, chance = 0.75, minCount = 1, maxCount = 2 },
-        { itemID = LARGE_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-    { max = 60, outcomes = {
-        { itemID = ILLUSION_DUST, chance = 0.20, minCount = 2, maxCount = 3 },
-        { itemID = GREATER_ETERNAL, chance = 0.75, minCount = 1, maxCount = 1 },
-        { itemID = LARGE_BRILLIANT, chance = 0.05, minCount = 1, maxCount = 1 },
-    } },
-}
-
--- Rare (blue) items: the shard of the item's own band, one per range.
-local BLUE = {
-    { max = 20, outcomes = {
-        { itemID = SMALL_GLIMMERING, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 25, outcomes = {
-        { itemID = LARGE_GLIMMERING, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 30, outcomes = {
-        { itemID = SMALL_GLOWING, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 35, outcomes = {
-        { itemID = LARGE_GLOWING, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 40, outcomes = {
-        { itemID = SMALL_RADIANT, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 45, outcomes = {
-        { itemID = LARGE_RADIANT, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 50, outcomes = {
-        { itemID = SMALL_BRILLIANT, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 60, outcomes = {
-        { itemID = LARGE_BRILLIANT, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-}
-
--- Epic (purple) items: large shards low, Nexus Crystal from 56 up.
-local EPIC = {
-    { max = 30, outcomes = {
-        { itemID = LARGE_GLOWING, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 50, outcomes = {
-        { itemID = LARGE_RADIANT, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 55, outcomes = {
-        { itemID = LARGE_BRILLIANT, chance = 1, minCount = 1, maxCount = 2 },
-    } },
-    { max = 60, outcomes = {
-        { itemID = NEXUS_CRYSTAL, chance = 1, minCount = 1, maxCount = 2 },
-    } },
+-- Green (uncommon) rows, one per item level range, ordered. max is the
+-- top item level of the row; the row below it ends one level lower.
+-- dust and essence are { itemID, minCount, maxCount }. shard is an item
+-- id (always 1 to 1) or nil when the row drops none.
+local GREEN_ROWS = {
+    { max = 15, confirmed = true,
+      dust = { STRANGE_DUST, 1, 2 }, essence = { LESSER_MAGIC, 1, 2 } },
+    { max = 20, confirmed = true,
+      dust = { STRANGE_DUST, 2, 3 }, essence = { GREATER_MAGIC, 1, 2 },
+      shard = SMALL_GLIMMERING },
+    { max = 25, confirmed = false,
+      dust = { STRANGE_DUST, 4, 6 }, essence = { LESSER_ASTRAL, 1, 2 },
+      shard = SMALL_GLIMMERING },
+    { max = 30, confirmed = true,
+      dust = { SOUL_DUST, 1, 2 }, essence = { GREATER_ASTRAL, 1, 2 },
+      shard = LARGE_GLIMMERING },
+    { max = 35, confirmed = false,
+      dust = { SOUL_DUST, 2, 5 }, essence = { LESSER_MYSTIC, 1, 2 },
+      shard = SMALL_GLOWING },
+    { max = 40, confirmed = false,
+      dust = { VISION_DUST, 1, 2 }, essence = { GREATER_MYSTIC, 1, 2 },
+      shard = LARGE_GLOWING },
+    { max = 45, confirmed = true,
+      dust = { VISION_DUST, 2, 5 }, essence = { LESSER_NETHER, 1, 2 },
+      shard = SMALL_RADIANT },
+    { max = 50, confirmed = true,
+      dust = { DREAM_DUST, 1, 2 }, essence = { GREATER_NETHER, 1, 2 },
+      shard = LARGE_RADIANT },
+    { max = 55, confirmed = false,
+      dust = { DREAM_DUST, 2, 5 }, essence = { LESSER_ETERNAL, 1, 2 },
+      shard = SMALL_BRILLIANT },
+    { max = 60, confirmed = false,
+      dust = { ILLUSION_DUST, 1, 2 }, essence = { GREATER_ETERNAL, 1, 2 },
+      shard = LARGE_BRILLIANT },
+    { max = 65, confirmed = false,
+      dust = { ILLUSION_DUST, 2, 5 }, essence = { GREATER_ETERNAL, 1, 3 },
+      shard = LARGE_BRILLIANT },
 }
 
 -- Items made by Enchanting cannot be disenchanted: the game refuses.
@@ -209,55 +96,81 @@ function Disenchant.IsEnchanterMade(itemID)
     return type(itemID) == "number" and ENCHANTER_MADE[itemID] == true
 end
 
--- The first band whose top item level covers the item; past the last
--- band (Forever may raise item levels) the last band still answers.
-local function bandFor(bands, itemLevel)
-    local level = 1
-    if type(itemLevel) == "number" and itemLevel > level then
-        level = math.floor(itemLevel)
+-- The green row that covers an item level, or nil when the level is
+-- unknown or above the last row. The lowest row also covers level 1
+-- and below.
+local function rowFor(itemLevel)
+    if type(itemLevel) ~= "number" then
+        return nil
     end
-    for _, band in ipairs(bands) do
-        if level <= band.max then
-            return band
+    local level = math.floor(itemLevel)
+    for _, row in ipairs(GREEN_ROWS) do
+        if level <= row.max then
+            return row
         end
     end
-    return bands[#bands]
+    return nil
 end
 
 -- The possible disenchant results for one item: a list of
--- { itemID, chance, minCount, maxCount }. Empty for anything that
--- cannot be disenchanted: unknown or sub-uncommon quality, or a nil
--- isWeapon (callers gate armor and weapons through EquipLocKind first).
--- The returned tables are copies, so callers can hold on to them.
--- An itemID made by Enchanting gives nothing too.
+-- { itemID, chance, minCount, maxCount }, dust first, then essence,
+-- then the shard when the row has one. Armor leans on dust (80 percent
+-- with no shard, else 75 with a 20 percent essence and a 5 percent
+-- shard); weapons swap the dust and essence shares. Empty for anything
+-- that cannot be disenchanted, and empty where no confirmed Forever row
+-- covers the item: blue and epic items, an unknown item level, a level
+-- above the last row, an unconfirmed row, or a nil isWeapon (callers
+-- gate armor and weapons through EquipLocKind first). An itemID made
+-- by Enchanting gives nothing too. The returned tables are fresh, so
+-- callers can hold on to them.
 function Disenchant.Outcomes(quality, itemLevel, isWeapon, itemID)
     if Disenchant.IsEnchanterMade(itemID) then
         return {}
     end
-    if type(quality) ~= "number" or quality < 2 or quality > 4 then
+    if quality ~= 2 or isWeapon == nil then
         return {}
     end
-    if quality == 2 and isWeapon == nil then
+    local row = rowFor(itemLevel)
+    if row == nil or row.confirmed ~= true then
         return {}
     end
-    local bands
-    if quality == 2 then
-        bands = isWeapon and GREEN_WEAPON or GREEN_ARMOR
-    elseif quality == 3 then
-        bands = BLUE
+    local dustChance, essenceChance
+    if row.shard == nil then
+        dustChance, essenceChance = 0.80, 0.20
     else
-        bands = EPIC
+        dustChance, essenceChance = 0.75, 0.20
     end
-    local outcomes = {}
-    for _, outcome in ipairs(bandFor(bands, itemLevel).outcomes) do
-        outcomes[#outcomes + 1] = {
-            itemID = outcome.itemID,
-            chance = outcome.chance,
-            minCount = outcome.minCount,
-            maxCount = outcome.maxCount,
-        }
+    if isWeapon then
+        dustChance, essenceChance = essenceChance, dustChance
+    end
+    local outcomes = {
+        { itemID = row.dust[1], chance = dustChance,
+          minCount = row.dust[2], maxCount = row.dust[3] },
+        { itemID = row.essence[1], chance = essenceChance,
+          minCount = row.essence[2], maxCount = row.essence[3] },
+    }
+    if row.shard ~= nil then
+        outcomes[#outcomes + 1] = { itemID = row.shard, chance = 0.05,
+            minCount = 1, maxCount = 1 }
     end
     return outcomes
+end
+
+-- True when an enchanter could try to disenchant the item (uncommon to
+-- epic equipment not made by Enchanting) but Market has no confirmed
+-- answer for it. Callers use this to keep the advice from reading as if
+-- disenchanting had been compared and lost.
+function Disenchant.IsUnsourced(quality, itemLevel, isWeapon, itemID)
+    if Disenchant.IsEnchanterMade(itemID) then
+        return false
+    end
+    if type(quality) ~= "number" or quality < 2 or quality > 4 then
+        return false
+    end
+    if isWeapon == nil then
+        return false
+    end
+    return #Disenchant.Outcomes(quality, itemLevel, isWeapon, itemID) == 0
 end
 
 -- The average material value in copper: each outcome weighs its average
