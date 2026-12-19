@@ -26,7 +26,15 @@ local function sortedKeys(map)
             keys[#keys + 1] = k
         end
     end
-    table.sort(keys)
+    -- Keys can mix numbers and strings in damaged data; the default
+    -- sort would throw on that, so order types first, values second.
+    table.sort(keys, function(a, b)
+        local ta, tb = type(a), type(b)
+        if ta ~= tb then
+            return ta < tb
+        end
+        return a < b
+    end)
     return keys
 end
 
@@ -48,7 +56,7 @@ local function cleanReagents(list, qtyKey)
         return out
     end
     for _, e in ipairs(list) do
-        if type(e) == "table" and isNum(e.id) and e.id > 0 and isNum(e[qtyKey]) and e[qtyKey] > 0 then
+        if type(e) == "table" and isNum(e.id) and e.id > 0 and isInt(e[qtyKey]) and e[qtyKey] > 0 then
             out[#out + 1] = { id = e.id, n = e[qtyKey] }
         end
     end
@@ -326,11 +334,27 @@ local function chooseSteps(entries, prof, from, target, onHand, knownMakes)
                 if type(info.saved) == "table" and isNum(info.saved.recipeID) then
                     recipeID = info.saved.recipeID
                 end
-                local makes = 1
+                local own = nil
                 if type(info.saved) == "table" and isNum(info.saved.makes) and info.saved.makes >= 1 then
-                    makes = math.floor(info.saved.makes)
-                elseif recipeID ~= nil and knownMakes[recipeID] ~= nil then
-                    makes = knownMakes[recipeID]
+                    own = math.floor(info.saved.makes)
+                end
+                local pooled = nil
+                if recipeID ~= nil then
+                    pooled = knownMakes[recipeID]
+                end
+                -- The larger of the saved count and the pooled count,
+                -- or whichever exists, because either alone may undercount.
+                local makes = 1
+                if own ~= nil and pooled ~= nil then
+                    if pooled > own then
+                        makes = pooled
+                    else
+                        makes = own
+                    end
+                elseif own ~= nil then
+                    makes = own
+                elseif pooled ~= nil then
+                    makes = pooled
                 end
                 steps[#steps + 1] = {
                     from = a,
@@ -639,11 +663,24 @@ local function buildMakers(skills)
                                         end
                                     end
                                     if not selfFed then
-                                        local makes = 1
+                                        local own = nil
                                         if isNum(rec.makes) and rec.makes >= 1 then
-                                            makes = math.floor(rec.makes)
-                                        elseif known[rec.recipeID] ~= nil then
-                                            makes = known[rec.recipeID]
+                                            own = math.floor(rec.makes)
+                                        end
+                                        local pooled = known[rec.recipeID]
+                                        -- The larger of the saved count and the pooled count,
+                                        -- or whichever exists, because either alone may undercount.
+                                        local makes = 1
+                                        if own ~= nil and pooled ~= nil then
+                                            if pooled > own then
+                                                makes = pooled
+                                            else
+                                                makes = own
+                                            end
+                                        elseif own ~= nil then
+                                            makes = own
+                                        elseif pooled ~= nil then
+                                            makes = pooled
                                         end
                                         local recipe = ""
                                         if type(rec.name) == "string" then
@@ -703,7 +740,7 @@ end
 
 -- Wants are appended in pick order, so an entry per pick can be found
 -- by scanning instead of keyed lookup.
-local function addWant(ctx, item, pickIndex, guid, want, got)
+local function addWant(ctx, item, pickIndex, guid, want, got, made)
     local list = ctx.wants[item]
     if list == nil then
         list = {}
@@ -713,10 +750,11 @@ local function addWant(ctx, item, pickIndex, guid, want, got)
         if entry.pick == pickIndex then
             entry.want = entry.want + want
             entry.got = entry.got + got
+            entry.made = entry.made + made
             return
         end
     end
-    list[#list + 1] = { pick = pickIndex, guid = guid, want = want, got = got }
+    list[#list + 1] = { pick = pickIndex, guid = guid, want = want, got = got, made = made }
 end
 
 local function addSend(ctx, toGuid, item, grab)
@@ -846,8 +884,14 @@ local function useStock(ctx, pickIndex, pick, chosen)
             if short > 0 then
                 left = craftFor(ctx, pick.guid, reagent.id, short, 1)
             end
+            local made = 0
+            for _, grab in ipairs(grabs) do
+                if grab.made then
+                    made = made + grab.count
+                end
+            end
             step.needs[#step.needs + 1] = { item = reagent.id, need = need, short = short, crafted = short - left }
-            addWant(ctx, reagent.id, pickIndex, pick.guid, need, got)
+            addWant(ctx, reagent.id, pickIndex, pick.guid, need, got, made)
             if left > 0 then
                 addShort(ctx, reagent.id, left)
             end
@@ -911,7 +955,7 @@ end
 local function addLearn(ctx, pick)
     for _, step in ipairs(pick.steps) do
         if step.known ~= "yes" then
-            local key = pick.guid .. "/" .. pick.profession .. "/" .. step.recipe
+            local key = pick.guid .. "/" .. pick.profession .. "/" .. step.recipe .. "/" .. tostring(step.out)
             if not ctx.learnIndex[key] then
                 ctx.learnIndex[key] = true
                 ctx.result.learn[#ctx.result.learn + 1] = {
@@ -958,6 +1002,9 @@ local function buildContested(ctx)
                             name = guidName(ctx.skills, e.guid),
                             wanted = e.want,
                             got = e.got,
+                            made = e.made,
+                            -- Units not covered by stock or planned crafts.
+                            short = math.max(0, e.want - e.got - e.made),
                             lost = e.want - e.got,
                         },
                     }
