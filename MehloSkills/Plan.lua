@@ -448,6 +448,8 @@ local function take(ledger, crafter, item, need)
         local n = math.min(want, ownMade)
         want = want - n
         grabs[#grabs + 1] = { guid = crafter, place = "bags", count = n, made = true, seen = nil }
+        -- Take the made units out of the ledger so they cannot be handed out twice.
+        made[crafter] = made[crafter] - n
     end
     if want <= 0 then
         return grabs, want
@@ -493,6 +495,8 @@ local function take(ledger, crafter, item, need)
             local n = math.min(want, made[guid])
             want = want - n
             grabs[#grabs + 1] = { guid = guid, place = "bags", count = n, made = true, seen = nil }
+            -- Take the made units out of the ledger so they cannot be handed out twice.
+            made[guid] = made[guid] - n
         end
     end
     return grabs, want
@@ -523,14 +527,173 @@ end
 -- Crafts the crafter can start right now: the tightest reagent bounds
 -- the batch, floored, since partial crafts make nothing.
 local function craftsFrom(ledger, crafter, reagents)
-    local count = 0
+    if #reagents == 0 then
+        return 0
+    end
+    local best = nil
     for _, r in ipairs(reagents) do
         local c = math.floor(available(ledger, crafter, r.id) / r.n)
-        if count == 0 or c < count then
-            count = c
+        if best == nil or c < best then
+            best = c
         end
     end
-    return count
+    return best
+end
+
+-- A price stays usable for three days, the same window Mehlo Market
+-- calls a price recent; older prices are reported but not summed.
+local RECENT_SECONDS = 259200
+
+local function guidName(skills, guid)
+    local chars = type(skills) == "table" and skills.characters or nil
+    local record = type(chars) == "table" and chars[guid] or nil
+    return displayName(record, guid)
+end
+
+local function newContext(input, result, ledger)
+    return {
+        skills = input.skills,
+        result = result,
+        ledger = ledger,
+        shorts = {},
+        sendIndex = {},
+        wants = {},
+    }
+end
+
+local function addShort(ctx, item, count)
+    ctx.shorts[item] = (ctx.shorts[item] or 0) + count
+end
+
+-- Wants are appended in pick order, so an entry per pick can be found
+-- by scanning instead of keyed lookup.
+local function addWant(ctx, item, pickIndex, guid, want, got)
+    local list = ctx.wants[item]
+    if list == nil then
+        list = {}
+        ctx.wants[item] = list
+    end
+    for _, entry in ipairs(list) do
+        if entry.pick == pickIndex then
+            entry.want = entry.want + want
+            entry.got = entry.got + got
+            return
+        end
+    end
+    list[#list + 1] = { pick = pickIndex, guid = guid, want = want, got = got }
+end
+
+local function addSend(ctx, toGuid, item, grab)
+    local list = ctx.result.sendNow
+    if grab.made then
+        list = ctx.result.sendAfter
+    end
+    local prefix = "n"
+    if grab.made then
+        prefix = "a"
+    end
+    local key = prefix .. "/" .. grab.guid .. "/" .. toGuid .. "/" .. item .. "/" .. grab.place
+    local entry = ctx.sendIndex[key]
+    if entry ~= nil then
+        entry.count = entry.count + grab.count
+        return
+    end
+    entry = {
+        from = grab.guid,
+        fromName = guidName(ctx.skills, grab.guid),
+        to = toGuid,
+        toName = guidName(ctx.skills, toGuid),
+        item = item,
+        count = grab.count,
+        place = grab.place,
+        seen = grab.seen,
+    }
+    list[#list + 1] = entry
+    ctx.sendIndex[key] = entry
+end
+
+local function takeFor(ctx, crafter, item, need)
+    local grabs, short = take(ctx.ledger, crafter, item, need)
+    for _, grab in ipairs(grabs) do
+        if grab.guid ~= crafter then
+            addSend(ctx, crafter, item, grab)
+        end
+    end
+    return grabs, short
+end
+
+-- Spend the pick's stock step by step in pick order. Units made by an
+-- earlier step stay available to later steps and later picks.
+local function useStock(ctx, pickIndex, pick, chosen)
+    for k, step in ipairs(pick.steps) do
+        local entry = chosen[k]
+        for _, reagent in ipairs(entry.r) do
+            local need = step.minCrafts * reagent.n
+            local grabs, short = takeFor(ctx, pick.guid, reagent.id, need)
+            local got = 0
+            for _, grab in ipairs(grabs) do
+                if not grab.made then
+                    got = got + grab.count
+                end
+            end
+            step.needs[#step.needs + 1] = { item = reagent.id, need = need, short = short }
+            addWant(ctx, reagent.id, pickIndex, pick.guid, need, got)
+            if short > 0 then
+                addShort(ctx, reagent.id, short)
+            end
+        end
+        if entry.out ~= nil then
+            addMade(ctx.ledger, pick.guid, entry.out, step.minCrafts * step.makes)
+        end
+    end
+end
+
+local function finishBuys(ctx, input)
+    local items = {}
+    for item in pairs(ctx.shorts) do
+        items[#items + 1] = item
+    end
+    table.sort(items)
+    for _, item in ipairs(items) do
+        local n = ctx.shorts[item]
+        local ok, p = false, nil
+        if type(input.price) == "function" then
+            ok, p = pcall(input.price, item)
+        end
+        local usable = ok and type(p) == "table" and isNum(p.unit) and p.unit > 0
+        if not usable then
+            ctx.result.unpriced[#ctx.result.unpriced + 1] = { item = item, count = n }
+            ctx.result.leftOut = ctx.result.leftOut + 1
+        else
+            local seen = nil
+            if isNum(p.seen) then
+                seen = p.seen
+            end
+            local age = nil
+            if isNum(input.now) and seen ~= nil then
+                age = input.now - seen
+            end
+            local old = age ~= nil and age > RECENT_SECONDS
+            local entry = {
+                item = item,
+                count = n,
+                unit = p.unit,
+                total = p.unit * n,
+                seen = seen,
+                age = age,
+                old = old,
+            }
+            ctx.result.buy[#ctx.result.buy + 1] = entry
+            if old then
+                ctx.result.leftOut = ctx.result.leftOut + 1
+            else
+                ctx.result.buyTotal = ctx.result.buyTotal + entry.total
+            end
+            if seen ~= nil and (ctx.result.oldestPrice == nil or seen < ctx.result.oldestPrice) then
+                ctx.result.oldestPrice = seen
+            end
+        end
+    end
 end
 
 local function newResult(input)
@@ -562,6 +725,7 @@ function Plan.Build(input)
     end
     local result = newResult(input)
     local ledger = newLedger(input)
+    local ctx = newContext(input, result, ledger)
     local picks = type(input.picks) == "table" and input.picks or {}
     for i, pick in ipairs(picks) do
         local info, reason = checkPick(input.skills, pick)
@@ -576,15 +740,17 @@ function Plan.Build(input)
                     good.gaps = { { from = good.from, to = good.target, reason = "no-step" } }
                 end
             else
-                local steps, gaps = chooseSteps(entries, info.prof, good.from, good.target, function(entry)
+                local steps, gaps, chosen = chooseSteps(entries, info.prof, good.from, good.target, function(entry)
                     return craftsFrom(ledger, pick.guid, entry.r)
                 end)
                 good.steps = steps
                 good.gaps = gaps
+                useStock(ctx, i, good, chosen)
             end
             result.picks[i] = good
         end
     end
+    finishBuys(ctx, input)
     return result
 end
 
