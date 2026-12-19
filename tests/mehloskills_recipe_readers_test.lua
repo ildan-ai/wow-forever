@@ -34,6 +34,8 @@ local function makeSkillsDB()
     }
 end
 
+local tests = {}
+
 function tests.RecipesReaderSkipsUnlearnedRecipes(_, assert_eq)
     local ns3 = {}
     local chunk = loadfile("MehloGear/StashData.lua")
