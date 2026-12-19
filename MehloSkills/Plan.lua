@@ -645,6 +645,7 @@ local function newContext(input, result, ledger)
         result = result,
         ledger = ledger,
         shorts = {},
+        learnIndex = {},
         sendIndex = {},
         wants = {},
         makers = buildMakers(input.skills),
@@ -863,6 +864,128 @@ local function finishBuys(ctx, input)
     end
 end
 
+-- One learn entry per guid, profession and recipe, in pick order;
+-- a recipe seen at several steps is reported once at its first start.
+local function addLearn(ctx, pick)
+    for _, step in ipairs(pick.steps) do
+        if step.known ~= "yes" then
+            local key = pick.guid .. "/" .. pick.profession .. "/" .. step.recipe
+            if not ctx.learnIndex[key] then
+                ctx.learnIndex[key] = true
+                ctx.result.learn[#ctx.result.learn + 1] = {
+                    guid = pick.guid,
+                    name = pick.name,
+                    profession = pick.profession,
+                    recipe = step.recipe,
+                    atSkill = step.startsAt,
+                    known = step.known,
+                }
+            end
+        end
+    end
+end
+
+-- The first pick in order that found units in stock wins an item; every
+-- later pick that still came up short is listed against it.
+local function buildContested(ctx)
+    for _, item in ipairs(sortedKeys(ctx.wants)) do
+        local list = ctx.wants[item]
+        local firstAt = nil
+        for i, entry in ipairs(list) do
+            if entry.got > 0 then
+                firstAt = i
+                break
+            end
+        end
+        if firstAt ~= nil then
+            local first = list[firstAt]
+            for i = firstAt + 1, #list do
+                local e = list[i]
+                if e.got < e.want then
+                    ctx.result.contested[#ctx.result.contested + 1] = {
+                        item = item,
+                        first = {
+                            pick = first.pick,
+                            guid = first.guid,
+                            name = guidName(ctx.skills, first.guid),
+                            got = first.got,
+                        },
+                        later = {
+                            pick = e.pick,
+                            guid = e.guid,
+                            name = guidName(ctx.skills, e.guid),
+                            wanted = e.want,
+                            got = e.got,
+                            lost = e.want - e.got,
+                        },
+                    }
+                end
+            end
+        end
+    end
+end
+
+-- The oldest stamped record dates the stock the plan trusted, and
+-- unstamped records are listed apart because their age cannot be judged.
+local function buildAges(ctx)
+    for _, key in ipairs(sortedKeys(ctx.ledger.used)) do
+        local u = ctx.ledger.used[key]
+        if isNum(u.seen) then
+            if ctx.result.oldest == nil or u.seen < ctx.result.oldest.seen then
+                ctx.result.oldest = {
+                    seen = u.seen,
+                    guid = u.guid,
+                    name = guidName(ctx.skills, u.guid),
+                    place = u.place,
+                }
+            end
+        else
+            ctx.result.undated[#ctx.result.undated + 1] = {
+                guid = u.guid,
+                name = guidName(ctx.skills, u.guid),
+                place = u.place,
+            }
+        end
+    end
+end
+
+-- Bank counts are only trusted for characters whose bank was scanned;
+-- the rest are reported so the caller knows which records may be stale.
+local function buildBanks(ctx, input)
+    if type(input.banks) ~= "table" then
+        return
+    end
+    local chars = type(ctx.skills) == "table" and ctx.skills.characters or nil
+    if type(chars) ~= "table" then
+        return
+    end
+    for _, guid in ipairs(sortedKeys(chars)) do
+        if type(guid) == "string" and type(chars[guid]) == "table" and input.banks[guid] ~= true then
+            ctx.result.banksUnrecorded[#ctx.result.banksUnrecorded + 1] = {
+                guid = guid,
+                name = guidName(ctx.skills, guid),
+            }
+        end
+    end
+end
+
+-- Sends sort by route, then by where the units sit, so the list reads
+-- the same no matter how the ledger grew.
+local function sortSends(list)
+    table.sort(list, function(a, b)
+        if a.from ~= b.from then
+            return a.from < b.from
+        end
+        if a.to ~= b.to then
+            return a.to < b.to
+        end
+        if a.item ~= b.item then
+            return a.item < b.item
+        end
+        return PLACE_RANK[a.place] < PLACE_RANK[b.place]
+    end)
+end
+
 local function newResult(input)
     return {
         picks = {},
@@ -913,11 +1036,17 @@ function Plan.Build(input)
                 good.steps = steps
                 good.gaps = gaps
                 useStock(ctx, i, good, chosen)
+                addLearn(ctx, good)
             end
             result.picks[i] = good
         end
     end
     finishBuys(ctx, input)
+    buildContested(ctx)
+    buildAges(ctx)
+    buildBanks(ctx, input)
+    sortSends(result.sendNow)
+    sortSends(result.sendAfter)
     result.loops = sortedKeys(ctx.loops)
     return result
 end
