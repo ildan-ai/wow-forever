@@ -197,6 +197,8 @@ function tests.column_rows(_, assert_eq)
         View.Draw(narrow, { { left = "20 Coarse Stone", mid = "M", right = "T" } }, 250)
         local nframe = narrow.state.pool[1]
         assert_eq(nframe.left.wrap, true, "the narrow left string wraps")
+        local lp = lastPoint(nframe.left, "TOPLEFT")
+        assert_eq(lp ~= nil and lp.x ~= nil and lp.y == 0, true, "the narrow left string is anchored at the row top")
         assert_eq(nframe.left.w, 246, "the narrow left string spans the avail width")
         mp = lastPoint(nframe.mid, "TOPRIGHT")
         assert_eq(mp and mp.y == -16, true, "the narrow mid column drops a line")

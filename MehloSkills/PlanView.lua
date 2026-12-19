@@ -185,6 +185,7 @@ local function drawColumns(frame, row, xLeft, avail, topOff)
         return 16
     end
     left:SetWordWrap(true)
+    left:SetPoint("TOPLEFT", frame, "TOPLEFT", xLeft, -topOff)
     left:SetWidth(avail)
     local h = measure(left, "GetStringHeight", 16)
     if h < 16 then
