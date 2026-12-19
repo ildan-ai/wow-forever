@@ -43,9 +43,10 @@ function Knowers.Build(skillsDB)
                 if type(prof) == "table" and type(prof.recipes) == "table" then
                     for _, entry in ipairs(prof.recipes) do
                         -- Only a well formed learned entry counts; a
-                        -- number recipe id is the key it is filed under.
+                        -- positive number recipe id is the key it is
+                        -- filed under.
                         if type(entry) == "table" and entry.learned == true
-                            and type(entry.recipeID) == "number" then
+                            and type(entry.recipeID) == "number" and entry.recipeID > 0 then
                             addKnower(index.byRecipe, entry.recipeID, guid)
                             -- The out index only takes a positive number
                             -- item id; a learned entry without one still

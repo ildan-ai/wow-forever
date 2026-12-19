@@ -94,7 +94,7 @@ function tests.PaneEffectiveDifficulty(_, assert_eq)
     -- a missing skillAtScan counts as different too.
     word, _, stale = Pane.Effective(fresh, profession(93, 90), difficulty)
     assert_eq(stale, true, "an older scan makes the saved diff stale")
-    word, _, stale = Pane.Effective(fresh, profession(93, nil), difficulty)
+    word, _, stale = Pane.Effective(fresh, { skill = 93, max = 300 }, difficulty)
     assert_eq(stale, true, "a missing skillAtScan counts as stale")
     -- An unlearned recipe never gets a word, even with a saved diff.
     local unlearned = learnedRecipe()

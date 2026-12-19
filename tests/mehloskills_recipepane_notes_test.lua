@@ -154,7 +154,7 @@ function tests.PaneKnownBy(_, assert_eq)
     rKd[1] = { recipeID = 77, learned = true }
     -- Ke knows a different recipe, so Ke never counts for this one.
     rKe[1] = { recipeID = 55, learned = true }
-    local recipe = { name = "Bar", learned = true, out = 900, r = { { id = 2840, qty = 1 } } }
+    local recipe = { name = "Bar", recipeID = 77, learned = true, out = 900, r = { { id = 2840, qty = 1 } } }
     local detail = ns2.RecipePane.Detail(ctxFor(ns2, bagsDB, skillsDB, recipe, "va", nil))
     assert_eq(hasLine(detail.description, "Known by: Kc, Kd"), true,
         "the known by line lists the other knowers by name")
@@ -167,7 +167,7 @@ function tests.PaneWithoutBags(_, assert_eq)
     local skillsDB = { characters = {} }
     local rKc = skillChar(skillsDB, "kc", "Kc")
     rKc[1] = { recipeID = 77, learned = true }
-    local recipe = { name = "Bar", learned = true, out = 900, r = { { id = 2840, qty = 2 } } }
+    local recipe = { name = "Bar", recipeID = 77, learned = true, out = 900, r = { { id = 2840, qty = 2 } } }
     local ctx = ctxFor(ns2, nil, skillsDB, recipe, "va", nil)
     local detail = ns2.RecipePane.Detail(ctx)
     assert_eq(hasLine(detail.description, "Needs:"), true,

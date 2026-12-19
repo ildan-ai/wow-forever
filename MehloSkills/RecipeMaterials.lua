@@ -213,7 +213,7 @@ local function madeByLine(ctx, itemID)
     for _, entry in ipairs(named) do
         names[#names + 1] = entry.name
     end
-    return wrap(GREY, "Made by " .. table.concat(names, ", "))
+    return "  " .. wrap(GREY, "Made by " .. table.concat(names, ", "))
 end
 
 -- How many crafts a count rule allows. Crafts can answer nil for a
