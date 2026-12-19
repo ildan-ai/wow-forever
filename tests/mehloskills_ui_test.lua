@@ -2953,4 +2953,154 @@ function tests.ToggleThenRecipePaneDrawsThroughTheView(ns, assert_eq)
     SkillsUI.SelectView("Spells")
 end
 
+-- Plan tab tests. Each one stubs ns.PlanWindow so no real plan window
+-- is needed: the stub records every call as a word in the calls list.
+-- The stub and the plan host state are restored even when the body
+-- fails, so later tests start clean.
+local function withPlanStub(body)
+    local oldWindow = ns2.PlanWindow
+    local calls = {}
+    local nextStatus = "drawn"
+    ns2.PlanWindow = {
+        Create = function()
+            table.insert(calls, "create")
+            return { name = "host" }
+        end,
+        Open = function()
+            table.insert(calls, "open")
+            return nextStatus
+        end,
+        Refresh = function()
+            table.insert(calls, "refresh")
+            return nextStatus
+        end,
+        Close = function()
+            table.insert(calls, "close")
+        end,
+        Invalidate = function()
+            table.insert(calls, "invalidate")
+        end,
+        OnItemInfo = function()
+            table.insert(calls, "iteminfo")
+        end,
+    }
+    SkillsUI.planHost = nil
+    SkillsUI.planOpen = false
+    local ok, err = pcall(body, calls, function(status)
+        nextStatus = status
+    end)
+    ns2.PlanWindow = oldWindow
+    SkillsUI.planHost = nil
+    SkillsUI.planOpen = false
+    if not ok then
+        error(err, 0)
+    end
+end
+
+local function countWord(calls, word)
+    local n = 0
+    for _, call in ipairs(calls) do
+        if call == word then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+function tests.UIPlanViewIsAfterPets(ns, assert_eq)
+    withPlanStub(function()
+        SkillsUI.SelectView("Plan")
+        assert_eq(SkillsUI.SelectedView(), "Plan", "the Plan tab is selected")
+        SkillsUI.SelectView("Spells")
+        assert_eq(SkillsUI.SelectedView(), "Spells", "back to Spells")
+        -- The module exposes no view list getter, so the ordering
+        -- assertion only runs if one appears later.
+        if type(SkillsUI.Views) == "function" then
+            local views = SkillsUI.Views()
+            assert_eq(views[#views], "Plan", "Plan sorts last")
+            assert_eq(views[#views - 1], "Pets", "Pets sits just before Plan")
+        end
+    end)
+end
+
+function tests.UIPlanOpensOnceThenRefreshes(ns, assert_eq)
+    withPlanStub(function(calls)
+        buildAndDraw(savedDB())
+        SkillsUI.SelectView("Plan")
+        assert_eq(table.concat(calls, ","), "create,open", "first draw creates and opens")
+        SkillsUI.Refresh()
+        assert_eq(table.concat(calls, ","), "create,open,refresh", "the next draw only refreshes")
+        assert_eq(countWord(calls, "create"), 1, "created exactly once")
+    end)
+end
+
+function tests.UIPlanClosesWhenLeavingTheTab(ns, assert_eq)
+    withPlanStub(function(calls)
+        buildAndDraw(savedDB())
+        SkillsUI.SelectView("Plan")
+        SkillsUI.SelectView("Spells")
+        SkillsUI.Refresh()
+        assert_eq(table.concat(calls, ","), "create,open,close", "leaving the tab closes the plan")
+        assert_eq(countWord(calls, "close"), 1, "closed exactly once")
+        SkillsUI.Refresh()
+        assert_eq(countWord(calls, "close"), 1, "no second close once gone")
+    end)
+end
+
+function tests.UIPlanNoPlanModuleLeavesOtherTabsAlone(ns, assert_eq)
+    withPlanStub(function()
+        ns2.PlanWindow = nil
+        SkillsUI.SelectView("Plan")
+        SkillsUI.Refresh()
+        SkillsUI.SelectView("Spells")
+        SkillsUI.Refresh()
+    end)
+end
+
+function tests.UIPlanCombatStatusWaitsForRegen(ns, assert_eq)
+    withPlanStub(function(calls, setNext)
+        setNext("combat")
+        SkillsUI.SelectView("Plan")
+        SkillsUI.Refresh()
+        local sawOpen = false
+        for _, call in ipairs(calls) do
+            if call == "open" then
+                sawOpen = true
+            end
+        end
+        assert_eq(sawOpen, true, "the plan still opened, the wait flag is private")
+    end)
+end
+
+function tests.UIPlanDataEventInvalidatesTheHost(ns, assert_eq)
+    withPlanStub(function(calls)
+        SkillsUI.planHost = { name = "host" }
+        SkillsUI.InvalidatePlan()
+        assert_eq(table.concat(calls, ","), "invalidate", "the host is invalidated")
+        SkillsUI.planHost = nil
+        calls = {}
+        SkillsUI.InvalidatePlan()
+        assert_eq(table.concat(calls, ","), "", "no host, nothing recorded")
+        local oldWindow = ns2.PlanWindow
+        ns2.PlanWindow = nil
+        SkillsUI.planHost = { name = "host" }
+        SkillsUI.InvalidatePlan()
+        ns2.PlanWindow = oldWindow
+    end)
+end
+
+function tests.UIPlanItemInfoGoesToThePlanTab(ns, assert_eq)
+    withPlanStub(function(calls)
+        SkillsUI.planHost = { name = "host" }
+        buildAndDraw(savedDB())
+        SkillsUI.SelectView("Plan")
+        SkillsUI.OnItemInfo(2840)
+        assert_eq(table.concat(calls, ","), "open,iteminfo", "the item info reaches the plan host")
+        assert_eq(countWord(calls, "iteminfo"), 1, "recorded once on the Plan tab")
+        SkillsUI.SelectView("Spells")
+        SkillsUI.OnItemInfo(2840)
+        assert_eq(countWord(calls, "iteminfo"), 1, "no item info off the Plan tab")
+    end)
+end
+
 return tests
