@@ -146,6 +146,14 @@ tests.build_never_throws_on_damaged_input_with_a_fixed_seed = function(_, assert
         return value
     end
 
+    -- Load the real Stock module into its own namespace so the stock index
+    -- can be rebuilt from the (possibly damaged) saved bags db each
+    -- iteration, exactly the way production builds it.
+    local stockChunk = loadfile("MehloSkills/Stock.lua")
+    assert(stockChunk, "cannot load MehloSkills/Stock.lua")
+    local stockNs = {}
+    stockChunk("MehloSkills", stockNs)
+
     local function baseInput()
         local recipes = {
             Mining = {
@@ -170,9 +178,9 @@ tests.build_never_throws_on_damaged_input_with_a_fixed_seed = function(_, assert
             F.step("Mining", "Smelt Bronze", 2841, 10, 20, { { id = 2840, n = 1 } }),
             F.step("Smithing", "Bracers", 2868, 10, 20, { { id = 2841, n = 3 } }),
         }
-        return {
+        local input = {
             skills = skills,
-            stock = F.stock(bags),
+            stock = nil,
             steps = F.stepsFn(steps),
             price = F.priceFn({ [2840] = { unit = 100, seen = 900 } }),
             banks = { G1 = true },
@@ -182,19 +190,40 @@ tests.build_never_throws_on_damaged_input_with_a_fixed_seed = function(_, assert
             },
             now = 1000,
         }
+        return input, bags
     end
 
+    -- The stock index is never damaged directly: it is a table Stock.Build
+    -- makes itself and is not saved. Damage lands on the saved bags db
+    -- instead, and the index is rebuilt from it each iteration.
+    local stockBuildThrows = 0
     for i = 1, 400 do
-        local input = baseInput()
+        local input, bags = baseInput()
         local count = math.random(4)
-        local names = { "skills", "stock", "steps", "price", "banks", "picks", "now" }
+        local names = { "skills", "bags", "steps", "price", "banks", "picks", "now" }
         for _ = 1, count do
             local target = names[math.random(#names)]
-            if math.random(2) == 1 then
-                input[target] = junk()
-            else
-                input[target] = damageNested(input[target])
+            local value = bags
+            if target ~= "bags" then
+                value = input[target]
             end
+            if math.random(2) == 1 then
+                value = junk()
+            else
+                value = damageNested(value)
+            end
+            if target == "bags" then
+                bags = value
+            else
+                input[target] = value
+            end
+        end
+        local okStock, stock = pcall(stockNs.Stock.Build, bags)
+        if okStock then
+            input.stock = stock
+        else
+            stockBuildThrows = stockBuildThrows + 1
+            input.stock = nil
         end
         local ok, err = pcall(Plan.Build, input)
         assert_eq(ok, true, "iteration " .. i .. " threw: " .. tostring(err))
@@ -204,6 +233,8 @@ tests.build_never_throws_on_damaged_input_with_a_fixed_seed = function(_, assert
             assert_eq(type(err.buyTotal), "number", "iteration " .. i .. " result has no numeric buyTotal")
         end
     end
+
+    assert_eq(stockBuildThrows, 0, "Stock.Build threw on damaged saved data in " .. stockBuildThrows .. " iterations")
 end
 
 return tests
