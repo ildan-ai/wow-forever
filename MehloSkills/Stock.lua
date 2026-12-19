@@ -110,7 +110,7 @@ end
 -- field is a separate shape this module does not read.
 function Stock.Build(bagsDB)
     Stock.builds = Stock.builds + 1
-    local index = { items = {}, known = {} }
+    local index = { items = {}, known = {}, recorded = {} }
     if type(bagsDB) ~= "table" or type(bagsDB.characters) ~= "table" then
         return index
     end
@@ -131,6 +131,29 @@ function Stock.Build(bagsDB)
             if type(record.mailItems) == "table" then
                 addList(index, record, guid, "mail", record.mailItems)
             end
+            -- Remember which places this record was ever scanned at, so
+            -- callers can tell "empty because scanned" from "never seen".
+            -- Each place needs positive proof: a list proves it was read
+            -- even when empty, but an empty merged bank list does not,
+            -- because bankSource also returns one when no tab is usable.
+            local marks = {}
+            if type(record.bagItems) == "table" then
+                marks.bags = true
+            end
+            if type(record.mailItems) == "table" then
+                marks.mail = true
+            end
+            if record.bankSeen == true then
+                marks.bank = true
+            end
+            if type(record.bankScannedAt) == "number" and record.bankScannedAt > 0 then
+                marks.bank = true
+            end
+            local bankList = bankSource(record)
+            if type(bankList) == "table" and #bankList > 0 then
+                marks.bank = true
+            end
+            index.recorded[guid] = marks
         end
     end
     -- Order each item's holders by guid, then by the fixed place rank.
@@ -286,6 +309,86 @@ function Stock.Known(index, guid)
         return false
     end
     return index.known[guid] == true
+end
+
+-- True only when the index has positive proof this place was scanned
+-- for this guid. Anything but an exact true flag answers false, so a
+-- bad index, guid or place can never throw.
+function Stock.Recorded(index, guid, place)
+    if type(index) ~= "table" or type(index.recorded) ~= "table" then
+        return false
+    end
+    if place ~= "bags" and place ~= "bank" and place ~= "mail" then
+        return false
+    end
+    local marks = index.recorded[guid]
+    if type(marks) ~= "table" then
+        return false
+    end
+    return marks[place] == true
+end
+
+-- The guids the saved data held, sorted ascending. A fresh list per
+-- call so callers can mutate the answer without corrupting the index.
+function Stock.Guids(index)
+    local out = {}
+    if type(index) ~= "table" or type(index.recorded) ~= "table" then
+        return out
+    end
+    for guid in pairs(index.recorded) do
+        if type(guid) == "string" then
+            out[#out + 1] = guid
+        end
+    end
+    table.sort(out, function(a, b)
+        return a < b
+    end)
+    return out
+end
+
+-- The raw counts a viewer can use for one item, split by how far the
+-- copies sit from the viewer. Bound copies stay in every bucket for
+-- their owner: these are raw holder sums, not viewer filtered ones.
+function Stock.Counts(index, itemID, viewerGuid)
+    local out = { bags = 0, bagsBank = 0, own = 0, all = 0 }
+    if type(index) ~= "table" or type(index.items) ~= "table" then
+        return out
+    end
+    local perItem = index.items[itemID]
+    if not perItem then
+        return out
+    end
+    -- One walk over the holders feeds all three buckets at once.
+    for _, holder in ipairs(perItem) do
+        if holder.guid == viewerGuid then
+            out.own = out.own + holder.count
+            if holder.place == "bags" or holder.place == "bank" then
+                out.bagsBank = out.bagsBank + holder.count
+            end
+            if holder.place == "bags" then
+                out.bags = out.bags + holder.count
+            end
+        end
+    end
+    -- all is the shared viewer rule: bound copies on other characters
+    -- drop out, everything else counts.
+    out.all = Stock.TotalCount(index, itemID, viewerGuid)
+    return out
+end
+
+-- A per call memo over Counts: the first question for an item computes
+-- and remembers the answer, later questions return that same table.
+-- Each Memo call gets its own cache, so no state leaks between callers.
+function Stock.Memo(index, viewerGuid)
+    local cache = {}
+    return function(itemID)
+        local cached = cache[itemID]
+        if not cached then
+            cached = Stock.Counts(index, itemID, viewerGuid)
+            cache[itemID] = cached
+        end
+        return cached
+    end
 end
 
 -- How many crafts the reagents allow: the scarce reagent decides. Any

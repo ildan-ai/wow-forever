@@ -3,7 +3,7 @@ local ns = ...
 -- Other addons must keep reading only LEARNED recipes now that
 -- unlearned recipes also carry out and r. MehloGear/StashData.Recipes
 -- and MehloMarket/Keep.Snapshot both filter on learned == true, and
--- MehloSkills' new canMakeNow setting defaults to false.
+-- MehloSkills' new canMakeOnly setting defaults to false.
 
 -- A skillsDB with one character holding one profession: an unlearned
 -- recipe and a learned one, both with out and r filled in.
@@ -93,16 +93,56 @@ function tests.SettingsDefaultsCanMakeOff(_, assert_eq)
     local Skills = ns2.Skills
     assert(type(Skills) == "table", "Data.lua did not define ns.Skills")
 
+    -- canMakeNow is gone, split into a canMakeOnly checkbox and a
+    -- canMakeUsing dropdown; old saved values must carry over safely.
+
     local db = Skills.EnsureDB({})
-    assert(type(db.settings) == "table", "settings table exists")
-    assert_eq(db.settings.canMakeNow, false, "canMakeNow defaults to false")
+    assert_eq(db.settings.canMakeOnly, false, "canMakeOnly defaults to false")
+    assert_eq(db.settings.canMakeUsing, "bankmail", "canMakeUsing defaults to bags, bank and mail")
+    assert_eq(db.settings.canMakeNow, nil, "canMakeNow is removed")
 
-    local repaired = Skills.EnsureDB({ settings = { canMakeNow = "yes" } })
-    assert_eq(repaired.settings.canMakeNow, false,
-        "a saved non-boolean canMakeNow is repaired to false")
+    -- A saved canMakeNow true carries over into canMakeOnly.
+    local carried = Skills.EnsureDB({ settings = { canMakeNow = true } })
+    assert_eq(carried.settings.canMakeOnly, true, "a saved canMakeNow true becomes canMakeOnly true")
+    assert_eq(carried.settings.canMakeUsing, "bags", "an old Can make now filter that was on keeps counting bags only")
+    assert_eq(carried.settings.canMakeNow, nil, "canMakeNow is removed on carry over")
 
-    local kept = Skills.EnsureDB({ settings = { canMakeNow = true } })
-    assert_eq(kept.settings.canMakeNow, true, "a saved true stays true")
+    -- A non-boolean canMakeNow is not a saved true, so it becomes false.
+    local nonBool = Skills.EnsureDB({ settings = { canMakeNow = "yes" } })
+    assert_eq(nonBool.settings.canMakeOnly, false, "a saved non-boolean canMakeNow becomes canMakeOnly false")
+
+    -- An existing canMakeOnly wins over the old canMakeNow carry over.
+    local kept = Skills.EnsureDB({ settings = { canMakeOnly = true, canMakeNow = false } })
+    assert_eq(kept.settings.canMakeOnly, true, "an existing canMakeOnly true is kept")
+
+    local nonBoolOnly = Skills.EnsureDB({ settings = { canMakeOnly = "yes" } })
+    assert_eq(nonBoolOnly.settings.canMakeOnly, false, "a saved non-boolean canMakeOnly becomes false")
+
+    -- Valid dropdown values are kept as is.
+    local allUsing = Skills.EnsureDB({ settings = { canMakeUsing = "all" } })
+    assert_eq(allUsing.settings.canMakeUsing, "all", "canMakeUsing all is kept")
+    local bankmailUsing = Skills.EnsureDB({ settings = { canMakeUsing = "bankmail" } })
+    assert_eq(bankmailUsing.settings.canMakeUsing, "bankmail", "canMakeUsing bankmail is kept")
+
+    -- Anything else falls back to the default.
+    local badStringUsing = Skills.EnsureDB({ settings = { canMakeUsing = "x" } })
+    assert_eq(badStringUsing.settings.canMakeUsing, "bankmail", "an unknown canMakeUsing string becomes the default")
+    local badNumberUsing = Skills.EnsureDB({ settings = { canMakeUsing = 5 } })
+    assert_eq(badNumberUsing.settings.canMakeUsing, "bankmail", "a non-string canMakeUsing becomes the default")
+
+    -- A second pass over a repaired db changes nothing: the settings are
+    -- stable, so no carry over or repair fires again.
+    local again = Skills.EnsureDB({
+        settings = {
+            canMakeOnly = true,
+            canMakeUsing = "all",
+            canMakeNow = true,
+        },
+    })
+    local second = Skills.EnsureDB(again)
+    assert_eq(second.settings.canMakeOnly, true, "a second pass keeps canMakeOnly")
+    assert_eq(second.settings.canMakeUsing, "all", "a second pass keeps canMakeUsing")
+    assert_eq(second.settings.canMakeNow, nil, "a second pass keeps canMakeNow removed")
 end
 
 return tests

@@ -14,6 +14,11 @@ Knowers.lua
 Plan.lua
 RecipeMaterials.lua
 RecipePane.lua
+ProfFormat.lua
+ProfMaterials.lua
+ProfPane.lua
+ProfList.lua
+ProfPaneView.lua
 Rotations.lua
 UI.lua
 Settings.lua

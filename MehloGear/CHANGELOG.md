@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mehlo Gear can now tell Mehlo Skills which of your characters a crafted piece of gear would be an upgrade for right now, so the recipe pane can say so. A bind on pickup piece is only judged for the character who crafts it.
 - Weapons now get an upgrade verdict. The addon looked for the wrong word next to a weapon's speed, so it stayed silent on every weapon, and Mehlo Market could then say "sell to vendor" about a weapon that was an upgrade.
 
 - When a weapon is an upgrade for the character you are playing and your skill with that weapon is 25 or more points below its cap, the tooltip adds an amber line such as "Your Two-Handed Maces skill is 12 of 95. You will miss more until it rises." It shows nothing when the game does not tell the addon your skill, for your other characters, or for an upgrade that needs a higher level.
