@@ -170,6 +170,10 @@ local function refreshBody(host)
         return iconFor(id)
     end
     local ctx = ns.PlanModel.Context(env)
+    -- goals are given before the signature is taken so the first draw and the next one agree
+    if type(ns.PlanPicks) == "table" and type(ns.PlanPicks.Ensure) == "function" then
+        pcall(ns.PlanPicks.Ensure, ctx.settings, ctx.skills, ctx.loggedGuid, ctx.steps)
+    end
     local sig = signature(ctx)
     if needsBuild(state, sig) then
         local t0 = clock()
