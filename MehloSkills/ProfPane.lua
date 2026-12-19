@@ -172,9 +172,7 @@ end
 -- The can make rows: how many crafts the viewer's bags, their own
 -- places and the whole household allow. An unscanned place reads as
 -- unknown, never as an empty zero.
-local function addCanMake(lines, ctx, recipe)
-    local index = ctx.index
-    local memo = ctx.memo
+local function addCanMake(lines, ctx, recipe, index, memo)
     if type(index) ~= "table" or type(memo) ~= "function" then
         return nil
     end
@@ -229,12 +227,11 @@ end
 -- How many crafts the viewer's own version of the item allows from
 -- their bags, times what one craft makes. nil when they do not know a
 -- recipe for it, their bags were never scanned, or the list is unusable.
-local function viewerCraftsFor(ctx, memo, itemID)
+local function viewerCraftsFor(ctx, memo, index, itemID)
     local sub = findSubRecipe(ctx, itemID)
     if type(sub) ~= "table" then
         return nil
     end
-    local index = ctx.index
     if type(index) ~= "table" then
         return nil
     end
@@ -261,7 +258,7 @@ end
 -- The maker lookup the materials block asks per reagent: whether the
 -- viewer knows a recipe for the item, which other characters do, and
 -- how many the viewer could craft from their own bags.
-local function makeMakers(ctx, memo)
+local function makeMakers(ctx, memo, index)
     return function(itemID)
         local knowers = callSafe(ns.Knowers.Get, ctx.skillsDB)
         local making = callSafe(ns.Knowers.Making, knowers, itemID)
@@ -288,7 +285,7 @@ local function makeMakers(ctx, memo)
         return {
             viewerKnows = viewerKnows,
             others = others,
-            viewerCrafts = viewerCraftsFor(ctx, memo, itemID),
+            viewerCrafts = viewerCraftsFor(ctx, memo, index, itemID),
         }
     end
 end
@@ -311,6 +308,7 @@ local function build(ctx)
         lines = {},
         pending = false,
     }
+    local lines = out.lines
     local api = ctx.api
     local icon = nil
     if type(api) == "table" then
@@ -322,7 +320,18 @@ local function build(ctx)
     if type(icon) == "number" then
         out.icon = icon
     end
-    local makers = makeMakers(ctx, ctx.memo)
+    local index = callSafe(ns.Stock.Get, ctx.bagsDB)
+    if type(index) ~= "table" then
+        index = nil
+    end
+    local memo = nil
+    if type(index) == "table" then
+        memo = callSafe(ns.Stock.Memo, index, ctx.guid)
+        if type(memo) ~= "function" then
+            memo = nil
+        end
+    end
+    local makers = makeMakers(ctx, memo, index)
     local materials = callSafe(ns.ProfMaterials.Build, {
         recipe = recipe,
         guid = ctx.guid,
@@ -332,21 +341,21 @@ local function build(ctx)
         now = ctx.now,
         api = api,
         ext = ctx.ext,
-        index = ctx.index,
-        memo = ctx.memo,
+        index = index,
+        memo = memo,
         makers = makers,
     })
     if materials ~= nil then
         -- Can make rows only when the viewer knows the recipe and a
         -- stock index exists to count against.
         if out.learned then
-            addCanMake(lines, ctx, recipe)
+            addCanMake(lines, ctx, recipe, index, memo)
             if materials.others == true
-                and type(ctx.index) == "table" and type(ctx.memo) == "function" then
+                and type(index) == "table" and type(memo) == "function" then
                 lines[#lines + 1] = {
                     kind = "row",
                     left = "With all characters",
-                    right = tostring(craftsOf(recipe, ctx.memo, "all") or 0),
+                    right = tostring(craftsOf(recipe, memo, "all") or 0),
                 }
             end
         end
