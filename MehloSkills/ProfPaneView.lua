@@ -130,10 +130,10 @@ local function drawRight(frame, line, kind, width, xLeft, baseHeight)
         right:Hide()
         return baseHeight
     end
+    right:SetText(line.right)
     local leftWidth = measure(frame.left, "GetStringWidth", 0)
     local rightWidth = measure(right, "GetStringWidth", 0)
     local fits = width - xLeft - 4
-    right:SetText(line.right)
     right:ClearAllPoints()
     right:SetJustifyH("RIGHT")
     if leftWidth + rightWidth + 8 > fits then

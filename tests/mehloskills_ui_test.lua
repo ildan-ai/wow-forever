@@ -2283,7 +2283,7 @@ function tests.ProfessionGroupsSplitKnownAndUnlearned(ns, assert_eq)
     -- Handstitched belt before the armor kit.
     assert_eq(entries[6].name, "Handstitched Leather Belt", "known rows sorted by name")
     assert_eq(entries[6].key, "recipe:Leatherworking:12", "key from the recipe id")
-    assert_eq(entries[6].rank, "", "still no rank without bags")
+    assert_eq(entries[6].rank, nil, "still no rank without bags")
     assert_eq(entries[7].name, "Light Armor Kit", "second known row")
     assert_eq(entries[7].key, "recipe:Leatherworking:11", "second key")
     assert_eq(entries[7].itemID, 2304, "the row carries the output item id")
