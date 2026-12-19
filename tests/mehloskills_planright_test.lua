@@ -563,8 +563,7 @@ tests.nothing_checked = function(_, assert_eq)
     assert_eq(#rows > 1, true, "base case should have many rows")
 
     local none = ns2.PlanRight.Rows(
-        { picks = { { guid = "G1", profession = "Mining" } },
-            result = { picks = {}, buy = buildResult().buy } },
+        { result = { picks = {}, buy = buildResult().buy } },
         buildCtx(db))
     assert_eq(#none, 1, "empty picks row count")
     assert_eq(none[1].style, "note", "empty picks style")
@@ -649,7 +648,7 @@ tests.empty_sections = function(_, assert_eq)
     local _, totalIndex = find(rows,
         "Total for 4 items, 2 with no price")
     assert_eq(totalIndex ~= nil, true, "total row missing")
-    local afterHeadingIndex = select(2, find(rows, "4. Send after crafting"))
+    local afterHeadingIndex = select(2, find(rows, "2. Send after crafting"))
     assert_eq(afterHeadingIndex ~= nil, true, "send after heading missing")
     assert_eq(afterHeadingIndex, totalIndex + 1,
         "send after heading must follow the buy total")
@@ -702,6 +701,138 @@ tests.no_mutation = function(_, assert_eq)
     assert_eq(F.same(beforeBuy, result.buy), true, "buy list must not change")
     assert_eq(F.same(beforeUnpriced, result.unpriced), true,
         "unpriced list must not change")
+end
+
+-- u. With send after empty the numbers close up: buy, send now, craft
+-- and learn number 1 to 4 with no gap, and no fifth heading remains.
+tests.numbers_close_up_without_send_after = function(_, assert_eq)
+    local db = buildDB()
+    local ns2 = loadAll()
+    local result = buildResult()
+    result.sendAfter = {}
+    local model = { picks = { { guid = "G1", profession = "Mining" } },
+        result = result }
+    local rows = ns2.PlanRight.Rows(model, buildCtx(db))
+
+    local texts = {
+        "1. Buy " .. grey("(prices 4d ago)"),
+        "2. Send now",
+        "3. Craft first " .. grey("(counts are a floor)"),
+        "4. Learn",
+    }
+    local prev = 0
+    for _, text in ipairs(texts) do
+        local _, index = find(rows, text)
+        assert_eq(index ~= nil, true, "row missing: " .. text)
+        assert_eq(index > prev, true, "row out of order: " .. text)
+        prev = index
+    end
+    assert_eq(find(rows, "5. Learn") == nil, true, "no fifth heading")
+end
+
+-- v. With nothing to buy at all the send now section takes number 1
+-- and the rest close up behind it.
+tests.numbers_close_up_without_buy = function(_, assert_eq)
+    local db = buildDB()
+    local ns2 = loadAll()
+    local result = buildResult()
+    result.buy = {}
+    result.unpriced = {}
+    result.oldestPrice = nil
+    local model = { picks = { { guid = "G1", profession = "Mining" } },
+        result = result }
+    local rows = ns2.PlanRight.Rows(model, buildCtx(db))
+
+    local texts = {
+        "1. Send now",
+        "2. Craft first " .. grey("(counts are a floor)"),
+        "3. Send after crafting",
+        "4. Learn",
+    }
+    local prev = 0
+    for _, text in ipairs(texts) do
+        local _, index = find(rows, text)
+        assert_eq(index ~= nil, true, "row missing: " .. text)
+        assert_eq(index > prev, true, "row out of order: " .. text)
+        prev = index
+    end
+    assert_eq(string.find(rows[1].left or "", "1. Send now", 1, true), 1,
+        "first heading must be send now")
+end
+
+-- w. With every section present the numbering is 1 to 5 as before.
+tests.numbers_full_set_unchanged = function(_, assert_eq)
+    local db = buildDB()
+    local ns2 = loadAll()
+    local model = { picks = { { guid = "G1", profession = "Mining" } },
+        result = buildResult() }
+    local rows = ns2.PlanRight.Rows(model, buildCtx(db))
+
+    local texts = {
+        "1. Buy " .. grey("(prices 4d ago)"),
+        "2. Send now",
+        "3. Craft first " .. grey("(counts are a floor)"),
+        "4. Send after crafting",
+        "5. Learn",
+    }
+    local prev = 0
+    for _, text in ipairs(texts) do
+        local _, index = find(rows, text)
+        assert_eq(index ~= nil, true, "row missing: " .. text)
+        assert_eq(index > prev, true, "row out of order: " .. text)
+        prev = index
+    end
+end
+
+-- x. When every checked profession reached its goal the pane is exactly
+-- one note row, with no warnings and no records.
+tests.all_reached_is_one_line = function(_, assert_eq)
+    local db = buildDB()
+    local ns2 = loadAll()
+    local model = { picks = { { reached = true }, { reached = true } },
+        allReached = true, result = buildResult() }
+    local rows = ns2.PlanRight.Rows(model, buildCtx(db))
+
+    assert_eq(#rows, 1, "all reached row count")
+    assert_eq(rows[1].style, "note", "all reached style")
+    assert_eq(rows[1].left,
+        "Every checked profession has reached its goal. Pick a number, "
+        .. "or check one again, for a new goal.",
+        "all reached text")
+end
+
+-- x2. One reached and one open pick plans the open one: the usual
+-- sections appear and the nothing-checked row does not.
+tests.one_reached_one_open_plans_the_open_one = function(_, assert_eq)
+    local db = buildDB()
+    local ns2 = loadAll()
+    local model = { picks = { { reached = true }, { reached = false } },
+        allReached = false, result = buildResult() }
+    local rows = ns2.PlanRight.Rows(model, buildCtx(db))
+
+    assert_eq(find(rows, "1. Buy " .. grey("(prices 4d ago)")) ~= nil, true,
+        "buy heading missing")
+    assert_eq(find(rows, "2. Send now") ~= nil, true, "send now missing")
+    assert_eq(find(rows,
+        "Nothing is checked. Check a profession at the left to plan it.")
+        == nil, true, "nothing-checked row must be absent")
+end
+
+-- x3. The nothing-checked test reads model.picks, so an empty pick
+-- table on the model gives the note even with a populated result.
+tests.nothing_checked_uses_model_picks = function(_, assert_eq)
+    local db = buildDB()
+    local ns2 = loadAll()
+    local result = buildResult()
+    result.picks = {}
+    local rows = ns2.PlanRight.Rows(
+        { picks = {}, result = result }, buildCtx(db))
+
+    assert_eq(#rows, 1, "nothing checked row count")
+    assert_eq(rows[1].style, "note", "nothing checked style")
+    assert_eq(rows[1].left,
+        "Nothing is checked. Check a profession at the left to plan it.",
+        "nothing checked text")
 end
 
 return tests

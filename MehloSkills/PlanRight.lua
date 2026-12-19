@@ -198,7 +198,7 @@ end
 
 -- The whole buy section: heading with the price age, either a plain
 -- unpriced list or the column table, then the total with its suffix.
-local function buyRows(rows, model, ctx)
+local function buyRows(rows, model, ctx, number)
     local result = model.result
     local unpriced = type(result.unpriced) == "table" and result.unpriced or {}
     local items = buyItems(model, ctx)
@@ -208,7 +208,7 @@ local function buyRows(rows, model, ctx)
             noPrice = noPrice + 1
         end
     end
-    local heading = "1. Buy"
+    local heading = number .. ". Buy"
     if type(result.oldestPrice) == "number" then
         local age = ageText(ctx, result.oldestPrice)
         if age ~= nil then
@@ -281,11 +281,11 @@ local function sendRows(rows, model, ctx, entries, heading, withRight)
 end
 
 -- The craft rows: who crafts what for whom, with the floor tip.
-local function craftRows(rows, model, ctx)
+local function craftRows(rows, model, ctx, number)
     rows[#rows + 1] = {
         style = "heading",
         gap = 10,
-        left = "3. Craft first " .. grey("(counts are a floor)"),
+        left = number .. ". Craft first " .. grey("(counts are a floor)"),
     }
     for _, entry in ipairs(model.result.craft) do
         local plural = "s"
@@ -302,8 +302,8 @@ local function craftRows(rows, model, ctx)
 end
 
 -- The learn rows: which recipes to learn and at what skill.
-local function learnRows(rows, model, ctx)
-    rows[#rows + 1] = { style = "heading", gap = 10, left = "5. Learn" }
+local function learnRows(rows, model, ctx, number)
+    rows[#rows + 1] = { style = "heading", gap = 10, left = number .. ". Learn" }
     for _, entry in ipairs(model.result.learn) do
         local note = ""
         if entry.known == "unknown" then
@@ -357,25 +357,39 @@ local function buildRows(model, ctx)
     if type(result) ~= "table" then
         return { { style = "note", left = "The plan could not be worked out." } }
     end
-    local picks = type(result.picks) == "table" and result.picks or {}
+    local picks = type(model.picks) == "table" and model.picks
+        or (type(result.picks) == "table" and result.picks or {})
     if #picks == 0 then
         return {
             { style = "note", left = "Nothing is checked. Check a profession at the left to plan it." },
+        }
+    end
+    if model.allReached == true then
+        return {
+            { style = "note", left = "Every checked profession has reached its goal. Pick a number, or check one again, for a new goal." },
         }
     end
 
     local rows = {}
     warningRows(rows, model, ctx)
 
+    -- Sections are numbered only when they are emitted, so the numbers
+    -- close up with no gaps when a section drops out.
+    local number = 0
+    local function nextNumber()
+        number = number + 1
+        return number
+    end
+
     local buy = type(result.buy) == "table" and result.buy or {}
     local unpriced = type(result.unpriced) == "table" and result.unpriced or {}
     if #buy + #unpriced > 0 then
-        buyRows(rows, model, ctx)
+        buyRows(rows, model, ctx, nextNumber())
     end
 
     local sendNow = type(result.sendNow) == "table" and result.sendNow or {}
     if #sendNow > 0 then
-        sendRows(rows, model, ctx, sendNow, "2. Send now", true)
+        sendRows(rows, model, ctx, sendNow, nextNumber() .. ". Send now", true)
         rows[#rows + 1] = {
             style = "note",
             left = "Worn and soulbound items are never listed.",
@@ -384,17 +398,17 @@ local function buildRows(model, ctx)
 
     local craft = type(result.craft) == "table" and result.craft or {}
     if #craft > 0 then
-        craftRows(rows, model, ctx)
+        craftRows(rows, model, ctx, nextNumber())
     end
 
     local sendAfter = type(result.sendAfter) == "table" and result.sendAfter or {}
     if #sendAfter > 0 then
-        sendRows(rows, model, ctx, sendAfter, "4. Send after crafting", false)
+        sendRows(rows, model, ctx, sendAfter, nextNumber() .. ". Send after crafting", false)
     end
 
     local learn = type(result.learn) == "table" and result.learn or {}
     if #learn > 0 then
-        learnRows(rows, model, ctx)
+        learnRows(rows, model, ctx, nextNumber())
     end
 
     local records = recordRows(model, ctx)
