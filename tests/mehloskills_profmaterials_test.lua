@@ -277,6 +277,17 @@ tests.no_maker_note_when_bags_cover = function(_, assert_eq)
     assert_eq(#out.short, 0, "five copies cover a need of two")
 end
 
+-- Buy lines sit with the holder lines, indented under their material.
+local function buyLines(out)
+    local found = {}
+    for _, line in ipairs(linesOfKind(out, "holder")) do
+        if line.left:find("^Buy ") then
+            found[#found + 1] = line
+        end
+    end
+    return found
+end
+
 tests.buy_line_row_when_short = function(_, assert_eq)
     -- Case one: a single missing copy prices as Buy it.
     local ctxOne = ctxFor({
@@ -284,8 +295,8 @@ tests.buy_line_row_when_short = function(_, assert_eq)
         ext = { buy = function() return { unit = 256, seen = NOW - 86400 } end },
     })
     local outOne = ProfMaterials.Build(ctxOne)
-    local rowsOne = linesOfKind(outOne, "row")
-    assert_eq(#rowsOne, 1, "a priced shortfall shows one buy row")
+    local rowsOne = buyLines(outOne)
+    assert_eq(#rowsOne, 1, "a priced shortfall shows one buy line under its material")
     assert_eq(rowsOne[1].left, "Buy it " .. ProfFormat.Grey("(1d ago)"),
         "the buy left names one copy and its age")
     assert_eq(rowsOne[1].right, ProfFormat.Money(256), "the buy right prices the missing copies")
@@ -296,8 +307,8 @@ tests.buy_line_row_when_short = function(_, assert_eq)
         ext = { buy = function() return { unit = 100, seen = NOW - 86400 } end },
     })
     local outTwo = ProfMaterials.Build(ctxTwo)
-    local rowsTwo = linesOfKind(outTwo, "row")
-    assert_eq(#rowsTwo, 1, "a larger shortfall still shows one buy row")
+    local rowsTwo = buyLines(outTwo)
+    assert_eq(#rowsTwo, 1, "a larger shortfall still shows one buy line under its material")
     assert_eq(string.sub(rowsTwo[1].left, 1, 6), "Buy 3 ", "a multi copy buy names the count")
     assert_eq(rowsTwo[1].right, ProfFormat.Money(300), "three copies price as three units")
 

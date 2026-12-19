@@ -1593,9 +1593,6 @@ local function recipeEntries(profession, professionName, query, closed, facts)
                     entry.rank = item.right
                 end
             end
-            if type(recipe.out) == "number" then
-                entry.itemID = recipe.out
-            end
             if type(recipe.icon) == "number" then
                 entry.icon = recipe.icon
             end
@@ -2523,18 +2520,7 @@ end
 -- Hovering a spell row shows the game's spell tooltip.
 local function listRowOnEnter(row)
     local tooltip = _G.GameTooltip
-    if not tooltip or not row.entry then
-        return
-    end
-    -- Items show the item tooltip, but only when the row carries no
-    -- spell, so the existing spell branch stays in charge there.
-    if type(row.entry.itemID) == "number" and not row.entry.spellID and tooltip.SetHyperlink then
-        tooltip:SetOwner(row, "ANCHOR_RIGHT")
-        tooltip:SetHyperlink("item:" .. row.entry.itemID)
-        tooltip:Show()
-        return
-    end
-    if not row.entry.spellID or not tooltip.SetSpellByID then
+    if not tooltip or not row.entry or not row.entry.spellID or not tooltip.SetSpellByID then
         return
     end
     tooltip:SetOwner(row, "ANCHOR_RIGHT")

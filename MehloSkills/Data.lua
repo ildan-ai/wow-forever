@@ -314,14 +314,17 @@ local function sanitizeSettings(source)
     end
     -- An old saved Can make now carries over into the new canMakeOnly;
     -- only a saved true counts.
+    local carried = false
     if type(settings.canMakeOnly) ~= "boolean" then
-        settings.canMakeOnly = (settings.canMakeNow == true)
+        carried = settings.canMakeNow == true
+        settings.canMakeOnly = carried
     end
     -- The old canMakeNow key is dropped so it never carries a stale meaning.
     settings.canMakeNow = nil
-    -- canMakeUsing defaults to bags; unknown strings and non-strings become bags.
+    -- canMakeUsing defaults to bags, bank and mail. An old filter that was
+    -- on counted bags only, so it keeps doing that.
     if type(settings.canMakeUsing) ~= "string" or not CAN_MAKE_USING[settings.canMakeUsing] then
-        settings.canMakeUsing = "bags"
+        settings.canMakeUsing = carried and "bags" or "bankmail"
     end
     -- The window size and position survive sanitization so the frame
     -- reopens where the player left it. A corrupted save must never reach

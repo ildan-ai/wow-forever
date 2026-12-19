@@ -293,7 +293,7 @@ local function addExtras(lines, ctx, reagentInfo)
             end
             local right = callSafe(ns.ProfFormat.Money, price.unit * shortN)
             if type(right) == "string" then
-                lines[#lines + 1] = { kind = "row", left = left, right = right }
+                lines[#lines + 1] = { kind = "holder", left = left, right = right }
             end
         end
     end

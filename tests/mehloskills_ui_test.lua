@@ -2286,7 +2286,7 @@ function tests.ProfessionGroupsSplitKnownAndUnlearned(ns, assert_eq)
     assert_eq(entries[6].rank, nil, "still no rank without bags")
     assert_eq(entries[7].name, "Light Armor Kit", "second known row")
     assert_eq(entries[7].key, "recipe:Leatherworking:11", "second key")
-    assert_eq(entries[7].itemID, 2304, "the row carries the output item id")
+    assert_eq(entries[7].itemID, nil, "the row has no item hover, which would cover the pane beside it")
     assert_eq(entries[7].icon, 133111, "the row carries the recipe icon")
     -- 2 unlearned recipes (10 and 13) stay behind the title.
     assert_eq(entries[8].title, "Not learned (2)", "the unlearned title")
@@ -2831,7 +2831,7 @@ function tests.CanMakeFilterKeepsOnlyCraftableKnownRecipes(ns, assert_eq)
     assert_eq(entries[3].name, "Light Armor Kit", "the craftable recipe")
     assert_eq(entries[3].rank, "|cffffffff1 from bags|r",
         "the bags craft count, painted white")
-    assert_eq(entries[3].itemID, 2304, "the output item id still rides along")
+    assert_eq(entries[3].itemID, nil, "a filtered row has no item hover either")
     assert_eq(entries[3].icon, 133111, "the icon still rides along")
 end
 

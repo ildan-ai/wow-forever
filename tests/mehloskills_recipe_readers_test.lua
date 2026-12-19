@@ -98,13 +98,13 @@ function tests.SettingsDefaultsCanMakeOff(_, assert_eq)
 
     local db = Skills.EnsureDB({})
     assert_eq(db.settings.canMakeOnly, false, "canMakeOnly defaults to false")
-    assert_eq(db.settings.canMakeUsing, "bags", "canMakeUsing defaults to bags")
+    assert_eq(db.settings.canMakeUsing, "bankmail", "canMakeUsing defaults to bags, bank and mail")
     assert_eq(db.settings.canMakeNow, nil, "canMakeNow is removed")
 
     -- A saved canMakeNow true carries over into canMakeOnly.
     local carried = Skills.EnsureDB({ settings = { canMakeNow = true } })
     assert_eq(carried.settings.canMakeOnly, true, "a saved canMakeNow true becomes canMakeOnly true")
-    assert_eq(carried.settings.canMakeUsing, "bags", "carried settings still default canMakeUsing to bags")
+    assert_eq(carried.settings.canMakeUsing, "bags", "an old Can make now filter that was on keeps counting bags only")
     assert_eq(carried.settings.canMakeNow, nil, "canMakeNow is removed on carry over")
 
     -- A non-boolean canMakeNow is not a saved true, so it becomes false.
@@ -124,11 +124,11 @@ function tests.SettingsDefaultsCanMakeOff(_, assert_eq)
     local bankmailUsing = Skills.EnsureDB({ settings = { canMakeUsing = "bankmail" } })
     assert_eq(bankmailUsing.settings.canMakeUsing, "bankmail", "canMakeUsing bankmail is kept")
 
-    -- Anything else falls back to bags.
+    -- Anything else falls back to the default.
     local badStringUsing = Skills.EnsureDB({ settings = { canMakeUsing = "x" } })
-    assert_eq(badStringUsing.settings.canMakeUsing, "bags", "an unknown canMakeUsing string becomes bags")
+    assert_eq(badStringUsing.settings.canMakeUsing, "bankmail", "an unknown canMakeUsing string becomes the default")
     local badNumberUsing = Skills.EnsureDB({ settings = { canMakeUsing = 5 } })
-    assert_eq(badNumberUsing.settings.canMakeUsing, "bags", "a non-string canMakeUsing becomes bags")
+    assert_eq(badNumberUsing.settings.canMakeUsing, "bankmail", "a non-string canMakeUsing becomes the default")
 
     -- A second pass over a repaired db changes nothing: the settings are
     -- stable, so no carry over or repair fires again.
