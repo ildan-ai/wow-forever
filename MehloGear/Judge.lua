@@ -242,8 +242,10 @@ local function parseSpeed(api, lines)
         return nil
     end
     local speedLabel = "Speed"
-    if type(api.strings) == "table" and type(api.strings.WEAPON_SPEED) == "string" then
-        speedLabel = api.strings.WEAPON_SPEED
+    -- SPEED is the word item tooltips print. WEAPON_SPEED reads "Attack
+    -- Speed" and belongs to the character sheet.
+    if type(api.strings) == "table" and type(api.strings.SPEED) == "string" then
+        speedLabel = api.strings.SPEED
     end
     -- Escape Lua magic characters so a label like "Spd. [x]" is matched
     -- literally.

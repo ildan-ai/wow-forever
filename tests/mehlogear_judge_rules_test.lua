@@ -1038,7 +1038,7 @@ function tests.JudgeSpeedLabelIsMatchedLiterally(ns, assert_eq)
     for k, v in pairs(F.strings) do
         customStrings[k] = v
     end
-    customStrings.WEAPON_SPEED = "Spd. [x]"
+    customStrings.SPEED = "Spd. [x]"
 
     local WORN_MH = { [16] = F.slot(9001, "[Worn]", "INVTYPE_WEAPONMAINHAND") }
 
@@ -1077,7 +1077,7 @@ function tests.JudgeSpeedLabelIsMatchedLiterally(ns, assert_eq)
                                  { left = "Sword", right = "Spd. [x] 2.60" } } },
     }
     local api2 = F.api(items2)
-    -- api2.strings already has WEAPON_SPEED = "Speed" from F.strings
+    -- api2.strings already has SPEED = "Speed" from F.strings
     result = F.withVerified(Gear, "ROGUE", function()
         return Gear.Judge(api2, record,
             { itemID = 9003, link = "[Cand]", itemLevel = 20,
