@@ -21,7 +21,7 @@ function CheapestWay.Compare(routeCost, altCost)
     local save = spend - (tonumber(altCost.spend) or 0)
     local backLoss = (tonumber(routeCost.back) or 0) - (tonumber(altCost.back) or 0)
     local savePct = save / spend
-    if not (savePct >= 0.10) or not (save >= 100) or not (save + backLoss >= 0) then
+    if not (savePct >= 0.10) or not (save >= 100) or not (save - backLoss >= 0) then
         return { show = false, savePct = savePct, saveCopper = save }
     end
     return { show = true, savePct = savePct, saveCopper = save }
