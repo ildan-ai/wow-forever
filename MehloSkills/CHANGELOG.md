@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - New Plan tab, after Pets. Pick how many skill points to plan (5, 10, 20 or 50) and tick the professions to work on. It lists, for all your characters together, what to buy, what to send, what to craft first, what to send after crafting and what to learn, so each skill point comes from a real recipe. Everything you hold is used once: when two plans want the same item, the first one in the list gets it and the other says so.
 - Ticking a profession adds it at the end of the list and sets its goal: your skill right then plus the number you chose. The goal stays put while you craft, so the lists shrink as your skill rises and end at nothing when you get there. A reached profession stays ticked and says "reached", with a grey line telling you to pick a number, or untick and tick it, for a new goal. Choosing a number sets new goals for every ticked profession. Unticking and ticking again sets a new goal for that one. Your ticks, goals and the number are saved for the whole account. The first time, the professions of the character you are playing that have steps are ticked for you. The character selected at the left always shows all its professions, so that is how you add any character.
