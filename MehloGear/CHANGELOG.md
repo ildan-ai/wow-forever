@@ -1,15 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
-- Mehlo Gear can now tell Mehlo Skills which of your characters a crafted piece of gear would be an upgrade for right now, so the recipe pane can say so. A bind on pickup piece is only judged for the character who crafts it.
 - Weapons now get an upgrade verdict. The addon looked for the wrong word next to a weapon's speed, so it stayed silent on every weapon, and Mehlo Market could then say "sell to vendor" about a weapon that was an upgrade.
-
 - When a weapon is an upgrade for the character you are playing and your skill with that weapon is 25 or more points below its cap, the tooltip adds an amber line such as "Your Two-Handed Maces skill is 12 of 95. You will miss more until it rises." It shows nothing when the game does not tell the addon your skill, for your other characters, or for an upgrade that needs a higher level.
-
 - The reason line under an upgrade or not-an-upgrade verdict now says "Based on:" instead of "Your ruling:" where fewer than three guides agree on one stat order, and the Gear sheet's priority line says "Priority:" instead of "Priority (your ruling):". The order, the scores and the confidence word are unchanged.
-
 - Mehlo Gear now tells Mehlo Market when it has no answer for a piece of gear it normally judges, so Market can say so. Nothing is saved for this.
+- Mehlo Gear can now tell Mehlo Skills which of your characters a crafted piece of gear would be an upgrade for right now, so the recipe pane can say so. A bind on pickup piece is only judged for the character who crafts it. The next Mehlo Skills release shows it.
 
 ## 0.6.0
 

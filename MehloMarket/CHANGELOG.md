@@ -1,10 +1,9 @@
 # Changelog
 
-## Unreleased
-
-- Mehlo Market can now tell Mehlo Skills three things: the leveling steps for a profession, what an item costs to buy, and what it sells for after the auction house cut. Each answer appears only when the price is recent.
+## 0.5.0
 
 - On gear that Mehlo Gear has no clear answer for, Mehlo Market no longer says "sell to vendor", "auction it" or "disenchant it". It shows a grey line, "Mehlo: no clear answer, compare before you sell", and the price lines stay. Grey junk items keep their advice. Bags, quivers, shirts, tabards, relics and profession tools keep today's behavior, and so does everything when Mehlo Gear is not installed, is turned off for its tooltip line, or is an older version.
+- Mehlo Market can now tell Mehlo Skills three things: the leveling steps for a profession, what an item costs to buy, and what it sells for after the auction house cut. Each answer appears only when the price is recent. The next Mehlo Skills release shows them.
 
 ## 0.4.2
 
