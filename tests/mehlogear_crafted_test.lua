@@ -341,6 +341,8 @@ function tests.fresh_copy(_, assert_eq)
 end
 
 function tests.bad_input_never_throws(_, assert_eq)
+    assert_eq(type(GearTooltip.CraftedUpgradeFor), "function",
+        "CraftedUpgradeFor exists")
     -- Every junk itemID and junk crafter guid combination answers nil
     -- inside pcall: the crafted API must never raise on bad input.
     withGains(chestSpec(), {}, function()
