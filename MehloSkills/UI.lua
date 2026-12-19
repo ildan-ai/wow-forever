@@ -354,8 +354,25 @@ end
 
 -- Layout geometry: the frame width clamped to at least MIN_FRAME_WIDTH; sidebar, list,
 -- detail and insets at each width. Non-number input gives the default.
-function UI.Geometry(frameWidth)
+-- The optional view splits the room on the Professions view: the list
+-- and detail share what is left of the sidebar and insets evenly, so
+-- wide panes fit recipe panes side by side. Every other view keeps the
+-- fixed 245 detail pane.
+function UI.Geometry(frameWidth, view)
     local fw = type(frameWidth) == "number" and math.max(frameWidth, MIN_FRAME_WIDTH) or DEFAULT_FRAME_WIDTH
+    if view == "Professions" then
+        -- Half the room each: the list takes the floor, the detail the
+        -- remainder, so the two always fill the room exactly.
+        local avail = fw - SIDEBAR_WIDTH - 50
+        local list = math.floor(avail / 2)
+        return {
+            frame = fw,
+            sidebar = SIDEBAR_WIDTH,
+            detail = avail - list,
+            list = list,
+            insets = 50,
+        }
+    end
     return {
         frame = fw,
         sidebar = SIDEBAR_WIDTH,
@@ -365,9 +382,9 @@ function UI.Geometry(frameWidth)
     }
 end
 
--- The list well width from Geometry at the given frame width.
-function UI.ListWidth(frameWidth)
-    return UI.Geometry(frameWidth).list
+-- The list well width from Geometry at the given frame width and view.
+function UI.ListWidth(frameWidth, view)
+    return UI.Geometry(frameWidth, view).list
 end
 
 -- True for a finite number: not NaN and not +/- math.huge.
@@ -1085,19 +1102,48 @@ function UI.ShowsGroupButton(view, tab, tabCount)
     return view == "Spells" and tab == nil and tabCount > 0
 end
 
--- The Can make button shows on the Professions view only, and only for
--- a character whose bags this addon has scanned: without a bags save
--- there is nothing to count crafts from.
-function UI.ShowsCanMakeButton(view, hasBags)
+-- The can make filter's controls: a check box plus a source dropdown.
+-- They show on the Professions view only, and only for a character
+-- whose bags this addon has scanned: without a bags save there is
+-- nothing to count crafts from.
+function UI.ShowsCanMakeControls(view, hasBags)
     return view == "Professions" and hasBags == true
 end
 
--- The Can make button's label: the On suffix marks the filter as active.
-function UI.CanMakeLabel(on)
-    if on == true then
-        return "Can make now: On"
+-- The check box's label: it reads on with the dropdown that names the
+-- source the filter counts crafts from.
+UI.CanMakeCheckLabel = "Only what I can make, using"
+
+-- The dropdown's choices: fresh list every call, so callers cannot
+-- mutate the shared one by picking a value.
+function UI.UsingOptions()
+    return {
+        { value = "bags", label = "my bags" },
+        { value = "bankmail", label = "my bags, bank and mail" },
+        { value = "all", label = "all characters" },
+    }
+end
+
+-- A source value's dropdown label; anything unknown falls back to the
+-- bags choice, the same way the filter treats a missing save.
+function UI.UsingLabel(value)
+    if value == "bankmail" then
+        return "my bags, bank and mail"
+    elseif value == "all" then
+        return "all characters"
     end
-    return "Can make now"
+    return "my bags"
+end
+
+-- The detail pane's line when the filter empties the list: it names the
+-- source the filter counted, so the player knows what to fill.
+function UI.EmptyUsingMessage(using)
+    if using == "bankmail" then
+        return "Nothing in your bags, bank or mail makes a recipe right now."
+    elseif using == "all" then
+        return "Nothing on any character makes a recipe right now."
+    end
+    return "Nothing in your bags makes a recipe right now."
 end
 
 -- Where the detail title sits: beside the recipe's icon when one is
@@ -1220,14 +1266,16 @@ function UI.RecipeUsesItem(entry, itemID)
 end
 
 -- Whether a group is closed: the player's last click, else its default.
--- Recipe groups start closed, without listing every key here.
+-- Unlearned recipe groups start closed (a long list that is rarely the
+-- point); known groups and every other key follow CLOSED_BY_DEFAULT,
+-- so known recipe groups start open.
 function UI.IsClosed(closed, key)
     local state
     if type(closed) == "table" then
         state = closed[key]
     end
     if state == nil then
-        if type(key) == "string" and string.sub(key, 1, 8) == "recipes:" then
+        if type(key) == "string" and string.sub(key, 1, 10) == "unlearned:" then
             return true
         end
         return CLOSED_BY_DEFAULT[key] == true
