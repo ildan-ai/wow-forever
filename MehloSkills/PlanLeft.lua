@@ -212,7 +212,7 @@ local function pickBlock(model, ctx, pick, pickIndex)
         block[#block + 1] = {
             style = "note",
             indent = 26,
-            left = "Goal reached. Pick a number or check it again for a new goal.",
+            left = "Goal reached. For a new goal, pick a number or uncheck and check it.",
         }
         return block
     end

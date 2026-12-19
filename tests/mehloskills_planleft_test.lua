@@ -555,11 +555,11 @@ tests.reached_pick_draws_goal_text = function(_, assert_eq)
         { guid = "G1", profession = "Mining", checked = true, enabled = true }),
         true, "the reached pick is still checked and enabled")
     assert_eq(rows[mining + 1].left,
-        "Goal reached. Pick a number or check it again for a new goal.",
+        "Goal reached. For a new goal, pick a number or uncheck and check it.",
         "the reached note follows the heading")
     assert_eq(rows[mining + 1].style, "note", "the reached note is a note row")
     assert_eq(rows[mining + 1].indent, 26, "the reached note indents under the pick")
-    assert_eq(count(rows, "Goal reached. Pick a number or check it again for a new goal."), 1,
+    assert_eq(count(rows, "Goal reached. For a new goal, pick a number or uncheck and check it."), 1,
         "the reached note appears once, right after the heading")
     assert_eq(index(rows, "|cff808080Skill|r 103 to 123  Rough Stone"), nil,
         "a reached pick draws no step rows")

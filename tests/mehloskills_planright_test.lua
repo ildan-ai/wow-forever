@@ -804,8 +804,8 @@ tests.all_reached_is_one_line = function(_, assert_eq)
     assert_eq(#rows, 1, "all reached row count")
     assert_eq(rows[1].style, "note", "all reached style")
     assert_eq(rows[1].left,
-        "Every checked profession has reached its goal. Pick a number, "
-        .. "or check one again, for a new goal.",
+        "Every checked profession has reached its goal. For a new goal, "
+        .. "pick a number or uncheck and check one.",
         "all reached text")
 end
 

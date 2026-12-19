@@ -366,7 +366,7 @@ local function buildRows(model, ctx)
     end
     if model.allReached == true then
         return {
-            { style = "note", left = "Every checked profession has reached its goal. Pick a number, or check one again, for a new goal." },
+            { style = "note", left = "Every checked profession has reached its goal. For a new goal, pick a number or uncheck and check one." },
         }
     end
 
