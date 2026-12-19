@@ -64,15 +64,23 @@ function PlanModel.Banks(ctx)
     return banks
 end
 
--- Build the full plan model for the tab: the active picks, the planner
--- result and the two flags the view needs. Never throws, because the
+-- Build the full plan model for the tab: the active picks with their
+-- skill, goal and reached flag, the planner result, one entry per pick
+-- and the flags the view needs. Never throws, because the
 -- plan must render even when half the data is damaged or missing.
 function PlanModel.Build(ctx)
     if type(ctx) ~= "table" then
         ctx = {}
     end
-    local model = { picks = {}, result = nil, levels = nil, failed = true }
+    local model = { picks = {}, result = nil, levels = nil, failed = true,
+        entries = {}, allReached = false }
     model.levels = ctx.levels
+    -- A pick saved without a goal gets one exactly once, and the goal
+    -- is saved, so the next build aims at the same place. Its result
+    -- is not needed here, so it is ignored.
+    if type(ns.PlanPicks) == "table" and type(ns.PlanPicks.Ensure) == "function" then
+        pcall(ns.PlanPicks.Ensure, ctx.settings, ctx.skills, ctx.loggedGuid, ctx.steps)
+    end
     -- The active picks come from the saved settings when the picks
     -- module is loaded; without it there is nothing to plan for.
     if type(ns.PlanPicks) == "table" and type(ns.PlanPicks.Active) == "function" then
@@ -81,8 +89,34 @@ function PlanModel.Build(ctx)
             model.picks = picks
         end
     end
-    -- One planner input per active pick, same order, each carrying the
-    -- shared level count the planner needs to set its targets.
+    -- Each pick carries the skill it has now, the goal it aims at and
+    -- whether that goal is already reached. A pick without a saved
+    -- goal aims one level count ahead as a transient value only. The
+    -- skill source is guarded so a missing or erroring module leaves
+    -- the pick unplannable instead of breaking the build.
+    local skillNow
+    if type(ns.PlanPicks) == "table" and type(ns.PlanPicks.SkillNow) == "function" then
+        skillNow = ns.PlanPicks.SkillNow
+    end
+    for _, pick in ipairs(model.picks) do
+        local skill = nil
+        if skillNow then
+            local okSkill, value = pcall(skillNow, ctx.skills, pick.guid, pick.profession)
+            if okSkill then
+                skill = value
+            end
+        end
+        local goal = pick.goal
+        if goal == nil and skill ~= nil and type(ctx.levels) == "number" then
+            goal = skill + ctx.levels
+        end
+        pick.skill = skill
+        pick.goal = goal
+        pick.reached = skill ~= nil and goal ~= nil and skill >= goal
+    end
+    -- One planner input per pick that is not reached yet, same order,
+    -- each carrying the span from the skill now to the saved goal. The
+    -- planner caps at the character's maximum itself.
     local input = {
         skills = ctx.skills,
         stock = ctx.stock,
@@ -93,19 +127,80 @@ function PlanModel.Build(ctx)
         picks = {},
     }
     for _, pick in ipairs(model.picks) do
-        input.picks[#input.picks + 1] = {
-            guid = pick.guid,
-            profession = pick.profession,
-            levels = ctx.levels,
-        }
+        if not pick.reached then
+            local levels = ctx.levels
+            if type(pick.skill) == "number" and type(pick.goal) == "number" then
+                levels = pick.goal - pick.skill
+            end
+            input.picks[#input.picks + 1] = {
+                guid = pick.guid,
+                profession = pick.profession,
+                levels = levels,
+            }
+        end
     end
     if type(ns.Plan) == "table" and type(ns.Plan.Build) == "function" then
         local ok, result = pcall(ns.Plan.Build, input)
-        if ok then
+        if ok and type(result) == "table" then
             model.result = result
+            model.failed = false
+        elseif #input.picks == 0 then
+            -- An empty plan must still render, so a planner that fails
+            -- on no picks falls back to the plain empty result.
+            model.result = {
+                picks = {},
+                sendNow = {},
+                sendAfter = {},
+                craft = {},
+                buy = {},
+                unpriced = {},
+                learn = {},
+                contested = {},
+                buyTotal = 0,
+                leftOut = 0,
+                banksUnrecorded = {},
+                undated = {},
+                banksKnown = false,
+            }
             model.failed = false
         end
     end
+    -- One entry per pick, same order. Open picks map to result.picks
+    -- in order; a pick whose goal is already reached gets a stub so
+    -- the view can show it as done. Damage that leaves result.picks
+    -- short leaves the missing picks unmapped.
+    local resultPicks = {}
+    if type(model.result) == "table" and type(model.result.picks) == "table" then
+        resultPicks = model.result.picks
+    end
+    local at = 0
+    local allReached = #model.picks > 0
+    for i, pick in ipairs(model.picks) do
+        if pick.reached then
+            model.entries[i] = {
+                pick = {
+                    ok = true,
+                    reached = true,
+                    guid = pick.guid,
+                    profession = pick.profession,
+                    from = pick.skill,
+                    target = pick.goal,
+                    steps = {},
+                    gaps = {},
+                },
+                index = nil,
+            }
+        else
+            at = at + 1
+            local planned = resultPicks[at]
+            model.entries[i] = {
+                pick = planned,
+                index = type(planned) == "table" and at or nil,
+            }
+            allReached = false
+        end
+    end
+    model.allReached = allReached
     return model
 end
 

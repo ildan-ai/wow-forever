@@ -243,4 +243,129 @@ tests.build_keeps_pick_order = function(_, assert_eq)
     _G.MehloMarket_LevelingStepsFor = nil
 end
 
+tests.goal_unchanged_after_skill_rises = function(_, assert_eq)
+    local ns2 = loadAll(false)
+    local db = world()
+    _G.MehloMarket_LevelingStepsFor = F.stepsFn({ STEP_MINING })
+
+    local settings = { planLevels = 20, planPicks = { { guid = "G1", profession = "Mining", goal = 40 } } }
+    local ctx = ns2.PlanModel.Context({ skills = db, settings = settings, loggedGuid = "G1" })
+    local model = ns2.PlanModel.Build(ctx)
+    assert_eq(model.entries[1].pick.target, 40, "goal used as the target")
+
+    F.prof(db, "G1", "Mining", 25, 75, nil)
+    local model2 = ns2.PlanModel.Build(ctx)
+    assert_eq(model2.entries[1].pick.target, 40, "target still the saved goal")
+    assert_eq(model2.entries[1].pick.from, 25, "from follows the skill")
+    assert_eq(settings.planPicks[1].goal, 40, "saved goal untouched")
+    _G.MehloMarket_LevelingStepsFor = nil
+end
+
+tests.reached_pick_is_not_planned = function(_, assert_eq)
+    local ns2 = loadAll(false)
+    local db = world()
+    F.prof(db, "G1", "Mining", 40, 75, nil)
+    _G.MehloMarket_LevelingStepsFor = F.stepsFn({ STEP_MINING })
+
+    local settings = { planLevels = 20, planPicks = { { guid = "G1", profession = "Mining", goal = 40 } } }
+    local ctx = ns2.PlanModel.Context({ skills = db, settings = settings, loggedGuid = "G1" })
+    local model = ns2.PlanModel.Build(ctx)
+    assert_eq(model.picks[1].reached, true, "skill at the goal reads as reached")
+    assert_eq(model.entries[1].pick.reached, true, "entry carries the reached stub")
+    assert_eq(model.entries[1].pick.from, 40, "stub from is the skill")
+    assert_eq(model.entries[1].pick.target, 40, "stub target is the goal")
+    assert_eq(model.entries[1].index, nil, "reached pick maps to no result row")
+    assert_eq(#model.result.picks, 0, "reached pick is not planned")
+    assert_eq(model.allReached, true, "one reached pick is all reached")
+    assert_eq(#model.result.buy, 0, "nothing to buy")
+    _G.MehloMarket_LevelingStepsFor = nil
+end
+
+tests.one_reached_one_open = function(_, assert_eq)
+    local ns2 = loadAll(false)
+    local db = world()
+    F.prof(db, "G1", "Mining", 40, 75, nil)
+    local rec2 = F.char(db, "G2", "Mehl", "Oa")
+    rec2.class = "WARRIOR"
+    F.prof(db, "G2", "Mining", 10, 75, nil)
+    _G.MehloMarket_LevelingStepsFor = F.stepsFn({ STEP_MINING })
+
+    local settings = { planLevels = 20, planPicks = {
+        { guid = "G1", profession = "Mining", goal = 40 },
+        { guid = "G2", profession = "Mining", goal = 40 },
+    } }
+    local ctx = ns2.PlanModel.Context({ skills = db, settings = settings, loggedGuid = "G1" })
+    local model = ns2.PlanModel.Build(ctx)
+    assert_eq(#model.entries, 2, "one entry per pick in pick order")
+    assert_eq(model.entries[1].index, nil, "first pick is reached")
+    assert_eq(model.entries[2].index, 1, "open pick maps to the first result row")
+    assert_eq(model.allReached, false, "an open pick keeps allReached false")
+    _G.MehloMarket_LevelingStepsFor = nil
+end
+
+tests.lists_shrink_as_skill_rises = function(_, assert_eq)
+    local ns2 = loadAll(false)
+    local db = world()
+    _G.MehloMarket_LevelingStepsFor = F.stepsFn({ STEP_MINING })
+
+    local settings = { planLevels = 20, planPicks = { { guid = "G1", profession = "Mining", goal = 40 } } }
+    local ctx = ns2.PlanModel.Context({ skills = db, settings = settings, loggedGuid = "G1" })
+    local model = ns2.PlanModel.Build(ctx)
+    local result = model.result
+    assert_eq(#result.buy + #result.unpriced + #result.craft > 0, true, "open goal lists work")
+
+    F.prof(db, "G1", "Mining", 40, 75, nil)
+    local model2 = ns2.PlanModel.Build(ctx)
+    local result2 = model2.result
+    assert_eq(#result2.buy + #result2.unpriced + #result2.craft, 0, "reached goal empties the lists")
+    _G.MehloMarket_LevelingStepsFor = nil
+end
+
+tests.missing_goal_gets_one_once = function(_, assert_eq)
+    local ns2 = loadAll(false)
+    local db = world()
+    _G.MehloMarket_LevelingStepsFor = F.stepsFn({ STEP_MINING })
+
+    local settings = { planLevels = 20, planPicks = { { guid = "G1", profession = "Mining" } } }
+    local ctx = ns2.PlanModel.Context({ skills = db, settings = settings, loggedGuid = "G1" })
+    ns2.PlanModel.Build(ctx)
+    assert_eq(settings.planPicks[1].goal, 30, "missing goal saved as skill plus levels")
+
+    F.prof(db, "G1", "Mining", 25, 75, nil)
+    ns2.PlanModel.Build(ctx)
+    assert_eq(settings.planPicks[1].goal, 30, "saved goal not moved by a second build")
+    _G.MehloMarket_LevelingStepsFor = nil
+end
+
+tests.damaged_goal = function(_, assert_eq)
+    local ns2 = loadAll(false)
+    local db = world()
+    _G.MehloMarket_LevelingStepsFor = F.stepsFn({ STEP_MINING })
+
+    local settings = { planLevels = 20, planPicks = { { guid = "G1", profession = "Mining", goal = "x" } } }
+    local ctx = ns2.PlanModel.Context({ skills = db, settings = settings, loggedGuid = "G1" })
+    local model = ns2.PlanModel.Build(ctx)
+    assert_eq(model.entries[1].pick.target, 30, "damaged goal replaced by skill plus levels")
+    assert_eq(settings.planPicks[1].goal, 30, "replacement goal saved")
+    _G.MehloMarket_LevelingStepsFor = nil
+end
+
+tests.maximum_rises_after_goal_set = function(_, assert_eq)
+    local ns2 = loadAll(false)
+    local db = world()
+    _G.MehloMarket_LevelingStepsFor = F.stepsFn({ STEP_MINING })
+
+    local settings = { planLevels = 20, planPicks = { { guid = "G1", profession = "Mining", goal = 90 } } }
+    local ctx = ns2.PlanModel.Context({ skills = db, settings = settings, loggedGuid = "G1" })
+    local model = ns2.PlanModel.Build(ctx)
+    assert_eq(model.entries[1].pick.target, 75, "goal capped at the saved maximum")
+    assert_eq(model.entries[1].pick.capped, true, "capping is reported")
+
+    F.prof(db, "G1", "Mining", 10, 100, nil)
+    local model2 = ns2.PlanModel.Build(ctx)
+    assert_eq(model2.entries[1].pick.target, 90, "raised maximum shows the saved goal")
+    assert_eq(model2.entries[1].pick.capped, false, "no capping once the maximum allows it")
+    _G.MehloMarket_LevelingStepsFor = nil
+end
+
 return tests
