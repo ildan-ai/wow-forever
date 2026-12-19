@@ -350,6 +350,30 @@ function PlanTips.Contested(model, ctx, c)
     return nil
 end
 
+function PlanTips.CheaperWay(alt)
+    if type(alt) ~= "table" then
+        return nil
+    end
+    local lines = {}
+    if alt.saveCopper ~= nil then
+        local pct = math.floor((alt.savePct or 0) * 100)
+        local routeSpend = (alt.spend or 0) + alt.saveCopper
+        lines[#lines + 1] = "Route spends " .. tostring(math.floor(routeSpend)) .. "c."
+        lines[#lines + 1] = "This alternative spends " .. tostring(math.floor(alt.spend or 0)) .. "c."
+        lines[#lines + 1] = "Saves " .. tostring(math.floor(alt.saveCopper)) .. "c (" .. pct .. " percent)."
+    end
+    if alt.back ~= nil then
+        lines[#lines + 1] = "Come back: " .. tostring(math.floor(alt.back)) .. "c."
+    end
+    return {
+        title = alt.recipe,
+        icon = nil,
+        lines = lines,
+        blocks = nil,
+        foot = "Counts what you hold as free. The game does not say when it turns yellow.",
+    }
+end
+
 ns.PlanTips = PlanTips
 
 return PlanTips
