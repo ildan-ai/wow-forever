@@ -10,6 +10,7 @@
 Data.lua
 Scan.lua
 Stock.lua
+Knowers.lua
 Rotations.lua
 UI.lua
 Settings.lua
