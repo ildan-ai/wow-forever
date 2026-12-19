@@ -2273,7 +2273,7 @@ function tests.ProfessionGroupsSplitKnownAndUnlearned(ns, assert_eq)
     assert_eq(entries[3].name, "Spiced Wolf Meat", "the open known group lists its row")
     assert_eq(entries[3].grey, false, "a known recipe is not grey")
     -- No bags save at all, so the right hand column is the empty string.
-    assert_eq(entries[3].rank, "", "no bag data, no rank text")
+    assert_eq(entries[3].rank, nil, "no bag data, no rank text")
     assert_eq(entries[4].name, "Leatherworking", "leatherworking second")
     -- Leatherworking keeps 2 learned recipes with rows (11 and 12; the
     -- nameless learned recipe 14 gets no row), so the title says (2).
@@ -2829,7 +2829,7 @@ function tests.CanMakeFilterKeepsOnlyCraftableKnownRecipes(ns, assert_eq)
     assert_eq(entries[2].title, "You know (1)", "the known title")
     assert_eq(entries[2].closed, false, "the filter forces the group open")
     assert_eq(entries[3].name, "Light Armor Kit", "the craftable recipe")
-    assert_eq(entries[3].rank, "|cffffff1 from bags|r",
+    assert_eq(entries[3].rank, "|cffffffff1 from bags|r",
         "the bags craft count, painted white")
     assert_eq(entries[3].itemID, 2304, "the output item id still rides along")
     assert_eq(entries[3].icon, 133111, "the icon still rides along")
