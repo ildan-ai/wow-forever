@@ -13,6 +13,7 @@ Stock.lua
 Knowers.lua
 RecipeMaterials.lua
 RecipePane.lua
+ProfFormat.lua
 Rotations.lua
 UI.lua
 Settings.lua

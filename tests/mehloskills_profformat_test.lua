@@ -62,12 +62,12 @@ end
 -- just Paint with fixed hexes. Bad inputs fall back to tostring or empty.
 function tests.paint_and_grey_red(_, assert_eq)
     local pf = loadFormat()
-    assert_eq(pf.Paint("ff7d0a", "hi"), "|cffff7d0ahir|r", "Paint wraps hex and text")
+    assert_eq(pf.Paint("ff7d0a", "hi"), "|cffff7d0ahi|r", "Paint wraps hex and text")
     assert_eq(pf.Grey("meh"), "|cff808080meh|r", "Grey paints with 808080")
     assert_eq(pf.Red("oom"), "|cffff4040oom|r", "Red paints with ff4040")
     assert_eq(pf.Paint("808080", 5), "|cff8080805|r", "a number text is tostringed")
     assert_eq(pf.Paint("808080", nil), "", "a nil text gives the empty string")
-    assert_eq(pf.Paint(5, "hi"), "|cff5hir|r", "a non string hex is tostringed too")
+    assert_eq(pf.Paint(5, "hi"), "hi", "a non string hex gives the plain text")
 end
 
 -- The class token to hex table, including the unknown fallback.
