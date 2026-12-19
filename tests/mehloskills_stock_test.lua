@@ -29,6 +29,35 @@ local function record(lastSeen, bankScannedAt)
     }
 end
 
+-- The holder entry a guid holds in one place, plus how many holder
+-- entries that guid has at all. Stock.Holders returns entries for every
+-- character, so tests that care about one guid must filter by it.
+local function holderOf(holders, guid, place)
+    local found = nil
+    for _, holder in ipairs(holders) do
+        if holder.guid == guid then
+            if holder.place == place then
+                found = holder
+            end
+        end
+    end
+    return found
+end
+
+local function holderCount(holders, guid)
+    local n = 0
+    for _, holder in ipairs(holders) do
+        if holder.guid == guid then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+local function bankOf(holders, guid)
+    return holderOf(holders, guid, "bank"), holderCount(holders, guid)
+end
+
 local function holdersFor(Stock, index, itemID, viewerGuid)
     local out = {}
     for _, holder in ipairs(Stock.Holders(index, itemID, viewerGuid)) do
@@ -153,13 +182,15 @@ function tests.StockBankRule(_, assert_eq)
         [7] = "x",
     }
     local index = Stock.Build(db)
-    local forA = Stock.Holders(index, 1, "a")
-    assert_eq(#forA, 1, "the flat list alone holds the bank items")
-    assert_eq(forA[1].place, "bank", "the flat list counts as bank")
-    assert_eq(forA[1].count, 2, "tab items are ignored when the flat list wins")
-    local forB = Stock.Holders(index, 1, "b")
-    assert_eq(#forB, 1, "tab stacks merge into one bank entry")
-    assert_eq(forB[1].count, 5, "tabs add up across bag ids")
+    -- Both characters hold item 1 in the bank, so the reads below pick
+    -- the entries of the guid under test instead of the whole list.
+    local bankA, countA = bankOf(Stock.Holders(index, 1, "a"), "a")
+    assert_eq(countA, 1, "the flat list alone holds the bank items")
+    assert_eq(bankA.place, "bank", "the flat list counts as bank")
+    assert_eq(bankA.count, 2, "tab items are ignored when the flat list wins")
+    local bankB, countB = bankOf(Stock.Holders(index, 1, "b"), "b")
+    assert_eq(countB, 1, "tab stacks merge into one bank entry")
+    assert_eq(bankB.count, 5, "tabs add up across bag ids")
 end
 
 function tests.StockMailCounted(_, assert_eq)

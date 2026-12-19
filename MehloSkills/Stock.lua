@@ -14,22 +14,6 @@ Stock.builds = 0
 -- table instead of string order keeps the output stable and explicit.
 local placeRank = { bags = 1, bank = 2, mail = 3 }
 
--- Keys of a table sorted ascending, so output order is stable no matter
--- how pairs walks the hash. Only keys of the wanted type are kept, since
--- a plain `<` cannot compare across types.
-local function sortedKeys(t, wantType)
-    local keys = {}
-    for k in pairs(t) do
-        if type(k) == wantType then
-            keys[#keys + 1] = k
-        end
-    end
-    table.sort(keys, function(a, b)
-        return a < b
-    end)
-    return keys
-end
-
 -- Bank items: the flat list wins when it holds anything, otherwise the
 -- tabs contribute in ascending bagID order (skipping junk keys and tabs).
 local function bankSource(record)
@@ -226,11 +210,12 @@ function Stock.Get(bagsDB)
     if type(bagsDB) ~= "table" or type(bagsDB.characters) ~= "table" then
         return nil
     end
-    if cache and sameSnapshot(cache.snapshot, snapshotOf(bagsDB)) then
+    local snap = snapshotOf(bagsDB)
+    if cache and sameSnapshot(cache.snapshot, snap) then
         return cache.index
     end
     local index = Stock.Build(bagsDB)
-    cache = { snapshot = snapshotOf(bagsDB), index = index }
+    cache = { snapshot = snap, index = index }
     return index
 end
 
