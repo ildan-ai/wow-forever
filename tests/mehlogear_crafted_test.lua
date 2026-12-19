@@ -49,7 +49,11 @@ local function chestSpec(fields)
         classID = 4, subclassID = 3, bindType = 0,
     }
     for key, value in pairs(fields or {}) do
-        spec[key] = value
+        if value == "none" then
+            spec[key] = nil
+        else
+            spec[key] = value
+        end
     end
     return spec
 end
@@ -220,7 +224,7 @@ end
 function tests.bind_unknown_nil(_, assert_eq)
     -- Only bind types 0, 1, 2 and 3 mean anything this reader knows;
     -- anything else answers nothing rather than guessing.
-    withGains(chestSpec({ bindType = nil }), {}, function()
+    withGains(chestSpec({ bindType = "none" }), {}, function()
         assert_eq(GearTooltip.CraftedUpgradeFor(9002), nil,
             "an unknown bind type answers nothing")
     end)
@@ -241,7 +245,7 @@ end
 
 function tests.not_equippable_nil(_, assert_eq)
     -- An item without an equip location cannot be worn by anyone.
-    withGains(chestSpec({ equipLoc = nil }), {}, function()
+    withGains(chestSpec({ equipLoc = "none" }), {}, function()
         assert_eq(GearTooltip.CraftedUpgradeFor(9002), nil,
             "an item without an equip location answers nothing")
     end)

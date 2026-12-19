@@ -66,12 +66,16 @@ local function itemFacts(itemID, link)
     local facts = {}
     local item = _G.C_Item or {}
     if type(item.GetItemInfo) == "function" then
-        local ok, _, itemLink, _, _, minLevel, _, _, _, equipLoc =
-            pcall(item.GetItemInfo, link or itemID)
+        -- The 15th return of GetItemInfo (bindType) says whether the
+        -- item binds to whoever crafts it, which decides whose records
+        -- a crafted-upgrade answer may judge.
+        local ok, _, itemLink, _, _, minLevel, _, _, _, equipLoc,
+            _, _, _, _, bindType = pcall(item.GetItemInfo, link or itemID)
         if ok then
             facts.link = type(itemLink) == "string" and itemLink or nil
             facts.minLevel = type(minLevel) == "number" and minLevel or nil
             facts.equipLoc = type(equipLoc) == "string" and equipLoc or nil
+            facts.bindType = type(bindType) == "number" and bindType or nil
         end
     end
     -- Class and subclass (the 6th and 7th returns of GetItemInfoInstant,
@@ -492,6 +496,147 @@ function Tooltip.UpgradeVerdict(link, lines)
     return answer
 end
 
+-- The crafted-upgrade answer Mehlo Skills asks for: which recorded
+-- characters a crafted item would be an upgrade for right now. Bind on
+-- pickup items only ever name the crafter; bind on equip and account
+-- items name the current character plus the same-server same-faction
+-- neighbours. Everything runs in one pcall and nothing is written.
+function Tooltip.CraftedUpgradeFor(itemID, crafterGuid)
+    local ok, answer = pcall(function()
+        -- Junk ids and junk guids answer nothing instead of raising.
+        if type(itemID) ~= "number" or itemID % 1 ~= 0 or itemID <= 0 then
+            return nil
+        end
+        if crafterGuid ~= nil and type(crafterGuid) ~= "string" then
+            return nil
+        end
+        if type(ns.db) ~= "table" then
+            return nil
+        end
+        if not (Gear and Gear.Judge) then
+            return nil
+        end
+        -- The Gear setting off means Gear shows and answers nothing.
+        if type(ns.db.settings) == "table"
+            and ns.db.settings.tooltipLine == false then
+            return nil
+        end
+        local facts = itemFacts(itemID, nil)
+        -- Without an equip location the item cannot be worn; without a
+        -- link the judge has no stats to weigh.
+        if not facts.equipLoc or type(facts.link) ~= "string" then
+            return nil
+        end
+        local item = {
+            itemID = itemID,
+            link = facts.link,
+            equipLoc = facts.equipLoc,
+            minLevel = facts.minLevel,
+            classID = facts.classID,
+            subclassID = facts.subclassID,
+        }
+        local api = judgeApi()
+        -- Bind type picks the candidate records. An unknown or missing
+        -- bind type answers nothing rather than guessing. Each
+        -- candidate keeps the key its record was stored under, which
+        -- stands in for a guid the record itself does not carry.
+        local candidates = {}
+        local function addCandidate(record, key)
+            candidates[#candidates + 1] = { record = record, key = key }
+        end
+        if facts.bindType == 1 then
+            -- Bind on pickup: only the crafter's own record counts,
+            -- because the item can never leave their hands.
+            if type(crafterGuid) == "string" and type(ns.db.characters) == "table" then
+                local record = ns.db.characters[crafterGuid]
+                if type(record) == "table" then
+                    addCandidate(record, crafterGuid)
+                end
+            end
+        elseif facts.bindType == 0 or facts.bindType == 2 or facts.bindType == 3 then
+            -- BoE and account-bound: the current character plus every
+            -- same-server same-faction neighbour, the same test the
+            -- unbound BoE alt list uses.
+            local me = currentRecord()
+            if not me then
+                return nil
+            end
+            local myFaction = me.faction
+            if type(myFaction) ~= "string" or not myFaction:match("%S") then
+                return nil
+            end
+            local myGuid = _G.UnitGUID and _G.UnitGUID("player") or nil
+            local myServerId = serverId(myGuid)
+            if not myServerId then
+                return nil
+            end
+            addCandidate(me, myGuid)
+            local characters = type(ns.db.characters) == "table" and ns.db.characters or nil
+            if characters then
+                for key, record in pairs(characters) do
+                    if type(record) == "table" then
+                        local recordServerId = serverId(record.guid)
+                        if recordServerId and recordServerId == myServerId
+                            and record ~= me
+                            and type(record.faction) == "string" and record.faction:match("%S")
+                            and record.faction == myFaction then
+                            addCandidate(record, key)
+                        end
+                    end
+                end
+            end
+        else
+            return nil
+        end
+        -- Judge every candidate now: a future-level upgrade is not a
+        -- gain today, so atLevel must be nil for the entry to count.
+        local who = {}
+        for _, candidate in ipairs(candidates) do
+            local record = candidate.record
+            if type(record.name) == "string" then
+                local verdict, atLevel = judgeAtOrAhead(api, record, item)
+                if type(verdict) == "table" and verdict.verdict == "upgrade"
+                    and atLevel == nil then
+                    local name = record.name
+                    if type(record.surname) == "string" and record.surname ~= "" then
+                        name = name .. " " .. record.surname
+                    end
+                    -- The guid falls back to the db key when the record
+                    -- itself does not carry one.
+                    who[#who + 1] = {
+                        guid = type(record.guid) == "string" and record.guid
+                            or (type(candidate.key) == "string" and candidate.key or nil),
+                        name = name,
+                        seen = type(record.lastSeen) == "number" and record.lastSeen or nil,
+                    }
+                end
+            end
+        end
+        if #who == 0 then
+            return nil
+        end
+        table.sort(who, function(a, b)
+            if a.name ~= b.name then
+                return a.name < b.name
+            end
+            return tostring(a.guid) < tostring(b.guid)
+        end)
+        -- The slot label is the client's localized name; without it the
+        -- equip location itself builds the same word.
+        local slot = _G[facts.equipLoc]
+        if type(slot) ~= "string" or slot == "" then
+            slot = facts.equipLoc:gsub("^INVTYPE_", "")
+            slot = slot:lower()
+            slot = slot:sub(1, 1):upper() .. slot:sub(2)
+        end
+        return { slot = slot, who = who }
+    end)
+    if not ok then
+        return nil
+    end
+    return answer
+end
+
 -- Globals are read inside the handler so loading this file never
 -- touches the client API before it exists, and so tests can run first.
 local function onItemTooltip(tooltip, data)
@@ -549,6 +694,10 @@ Tooltip.OnItemTooltip = onItemTooltip
 -- The global is the very function the table exposes, set once at load so
 -- Mehlo Market can call it inside pcall without reaching into the addon.
 _G.MehloGear_UpgradeVerdict = Tooltip.UpgradeVerdict
+
+-- Mehlo Skills asks the crafted-upgrade question through this global,
+-- always inside pcall, and the answer is read-only: nothing is written.
+_G.MehloGear_CraftedUpgradeFor = Tooltip.CraftedUpgradeFor
 
 -- AddTooltipPostCall is Blizzard's public registration API, not a hook.
 if _G.TooltipDataProcessor and _G.TooltipDataProcessor.AddTooltipPostCall

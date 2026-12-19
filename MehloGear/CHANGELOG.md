@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Mehlo Gear can now tell Mehlo Skills which of your characters a crafted piece of gear would be an upgrade for right now, so the recipe pane can say so. A bind on pickup piece is only judged for the character who crafts it.
+
 ## 0.6.0
 
 - The Gear sheet shows a Pull line above the sequence line when Mehlo Skills offers one, for example "Pull: Power Word: Shield", with the same grey "not yet checked in game" note. It shows only where three or more independent publishers name the pull step, and stays blank elsewhere. Without Mehlo Skills the sheet still shows the muted hint on the sequence line. The sheet is another 14 pixels taller for the new line, so the smallest window height grows by the same amount.
