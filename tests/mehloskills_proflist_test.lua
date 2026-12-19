@@ -21,6 +21,13 @@ local function loadAll()
     return ns2
 end
 
+-- Two characters in one stock index, the shape the alt tests need.
+local function stockWith(viewer, other)
+    local ns2 = loadAll()
+    local index = ns2.Stock.Build({ characters = { viewer = viewer, other = other } })
+    return ns2, index
+end
+
 -- The difficulty stub the contract fixes: the saved recipe.diff maps to
 -- one word and hex, anything unmapped reads as no word at all.
 local function difficulty(diff)
@@ -232,7 +239,7 @@ function tests.filter_three_sources(_, assert_eq)
     }
     local viewer = {
         lastSeen = 1000,
-        bagItems = {},
+        bagItems = { { itemID = 2841, count = 5 } },
         bankItems = { { itemID = 2842, count = 5 } },
     }
     local other = { lastSeen = 1000, bagItems = { { itemID = 2843, count = 5 } } }

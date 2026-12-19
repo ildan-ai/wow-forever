@@ -150,6 +150,9 @@ local function build(ctx)
                 else
                     item.color = nil
                 end
+                if stale then
+                    item.rank = 5
+                end
                 if memo then
                     item.crafts = H.craftsFor(recipe, memo)
                 else
@@ -197,8 +200,8 @@ local function build(ctx)
         end
         known = kept
         unlearned = {}
-        H.sortKnown(known)
     end
+    H.sortKnown(known)
     return { known = known, unlearned = unlearned, active = active }
 end
 
