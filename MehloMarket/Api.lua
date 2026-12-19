@@ -127,7 +127,7 @@ local function dbFor()
 end
 
 function _G.MehloMarket_BuyPriceFor(itemID)
-    local ok, price = pcall(Api.BuyPrice, dbFor(), itemID, timeNow())
+    local ok, price = pcall(function() return Api.BuyPrice(dbFor(), itemID, timeNow()) end)
     if ok then
         return price
     end
@@ -135,7 +135,7 @@ function _G.MehloMarket_BuyPriceFor(itemID)
 end
 
 function _G.MehloMarket_SaleValueFor(itemID)
-    local ok, price = pcall(Api.SaleValue, dbFor(), itemID, timeNow())
+    local ok, price = pcall(function() return Api.SaleValue(dbFor(), itemID, timeNow()) end)
     if ok then
         return price
     end
