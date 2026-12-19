@@ -207,6 +207,7 @@ function PlanWindow.Create(parent, envFn)
     if type(ns.PlanFrame) ~= "table" or type(ns.PlanFrame.Create) ~= "function" then
         return nil
     end
+    local host
     local hooks = {}
     hooks.getLevels = function()
         return hooked(function()
@@ -238,7 +239,7 @@ function PlanWindow.Create(parent, envFn)
             PlanWindow.Refresh(host)
         end)
     end
-    local host = ns.PlanFrame.Create(parent, hooks)
+    host = ns.PlanFrame.Create(parent, hooks)
     if host == nil then
         return nil
     end
