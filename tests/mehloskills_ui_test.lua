@@ -2222,7 +2222,6 @@ local function leatherProfession()
         recipes = {
             { recipeID = 10, name = "Rugged Leather Pants", learned = false },
             { recipeID = 11, name = "Light Armor Kit", learned = true, diff = 0, out = 2304,
-              icon = 133111,
               r = { { id = 2318, qty = 4 }, { id = 2320, qty = 1 } } },
             { recipeID = 12, name = "Handstitched Leather Belt", learned = true, diff = 3 },
             { recipeID = 13, name = "Rugged Bolt", learned = false },
@@ -2255,7 +2254,11 @@ end
 -- and unlearned ones start closed, and a group with nothing kept gets no
 -- title at all, so the titles never float above empty space.
 function tests.ProfessionGroupsSplitKnownAndUnlearned(ns, assert_eq)
-    local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions", {})
+    -- Only this test needs a row icon, so it is stamped onto the local
+    -- copy of the shared fixture instead of living in the fixture itself.
+    local record = leatherRecord()
+    record.professions.Leatherworking.recipes[2].icon = 133111
+    local entries = SkillsUI.ViewEntries(record, "Professions", {})
     -- 8 = Cooking (1 profession row + 1 known title + 1 known row, open by
     -- default) plus Leatherworking (1 row + 1 known title + 2 known rows
     -- + 1 unlearned title, whose 2 rows stay hidden behind the closed
@@ -2263,7 +2266,8 @@ function tests.ProfessionGroupsSplitKnownAndUnlearned(ns, assert_eq)
     assert_eq(#entries, 8, "two professions with their split groups")
     assert_eq(entries[1].name, "Cooking", "cooking first by name")
     assert_eq(entries[1].tall, true, "the profession row is tall")
-    assert_eq(entries[2].title, "You know (K)", "cooking known title")
+    -- Cooking keeps 1 learned recipe, so the title says (1).
+    assert_eq(entries[2].title, "You know (1)", "cooking known title")
     assert_eq(entries[2].closed, false, "known groups start open")
     assert_eq(entries[2].key, "known:Cooking", "cooking known title key")
     assert_eq(entries[3].name, "Spiced Wolf Meat", "the open known group lists its row")
@@ -2271,7 +2275,9 @@ function tests.ProfessionGroupsSplitKnownAndUnlearned(ns, assert_eq)
     -- No bags save at all, so the right hand column is the empty string.
     assert_eq(entries[3].rank, "", "no bag data, no rank text")
     assert_eq(entries[4].name, "Leatherworking", "leatherworking second")
-    assert_eq(entries[5].title, "You know (K)", "leatherworking known title")
+    -- Leatherworking keeps 2 learned recipes with rows (11 and 12; the
+    -- nameless learned recipe 14 gets no row), so the title says (2).
+    assert_eq(entries[5].title, "You know (2)", "leatherworking known title")
     assert_eq(entries[5].key, "known:Leatherworking", "leatherworking known title key")
     -- Both saved diffs are stale here, so the rows sort by name: the
     -- Handstitched belt before the armor kit.
@@ -2282,7 +2288,8 @@ function tests.ProfessionGroupsSplitKnownAndUnlearned(ns, assert_eq)
     assert_eq(entries[7].key, "recipe:Leatherworking:11", "second key")
     assert_eq(entries[7].itemID, 2304, "the row carries the output item id")
     assert_eq(entries[7].icon, 133111, "the row carries the recipe icon")
-    assert_eq(entries[8].title, "Not learned (U)", "the unlearned title")
+    -- 2 unlearned recipes (10 and 13) stay behind the title.
+    assert_eq(entries[8].title, "Not learned (2)", "the unlearned title")
     assert_eq(entries[8].closed, true, "unlearned groups start closed")
     assert_eq(entries[8].key, "unlearned:Leatherworking", "unlearned title key")
     -- 600 recipes, none of the group states saved: 53 = 1 profession row
@@ -2307,14 +2314,16 @@ function tests.OpenUnlearnedGroupListsKnownRowsThenUnlearnedRows(ns, assert_eq)
     -- + its 2 rows).
     assert_eq(#entries, 10, "two rows, four titles, four recipe rows")
     assert_eq(entries[4].name, "Leatherworking", "the leatherworking row")
-    assert_eq(entries[5].title, "You know (K)", "the known title")
+    -- The same 2 learned recipes as above, so the title says (2).
+    assert_eq(entries[5].title, "You know (2)", "the known title")
     assert_eq(entries[5].closed, false, "the known group is open by default")
     assert_eq(entries[6].name, "Handstitched Leather Belt", "known row first")
     assert_eq(entries[6].grey, false, "a known recipe is not grey")
     assert_eq(entries[7].name, "Light Armor Kit", "second known row")
     assert_eq(entries[7].key, "recipe:Leatherworking:11", "second key")
     assert_eq(entries[7].grey, false, "second known row not grey")
-    assert_eq(entries[8].title, "Not learned (U)", "the unlearned title")
+    -- The same 2 unlearned recipes (10 and 13) now shown.
+    assert_eq(entries[8].title, "Not learned (2)", "the unlearned title")
     assert_eq(entries[8].closed, false, "the group was opened")
     assert_eq(entries[8].key, "unlearned:Leatherworking", "the unlearned key")
     assert_eq(entries[9].name, "Rugged Leather Pants", "unlearned rows after the title")
@@ -2370,7 +2379,8 @@ function tests.SearchFindsRecipesEvenInAClosedGroup(ns, assert_eq)
     -- + the one hit. The known group kept nothing, so it gets no title.
     assert_eq(#entries, 3, "only the matching profession shows")
     assert_eq(entries[1].name, "Leatherworking", "the profession row")
-    assert_eq(entries[2].title, "Not learned (U)", "only the hit is kept")
+    -- The search kept 1 unlearned recipe (Rugged Bolt), so (1).
+    assert_eq(entries[2].title, "Not learned (1)", "only the hit is kept")
     assert_eq(entries[2].closed, false, "a search hit opens the group")
     assert_eq(entries[2].key, "unlearned:Leatherworking", "the unlearned key")
     assert_eq(entries[3].name, "Rugged Bolt", "the matching recipe row")
@@ -2385,10 +2395,12 @@ function tests.SearchKeepsRowsInBothGroupsOpen(ns, assert_eq)
     -- + the unlearned title with its 1 hit.
     assert_eq(#entries, 5, "the leatherworking block only")
     assert_eq(entries[1].name, "Leatherworking", "the profession row")
-    assert_eq(entries[2].title, "You know (K)", "the known title")
+    -- "leather" kept 1 known recipe (the belt), so the title says (1).
+    assert_eq(entries[2].title, "You know (1)", "the known title")
     assert_eq(entries[2].closed, false, "the known group is forced open")
     assert_eq(entries[3].name, "Handstitched Leather Belt", "the known hit")
-    assert_eq(entries[4].title, "Not learned (U)", "the unlearned title")
+    -- "leather" kept 1 unlearned recipe (the pants), so the title says (1).
+    assert_eq(entries[4].title, "Not learned (1)", "the unlearned title")
     assert_eq(entries[4].closed, false, "the unlearned group is forced open too")
     assert_eq(entries[5].name, "Rugged Leather Pants", "the unlearned hit")
 end
@@ -2402,9 +2414,11 @@ function tests.SearchOnAProfessionNameKeepsTheGroupsAtTheirDefaults(ns, assert_e
     -- + its 2 rows + the unlearned title (closed by default).
     assert_eq(#entries, 5, "the full leatherworking block")
     assert_eq(entries[1].name, "Leatherworking", "the matching profession row")
-    assert_eq(entries[2].title, "You know (K)", "the known title")
+    -- Nothing was narrowed: the full 2 learned recipes are kept, so (2).
+    assert_eq(entries[2].title, "You know (2)", "the known title")
     assert_eq(entries[2].closed, false, "known stays at its open default")
-    assert_eq(entries[5].title, "Not learned (U)", "the unlearned title")
+    -- The full 2 unlearned recipes are kept behind the closed title, so (2).
+    assert_eq(entries[5].title, "Not learned (2)", "the unlearned title")
     assert_eq(entries[5].closed, true, "a name hit does not force the group open")
 end
 
@@ -2732,11 +2746,14 @@ function tests.UnlearnedRecipesGetTheirOwnTitle(ns, assert_eq)
     local known = { recipeID = 1, name = "Smelt Copper", learned = true }
     local unknown = { recipeID = 2, name = "Smelt Thorium", learned = false }
     assert_eq(shape({ known, unknown }),
-        "You know (K); Smelt Copper; Not learned (U); Smelt Thorium",
+        -- The Mining fixture has 1 learned and 1 unlearned recipe.
+        "You know (1); Smelt Copper; Not learned (1); Smelt Thorium",
         "each half sits under its own title")
-    assert_eq(shape({ known }), "You know (K); Smelt Copper",
+    -- Only the 1 learned recipe is kept, so the title says (1).
+    assert_eq(shape({ known }), "You know (1); Smelt Copper",
         "no unlearned title without unlearned recipes")
-    assert_eq(shape({ unknown }), "Not learned (U); Smelt Thorium",
+    -- Only the 1 unlearned recipe is kept, so the title says (1).
+    assert_eq(shape({ unknown }), "Not learned (1); Smelt Thorium",
         "no known title when nothing known is kept")
 end
 
@@ -2797,14 +2814,19 @@ end
 function tests.CanMakeFilterKeepsOnlyCraftableKnownRecipes(ns, assert_eq)
     local db = bagsDBWith("guid-lw", { bagItems = {
         { itemID = 2318, count = 4 }, { itemID = 2320, count = 1 } } })
-    local entries = SkillsUI.ViewEntries(leatherRecord(), "Professions",
+    -- Only this test needs a row icon, so it is stamped onto the local
+    -- copy of the shared fixture instead of living in the fixture itself.
+    local record = leatherRecord()
+    record.professions.Leatherworking.recipes[2].icon = 133111
+    local entries = SkillsUI.ViewEntries(record, "Professions",
         { using = "bags", guid = "guid-lw", bagsDB = db })
     -- 3 = the leatherworking row + the known title + the one craftable
     -- row. Cooking's recipe has no reagents recorded, so it cannot be
     -- proven makeable and the whole profession drops out.
     assert_eq(#entries, 3, "only the craftable profession shows")
     assert_eq(entries[1].name, "Leatherworking", "the kept profession")
-    assert_eq(entries[2].title, "You know (K)", "the known title")
+    -- The filter kept 1 known recipe (the craftable armor kit), so (1).
+    assert_eq(entries[2].title, "You know (1)", "the known title")
     assert_eq(entries[2].closed, false, "the filter forces the group open")
     assert_eq(entries[3].name, "Light Armor Kit", "the craftable recipe")
     assert_eq(entries[3].rank, "|cffffff1 from bags|r",
