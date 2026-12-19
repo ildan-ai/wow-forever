@@ -786,6 +786,20 @@ local function isTool(item)
     return item.subclassID == 14 or item.subclassID == 20
 end
 
+-- True when the judge can answer for this kind of item: it maps to a
+-- character slot and is not a profession tool. Bags, quivers, shirts,
+-- tabards and relics have no slot to compare, so Gear never judges them.
+function Gear.JudgesKind(item)
+    if type(item) ~= "table" then
+        return false
+    end
+    if isTool(item) then
+        return false
+    end
+    local slots = slotsFor({}, item.equipLoc)
+    return slots ~= nil and #slots > 0
+end
+
 -- Build the ignored reason clause from an ignored list.
 local function ignoredReason(ignored)
     if #ignored == 0 then
@@ -839,7 +853,7 @@ local function agreementReason(api, ag)
     if #top == 1 then
         local entry = top[1]
         if ag.owner == true then
-            return "Your ruling: " .. resolveAgreementEntry(api, entry)
+            return "Based on: " .. resolveAgreementEntry(api, entry)
         end
         return "Sources agree only on " .. resolveAgreementEntry(api, entry)
     end
@@ -849,7 +863,7 @@ local function agreementReason(api, ag)
         parts[#parts + 1] = resolveAgreementEntry(api, top[i])
     end
     if ag.owner == true then
-        return "Your ruling: " .. table.concat(parts, " > ")
+        return "Based on: " .. table.concat(parts, " > ")
     end
     return "Sources agree on " .. table.concat(parts, " > ")
 end
