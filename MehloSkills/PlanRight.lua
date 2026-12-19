@@ -387,6 +387,27 @@ local function buildRows(model, ctx)
         buyRows(rows, model, ctx, nextNumber())
     end
 
+    -- Cheaper way note: show cumulative savings when alternatives exist
+    local cheaperTotal = 0
+    if type(model.alternatives) == "table" then
+      for _, alts in pairs(model.alternatives) do
+        if type(alts) == "table" then
+          for _, alt in pairs(alts) do
+            if type(alt) == "table" and alt.show == true and type(alt.saveCopper) == "number" then
+              cheaperTotal = cheaperTotal + alt.saveCopper
+            end
+          end
+        end
+      end
+    end
+    if cheaperTotal > 0 then
+      rows[#rows + 1] = {
+        style = "note",
+        gap = 4,
+        left = "The cheaper way is shown below. It spends " .. moneyText(cheaperTotal) .. " less overall.",
+      }
+    end
+
     local sendNow = type(result.sendNow) == "table" and result.sendNow or {}
     if #sendNow > 0 then
         sendRows(rows, model, ctx, sendNow, nextNumber() .. ". Send now", true)
