@@ -76,7 +76,7 @@ end
 
 -- Build two checked picks with goals on an otherwise empty list,
 -- checking order first, so goal tests start from a known state.
-local function twoCheckedPicks(PlanPicks, skills)
+local function twoCheckedPicks(assert_eq, PlanPicks, skills)
     local settings = { planPicks = {} }
     assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", true),
         true, "the base state Mining pick is set")
@@ -280,9 +280,9 @@ end
 function tests.goal_unchanged_when_skill_rises(_, assert_eq)
     local _, PlanPicks = loadPlanPicks()
     local skills = skilledFixture()
-    local settings = twoCheckedPicks(PlanPicks, skills)
+    local settings = twoCheckedPicks(assert_eq, PlanPicks, skills)
     -- The character trains, but a saved goal stays where it was put.
-    skills.characters.A.Mining.skill = 130
+    skills.characters.A.professions.Mining.skill = 130
     assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
         { guid = "A", profession = "Mining", goal = 120 },
         { guid = "A", profession = "Smithing", goal = 70 },
@@ -292,7 +292,7 @@ end
 function tests.set_levels_resets_all_goals(_, assert_eq)
     local _, PlanPicks = loadPlanPicks()
     local skills = skilledFixture()
-    local settings = twoCheckedPicks(PlanPicks, skills)
+    local settings = twoCheckedPicks(assert_eq, PlanPicks, skills)
     assert_eq(PlanPicks.SetLevels(settings, 50, skills, "A", stepsFixture),
         true, "a new level count is accepted")
     assert_eq(settings.planLevels, 50, "the level count was saved")
@@ -302,8 +302,8 @@ function tests.set_levels_resets_all_goals(_, assert_eq)
     }, "both goals are skill plus the new count")
     -- The skills rise, then the same count is chosen again: the goals
     -- still reset, because the goal is skill now plus the count.
-    skills.characters.A.Mining.skill = 110
-    skills.characters.A.Smithing.skill = 60
+    skills.characters.A.professions.Mining.skill = 110
+    skills.characters.A.professions.Smithing.skill = 60
     assert_eq(PlanPicks.SetLevels(settings, 50, skills, "A", stepsFixture),
         true, "choosing the same count again is accepted")
     assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
@@ -315,10 +315,10 @@ end
 function tests.unchecking_and_checking_again_resets_one_goal(_, assert_eq)
     local _, PlanPicks = loadPlanPicks()
     local skills = skilledFixture()
-    local settings = twoCheckedPicks(PlanPicks, skills)
+    local settings = twoCheckedPicks(assert_eq, PlanPicks, skills)
     assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", false),
         true, "Mining is unchecked")
-    skills.characters.A.Mining.skill = 130
+    skills.characters.A.professions.Mining.skill = 130
     assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", true),
         true, "Mining is checked again")
     assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
@@ -345,7 +345,7 @@ function tests.ensure_gives_default_picks_a_goal_once(_, assert_eq)
     assert_eq(PlanPicks.Ensure(settings, skills, "A", stepsFixture),
         false, "the second Ensure has nothing to add")
     -- A risen skill must not move an existing goal, even on Ensure.
-    skills.characters.A.Mining.skill = 130
+    skills.characters.A.professions.Mining.skill = 130
     assert_eq(PlanPicks.Ensure(settings, skills, "A", stepsFixture),
         false, "a third Ensure still has nothing to add")
     assertGoalPicksEqual(assert_eq, PlanPicks.Active(settings, skills, "A", stepsFixture), {
@@ -411,7 +411,7 @@ end
 function tests.unknown_skill_gives_no_goal(_, assert_eq)
     local _, PlanPicks = loadPlanPicks()
     local skills = skilledFixture()
-    skills.characters.A.Mining = { max = 150 }
+    skills.characters.A.professions.Mining.skill = nil
     local settings = { planPicks = {} }
     assert_eq(PlanPicks.Set(settings, skills, "A", stepsFixture, "A", "Mining", true),
         true, "a pick with an unknown skill is still checked")
