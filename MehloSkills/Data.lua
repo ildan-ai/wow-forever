@@ -259,6 +259,10 @@ end
 local SORTS = { level = true, name = true }
 local GROUPINGS = { school = true, none = true }
 
+-- Which stock the can-make list may draw from. The choice is read by the
+-- canMakeUsing dropdown in the options panel.
+local CAN_MAKE_USING = { bags = true, bankmail = true, all = true }
+
 -- Valid window anchor points: the nine standard WoW frames anchors.
 local ANCHOR_POINTS = {
     TOPLEFT = true,
@@ -308,9 +312,16 @@ local function sanitizeSettings(source)
     if type(settings.showRotation) ~= "boolean" then
         settings.showRotation = true
     end
-    -- canMakeNow defaults to false; any non-boolean value becomes false.
-    if type(settings.canMakeNow) ~= "boolean" then
-        settings.canMakeNow = false
+    -- An old saved Can make now carries over into the new canMakeOnly;
+    -- only a saved true counts.
+    if type(settings.canMakeOnly) ~= "boolean" then
+        settings.canMakeOnly = (settings.canMakeNow == true)
+    end
+    -- The old canMakeNow key is dropped so it never carries a stale meaning.
+    settings.canMakeNow = nil
+    -- canMakeUsing defaults to bags; unknown strings and non-strings become bags.
+    if type(settings.canMakeUsing) ~= "string" or not CAN_MAKE_USING[settings.canMakeUsing] then
+        settings.canMakeUsing = "bags"
     end
     -- The window size and position survive sanitization so the frame
     -- reopens where the player left it. A corrupted save must never reach
