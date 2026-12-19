@@ -172,15 +172,18 @@ function tests.BlueAndEpicAnswerNothing(ns, assert_eq)
 end
 
 function tests.AnsweredBandsSumToOne(ns, assert_eq)
-    for _, bands in ipairs({ ARMOR_BANDS, WEAPON_BANDS }) do
-        for _, band in ipairs(bands) do
+    for _, isWeapon in ipairs({ false, true }) do
+        for _, level in ipairs({ 1, 15, 16, 20, 26, 30, 41, 45, 46, 50 }) do
+            local outcomes = Disenchant.Outcomes(2, level, isWeapon)
+            assert_eq(#outcomes > 0, true,
+                "level " .. level .. " answers")
             local total = 0
-            for _, outcome in ipairs(band.outcomes) do
+            for _, outcome in ipairs(outcomes) do
                 total = total + outcome.chance
             end
             assert_eq(close(total, 1), true,
-                "chances for levels " .. band.levels[1] .. " and "
-                .. band.levels[2] .. " sum to one")
+                "chances from Outcomes sum to one at level " .. level
+                .. (isWeapon and " (weapon)" or " (armor)"))
         end
     end
 end
