@@ -90,6 +90,8 @@ tests.contested_two_picks = function(_, assert_eq)
         wanted = 24,
         got = 0,
         lost = 24,
+        made = 0,
+        short = 24,
     }), true, "later pick loses out")
 
     -- Enough stock for both picks removes the contest entirely.
