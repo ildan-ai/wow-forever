@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The dust, essence and shard an item can give when you disenchant it were wrong for Forever. Mehlo Market now uses Forever's own ranges and chances. Where no second source confirms a range, Mehlo Market gives no disenchant value and no advice: no "Disenchant" line, and no "sell to vendor", "auction it" or "disenchant it" line, for that item on a character that could disenchant it. Blue and purple items are in that group for now. The price lines still show.
+
 ## 0.5.0
 
 - On gear that Mehlo Gear has no clear answer for, Mehlo Market no longer says "sell to vendor", "auction it" or "disenchant it". It shows a grey line, "Mehlo: no clear answer, compare before you sell", and the price lines stay. Grey junk items keep their advice. Bags, quivers, shirts, tabards, relics and profession tools keep today's behavior, and so does everything when Mehlo Gear is not installed, is turned off for its tooltip line, or is an older version.
