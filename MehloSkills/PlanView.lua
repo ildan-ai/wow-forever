@@ -133,12 +133,12 @@ local function drawPlainRight(frame, row, avail, topOff, height)
         return height
     end
     right:SetText(row.right)
+    right:SetWidth(0)
     local leftWidth = measure(frame.left, "GetStringWidth", 0)
     local rightWidth = measure(right, "GetStringWidth", 0)
     right:ClearAllPoints()
     right:SetJustifyH("RIGHT")
     if leftWidth + rightWidth + 8 > avail then
-        right:SetWidth(0)
         right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -(topOff + height))
         right:Show()
         return height + 16
@@ -227,9 +227,10 @@ local function drawRow(pane, frame, row, width, y)
         topOff = 4
     end
     if type(row.check) == "table" then
+        topOff = topOff + 2
         local check = ensureCheck(pane, frame)
         check:ClearAllPoints()
-        check:SetPoint("TOPLEFT", frame, "TOPLEFT", row.indent or 0, 0)
+        check:SetPoint("TOPLEFT", frame, "TOPLEFT", row.indent or 0, 2)
         check:SetChecked(row.check.checked == true)
         if check.SetEnabled then
             check:SetEnabled(row.check.enabled == true)
@@ -248,6 +249,14 @@ local function drawRow(pane, frame, row, width, y)
     end
     local avail = width - xLeft - 4
     styleTexts(frame, row.style)
+    if type(row.mid) == "string" then
+        frame.mid:SetText(row.mid)
+    else
+        frame.mid:SetText("")
+    end
+    frame.left:SetWidth(0)
+    frame.mid:SetWidth(0)
+    frame.right:SetWidth(0)
     local left = frame.left
     local mid = frame.mid
     left:SetText(row.left or "")
@@ -275,6 +284,9 @@ local function drawRow(pane, frame, row, width, y)
         hideSlot(mid)
     end
     -- The rule line costs 4 extra pixels of height on top of the text.
+    if height < 20 then
+        height = 20
+    end
     if showRule then
         height = height + 4
     end
@@ -327,6 +339,7 @@ function PlanView.Draw(pane, rows, width)
         for i = #rows + 1, #pool do
             local frame = pool[i]
             frame:Hide()
+            frame:EnableMouse(false)
             frame.rowData = nil
             frame.itemID = nil
         end
