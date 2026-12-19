@@ -96,4 +96,54 @@ tests.fractional_reagent_ignored = function(_, assert_eq)
     assert_eq(needs[1].need, 20, "remaining reagent need")
 end
 
+-- Numeric character keys must not be treated as makers, so the reagent of
+-- a recipe only they know ends up unpriced instead of crafted.
+tests.mixed_key_makers = function(_, assert_eq)
+    local db = {}
+    F.char(db, "G1", "Mehl", "Oc")
+    F.prof(db, "G1", "Blacksmithing", 100, 300, nil)
+    db.characters[1] = { name = "x", professions = { Mining = { skill = 1, max = 1, recipes = { F.recipe(7, "Smelt A", true, 2841, { { id = 2840, qty = 1 } }, nil) } } } }
+    db.characters[2] = { name = "y", professions = { Mining = { skill = 1, max = 1, recipes = { F.recipe(8, "Smelt B", true, 2841, { { id = 2840, qty = 1 } }, nil) } } } }
+    local steps = { F.step("Blacksmithing", "Bracers", 2868, 100, 200, { { id = 2841, n = 3 } }) }
+    local ok, res = pcall(F.build, db, nil, steps, nil, { { guid = "G1", profession = "Blacksmithing", levels = 1 } })
+    assert_eq(ok, true, "build does not error on numeric key makers")
+    assert_eq(res.picks[1].ok, true, "pick ok")
+    assert_eq(#res.craft, 0, "numeric key is never a maker")
+    assert_eq(#res.unpriced, 1, "one unpriced entry")
+    assert_eq(res.unpriced[1].item, 2841, "unpriced item")
+    assert_eq(res.unpriced[1].count, 3, "unpriced count")
+end
+
+-- A crafted output granted to an earlier pick still counts as made for a
+-- later contested pick, so its own craft of the item is not a shortfall.
+tests.contested_crafted_counts_as_made = function(_, assert_eq)
+    local db = {}
+    F.char(db, "G1", "Mehl", "Oc")
+    F.prof(db, "G1", "Blacksmithing", 100, 300, nil)
+    F.char(db, "G2", "Mehl", "Oa")
+    F.prof(db, "G2", "Engineering", 100, 300, nil)
+    F.char(db, "G3", "Mehl", "Ot")
+    F.prof(db, "G3", "Mining", 100, 300, { F.recipe(7, "Make100", true, 100, { { id = 1, qty = 1 } }, nil) })
+    local bagsDB = F.bagsDB()
+    F.hold(bagsDB, "G2", "bags", 100, 2, nil)
+    local steps = {
+        F.step("Blacksmithing", "Use100", 900, 100, 200, { { id = 100, n = 2 } }),
+        F.step("Engineering", "Use100b", 901, 100, 200, { { id = 100, n = 2 } }),
+    }
+    local res = F.build(db, bagsDB, steps, nil, {
+        { guid = "G1", profession = "Blacksmithing", levels = 1 },
+        { guid = "G2", profession = "Engineering", levels = 1 },
+    })
+    assert_eq(#res.contested, 1, "one contested item")
+    local c = res.contested[1]
+    assert_eq(c.first.pick, 1, "first pick index")
+    assert_eq(c.first.got, 2, "first got")
+    assert_eq(c.later.pick, 2, "later pick index")
+    assert_eq(c.later.wanted, 2, "later wanted")
+    assert_eq(c.later.got, 0, "later got")
+    assert_eq(c.later.lost, 2, "later lost")
+    assert_eq(c.later.made, 2, "later made")
+    assert_eq(c.later.short, 0, "craft output covers the shortfall")
+end
+
 return tests

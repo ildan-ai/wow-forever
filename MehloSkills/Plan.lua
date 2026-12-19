@@ -643,6 +643,9 @@ local function buildMakers(skills)
         return makers
     end
     for _, guid in ipairs(sortedKeys(chars)) do
+        -- Only string guids can be makers, so the maker sort never
+        -- compares two numeric-keyed or mixed-key characters with <.
+        if type(guid) == "string" then
         local record = chars[guid]
         if type(record) == "table" then
             local profs = record.professions
@@ -705,6 +708,7 @@ local function buildMakers(skills)
                     end
                 end
             end
+        end
         end
     end
     for _, list in pairs(makers) do
@@ -891,7 +895,9 @@ local function useStock(ctx, pickIndex, pick, chosen)
                 end
             end
             step.needs[#step.needs + 1] = { item = reagent.id, need = need, short = short, crafted = short - left }
-            addWant(ctx, reagent.id, pickIndex, pick.guid, need, got, made)
+            -- Units the planned craft covers right after the stock take
+            -- count as made for the contested report; got stays real stock.
+            addWant(ctx, reagent.id, pickIndex, pick.guid, need, got, made + (short - left))
             if left > 0 then
                 addShort(ctx, reagent.id, left)
             end
