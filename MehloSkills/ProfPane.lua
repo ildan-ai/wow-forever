@@ -403,7 +403,7 @@ local function levelingRow(ctx, recipe)
     for _, entry in ipairs(answer) do
         if type(entry) == "table" and entry.out == recipe.out
             and type(entry.from) == "number" and type(entry.to) == "number" then
-            parts[#parts + 1] = "skill " .. entry.from .. " to " .. entry.to
+            parts[#parts + 1] = entry.from .. " to " .. entry.to
         end
     end
     if #parts < 1 then
@@ -413,6 +413,7 @@ local function levelingRow(ctx, recipe)
     if text == nil then
         return nil
     end
+    text = "skill " .. text
     return { kind = "row", left = "Leveling route", right = text }
 end
 
