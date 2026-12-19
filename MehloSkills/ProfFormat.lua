@@ -98,7 +98,7 @@ function ProfFormat.Paint(hex, text)
         return ""
     end
     if type(hex) ~= "string" then
-        hex = tostring(hex)
+        return tostring(text)
     end
     if type(text) ~= "string" then
         text = tostring(text)
