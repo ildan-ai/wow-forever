@@ -143,12 +143,9 @@ local function savedRecipeFor(prof, entry)
     local kept = nil
     for _, rec in ipairs(list) do
         if type(rec) == "table" then
-            local match = false
-            if entry.out ~= nil then
-                match = rec.out == entry.out
-            else
-                match = rec.name == entry.recipe and entry.recipe ~= ""
-            end
+            local byOut = entry.out ~= nil and rec.out == entry.out
+            local byName = entry.recipe ~= "" and rec.name == entry.recipe
+            local match = byOut or byName
             if match then
                 if kept == nil then
                     kept = rec
@@ -304,6 +301,238 @@ local function usableStock(input)
     return type(ns.Stock) == "table" and type(input.stock) == "table"
 end
 
+-- Place order mirrors how Stock.Holders sorts rows, so a holder's rows
+-- keep bags before bank before mail no matter where they come from.
+local PLACE_RANK = { bags = 1, bank = 2, mail = 3 }
+
+-- The ledger mirrors the stock index so a later pass can mark units as
+-- spent without touching the caller's data. Rows are filled lazily per
+-- item: net-of-bound counts for everyone at first, then the crafter's
+-- own view (bound included) on top once loadOwn runs for that item.
+local function newLedger(input)
+    local ledger = { index = nil, rows = {}, owned = {}, made = {}, used = {} }
+    if usableStock(input) then
+        ledger.index = input.stock
+    end
+    return ledger
+end
+
+local function sortRows(list)
+    table.sort(list, function(a, b)
+        if a.guid ~= b.guid then
+            return a.guid < b.guid
+        end
+        return PLACE_RANK[a.place] < PLACE_RANK[b.place]
+    end)
+end
+
+local function loadRows(ledger, item)
+    local list = ledger.rows[item]
+    if list ~= nil then
+        return list
+    end
+    list = {}
+    ledger.rows[item] = list
+    if ledger.index ~= nil then
+        for _, h in ipairs(ns.Stock.Holders(ledger.index, item, "")) do
+            list[#list + 1] = {
+                guid = h.guid,
+                place = h.place,
+                full = h.count,
+                sendable = h.count,
+                seen = h.seen,
+                usedOwn = 0,
+                usedSent = 0,
+            }
+        end
+    end
+    return list
+end
+
+-- Upgrade a crafter's rows to the own view: the shared pass excluded
+-- bound copies, so counts can only grow here, and holders that exist
+-- only as bound copies appear for the first time.
+local function loadOwn(ledger, item, guid)
+    local list = loadRows(ledger, item)
+    if ledger.index == nil or ledger.owned[item .. "/" .. guid] then
+        return list
+    end
+    ledger.owned[item .. "/" .. guid] = true
+    for _, h in ipairs(ns.Stock.Holders(ledger.index, item, guid)) do
+        if h.guid == guid then
+            local row = nil
+            for _, r in ipairs(list) do
+                if r.guid == guid and r.place == h.place then
+                    row = r
+                    break
+                end
+            end
+            if row ~= nil then
+                row.full = h.count
+                row.seen = h.seen
+            else
+                list[#list + 1] = {
+                    guid = guid,
+                    place = h.place,
+                    full = h.count,
+                    sendable = 0,
+                    seen = h.seen,
+                    usedOwn = 0,
+                    usedSent = 0,
+                }
+            end
+        end
+    end
+    sortRows(list)
+    return list
+end
+
+local function leftFull(row)
+    return row.full - row.usedOwn - row.usedSent
+end
+
+-- Bound copies belong to the holder alone: own use eats them first,
+-- only the spill over past the bound buffer dips into sendable stock,
+-- and borrowing from this holder must stop at leftFull.
+local function leftSendable(row)
+    local bound = row.full - row.sendable
+    local left = row.sendable - math.max(0, row.usedOwn - bound) - row.usedSent
+    return math.max(0, math.min(left, leftFull(row)))
+end
+
+local function noteUsed(ledger, row)
+    ledger.used[row.guid .. "/" .. row.place] = {
+        guid = row.guid,
+        place = row.place,
+        seen = row.seen,
+    }
+end
+
+local function addMade(ledger, guid, item, count)
+    local per = ledger.made[item]
+    if per == nil then
+        per = {}
+        ledger.made[item] = per
+    end
+    per[guid] = (per[guid] or 0) + count
+end
+
+-- Spend order: the crafter's own stock first, then its planned crafts,
+-- then other characters by guid (rows, then their planned crafts) so
+-- the answer does not depend on map iteration order.
+local function take(ledger, crafter, item, need)
+    local grabs = {}
+    local want = math.max(need, 0)
+    if want <= 0 then
+        return grabs, 0
+    end
+    local list = loadOwn(ledger, item, crafter)
+    for _, row in ipairs(list) do
+        if want <= 0 then
+            break
+        end
+        if row.guid == crafter then
+            local n = math.min(want, leftFull(row))
+            if n > 0 then
+                row.usedOwn = row.usedOwn + n
+                want = want - n
+                grabs[#grabs + 1] = { guid = row.guid, place = row.place, count = n, made = false, seen = row.seen }
+                noteUsed(ledger, row)
+            end
+        end
+    end
+    local made = ledger.made[item]
+    local ownMade = made ~= nil and made[crafter] or 0
+    -- ownMade is a number or 0, never false, so and/or is safe here
+    if want > 0 and ownMade > 0 then
+        local n = math.min(want, ownMade)
+        want = want - n
+        grabs[#grabs + 1] = { guid = crafter, place = "bags", count = n, made = true, seen = nil }
+    end
+    if want <= 0 then
+        return grabs, want
+    end
+    local guids = {}
+    local seenGuid = {}
+    local function addGuid(guid)
+        if guid ~= crafter and not seenGuid[guid] then
+            seenGuid[guid] = true
+            guids[#guids + 1] = guid
+        end
+    end
+    for _, row in ipairs(list) do
+        addGuid(row.guid)
+    end
+    if made ~= nil then
+        for guid, count in pairs(made) do
+            if count > 0 then
+                addGuid(guid)
+            end
+        end
+    end
+    table.sort(guids)
+    for _, guid in ipairs(guids) do
+        if want <= 0 then
+            break
+        end
+        for _, row in ipairs(list) do
+            if want <= 0 then
+                break
+            end
+            if row.guid == guid then
+                local n = math.min(want, leftSendable(row))
+                if n > 0 then
+                    row.usedSent = row.usedSent + n
+                    want = want - n
+                    grabs[#grabs + 1] = { guid = row.guid, place = row.place, count = n, made = false, seen = row.seen }
+                    noteUsed(ledger, row)
+                end
+            end
+        end
+        if want > 0 and made ~= nil and (made[guid] or 0) > 0 then
+            local n = math.min(want, made[guid])
+            want = want - n
+            grabs[#grabs + 1] = { guid = guid, place = "bags", count = n, made = true, seen = nil }
+        end
+    end
+    return grabs, want
+end
+
+-- Read-only view of what take would find: the crafter's full stock and
+-- planned output plus the sendable part of everyone else's, summed in a
+-- stable order because addition of numbers does not care about it.
+local function available(ledger, crafter, item)
+    local list = loadOwn(ledger, item, crafter)
+    local total = 0
+    for _, row in ipairs(list) do
+        if row.guid == crafter then
+            total = total + leftFull(row)
+        else
+            total = total + leftSendable(row)
+        end
+    end
+    local made = ledger.made[item]
+    if made ~= nil then
+        for _, count in pairs(made) do
+            total = total + count
+        end
+    end
+    return total
+end
+
+-- Crafts the crafter can start right now: the tightest reagent bounds
+-- the batch, floored, since partial crafts make nothing.
+local function craftsFrom(ledger, crafter, reagents)
+    local count = 0
+    for _, r in ipairs(reagents) do
+        local c = math.floor(available(ledger, crafter, r.id) / r.n)
+        if count == 0 or c < count then
+            count = c
+        end
+    end
+    return count
+end
+
 local function newResult(input)
     return {
         picks = {},
@@ -332,6 +561,7 @@ function Plan.Build(input)
         input = {}
     end
     local result = newResult(input)
+    local ledger = newLedger(input)
     local picks = type(input.picks) == "table" and input.picks or {}
     for i, pick in ipairs(picks) do
         local info, reason = checkPick(input.skills, pick)
@@ -346,8 +576,8 @@ function Plan.Build(input)
                     good.gaps = { { from = good.from, to = good.target, reason = "no-step" } }
                 end
             else
-                local steps, gaps = chooseSteps(entries, info.prof, good.from, good.target, function()
-                    return 0
+                local steps, gaps = chooseSteps(entries, info.prof, good.from, good.target, function(entry)
+                    return craftsFrom(ledger, pick.guid, entry.r)
                 end)
                 good.steps = steps
                 good.gaps = gaps
