@@ -40,6 +40,16 @@ local function hooked(body, ...)
     return nil
 end
 
+-- Refresh or, when combat blocks the draw, schedule the host's deferred
+-- refresh so the tab comes back once combat ends.
+local function refreshOrDefer(host)
+    local result = PlanWindow.Refresh(host)
+    if result == "combat" and type(host.state.onDeferred) == "function" then
+        hooked(host.state.onDeferred)
+    end
+    return result
+end
+
 local function envOf(state)
     if type(state) ~= "table" or type(state.envFn) ~= "function" then
         return nil
@@ -203,7 +213,7 @@ local function redrawBody(host)
     end
 end
 
-function PlanWindow.Create(parent, envFn)
+function PlanWindow.Create(parent, envFn, onDeferred)
     if type(ns.PlanFrame) ~= "table" or type(ns.PlanFrame.Create) ~= "function" then
         return nil
     end
@@ -222,7 +232,8 @@ function PlanWindow.Create(parent, envFn)
             local settings = env and env.settings or nil
             if ns.PlanPicks.SetLevels(settings, n) then
                 PlanWindow.Invalidate(host)
-                PlanWindow.Refresh(host)
+                host.state.resetScroll = true
+                refreshOrDefer(host)
             end
         end)
     end
@@ -233,10 +244,11 @@ function PlanWindow.Create(parent, envFn)
             if ns.PlanPicks.Set(settings, env and env.skills, env and env.loggedGuid,
                 stepsFn(), guid, profession, checked == true) then
                 PlanWindow.Invalidate(host)
+                host.state.resetScroll = true
             end
             -- Refresh runs even when nothing changed, so the check box
             -- snaps back to the saved state instead of the clicked one.
-            PlanWindow.Refresh(host)
+            refreshOrDefer(host)
         end)
     end
     host = ns.PlanFrame.Create(parent, hooks)
@@ -245,6 +257,7 @@ function PlanWindow.Create(parent, envFn)
     end
     host.state = host.state or {}
     host.state.envFn = envFn
+    host.state.onDeferred = onDeferred
     host.state.requested = {}
     host.onSize = function()
         hooked(function()
@@ -317,13 +330,13 @@ function PlanWindow.OnItemInfo(host)
     if type(timer) == "table" and type(timer.After) == "function" then
         timer.After(0.2, function()
             state.itemQueued = false
-            PlanWindow.Refresh(host)
+            refreshOrDefer(host)
         end)
         return "scheduled"
     end
     -- No timer api (tests, odd environments): redraw right away.
     state.itemQueued = false
-    PlanWindow.Refresh(host)
+    refreshOrDefer(host)
     return "now"
 end
 

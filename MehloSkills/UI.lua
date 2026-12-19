@@ -3603,7 +3603,7 @@ local function refreshPlan()
                 selectedGuid = selectedGuid,
                 now = type(_G.time) == "function" and _G.time() or nil,
             }
-        end)
+        end, function() refreshWaiting = true end)
         UI.planHost = host
     end
     local onPlan = selectedView == "Plan" and type(plan) == "table" and type(host) == "table"

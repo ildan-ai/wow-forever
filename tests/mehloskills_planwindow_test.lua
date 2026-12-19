@@ -509,4 +509,49 @@ function tests.long_lists_scroll(_, assert_eq)
     end)
 end
 
+-- m. A combat hit during a toggle defers through the onDeferred callback.
+function tests.onDeferred_runs_when_a_toggle_hits_combat(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local _, _, env = world()
+        _G.InCombatLockdown = function() return true end
+        local calls = 0
+        local host = ns2.PlanWindow.Create(newFrame("Frame"), function() return env end,
+            function() calls = calls + 1 end)
+        host.hooks.onToggle("G1", "Mining", false)
+        assert_eq(calls, 1, "the deferred refresh runs once when combat blocks the toggle")
+    end)
+end
+
+-- n. A combat hit during the item name wait defers through onDeferred too.
+function tests.onDeferred_runs_when_item_info_arrives_in_combat(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local _, _, env = world()
+        _G.InCombatLockdown = function() return true end
+        local calls = 0
+        local host = ns2.PlanWindow.Create(newFrame("Frame"), function() return env end,
+            function() calls = calls + 1 end)
+        assert_eq(ns2.PlanWindow.OnItemInfo(host), "now",
+            "without a timer api the item info path answers now")
+        assert_eq(calls, 1, "the deferred refresh runs once when combat blocks the redraw")
+    end)
+end
+
+-- o. A shape changing hook marks the scroll for a reset even in combat.
+function tests.hook_change_sets_resetScroll(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local _, _, env = world()
+        _G.InCombatLockdown = function() return true end
+        local host = ns2.PlanWindow.Create(newFrame("Frame"), function() return env end)
+        host.hooks.onToggle("G1", "Mining", false)
+        assert_eq(host.state.resetScroll, true,
+            "a toggle in combat marks the scroll for a reset")
+        host.hooks.onLevels(20)
+        assert_eq(host.state.resetScroll, true,
+            "a level change in combat marks the scroll for a reset")
+    end)
+end
+
 return tests
