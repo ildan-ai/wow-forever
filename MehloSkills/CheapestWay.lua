@@ -109,6 +109,152 @@ function CheapestWay.ReturnValue(ctx, itemID, makes)
     return { sale = sale, disenchant = disenchant }
 end
 
+-- For each step in a pick, find the best cheaper alternative among the
+-- character's learned orange recipes. Buy-all cost (held stock is ignored
+-- for the headline -- held-at-sale-value is computed in the hover).
+-- Returns table keyed by step.from -> { recipe, spend, back, savePct,
+-- saveCopper, show }, or {} when nothing is cheaper.
+--
+-- pick: the planner's pick table with steps[].needs
+-- skills: the skills db (skills.characters[guid].professions[prof].recipes)
+-- priceFn: function(itemID) -> { unit = number } or nil  (MehloMarket_BuyPriceFor)
+-- saleFn: function(itemID) -> number or nil  (MehloMarket_SaleValueFor for a single unit after cut)
+function CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
+    -- Skip steps that are already alternatives (yield is a color hint)
+    local steps = type(pick) == "table" and type(pick.steps) == "table" and pick.steps or {}
+    if #steps == 0 or type(skills) ~= "table" or type(priceFn) ~= "function" then
+        return {}
+    end
+
+    -- Find the saved profession to read orange recipes
+    local prof = nil
+    if type(skills.characters) == "table" then
+        local record = skills.characters[pick.guid]
+        if type(record) == "table" and type(record.professions) == "table" then
+            prof = record.professions[pick.profession]
+        end
+    end
+    if type(prof) ~= "table" or type(prof.recipes) ~= "table" then
+        return {}
+    end
+
+    -- Build list of learned orange (diff == 0) recipes that are NOT the step's own recipe
+    local orange = {}
+    for _, rec in ipairs(prof.recipes) do
+        if type(rec) == "table" and rec.learned == true and rec.diff == 0
+            and type(rec.out) == "number" and type(rec.r) == "table" then
+            -- Clean reagents (only keep ones with valid id and qty)
+            local reagents = {}
+            for _, r in ipairs(rec.r) do
+                if type(r) == "table" and type(r.id) == "number" and type(r.qty) == "number" and r.qty > 0 then
+                    reagents[#reagents + 1] = { id = r.id, n = r.qty }
+                end
+            end
+            if #reagents > 0 then
+                orange[#orange + 1] = {
+                    name = type(rec.name) == "string" and rec.name or "",
+                    out = rec.out,
+                    makes = (type(rec.makes) == "number" and rec.makes >= 1) and math.floor(rec.makes) or 1,
+                    r = reagents,
+                }
+            end
+        end
+    end
+    if #orange == 0 then
+        return {}
+    end
+
+    local result = {}
+    for _, step in ipairs(steps) do
+        local from = type(step.from) == "number" and step.from or nil
+        local to = type(step.to) == "number" and step.to or nil
+        if from == nil or to == nil or to <= from then
+            break
+        end
+        local span = to - from
+        local stepName = type(step.recipe) == "string" and step.recipe or ""
+        local stepMakes = type(step.makes) == "number" and step.makes or 1
+
+        -- Route per-step cost: sum of all needs * unit price
+        local routeSpend = 0
+        local routePriced = true
+        if type(step.needs) == "table" then
+            for _, need in ipairs(step.needs) do
+                if type(need) == "table" and type(need.item) == "number" and type(need.need) == "number" then
+                    local p = priceFn(need.item)
+                    if type(p) == "table" and type(p.unit) == "number" then
+                        routeSpend = routeSpend + p.unit * need.need
+                    else
+                        routePriced = false
+                    end
+                end
+            end
+        end
+        if not routePriced then
+            break
+        end
+
+        -- Route return: sale value of total output
+        local routeBack = nil
+        if type(step.out) == "number" then
+            local sv = saleFn(step.out)
+            if type(sv) == "number" then
+                routeBack = sv * span * stepMakes
+            end
+        end
+
+        local bestAlt = nil
+        for _, cand in ipairs(orange) do
+            if cand.name ~= stepName then
+                -- Candidate cost: each reagent * span crafts
+                local altSpend = 0
+                local altPriced = true
+                for _, r in ipairs(cand.r) do
+                    local p = priceFn(r.id)
+                    if type(p) == "table" and type(p.unit) == "number" then
+                        altSpend = altSpend + p.unit * r.n * span
+                    else
+                        altPriced = false
+                        break
+                    end
+                end
+                if not altPriced then
+                    break
+                end
+
+                -- Candidate return
+                local altBack = nil
+                local sv = saleFn(cand.out)
+                if type(sv) == "number" then
+                    altBack = sv * span * cand.makes
+                end
+
+                -- Compare
+                local cmp = CheapestWay.Compare(
+                    { spend = routeSpend, back = routeBack or 0 },
+                    { spend = altSpend, back = altBack or 0 }
+                )
+                if cmp and (bestAlt == nil or cmp.saveCopper > bestAlt.saveCopper) then
+                    bestAlt = {
+                        recipe = cand.name,
+                        spend = altSpend,
+                        back = altBack,
+                        savePct = cmp.savePct,
+                        saveCopper = cmp.saveCopper,
+                        show = cmp.show,
+                    }
+                end
+            end
+        end
+
+        if bestAlt ~= nil then
+            result[from] = bestAlt
+        end
+    end
+
+    return result
+end
+
 -- Expected copper value of disenchanting the item, wrapped defensively so
 -- a bad row or a missing material price just means "unknown" instead of a
 -- UI error. Returns nil whenever the estimate cannot be made.

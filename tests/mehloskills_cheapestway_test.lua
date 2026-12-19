@@ -97,4 +97,67 @@ function tests.return_value_nil_when_nothing()
     assert_eq(r, nil, "expected nil when both sale and disenchant are unknown")
 end
 
+-- Fixture: a simple Blacksmithing profession with one learned orange recipe
+local function testSkills()
+    return { characters = { G1 = { name = "Mehl", surname = "Oc", professions = {
+        Blacksmithing = { skill = 100, max = 200, recipes = {
+            { recipeID = 3, name = "Rough Bronze Leggings", learned = true, diff = 0,
+              out = 3000, makes = 1, r = { { id = 2841, qty = 5 }, { id = 2840, qty = 2 } } },
+            { recipeID = 4, name = "Yellow recipe", learned = true, diff = 1,
+              out = 3001, makes = 1, r = { { id = 2841, qty = 3 } } },
+        }},
+    }}}}
+end
+
+function tests.alternatives_finds_orange_cheaper()
+    local pick = {
+        guid = "G1", profession = "Blacksmithing",
+        steps = {{
+            from = 100, to = 110, recipe = "Heavy Grinding Stone", out = 2000, makes = 1,
+            needs = {{ item = 2835, need = 50 }}
+        }}
+    }
+    local priceFn = function(id)
+        if id == 2835 then return { unit = 10 } end  -- Rough Stone 10c
+        if id == 2841 then return { unit = 5 } end   -- Bronze Bar 5c
+        if id == 2840 then return { unit = 3 } end   -- Copper Bar 3c
+        return nil
+    end
+    local saleFn = function(id)
+        if id == 2000 then return 50 end   -- Heavy Grinding Stone sale 50c
+        if id == 3000 then return 40 end   -- Bronze Leggings sale 40c
+        return nil
+    end
+    local alts = CheapestWay.Alternatives(pick, testSkills(), priceFn, saleFn)
+    -- Route: 50 Rough Stone * 10c = 500c, sells back 50c * 10 span * 1 makes = 500c
+    -- Alt: Bronze Leggings: 5*5c + 2*3c = 31c per craft * 10 span = 310c, sells back 40c * 10 = 400c
+    -- Save = 500 - 310 = 190c (38 percent), backLoss = 500 - 400 = 100, save + backLoss = 90 >= 0
+    -- So show=true
+    assert_eq(type(alts), "table", "returns a table")
+    local alt = alts[100]
+    assert_eq(alt ~= nil, true, "found alternative for step 100")
+    assert_eq(alt.show, true, "shows as cheaper")
+    assert_eq(alt.recipe, "Rough Bronze Leggings", "correct recipe name")
+end
+
+function tests.alternatives_no_learned_orange()
+    local ns_empty = { characters = { G1 = { name = "X", professions = {
+        Blacksmithing = { skill = 100, max = 200, recipes = {
+            { recipeID = 1, name = "Grey thing", learned = true, diff = 3, out = 99, r = {{ id=1, qty=1 }} },
+        }},
+    }}}}
+    local pick = {
+        guid = "G1", profession = "Blacksmithing",
+        steps = {{ from = 100, to = 110, recipe = "Step", needs = {{ item = 1, need = 10 }} }}
+    }
+    local alts = CheapestWay.Alternatives(pick, ns_empty, function() return { unit = 5 } end, function() end)
+    assert_eq(type(alts), "table", "returns a table")
+    assert_eq(alts[100], nil, "no alt for grey-only recipes")
+end
+
+function tests.alternatives_nil_on_bad_input()
+    assert_eq(type(CheapestWay.Alternatives({}, {})), "table", "empty pick gives empty table")
+    assert_eq(type(CheapestWay.Alternatives(nil, {})), "table", "nil pick gives empty table")
+end
+
 return tests
