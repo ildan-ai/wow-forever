@@ -1,0 +1,582 @@
+local ns = ...
+
+-- The Keys state machine and the Cvars it syncs, loaded into one fresh
+-- namespace the way the addon loads them in play: Data first (Cvars and Keys
+-- both read its tables), then Cvars, then Keys.
+local fish = {}
+local dataChunk = loadfile("MehloFishing/Data.lua")
+assert(dataChunk, "cannot load MehloFishing/Data.lua")
+dataChunk("MehloFishing", fish)
+assert(type(fish.Data) == "table", "Data.lua did not define ns.Data")
+
+local cvarsChunk = loadfile("MehloFishing/Cvars.lua")
+assert(cvarsChunk, "cannot load MehloFishing/Cvars.lua")
+cvarsChunk("MehloFishing", fish)
+assert(type(fish.Cvars) == "table", "Cvars.lua did not define ns.Cvars")
+
+local keysChunk = loadfile("MehloFishing/Keys.lua")
+assert(keysChunk, "cannot load MehloFishing/Keys.lua")
+keysChunk("MehloFishing", fish)
+assert(type(fish.Keys) == "table", "Keys.lua did not define ns.Keys")
+
+local Keys = fish.Keys
+local Cvars = fish.Cvars
+local Data = fish.Data
+
+-- The original cvar values every fake world starts with. The desired values
+-- while the pole is worn live in Data.SOFT_TARGET and Data.SPLASH; these four
+-- are what the game reports before the addon ever touches them.
+local ORIGINAL_CVARS = {
+    SoftTargetInteract = "1",
+    Sound_SFXVolume = "0.5",
+    Sound_MusicVolume = "0.4",
+    Sound_AmbienceVolume = "0.6",
+}
+
+-- Build one fake session: a saved database, a mutable world the env reads and
+-- writes, and the env itself implementing the full contract documented at the
+-- top of MehloFishing/Keys.lua. opts may carry a db to reuse (a session that
+-- ends and a fresh one that continues with the same save) and a flags table
+-- with mouseoverExists for the right-click tests.
+local function newWorld(opts)
+    opts = opts or {}
+    local db = fish.Data.EnsureDB(opts.db)
+
+    local world = {
+        combat = false,
+        cvars = {
+            SoftTargetInteract = "1",
+            Sound_SFXVolume = "0.5",
+            Sound_MusicVolume = "0.4",
+            Sound_AmbienceVolume = "0.6",
+        },
+        keys = { "F9" },
+        bags = {},
+        equipped = nil,
+        channeling = false,
+        soft = "",
+        enchanted = false,
+        names = {},
+        keyButton = "unset",
+        lureButton = "unset",
+        clears = 0,
+        interact = nil,
+        cast = nil,
+        -- One entry per setCVar call: the name, the value written, and the
+        -- restore value saved before that call. restoreAtCall is read at the
+        -- moment of the call, so later changes to db.restore do not rewrite it.
+        sets = {},
+        -- One entry per env.after call: the function the client would run when
+        -- the window expires.
+        timers = {},
+        -- Every mutating env call by name, in order.
+        log = {},
+        flags = {
+            mouseoverExists = opts.mouseoverExists or false,
+        },
+    }
+
+    local env = {}
+
+    function env.inCombat()
+        return world.combat
+    end
+
+    function env.bagCounts()
+        return world.bags
+    end
+
+    function env.equippedID()
+        return world.equipped
+    end
+
+    function env.channeling()
+        return world.channeling
+    end
+
+    function env.softTargetName()
+        return world.soft
+    end
+
+    function env.mainHandEnchanted()
+        return world.enchanted
+    end
+
+    function env.fishKeys()
+        return world.keys
+    end
+
+    function env.itemName(id)
+        return world.names[id]
+    end
+
+    function env.getCVar(name)
+        return world.cvars[name]
+    end
+
+    function env.setCVar(name, value)
+        world.log[#world.log + 1] = "setCVar"
+        -- The restore value the Cvars module would have saved by now, read at
+        -- the moment of the call, before this change lands.
+        local restoreAtCall = db.restore and db.restore[name] or nil
+        world.sets[#world.sets + 1] = { name = name, value = value, restoreAtCall = restoreAtCall }
+        world.cvars[name] = value
+    end
+
+    function env.clearOverrides()
+        world.log[#world.log + 1] = "clear"
+        world.clears = world.clears + 1
+        world.keyButton = "unset"
+        world.lureButton = "unset"
+        world.interact = nil
+        world.cast = nil
+    end
+
+    function env.setKeyButton(button)
+        world.log[#world.log + 1] = "key"
+        world.keyButton = button
+    end
+
+    function env.setLureButton(button)
+        world.log[#world.log + 1] = "lure"
+        world.lureButton = button
+    end
+
+    function env.overrideInteract(buttons)
+        world.log[#world.log + 1] = "interact"
+        world.interact = buttons
+    end
+
+    function env.overrideCast(button)
+        world.log[#world.log + 1] = "cast"
+        world.cast = button
+    end
+
+    function env.after(seconds, fn)
+        world.timers[#world.timers + 1] = fn
+        return #world.timers
+    end
+
+    Keys.Init(env, db)
+    return world, env, db
+end
+
+-- The four cvars back at their originals.
+local function assertOriginalCvars(world, assert_eq)
+    assert_eq(world.cvars.SoftTargetInteract, ORIGINAL_CVARS.SoftTargetInteract, "SoftTargetInteract restored")
+    assert_eq(world.cvars.Sound_SFXVolume, ORIGINAL_CVARS.Sound_SFXVolume, "Sound_SFXVolume restored")
+    assert_eq(world.cvars.Sound_MusicVolume, ORIGINAL_CVARS.Sound_MusicVolume, "Sound_MusicVolume restored")
+    assert_eq(world.cvars.Sound_AmbienceVolume, ORIGINAL_CVARS.Sound_AmbienceVolume, "Sound_AmbienceVolume restored")
+end
+
+-- A copy of a table's entries, for carrying changed cvars from one world to
+-- the next when a session continues.
+local function copyTable(src)
+    local dst = {}
+    for key, value in pairs(src) do
+        dst[key] = value
+    end
+    return dst
+end
+
+-- A world built on top of an existing save, carrying the cvars of a previous
+-- world: this is how a reload continues a session. The db is passed straight
+-- through EnsureDB, which keeps it (and its restore table) as is.
+local function newContinuationWorld(previous, opts)
+    opts = opts or {}
+    local world, env, db = newWorld({ db = opts.db })
+    world.cvars = copyTable(previous.cvars)
+    if opts.cvars ~= nil then
+        world.cvars = copyTable(opts.cvars)
+    end
+    world.equipped = opts.equipped
+    return world, env, db
+end
+
+return {
+    -- 1. Pole in bags, none worn: the key equips the best pole.
+    equip_when_pole_in_bags = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.bags = { [6256] = 1 }
+        Keys.Evaluate()
+        assert_eq(world.keyButton, "/equip [nocombat] item:6256")
+        assert_eq(world.clears, 1)
+        assert_eq(Keys.GetView().action, "equip")
+    end,
+
+    -- 2. Pole worn, bobber not out: the key casts Fishing.
+    cast_when_pole_worn = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(world.keyButton, "/cast [nocombat] Fishing")
+        assert_eq(Keys.GetView().action, "cast")
+    end,
+
+    -- 3. Bobber out and targeted: the key becomes Interact With Target.
+    loot_when_bobber_out = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.channeling = true
+        world.soft = "Fishing Bobber"
+        Keys.Evaluate()
+        assert_eq(world.keyButton, nil)
+        assert_eq(type(world.interact), "table")
+        assert_eq(world.interact[1], "F9")
+        assert_eq(Keys.GetView().action, "loot")
+    end,
+
+    -- 4. Bobber out but the target is something else: wait, do not loot.
+    loot_waits_when_target_is_not_the_bobber = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.channeling = true
+        world.soft = "Innkeeper"
+        Keys.Evaluate()
+        assert_eq(world.interact, nil)
+        assert_eq(Keys.GetView().action, "wait")
+        assert_eq(world.keyButton, nil)
+    end,
+
+    -- 5. Channeling but the client cannot name the target: still loot.
+    loot_when_client_cannot_name_the_target = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.channeling = true
+        world.soft = nil
+        Keys.Evaluate()
+        assert_eq(Keys.GetView().action, "loot")
+        assert_eq(world.interact[1], "F9")
+    end,
+
+    -- 6. In combat nothing moves; the owed refresh runs at combat end.
+    nothing_changes_in_combat = function(_, assert_eq)
+        local world, _, db = newWorld()
+        world.combat = true
+        world.bags = { [6256] = 1 }
+        Keys.Evaluate()
+        assert_eq(#world.log, 0)
+        assert_eq(Keys.pending, true)
+        assert_eq(db.restore, nil)
+
+        world.combat = false
+        Keys.OnCombatEnd()
+        assert_eq(world.keyButton, "/equip [nocombat] item:6256")
+        assert_eq(Keys.pending, false)
+    end,
+
+    -- 7. One-key setting off: the key does nothing even with a pole in bags.
+    setting_off_does_nothing = function(_, assert_eq)
+        local world, _, db = newWorld()
+        db.settings.oneKey = false
+        world.bags = { [6256] = 1 }
+        Keys.Evaluate()
+        assert_eq(world.keyButton, nil)
+        assert_eq(Keys.GetView().action, "none")
+    end,
+
+    -- 8. CVar originals are saved before the first change: the saved value is
+    -- the untouched one, and every SoftTargetInteract entry in the recorded
+    -- calls saw the original as its restoreAtCall.
+    cvars_saved_before_they_change = function(_, assert_eq)
+        local world, _, db = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(world.cvars.SoftTargetInteract, "3")
+        assert_eq(db.restore.SoftTargetInteract, "1")
+        assert_eq(db.restore.Sound_SFXVolume, "0.5")
+        for _, entry in ipairs(world.sets) do
+            if entry.name == "SoftTargetInteract" then
+                assert_eq(entry.restoreAtCall, "1", "SoftTargetInteract original saved before the change")
+            end
+        end
+    end,
+
+    -- 9. Pole comes off: every cvar goes back to what it was and the restore
+    -- record is dropped.
+    cvars_restored_when_pole_comes_off = function(_, assert_eq)
+        local world, _, db = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(world.cvars.SoftTargetInteract, "3")
+        world.equipped = nil
+        Keys.Evaluate()
+        assertOriginalCvars(world, assert_eq)
+        assert_eq(db.restore, nil)
+    end,
+
+    -- 10. Session ends with the pole on and a new session starts with the
+    -- same save: the changed values are still restored to the originals.
+    cvars_restored_on_next_login_after_a_session_ended_changed = function(_, assert_eq)
+        local worldA, _, dbA = newWorld()
+        worldA.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(worldA.cvars.SoftTargetInteract, "3")
+        local saved = dbA
+        assert_eq(saved.restore ~= nil, true)
+
+        -- World B: a fresh machine, the same save, the cvars as world A left
+        -- them (still changed), no pole worn this time.
+        local worldB, _, dbB = newContinuationWorld(worldA, { db = saved })
+        assert_eq(dbB, saved)
+        Keys.Evaluate()
+        assert_eq(saved.restore, nil)
+        assertOriginalCvars(worldB, assert_eq)
+    end,
+
+    -- 11. Reload with the pole still on: the new session must keep the
+    -- player's originals, not the changed values, and still restore when the
+    -- pole eventually comes off.
+    reload_with_pole_still_on_keeps_the_players_originals = function(_, assert_eq)
+        local worldA, _, dbA = newWorld()
+        worldA.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(worldA.cvars.SoftTargetInteract, "3")
+
+        local worldB, _, _ = newContinuationWorld(worldA, { db = dbA, equipped = 6256 })
+        Keys.Evaluate()
+        -- The save still holds the untouched originals, never the changed "3".
+        assert_eq(dbA.restore.SoftTargetInteract, "1")
+        assert_eq(dbA.restore.Sound_SFXVolume, "0.5")
+        assert_eq(worldB.cvars.SoftTargetInteract, "3")
+
+        worldB.equipped = nil
+        Keys.Evaluate()
+        assertOriginalCvars(worldB, assert_eq)
+        assert_eq(dbA.restore, nil)
+    end,
+
+    -- 12. Splash off: only the soft target cvar is touched, sound stays.
+    splash_setting_off_leaves_sound_alone = function(_, assert_eq)
+        local world, _, db = newWorld()
+        db.settings.splash = false
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(world.cvars.Sound_SFXVolume, "0.5")
+        assert_eq(world.cvars.SoftTargetInteract, "3")
+    end,
+
+    -- 13. Splash switched off while fishing: the sound cvars go back, the
+    -- soft target cvar stays where it is.
+    turning_splash_off_while_fishing_restores_sound = function(_, assert_eq)
+        local world, _, db = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(world.cvars.Sound_SFXVolume, "1")
+
+        db.settings.splash = false
+        Keys.Evaluate()
+        assert_eq(world.cvars.Sound_SFXVolume, "0.5")
+        assert_eq(world.cvars.Sound_MusicVolume, "0.4")
+        assert_eq(world.cvars.Sound_AmbienceVolume, "0.6")
+        assert_eq(world.cvars.SoftTargetInteract, "3")
+    end,
+
+    -- 14. A cvar the client will not read as a string is never changed and
+    -- never recorded.
+    cvar_unreadable_is_not_changed = function(_, assert_eq)
+        local world, _, db = newWorld()
+        world.cvars.SoftTargetInteract = nil
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(world.cvars.SoftTargetInteract, nil)
+        assert_eq(db.restore.SoftTargetInteract, nil)
+        -- The readable ones still sync.
+        assert_eq(world.cvars.Sound_SFXVolume, "1")
+    end,
+
+    -- 15. Pole worn, lure carried, no enchant: the lure button applies the
+    -- enchant and casts in one macro.
+    lure_button_when_a_lure_is_held_and_not_on = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6530] = 5 }
+        world.names = { [6530] = "Nightcrawlers" }
+        Keys.Evaluate()
+        assert_eq(world.lureButton, "/use [nocombat] item:6530\n/use [nocombat] 16")
+        assert_eq(Keys.GetView().lureName, "Nightcrawlers")
+        assert_eq(Keys.GetView().lureCount, 5)
+    end,
+
+    -- 16. No lure button when the enchant already sits on the pole, nor when
+    -- the client cannot name the lure.
+    no_lure_button_when_one_is_on_or_name_unknown = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6530] = 5 }
+        world.names = { [6530] = "Nightcrawlers" }
+        world.enchanted = true
+        Keys.Evaluate()
+        assert_eq(world.lureButton, nil)
+
+        world.enchanted = false
+        world.names = {}
+        Keys.Evaluate()
+        assert_eq(world.lureButton, nil)
+        assert_eq(Keys.GetView().lureID, nil)
+    end,
+
+    -- 17. No lure button without a pole worn.
+    no_lure_button_when_pole_is_off = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.bags = { [6256] = 1, [6530] = 5 }
+        world.names = { [6530] = "Nightcrawlers" }
+        world.equipped = nil
+        Keys.Evaluate()
+        assert_eq(world.lureButton, nil)
+    end,
+
+    -- 18. Trip counts only real catches and resets when the pole is re-worn;
+    -- it does not carry over from an earlier wearing.
+    trip_counts_and_resets = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+        Keys.AddTrip(2)
+        Keys.AddTrip(1)
+        assert_eq(Keys.GetView().trip, 3)
+        world.equipped = nil
+        Keys.Evaluate()
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(Keys.GetView().trip, 0)
+        Keys.AddTrip(0)
+        Keys.AddTrip("x")
+        assert_eq(Keys.GetView().trip, 0)
+    end,
+
+    -- 19. One broken listener cannot stop the others: the good one still sees
+    -- the new view and Evaluate does not throw.
+    listeners_are_called_and_errors_are_contained = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        local seen = nil
+        Keys.OnChange(function(view)
+            error("listener boom")
+        end)
+        Keys.OnChange(function(view)
+            seen = view
+        end)
+        Keys.Evaluate()
+        assert_eq(seen ~= nil, true)
+        assert_eq(seen.action, "cast")
+    end,
+
+    -- 20. First right-click release arms; the window running out disarms and
+    -- re-evaluates, which takes the cast override back off.
+    double_right_click_arms_then_disarms = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+        local clearsBefore = world.clears
+        Keys.OnRightClickUp(false)
+        assert_eq(world.cast, "BUTTON2")
+        assert_eq(Keys.armed, true)
+        assert_eq(#world.timers, 1)
+        world.timers[1]()
+        assert_eq(Keys.armed, false)
+        assert_eq(world.clears, clearsBefore + 1)
+    end,
+
+    -- 21. The first click never casts when any guard says no.
+    double_right_click_never_arms_when_it_must_not = function(_, assert_eq)
+        -- (a) no pole worn
+        do
+            local world, _, _ = newWorld()
+            world.bags = { [6256] = 1 }
+            Keys.Evaluate()
+            Keys.OnRightClickUp(false)
+            assert_eq(world.cast, nil)
+        end
+        -- (b) something under the mouse
+        do
+            local world, _, _ = newWorld()
+            world.equipped = 6256
+            Keys.Evaluate()
+            Keys.OnRightClickUp(true)
+            assert_eq(world.cast, nil)
+        end
+        -- (c) combat began after the evaluation
+        do
+            local world, _, _ = newWorld()
+            world.equipped = 6256
+            Keys.Evaluate()
+            world.combat = true
+            Keys.OnRightClickUp(false)
+            assert_eq(world.cast, nil)
+        end
+        -- (d) the double click setting is off
+        do
+            local world, _, db = newWorld()
+            db.settings.doubleClick = false
+            world.equipped = 6256
+            Keys.Evaluate()
+            Keys.OnRightClickUp(false)
+            assert_eq(world.cast, nil)
+        end
+        -- (e) the bobber is out
+        do
+            local world, _, _ = newWorld()
+            world.equipped = 6256
+            world.channeling = true
+            world.soft = "Fishing Bobber"
+            Keys.Evaluate()
+            Keys.OnRightClickUp(false)
+            assert_eq(world.cast, nil)
+        end
+    end,
+
+    -- 22. Only the second click counts: a first arm whose window expired is
+    -- gone, and a timer from an earlier arm never disarms a later one.
+    only_the_second_click_is_taken = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+        Keys.OnRightClickUp(false)
+        -- The first arm's window passes with no second click: disarm.
+        world.timers[1]()
+        assert_eq(Keys.armed, false)
+        assert_eq(world.cast, nil)
+
+        -- The second click arms again.
+        Keys.OnRightClickUp(false)
+        assert_eq(Keys.armed, true)
+        assert_eq(#world.timers, 2)
+        assert_eq(world.cast, "BUTTON2")
+
+        -- A stale timer from the first arm must not touch the second one.
+        world.timers[1]()
+        assert_eq(Keys.armed, true)
+    end,
+
+    -- 23. The Cvars module on its own: saves before it changes, restores what
+    -- is no longer wanted, and never errors on a missing database.
+    cvars_sync_unit = function(_, assert_eq)
+        -- A tiny fake env over a real store, so the writes actually land.
+        local store = { A = "1" }
+        local fakeEnv = {
+            getCVar = function(name)
+                return store[name]
+            end,
+            setCVar = function(name, value)
+                store[name] = value
+            end,
+        }
+
+        local db = {}
+        Cvars.Sync(db, fakeEnv, { A = "2" })
+        assert_eq(store.A, "2")
+        assert_eq(db.restore.A, "1")
+        assert_eq(Cvars.Changed(db), true)
+
+        Cvars.Sync(db, fakeEnv, {})
+        assert_eq(store.A, "1")
+        assert_eq(db.restore, nil)
+        assert_eq(Cvars.Changed(db), false)
+
+        -- A missing database is a no-op, not an error.
+        local ok = pcall(Cvars.Sync, nil, fakeEnv, { A = "2" })
+        assert_eq(ok, true)
+        assert_eq(store.A, "1")
+    end,
+}
