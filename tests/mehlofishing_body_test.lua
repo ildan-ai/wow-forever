@@ -303,6 +303,17 @@ return {
         assert_eq(empty.state, "nocatches")
         local partial = fresh.Body.LifetimeModel({}, {})
         assert_eq(partial.state, "nocatches")
+        -- The header still names the character and the counting start, even
+        -- with nothing saved yet.
+        put("date", fakeDate)
+        local named = fresh.Body.LifetimeModel(
+            nil,
+            { name = "Thrall", installed = EPOCH }
+        )
+        assert_eq(named.state, "nocatches")
+        assert_eq(named.header,
+            "Thrall, counted since Mehlo Fishing was installed (Dec 21)")
+        restore()
     end,
 
     -- Priced rows carry their money from Life through MoneyText of the summed
@@ -359,7 +370,7 @@ return {
         assert_eq(model.rows[2].name, "item 6308")
         assert_eq(model.rows[2].count, 5)
         assert_eq(model.rows[2].worth, "?")
-        assert_eq(model.rows[2].last, "1d ago")
+        assert_eq(model.rows[2].last, "yesterday")
         -- The total counts every fish but values only the priced row.
         assert_eq(model.total.count, 17)
         assert_eq(model.total.worth, "2s 36c")

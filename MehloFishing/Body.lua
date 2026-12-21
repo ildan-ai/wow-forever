@@ -263,12 +263,18 @@ function Body.LifetimeModel(life, ctx)
         installedAt = life.earliest
     end
 
+    -- The header names the character and when counting began. It shows in both
+    -- states: even with no catches yet the player sees who it counts for.
+    local header = (type(ctx.name) == "string" and ctx.name or "This character")
+        .. ", counted since Mehlo Fishing was installed ("
+        .. (Body.DateText(installedAt) or "date unknown") .. ")"
+
     -- Nothing was ever saved for this character: the note promises what the
     -- tab will show once the first fish lands, and every list stays empty.
     if type(life) ~= "table" or type(life.fish) ~= "number" or life.fish == 0 then
         return {
             state = "nocatches",
-            header = nil,
+            header = header,
             note = "No catches saved yet. Fish with the pole on and they are counted here.",
             worthNote = nil,
             rows = {},
@@ -360,9 +366,7 @@ function Body.LifetimeModel(life, ctx)
 
     return {
         state = "rows",
-        header = (type(ctx.name) == "string" and ctx.name or "This character")
-            .. ", counted since Mehlo Fishing was installed ("
-            .. (Body.DateText(installedAt) or "date unknown") .. ")",
+        header = header,
         note = note,
         worthNote = worthNote,
         rows = rows,
