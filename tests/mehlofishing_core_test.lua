@@ -75,6 +75,12 @@ return {
             local reg = {}
             for _, fr in ipairs(world.created) do if rawget(fr, "name") == nil then for _, c in ipairs(fr.calls) do if c[1]=="RegisterEvent" then reg[c[2]]=true end end end end
             eq(reg.PLAYER_LOGIN, true); eq(reg.LOOT_OPENED, true)
+            -- The death and ghost events feed Evaluate too: while dead or a
+            -- ghost the machine must put the originals back and re-run once the
+            -- player is alive again.
+            eq(reg.PLAYER_DEAD, true)
+            eq(reg.PLAYER_ALIVE, true)
+            eq(reg.PLAYER_UNGHOST, true)
         end)
     end,
 

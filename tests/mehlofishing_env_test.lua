@@ -51,7 +51,7 @@ local function withClient(fn)
         "SetBinding", "C_Timer", "UnitChannelInfo", "UseContainerItem",
         "PickupContainerItem", "NUM_BAG_SLOTS", "C_Container", "UnitExists",
         "UnitName", "GetInventoryItemID", "GetWeaponEnchantInfo", "GetItemInfo",
-        "C_Item",
+        "C_Item", "UnitIsDeadOrGhost",
     }
     for _, name in ipairs(fields) do
         saved[name] = _G[name]
@@ -320,7 +320,7 @@ return {
         end)
     end,
 
-    -- 6. setKeyButton sets macro type and text; setting nil clears both.
+    -- 7. setKeyButton sets macro type and text; setting nil clears both.
     env_set_key_button_macro = function(_, assert_eq)
         withClient(function()
             local keyButton = fakeFrame()
@@ -346,6 +346,47 @@ return {
             env.setKeyButton(nil)
             assert_eq(keyButton.attrs["type"], nil)
             assert_eq(keyButton.attrs["macrotext"], nil)
+        end)
+    end,
+
+    -- 6. isDead reads the player's death or ghost state through the built env:
+    --    UnitIsDeadOrGhost reporting true gives true, false gives false, a
+    --    throwing stub gives false (pcall catches it), and a client with no
+    --    such global answers false too.
+    env_is_dead = function(_, assert_eq)
+        withClient(function()
+            local fish = {}
+            loadAll(fish)
+
+            local frames = {
+                keyButton = fakeFrame(),
+                lureButton = fakeFrame(),
+                owner = fakeFrame(),
+            }
+            local env = fish.Env.Build(frames)
+
+            -- (a) The player is dead or a ghost: true.
+            _G.UnitIsDeadOrGhost = function(unit)
+                return true
+            end
+            assert_eq(env.isDead("player"), true)
+            assert_eq(env.isDead(), true)
+
+            -- (b) Alive: false.
+            _G.UnitIsDeadOrGhost = function(unit)
+                return false
+            end
+            assert_eq(env.isDead("player"), false)
+
+            -- (c) Stub throws: pcall catches it, answer is false.
+            _G.UnitIsDeadOrGhost = function(unit)
+                error("stub boom")
+            end
+            assert_eq(env.isDead("player"), false)
+
+            -- (d) No stub at all: false.
+            _G.UnitIsDeadOrGhost = nil
+            assert_eq(env.isDead("player"), false)
         end)
     end,
 

@@ -54,6 +54,7 @@ local function newWorld(opts)
         bags = {},
         equipped = nil,
         channeling = false,
+        dead = false,
         soft = "",
         enchanted = false,
         names = {},
@@ -92,6 +93,12 @@ local function newWorld(opts)
 
     function env.channeling()
         return world.channeling
+    end
+
+    -- Whether the player is dead or a ghost. Missing means alive: a nil answer
+    -- never reads as dead.
+    function env.isDead()
+        return world.dead == true
     end
 
     function env.softTargetName()
@@ -376,6 +383,56 @@ return {
         Keys.Evaluate()
         assertOriginalCvars(world, assert_eq)
         assert_eq(db.restore, nil)
+    end,
+
+    -- 27. A dead player or a ghost is not fishing: no pole counts as worn, the
+    -- key does nothing, and the CVars go back to the player's originals, so
+    -- nothing stays changed while dead. Alive again, the next evaluation
+    -- behaves exactly as before death.
+    dead_player_gets_the_originals_back_and_no_action = function(_, assert_eq)
+        local world, _, db = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(world.cvars.SoftTargetInteract, "3", "changed while alive with the pole on")
+
+        -- Dead (or a ghost): treated as not fishing, nothing stays changed.
+        world.dead = true
+        Keys.Evaluate()
+        assert_eq(world.cvars.SoftTargetInteract, "1", "SoftTargetInteract back at its original")
+        assert_eq(world.cvars.Sound_SFXVolume, "0.5", "Sound_SFXVolume back at its original")
+        assert_eq(world.cvars.Sound_MusicVolume, "0.4", "Sound_MusicVolume back at its original")
+        assert_eq(world.cvars.Sound_AmbienceVolume, "0.6", "Sound_AmbienceVolume back at its original")
+        assert_eq(db.restore, nil, "no restore record left while dead")
+        assert_eq(Keys.GetView().action, "none")
+        assert_eq(Keys.GetView().poleWorn, false)
+        assert_eq(world.keyButton, nil)
+
+        -- Alive again: the very next evaluation carries on as before death.
+        world.dead = false
+        Keys.Evaluate()
+        assert_eq(world.cvars.SoftTargetInteract, "3", "changed again once alive")
+        assert_eq(Keys.GetView().action, "cast")
+        assert_eq(Keys.GetView().poleWorn, true)
+    end,
+
+    -- 28. The published poleID names the pole that is actually being worn,
+    -- which is what labels the bar; without a worn pole it falls back to the
+    -- best pole carried in the bags.
+    view_pole_id_is_the_worn_pole_when_one_is_worn = function(_, assert_eq)
+        do
+            local world, _, _ = newWorld()
+            world.equipped = 6256
+            world.bags = { [6365] = 1 }
+            Keys.Evaluate()
+            assert_eq(Keys.GetView().poleID, 6256, "the worn pole is named, not the best bag pole")
+        end
+        do
+            local world, _, _ = newWorld()
+            world.equipped = nil
+            world.bags = { [6365] = 1 }
+            Keys.Evaluate()
+            assert_eq(Keys.GetView().poleID, 6365, "nothing worn: the best bag pole")
+        end
     end,
 
     -- 10. Session ends with the pole on and a new session starts with the
