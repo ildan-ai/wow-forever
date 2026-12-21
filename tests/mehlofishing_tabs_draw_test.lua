@@ -22,6 +22,7 @@ local function newFakeFrame(kind, name, parent)
         scripts = {},
         height = nil,
         cells = {},
+        strings = {},
         itemID = nil,
     }
 
@@ -43,7 +44,7 @@ local function newFakeFrame(kind, name, parent)
         function cell:SetWordWrap(enabled)
             self.wordWrap = enabled
         end
-        self.cells[#self.cells + 1] = cell
+        self.strings[#self.strings + 1] = cell
         return cell
     end
 
