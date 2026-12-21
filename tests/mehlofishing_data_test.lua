@@ -1,0 +1,433 @@
+local ns = ...
+
+-- MehloFishing loads into its own namespace, the same way MehloQuests does.
+-- Data.lua defines the state machine and helpers; Catches.lua owns the saved
+-- catch log and its read models.
+local fish = {}
+local dataChunk = loadfile("MehloFishing/Data.lua")
+assert(dataChunk, "cannot load MehloFishing/Data.lua")
+dataChunk("MehloFishing", fish)
+assert(type(fish.Data) == "table", "Data.lua did not define ns.Data")
+
+local catchesChunk = loadfile("MehloFishing/Catches.lua")
+assert(catchesChunk, "cannot load MehloFishing/Catches.lua")
+catchesChunk("MehloFishing", fish)
+assert(type(fish.Catches) == "table", "Catches.lua did not define ns.Catches")
+
+local Data = fish.Data
+local Catches = fish.Catches
+
+-- NextAction: what should the addon do next given the assembled state? The
+-- rule order matters: off, in combat, worn pole (cast or loot), missing pole
+-- with one carried (equip), nothing at all.
+return {
+    next_action_none_when_setting_off = function(_, assert_eq)
+        local action = Data.NextAction({ settingOn = false, poleWorn = true })
+        assert_eq(action, "none")
+    end,
+
+    next_action_none_in_combat = function(_, assert_eq)
+        assert_eq(Data.NextAction({ settingOn = true, inCombat = true, poleWorn = true }), "none")
+        assert_eq(
+            Data.NextAction({ settingOn = true, inCombat = true, poleInBags = 6256 }),
+            "none"
+        )
+    end,
+
+    next_action_equip_when_pole_in_bags = function(_, assert_eq)
+        local action = Data.NextAction({ settingOn = true, poleWorn = false, poleInBags = 6256 })
+        assert_eq(action, "equip")
+    end,
+
+    next_action_none_without_a_pole = function(_, assert_eq)
+        local action = Data.NextAction({ settingOn = true, poleWorn = false, poleInBags = nil })
+        assert_eq(action, "none")
+    end,
+
+    next_action_cast_with_pole_worn = function(_, assert_eq)
+        local action = Data.NextAction({ settingOn = true, poleWorn = true })
+        assert_eq(action, "cast")
+    end,
+
+    next_action_loot_when_bobber_out = function(_, assert_eq)
+        -- A channel alone is not enough; the bobber must be the interact target.
+        assert_eq(
+            Data.NextAction({ settingOn = true, poleWorn = true, channeling = true, bobberTargeted = true }),
+            "loot"
+        )
+        -- bobberTargeted nil counts as targeted by this implementation.
+        assert_eq(
+            Data.NextAction({ settingOn = true, poleWorn = true, channeling = true, bobberTargeted = nil }),
+            "loot"
+        )
+    end,
+
+    next_action_waits_when_target_is_not_the_bobber = function(_, assert_eq)
+        assert_eq(
+            Data.NextAction({ settingOn = true, poleWorn = true, channeling = true, bobberTargeted = false }),
+            "wait"
+        )
+    end,
+
+    -- FindPole: walk POLE_ORDER from newest to oldest, first positive count wins.
+    find_pole_prefers_best = function(_, assert_eq)
+        assert_eq(Data.FindPole({ [6256] = 1, [6365] = 1 }), 6365)
+        assert_eq(Data.FindPole({ [19970] = 1, [6256] = 1 }), 19970)
+        assert_eq(Data.FindPole({}), nil)
+        assert_eq(Data.FindPole({ [6256] = 0 }), nil)
+        assert_eq(Data.FindPole(nil), nil)
+    end,
+
+    -- FindLure: best known name wins; a lure with no cached name is skipped so
+    -- the client never applies a wrong bonus.
+    find_lure_best_with_known_name = function(_, assert_eq)
+        local id, count, name = Data.FindLure(
+            { [6529] = 3, [6530] = 5 },
+            function(itemID) return "Name" .. itemID end
+        )
+        assert_eq(id, 6530)
+        assert_eq(count, 5)
+        assert_eq(name, "Name6530")
+    end,
+
+    find_lure_skips_unknown_name = function(_, assert_eq)
+        local id, count, name = Data.FindLure(
+            { [6533] = 1, [6529] = 2 },
+            function(itemID)
+                if itemID == 6533 then
+                    return nil
+                end
+                return "Shiny Bauble"
+            end
+        )
+        assert_eq(id, 6529)
+        assert_eq(count, 2)
+        assert_eq(name, "Shiny Bauble")
+    end,
+
+    find_lure_none = function(_, assert_eq)
+        local id, count, name = Data.FindLure({ [6256] = 1 }, function() return "x" end)
+        assert_eq(id, nil)
+        assert_eq(count, nil)
+        assert_eq(name, nil)
+    end,
+
+    -- ItemIDFromLink: pull the number out of an item link string.
+    item_id_from_link = function(_, assert_eq)
+        assert_eq(Data.ItemIDFromLink("|cff1eff00|Hitem:6256::::::::20:::::|h[Fishing Pole]|h|r"), 6256)
+        assert_eq(Data.ItemIDFromLink("not a link"), nil)
+        assert_eq(Data.ItemIDFromLink(nil), nil)
+    end,
+
+    -- DesiredCVars: which cvars to set while the pole is worn. Empty when the
+    -- pole is off; soft target when oneKey is on; volume trio when splash is on.
+    desired_cvars_empty_when_pole_off = function(_, assert_eq)
+        local t = Data.DesiredCVars({ oneKey = true, splash = true }, false)
+        assert_eq(next(t), nil)
+    end,
+
+    desired_cvars_all_on = function(_, assert_eq)
+        local t = Data.DesiredCVars({ oneKey = true, splash = true }, true)
+        assert_eq(t.SoftTargetInteract, "3")
+        assert_eq(t.Sound_SFXVolume, "1")
+        assert_eq(t.Sound_MusicVolume, "0")
+        assert_eq(t.Sound_AmbienceVolume, "0")
+    end,
+
+    desired_cvars_splash_off = function(_, assert_eq)
+        local t = Data.DesiredCVars({ oneKey = true, splash = false }, true)
+        assert_eq(t.SoftTargetInteract, "3")
+        assert_eq(t.Sound_SFXVolume, nil)
+    end,
+
+    desired_cvars_one_key_off = function(_, assert_eq)
+        local t = Data.DesiredCVars({ oneKey = false, splash = true }, true)
+        assert_eq(t.SoftTargetInteract, nil)
+        assert_eq(t.Sound_SFXVolume, "1")
+    end,
+
+    -- Each copy stands alone: mutating the returned table must never touch the
+    -- constant tables inside Data.SOFT_TARGET / Data.SPLASH.
+    desired_cvars_returns_copy = function(_, assert_eq)
+        local first = Data.DesiredCVars({ oneKey = true, splash = true }, true)
+        first.SoftTargetInteract = "9"
+        local second = Data.DesiredCVars({ oneKey = true, splash = true }, true)
+        assert_eq(second.SoftTargetInteract, "3")
+        assert_eq(Data.SOFT_TARGET.SoftTargetInteract, "3")
+    end,
+
+    -- SnapshotCVars keeps only strings: numbers and nil are dropped.
+    snapshot_cvars_keeps_strings_only = function(_, assert_eq)
+        local names = { "A", "B", "C" }
+        local snapshot = Data.SnapshotCVars(function(name)
+            if name == "A" then
+                return "1"
+            elseif name == "B" then
+                return 2
+            end
+            return nil
+        end, names)
+        assert_eq(snapshot.A, "1")
+        assert_eq(snapshot.B, nil)
+        assert_eq(snapshot.C, nil)
+    end,
+
+    -- EnsureDB: fill in defaults without dropping choices the player made.
+    ensure_db_defaults = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        assert_eq(db.version, 1)
+        assert_eq(db.settings.oneKey, true)
+        assert_eq(db.settings.doubleClick, true)
+        assert_eq(db.settings.splash, true)
+        assert_eq(db.settings.showBar, true)
+        assert_eq(type(db.characters), "table")
+        assert_eq(type(db.catches), "table")
+        assert_eq(db.restore, nil)
+        assert_eq(db.windowPoint, nil)
+    end,
+
+    ensure_db_keeps_player_choices = function(_, assert_eq)
+        local db = Data.EnsureDB({
+            settings = { splash = false, oneKey = "yes" },
+            restore = { SoftTargetInteract = "1" },
+        })
+        -- A non-boolean choice ("yes") is replaced by the default.
+        assert_eq(db.settings.splash, false)
+        assert_eq(db.settings.oneKey, true)
+        -- Valid extra data survives.
+        assert_eq(db.restore.SoftTargetInteract, "1")
+    end,
+
+    -- ParseLoot: fishing catches only, every api call type-checked first.
+    parse_loot_reads_item_slots = function(_, assert_eq)
+        local api = {
+            IsFishingLoot = function() return true end,
+            GetNumLootItems = function() return 3 end,
+            LootSlotHasItem = function(index)
+                return index == 1 or index == 3
+            end,
+            GetLootSlotLink = function(index)
+                if index == 1 then
+                    return "|Hitem:6291::::|h[x]|h"
+                elseif index == 3 then
+                    return "|Hitem:6303::::|h[y]|h"
+                end
+                return nil
+            end,
+            GetLootSlotInfo = function(index)
+                if index == 1 then
+                    return "icon", "name", 4
+                elseif index == 3 then
+                    return "icon", "name", 1
+                end
+                return nil, nil, 0
+            end,
+        }
+        local list = Data.ParseLoot(api)
+        assert_eq(#list, 2)
+        assert_eq(list[1].itemID, 6291)
+        assert_eq(list[1].count, 4)
+        assert_eq(list[2].itemID, 6303)
+        assert_eq(list[2].count, 1)
+    end,
+
+    parse_loot_ignores_non_fishing_loot = function(_, assert_eq)
+        local list = Data.ParseLoot({ IsFishingLoot = function() return false end })
+        assert_eq(#list, 0)
+    end,
+
+    -- Every entry point copes with a missing API instead of erroring.
+    parse_loot_survives_missing_api = function(_, assert_eq)
+        local partial = Data.ParseLoot({ IsFishingLoot = function() return true end })
+        assert_eq(#partial, 0)
+        local noneAtAll = Data.ParseLoot(nil)
+        assert_eq(#noneAtAll, 0)
+    end,
+
+    -- MoneyText: client formatter when it exists, fallback otherwise. Zero and
+    -- non-numbers give nothing back.
+    money_text_fallback = function(_, assert_eq)
+        local saved = _G.GetMoneyString
+        _G.GetMoneyString = nil
+        assert_eq(Data.MoneyText(107), "1s 7c")
+        assert_eq(Data.MoneyText(92), "92c")
+        assert_eq(Data.MoneyText(1284), "12s 84c")
+        assert_eq(Data.MoneyText(10003), "1g 0s 3c")
+        assert_eq(Data.MoneyText(500), "5s")
+        assert_eq(Data.MoneyText(0), nil)
+        assert_eq(Data.MoneyText("x"), nil)
+        _G.GetMoneyString = saved
+    end,
+
+    money_text_uses_client_string = function(_, assert_eq)
+        local saved = _G.GetMoneyString
+        _G.GetMoneyString = function(c, t)
+            return "client:" .. c .. ":" .. tostring(t)
+        end
+        assert_eq(Data.MoneyText(107), "client:107:true")
+        _G.GetMoneyString = saved
+    end,
+
+    -- AgeText: words for how long ago something was seen.
+    age_text = function(_, assert_eq)
+        assert_eq(Data.AgeText(1000, 990), "just now")
+        assert_eq(Data.AgeText(1000, 1000 - 120), "2m ago")
+        assert_eq(Data.AgeText(10000, 10000 - 7300), "2h ago")
+        assert_eq(Data.AgeText(1000000, 1000000 - 90000), "1d ago")
+        -- Future seen times clamp to just now.
+        assert_eq(Data.AgeText(5, 10), "just now")
+        assert_eq(Data.AgeText("a", 1), nil)
+    end,
+
+    display_name = function(_, assert_eq)
+        assert_eq(Data.DisplayName({ name = "Mehl", surname = "Oc" }), "Mehl Oc")
+        assert_eq(Data.DisplayName({ name = "Mehl" }), "Mehl")
+        assert_eq(Data.DisplayName(nil), "Unknown")
+    end,
+
+    -- Record: add one catch, grow existing ones. Bad input is rejected whole.
+    record_creates_and_adds = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        local ok = Catches.Record(db, "G1", "Orgrimmar", 6291, 2, 100)
+        assert_eq(ok, true)
+        local entry = db.catches.G1.Orgrimmar[6291]
+        assert_eq(entry.count, 2)
+        assert_eq(entry.first, 100)
+        assert_eq(entry.last, 100)
+
+        local again = Catches.Record(db, "G1", "Orgrimmar", 6291, 3, 200)
+        assert_eq(again, true)
+        assert_eq(db.catches.G1.Orgrimmar[6291].count, 5)
+        assert_eq(db.catches.G1.Orgrimmar[6291].first, 100)
+        assert_eq(db.catches.G1.Orgrimmar[6291].last, 200)
+    end,
+
+    record_rejects_bad_input = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        assert_eq(Catches.Record(db, "", "Z", 1, 1, 1), false)
+        assert_eq(Catches.Record(db, "G", "", 1, 1, 1), false)
+        assert_eq(Catches.Record(db, "G", "Z", 0, 1, 1), false)
+        assert_eq(Catches.Record(db, "G", "Z", 1.5, 1, 1), false)
+        assert_eq(Catches.Record(db, "G", "Z", 1, 0, 1), false)
+        assert_eq(Catches.Record(db, "G", "Z", 1, 1.5, 1), false)
+        assert_eq(Catches.Record(db, "G", "Z", 1, 1, "x"), false)
+        -- No database at all.
+        assert_eq(Catches.Record(nil, "G", "Z", 1, 1, 1), false)
+        assert_eq(next(db.catches), nil)
+    end,
+
+    -- Zones: one summary per zone, sorted by zone name, rows sorted by count
+    -- desc with ties broken by item id asc. Totals count priced rows only.
+    zones_sorted_priced_and_totaled = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.Record(db, "G1", "Orgrimmar", 6291, 12, 900)
+        Catches.Record(db, "G1", "Orgrimmar", 6303, 7, 800)
+        Catches.Record(db, "G1", "Orgrimmar", 6308, 3, 700)
+        Catches.Record(db, "G1", "Durotar", 6291, 1, 600)
+
+        local priceFn = function(itemID)
+            if itemID == 6291 then
+                return { unit = 107, seen = 900 }
+            elseif itemID == 6303 then
+                return { unit = 92, seen = 800 }
+            end
+            return nil
+        end
+
+        local zones = Catches.Zones(db, "G1", priceFn, 1000)
+        assert_eq(#zones, 2)
+        assert_eq(zones[1].zone, "Durotar")
+        assert_eq(zones[2].zone, "Orgrimmar")
+
+        local org = zones[2]
+        assert_eq(org.fish, 22)
+        -- 12*107 + 7*92 = 1284 + 644 = 1928
+        assert_eq(org.total, 1928)
+        -- Oldest seen among priced rows only: 6303 at 800 beats 6291 at 900.
+        assert_eq(org.oldestSeen, 800)
+        -- Rows ordered by count desc: 12, 7, 3.
+        assert_eq(org.rows[1].itemID, 6291)
+        assert_eq(org.rows[2].itemID, 6303)
+        assert_eq(org.rows[3].itemID, 6308)
+        -- Unpriced row has no unit or total, but still counts toward fish.
+        assert_eq(org.rows[3].unit, nil)
+        assert_eq(org.rows[3].total, nil)
+    end,
+
+    zones_unpriced_has_no_total = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.Record(db, "G1", "Orgrimmar", 6291, 12, 900)
+        Catches.Record(db, "G1", "Orgrimmar", 6303, 7, 800)
+        Catches.Record(db, "G1", "Durotar", 6291, 1, 600)
+
+        local zones = Catches.Zones(db, "G1", function() return nil end, 1000)
+        for _, zone in ipairs(zones) do
+            assert_eq(zone.total, nil)
+            assert_eq(zone.oldestSeen, nil)
+            assert_eq(zone.fish > 0, true)
+        end
+    end,
+
+    zones_tie_breaks_by_item_id = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.Record(db, "G1", "Z", 9, 2, 100)
+        Catches.Record(db, "G1", "Z", 5, 2, 100)
+        local zones = Catches.Zones(db, "G1", nil, 1000)
+        assert_eq(#zones, 1)
+        -- Equal counts: lower item id comes first.
+        assert_eq(zones[1].rows[1].itemID, 5)
+        assert_eq(zones[1].rows[2].itemID, 9)
+    end,
+
+    zones_survives_price_error = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.Record(db, "G1", "Z", 6291, 1, 100)
+        local zones = Catches.Zones(db, "G1", function()
+            error("boom")
+        end, 1000)
+        assert_eq(#zones, 1)
+        assert_eq(zones[1].rows[1].unit, nil)
+    end,
+
+    zones_empty_for_unknown_character = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        local result = Catches.Zones(db, "nobody", nil, 1)
+        assert_eq(#result, 0)
+    end,
+
+    -- Copy: hand out a fresh table the caller may mutate freely.
+    copy_is_independent = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.Record(db, "G1", "Orgrimmar", 6291, 2, 100)
+        local c = Catches.Copy(db, "G1")
+        c.Orgrimmar[6291].count = 999
+        c.Orgrimmar.extra = 1
+        assert_eq(db.catches.G1.Orgrimmar[6291].count, 2)
+        assert_eq(db.catches.G1.Orgrimmar.extra, nil)
+
+        local nobody = Catches.Copy(db, "nobody")
+        assert_eq(next(nobody), nil)
+    end,
+
+    -- SetCharacter: store identity fields; optional fields only when usable.
+    set_character_stores_optional_fields = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.SetCharacter(db, "G1", "Mehl", "Oc", 20, "WARRIOR")
+        local rec = db.characters["G1"]
+        assert_eq(rec.name, "Mehl")
+        assert_eq(rec.surname, "Oc")
+        assert_eq(rec.level, 20)
+        assert_eq(rec.class, "WARRIOR")
+
+        Catches.SetCharacter(db, "G2", "Zed", "", nil, nil)
+        local rec2 = db.characters["G2"]
+        assert_eq(rec2.name, "Zed")
+        assert_eq(rec2.surname, nil)
+        assert_eq(rec2.level, nil)
+
+        -- Bad guid: stores nothing.
+        Catches.SetCharacter(db, 5, "X")
+        assert_eq(db.characters["5"], nil)
+        assert_eq(type(db.characters["5"]), "nil")
+    end,
+}
