@@ -633,6 +633,126 @@ return {
         end)
     end,
 
+    -- 5e. A left-button camera drag is not the addon's to stop: a clear with a
+    -- stuck mouselook and LeftButton held down leaves the camera alone, while
+    -- the same clear with the button up stops it once.
+    mouselook_heal_leaves_a_left_button_drag_alone = function(_, assert_eq)
+        withClient(function()
+            local recorded = { mouselookStop = {} }
+            local looking = true
+            local leftDownFlag = false
+            _G.IsMouseButtonDown = function(button)
+                if button == "LeftButton" then return leftDownFlag end
+                return false
+            end
+            _G.IsMouselooking = function() return looking end
+            _G.MouselookStop = function()
+                table.insert(recorded.mouselookStop, true)
+            end
+            _G.SetOverrideBindingSpell = function() end
+            _G.ClearOverrideBindings = function() end
+
+            local ownerFrame = fakeFrame()
+            local fish = {}
+            loadAll(fish)
+            local frames = {
+                keyButton = fakeFrame(),
+                lureButton = fakeFrame(),
+                owner = ownerFrame,
+            }
+            local env = fish.Env.Build(frames)
+
+            -- The drag is held: set and clear, but the stop stays out of it.
+            leftDownFlag = true
+            env.overrideCast("BUTTON2")
+            env.clearOverrides()
+            assert_eq(#recorded.mouselookStop, 0)
+
+            -- Positive control with the same setup: no left button, the stop
+            -- runs exactly once.
+            leftDownFlag = false
+            env.overrideCast("BUTTON2")
+            env.clearOverrides()
+            assert_eq(#recorded.mouselookStop, 1)
+        end)
+    end,
+
+    -- 5f. A throwing SetOverrideBindingSpell makes the BUTTON2 set report false
+    -- and leaves no flag behind, so a later clear runs the plain path with no
+    -- mouselook stop even while the client looks stuck.
+    cast_override_on_button2_reports_a_failed_call = function(_, assert_eq)
+        withClient(function()
+            local recorded = { mouselookStop = {} }
+            _G.IsMouseButtonDown = function() return false end
+            _G.IsMouselooking = function() return true end
+            _G.MouselookStop = function()
+                table.insert(recorded.mouselookStop, true)
+            end
+            _G.SetOverrideBindingSpell = function()
+                error("binding API boom")
+            end
+            _G.ClearOverrideBindings = function() end
+
+            local ownerFrame = fakeFrame()
+            local fish = {}
+            loadAll(fish)
+            local frames = {
+                keyButton = fakeFrame(),
+                lureButton = fakeFrame(),
+                owner = ownerFrame,
+            }
+            local env = fish.Env.Build(frames)
+
+            -- The failed set reports false.
+            assert_eq(env.overrideCast("BUTTON2"), false)
+
+            -- The flag never flipped, so the clear takes the plain path: the
+            -- stuck look is untouched by any stop call.
+            env.clearOverrides()
+            assert_eq(#recorded.mouselookStop, 0)
+        end)
+    end,
+
+    -- 8. The mouse-over check sees a unit at "mouseover" or a shown tooltip,
+    -- and answers false when neither is there or the globals are gone entirely.
+    env_mouse_over_sees_a_unit_or_a_shown_tooltip = function(_, assert_eq)
+        withClient(function()
+            local fish = {}
+            loadAll(fish)
+
+            local frames = {
+                keyButton = fakeFrame(),
+                lureButton = fakeFrame(),
+                owner = fakeFrame(),
+            }
+            local env = fish.Env.Build(frames)
+
+            -- (a) A unit exists under the pointer.
+            _G.UnitExists = function(unit)
+                return unit == "mouseover"
+            end
+            assert_eq(env.mouseOver(), true)
+
+            -- (b) No unit, but the game tooltip is shown.
+            _G.UnitExists = function(unit) return false end
+            _G.GameTooltip = {
+                IsShown = function() return true end,
+            }
+            assert_eq(env.mouseOver(), true)
+
+            -- (c) Neither a unit nor a shown tooltip.
+            _G.GameTooltip = {
+                IsShown = function() return false end,
+            }
+            assert_eq(env.mouseOver(), false)
+
+            -- (d) No globals at all: false, never an error.
+            _G.UnitExists = nil
+            _G.GameTooltip = nil
+            assert_eq(env.mouseOver(), false)
+        end)
+    end,
+
     -- Final: stubs are restored after every test. We capture the original
     -- CreateFrame before any test runs, then check it is still there after.
     stubs_are_restored = function(_, assert_eq)
