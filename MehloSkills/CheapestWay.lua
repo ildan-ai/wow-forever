@@ -115,7 +115,8 @@ end
 -- { craftCost, craftName, perUnit, buyCost, makes } or nil when no learned
 -- recipe outputs the item or any price is missing. craftCost is the cost
 -- of one craft; perUnit divides it by the yield so it compares against
--- the per-unit buyCost.
+-- the per-unit buyCost. When several learned recipes make the item, the
+-- cheapest per unit wins.
 function CheapestWay.PartCost(itemId, recipes, priceFn)
     if type(itemId) ~= "number" or type(recipes) ~= "table" or type(priceFn) ~= "function" then
         return nil
@@ -124,6 +125,7 @@ function CheapestWay.PartCost(itemId, recipes, priceFn)
     if type(buy) ~= "table" or type(buy.unit) ~= "number" then
         return nil
     end
+    local best = nil
     for _, rec in ipairs(recipes) do
         if type(rec) == "table" and rec.learned == true and rec.out == itemId
             and type(rec.r) == "table" then
@@ -143,17 +145,21 @@ function CheapestWay.PartCost(itemId, recipes, priceFn)
             end
             if priced and #rec.r > 0 then
                 local makes = (type(rec.makes) == "number" and rec.makes >= 1) and math.floor(rec.makes) or 1
-                return {
+                local result = {
                     craftCost = craftCost,
                     craftName = type(rec.name) == "string" and rec.name or "",
                     perUnit = craftCost / makes,
                     buyCost = buy.unit,
                     makes = makes,
                 }
+                -- Keep the lowest perUnit; an earlier recipe wins a tie.
+                if best == nil or result.perUnit < best.perUnit then
+                    best = result
+                end
             end
         end
     end
-    return nil
+    return best
 end
 
 -- The copper price of having qty of item on hand. Held units are free
