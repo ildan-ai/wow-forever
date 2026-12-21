@@ -19,6 +19,7 @@ ProfMaterials.lua
 ProfPane.lua
 ProfList.lua
 ProfPaneView.lua
+CheapestWay.lua
 PlanPicks.lua
 PlanModel.lua
 PlanTips.lua
