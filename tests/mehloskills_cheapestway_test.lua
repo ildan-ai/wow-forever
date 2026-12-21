@@ -556,6 +556,19 @@ function tests.spend_on_stock_makes_when_item_has_no_price(_, assert_eq)
     assert_eq(preferMake.spend, 568, "prefer-make: one smelt costs 2*156 + 256")
 end
 
+function tests.spend_on_stock_tie_buys_and_keeps_stock_untouched(_, assert_eq)
+    -- One bar costs 568 to buy and 568 to make (2*156 + 256), so cheapest
+    -- mode buys. A bought bar must not leave a crafted leftover bar behind.
+    local stock = {}
+    local prices = { [2841] = 568, [2840] = 156, [3576] = 256 }
+    local result = CheapestWay.SpendOnStock(
+        stock, { { id = 2841, n = 1 } }, 1,
+        makePriceFn(prices), smeltBronzeRecipes(), "cheapest")
+    assert_eq(result ~= nil, true, "expected a priced result")
+    assert_eq(result.spend, 568, "the tie costs 568 either way")
+    assert_eq(result.stock[2841], nil, "buying leaves no leftover bar")
+end
+
 -- Held-aware Alternatives: fifth argument `held` carries stock through
 -- route steps and prices each candidate on the stock as it stands.
 
