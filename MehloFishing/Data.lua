@@ -27,8 +27,7 @@ for index = 1, #Data.LURES do
     Data.LURE_IDS[Data.LURES[index].id] = true
 end
 
--- Spell ids the addon treats as its own fishing casts: Fishing, the various
--- skill ranks, and the spell that opens the loot window.
+-- Spell ids of the Fishing spell by rank. A channel on one of these means a bobber is out.
 Data.FISHING_SPELLS = {
     [7620] = true,
     [7731] = true,
@@ -40,14 +39,14 @@ Data.FISHING_SPELLS = {
     [131474] = true,
 }
 
--- CVar table asked for while fishing with the pole worn and one key on: the
--- soft interact setting keeps the cast button away from anything but water.
+-- Soft interact setting wanted while the pole is worn: the client then picks the bobber as
+-- the interact target, so the one key can loot it without mouse aim.
 Data.SOFT_TARGET = { SoftTargetInteract = "3" }
 -- Volume levels applied so the splash sound does not fight other audio:
 -- effects stay audible, music and ambience go silent.
 Data.SPLASH = { Sound_SFXVolume = "1", Sound_MusicVolume = "0", Sound_AmbienceVolume = "0" }
 
--- Name of the bobber frame created by the client side of the addon.
+-- The bobber's name in the English client. A soft interact target with any other name is not looted.
 Data.BOBBER_NAME = "Fishing Bobber"
 -- Two clicks close together count as one double click; past it they are two
 -- separate clicks.
