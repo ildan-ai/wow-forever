@@ -83,10 +83,10 @@ return {
         assert_eq(lines[5].kind, "row")
         assert_eq(lines[5].text, "Raw Brilliant Smallfish x12")
         assert_eq(lines[5].each, "1s 7c")
-        assert_eq(lines[5].total, "12g 84c")
+        assert_eq(lines[5].total, "12s 84c")
         assert_eq(lines[6].kind, "sum")
         assert_eq(lines[6].text, "12 fish")
-        assert_eq(lines[6].total, "12g 84c")
+        assert_eq(lines[6].total, "12s 84c")
         _G.GetMoneyString = savedMoney
     end,
 

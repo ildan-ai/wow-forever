@@ -61,17 +61,17 @@ return {
 
     toc_has_saved_variables_line = function(_, assert_eq)
         local toc = readAll("MehloFishing/MehloFishing.toc")
-        assert_eq(string.find(toc, "## SavedVariables: MehloFishingDB", 1, true), true)
+        assert_eq(string.find(toc, "## SavedVariables: MehloFishingDB", 1, true) ~= nil, true)
     end,
 
     toc_has_optional_deps_line = function(_, assert_eq)
         local toc = readAll("MehloFishing/MehloFishing.toc")
-        assert_eq(string.find(toc, "## OptionalDeps: MehloMarket", 1, true), true)
+        assert_eq(string.find(toc, "## OptionalDeps: MehloMarket", 1, true) ~= nil, true)
     end,
 
     toc_declares_interface_16001 = function(_, assert_eq)
         local toc = readAll("MehloFishing/MehloFishing.toc")
-        assert_eq(string.find(toc, "## Interface: 16001", 1, true), true)
+        assert_eq(string.find(toc, "## Interface: 16001", 1, true) ~= nil, true)
     end,
 
     toc_lists_only_files_that_exist = function(_, assert_eq)
@@ -90,11 +90,11 @@ return {
 
     bindings_defines_click_keybinding = function(_, assert_eq)
         local xml = readAll("MehloFishing/Bindings.xml")
-        assert_eq(string.find(xml, 'name="CLICK MehloFishingKey:LeftButton"', 1, true), true)
+        assert_eq(string.find(xml, 'name="CLICK MehloFishingKey:LeftButton"', 1, true) ~= nil, true)
     end,
 
     bindings_binding_header_is_mehlofishing = function(_, assert_eq)
         local xml = readAll("MehloFishing/Bindings.xml")
-        assert_eq(string.find(xml, 'header="MEHLOFISHING"', 1, true), true)
+        assert_eq(string.find(xml, 'header="MEHLOFISHING"', 1, true) ~= nil, true)
     end,
 }
