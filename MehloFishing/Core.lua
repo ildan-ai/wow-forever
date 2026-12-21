@@ -57,7 +57,7 @@ if type(_G.CreateFrame) == "function" then
     end)
 end
 
--- The account wide identifier of the player, or nil when the client has no
+-- The per-character identifier of the player, or nil when the client has no
 -- UnitGUID. Catches keys its whole log by this value, so a nil here simply
 -- means nothing can be remembered yet.
 function Core.PlayerGUID()
@@ -110,8 +110,8 @@ function Core.LootApi()
 end
 
 -- Turn the open loot window into a trip: every entry of the parse becomes one
--- Record on the saved log plus a matching count toward the trip total the
--- lure picker spends. Why the flag: a loot window opens once but LOOT_OPENED
+-- Record on the saved log plus a matching count toward the "this trip" count
+-- shown on the bar. Why the flag: a loot window opens once but LOOT_OPENED
 -- can repeat while the same window stays open, so a window is counted once and
 -- the flag is cleared on LOOT_CLOSED, letting the next window count again.
 function Core.RecordLoot()
@@ -166,6 +166,12 @@ function Core.OnEvent(event, ...)
         -- With no pole worn right after the relog, Evaluate restores the CVars
         -- the previous session changed.
         ns.Keys.Evaluate()
+        if ns.Settings ~= nil and type(ns.Settings.Register) == "function" then
+            ns.Settings.Register()
+        end
+        if ns.UI ~= nil and type(ns.UI.Init) == "function" then
+            ns.UI.Init()
+        end
         return
     end
 
