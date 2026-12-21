@@ -420,4 +420,50 @@ function tests.alternatives_unpriced_step_does_not_hide_later_steps(_, assert_eq
     assert_eq(alts[110].show, true)
 end
 
+function tests.compare_nil_when_alt_spend_unknown(_, assert_eq)
+    assert_eq(CheapestWay.Compare({ spend = 10000 }, {}), nil, "an unknown alternative spend is not free")
+end
+
+function tests.compare_reports_net_after_back_loss(_, assert_eq)
+    local r = CheapestWay.Compare({ spend = 10000, back = 5000 }, { spend = 8000, back = 4500 })
+    assert_eq(r ~= nil, true, "expected a result")
+    assert_eq(r.show, true, "show")
+    assert_eq(r.net, 1500, "net")
+end
+
+function tests.alternatives_prefers_the_bigger_net(_, assert_eq)
+    local skills = testSkills()
+    local recipes = skills.characters.G1.professions.Blacksmithing.recipes
+    recipes[#recipes + 1] = {
+        recipeID = 22, name = "Big Save Big Loss", learned = true, diff = 0,
+        out = 3012, makes = 1, r = { { id = 2840, qty = 1 } },
+    }
+    local pick = {
+        guid = "G1", profession = "Blacksmithing",
+        steps = {{
+            from = 100, to = 110, recipe = "Heavy Grinding Stone", out = 2000, makes = 1,
+            needs = {{ item = 2835, need = 50 }}
+        }}
+    }
+    local priceFn = function(id)
+        if id == 2835 then return { unit = 10 } end  -- Rough Stone 10c
+        if id == 2841 then return { unit = 5 } end   -- Bronze Bar 5c
+        if id == 2840 then return { unit = 3 } end   -- Copper Bar 3c
+        return nil
+    end
+    local saleFn = function(id)
+        if id == 2000 then return 50 end   -- Heavy Grinding Stone sale 50c
+        if id == 3000 then return 40 end   -- Bronze Leggings sale 40c
+        if id == 3012 then return 5 end    -- Big Save Big Loss sale 5c
+        return nil
+    end
+    -- Route: 50 Rough Stone * 10c = 500c spend, sells back 500c.
+    -- Rough Bronze Leggings: spend 310c, back 400c, save 190c, net 90c, shows.
+    -- Big Save Big Loss: spend 30c, back 50c, save 470c, back loss 450c, net 20c, shows.
+    -- The smaller saving (Bronze Leggings) has the bigger net and should win.
+    local alts = CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
+    assert_eq(alts[100].recipe, "Rough Bronze Leggings", "the bigger net wins over the bigger save")
+    assert_eq(alts[100].show, true)
+end
+
 return tests
