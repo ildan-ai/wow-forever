@@ -17,75 +17,6 @@ assert(type(fish.Bar) == "table", "Bar.lua did not define ns.Bar")
 local Bar = fish.Bar
 
 return {
-    -- Bar.NextPress: equip with and without a pole name
-    next_press_equip_with_pole_name = function(_, assert_eq)
-        assert_eq(
-            Bar.NextPress({ action = "equip", poleID = 6256 }, true, "Fishing Pole"),
-            "put on Fishing Pole"
-        )
-    end,
-
-    next_press_equip_without_pole_name = function(_, assert_eq)
-        assert_eq(
-            Bar.NextPress({ action = "equip", poleID = 6256 }, true, nil),
-            "put on your Fishing Pole"
-        )
-    end,
-
-    -- Bar.NextPress: cast, loot, wait
-    next_press_cast = function(_, assert_eq)
-        assert_eq(
-            Bar.NextPress({ action = "cast", poleWorn = true }, true, nil),
-            "cast Fishing"
-        )
-    end,
-
-    next_press_loot = function(_, assert_eq)
-        assert_eq(
-            Bar.NextPress({ action = "loot", poleWorn = true }, true, nil),
-            "loot the bobber"
-        )
-    end,
-
-    next_press_wait = function(_, assert_eq)
-        assert_eq(
-            Bar.NextPress({ action = "wait", poleWorn = true }, true, nil),
-            "nothing yet (the target is not the bobber)"
-        )
-    end,
-
-    -- Bar.NextPress: oneKeyOn=false
-    next_press_one_key_off = function(_, assert_eq)
-        assert_eq(
-            Bar.NextPress({ action = "equip", poleID = 6256 }, false, "Fishing Pole"),
-            "nothing (the one key is off in Settings)"
-        )
-    end,
-
-    -- Bar.NextPress: nil view
-    next_press_nil_view = function(_, assert_eq)
-        assert_eq(
-            Bar.NextPress(nil, true, nil),
-            "nothing (no Fishing Pole in your bags)"
-        )
-    end,
-
-    -- Bar.NextPress: view with poleWorn true and unknown action
-    next_press_pole_worn_unknown_action = function(_, assert_eq)
-        assert_eq(
-            Bar.NextPress({ action = "somethingElse", poleWorn = true }, true, nil),
-            "nothing"
-        )
-    end,
-
-    -- Bar.NextPress: no pole (unknown action without poleWorn)
-    next_press_no_pole_unknown_action = function(_, assert_eq)
-        assert_eq(
-            Bar.NextPress({ action = "somethingElse", poleWorn = false }, true, nil),
-            "nothing (no Fishing Pole in your bags)"
-        )
-    end,
-
     -- Bar.KeyLine: nil, empty, one key, two keys
     key_line_nil = function(_, assert_eq)
         local text, isSet = Bar.KeyLine(nil)
@@ -117,11 +48,6 @@ return {
             Bar.KEY_HELP,
             "Set it in Key Bindings under Mehlo Fishing. Pick a key you use for nothing else."
         )
-    end,
-
-    -- Bar.NextHint exact string
-    next_hint_exact = function(_, assert_eq)
-        assert_eq(Bar.NextHint(), "Changes as you fish: cast, then loot.")
     end,
 
     -- Bar.PoleLine: worn, in bags (with note), none
@@ -177,31 +103,6 @@ return {
         local text, button = Bar.LureLine({})
         assert_eq(text, "none in bags")
         assert_eq(button, false)
-    end,
-
-    -- Bar.TripText: 0, 1, 2, nil, negative, 2.9
-    trip_text_zero = function(_, assert_eq)
-        assert_eq(Bar.TripText(0), "0 fish")
-    end,
-
-    trip_text_one = function(_, assert_eq)
-        assert_eq(Bar.TripText(1), "1 fish")
-    end,
-
-    trip_text_two = function(_, assert_eq)
-        assert_eq(Bar.TripText(2), "2 fish")
-    end,
-
-    trip_text_nil = function(_, assert_eq)
-        assert_eq(Bar.TripText(nil), "0 fish")
-    end,
-
-    trip_text_negative = function(_, assert_eq)
-        assert_eq(Bar.TripText(-3), "0 fish")
-    end,
-
-    trip_text_float_truncates = function(_, assert_eq)
-        assert_eq(Bar.TripText(2.9), "2 fish")
     end,
 
     -- Bar.FishingSkill: finds rank and max among other skills and headers;
@@ -318,7 +219,7 @@ return {
     -- Bar.EffectiveText: the total wrapped in green color codes; anything else
     -- shows nothing.
     effective_text_shows_the_total_in_green = function(_, assert_eq)
-        assert_eq(Bar.EffectiveText(59), "Effective |cff1eff0059|r")
+        assert_eq(Bar.EffectiveText(59), "|cff1eff0059|r")
         assert_eq(Bar.EffectiveText(nil), "")
         assert_eq(Bar.EffectiveText("59"), "")
     end,
@@ -338,10 +239,11 @@ return {
     breakdown_text_cases = function(_, assert_eq)
         assert_eq(Bar.BreakdownText(34, 0, 0), "Skill 34, pole +0, no lure")
         assert_eq(Bar.BreakdownText(34, 0, 25, "Shiny Bauble", 9),
-            "Skill 34, pole +0, lure +25 (Shiny Bauble, 9 min left)")
+            "Skill 34, pole +0, lure |cff1eff00+25|r (Shiny Bauble, 9 min left)")
         assert_eq(Bar.BreakdownText(34, 0, 25, nil, 9),
-            "Skill 34, pole +0, lure +25 (9 min left)")
-        assert_eq(Bar.BreakdownText(34, 0, 25), "Skill 34, pole +0, lure +25")
+            "Skill 34, pole +0, lure |cff1eff00+25|r (9 min left)")
+        assert_eq(Bar.BreakdownText(34, 0, 25), "Skill 34, pole +0, lure |cff1eff00+25|r")
+        assert_eq(Bar.BreakdownText(34, 5, 0), "Skill 34, pole |cff1eff00+5|r, no lure")
         assert_eq(Bar.BreakdownText(34, nil, 0), "")
     end,
 
@@ -424,11 +326,13 @@ return {
         assert_eq(Bar.WrapWidth(nil, 62), 40)
     end,
 
-    -- The size constants: HEIGHT doubles as MIN_HEIGHT and WIDTH sits between
-    -- the width bounds.
+    -- The size constants: the width sits between its bounds, the height is
+    -- above its minimum and at or below the maximum, and the shipped width is
+    -- 360.
     size_constants_are_ordered = function(_, assert_eq)
-        assert_eq(Bar.MIN_HEIGHT, Bar.HEIGHT)
+        assert(Bar.MIN_HEIGHT < Bar.HEIGHT and Bar.HEIGHT <= Bar.MAX_HEIGHT)
         assert(Bar.MIN_WIDTH <= Bar.WIDTH and Bar.WIDTH <= Bar.MAX_WIDTH)
+        assert_eq(Bar.WIDTH, 360)
     end,
 
     -- Bar.PlacementRecord: valid and invalid
@@ -461,12 +365,12 @@ return {
         assert_eq(record, nil)
     end,
 
-    -- The fixed layout's lowest row ("This trip") sits at y 304 and a row needs
-    -- about 40 pixels of room above the frame's bottom border, so the bar must
-    -- be at least 344 tall; the shipped size is 356. The width stays at 330.
+    -- The tab body starts at y 206 and needs about 30 pixels at the bottom plus
+    -- room for at least eight 16-pixel lines, so the bar must be at least 394
+    -- tall; the width stays at 360.
     frame_is_tall_enough_for_the_lowest_row = function(_, assert_eq)
-        assert(Bar.HEIGHT >= 304 + 40,
-            "Bar.HEIGHT must leave room for the row at y 304 plus ~40px of space above the bottom border")
-        assert_eq(Bar.WIDTH, 330)
+        assert(Bar.HEIGHT >= 206 + 30 + 8 * 16,
+            "Bar.HEIGHT must leave room for the body at y 206, ~30px at the bottom and eight 16px lines")
+        assert_eq(Bar.WIDTH, 360)
     end,
 }
