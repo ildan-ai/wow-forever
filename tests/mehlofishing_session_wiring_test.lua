@@ -184,7 +184,7 @@ return {
             put("GetRealZoneText", function() return "Durotar" end)
             put("MehloFishingDB", {})
             local fish = loadAll()
-            stubBar(fish)
+            local bar = stubBar(fish)
             fish.Core.OnEvent("PLAYER_LOGIN")
             fish.Session.PoleOn("Durotar", 1000)
             eq(fish.Session.Snapshot("Durotar", 1000) ~= nil, true, "session running")
@@ -192,7 +192,12 @@ return {
             -- already in effect.
             G.GetRealZoneText = function() return "Orgrimmar" end
             now = 1100
+            local before = #bar.log
             fish.Core.OnEvent("ZONE_CHANGED_NEW_AREA")
+            local after = #bar.log
+            -- The zone change must repaint the bar so it stops showing the old
+            -- zone's fish.
+            eq(after > before, true, "bar Refresh was called on zone change")
             -- Back in the old zone: the session stays dropped, because the
             -- idle window never passed in between.
             G.GetRealZoneText = function() return "Durotar" end

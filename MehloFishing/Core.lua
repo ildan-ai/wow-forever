@@ -237,6 +237,10 @@ function Core.OnEvent(event, ...)
                 ns.Session.Observe(zone, _G.time())
             end
         end
+        -- An open window must stop showing the old zone's fish.
+        if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+            ns.Bar.Refresh()
+        end
         return
     end
     if event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_INVENTORY_CHANGED" then
