@@ -442,4 +442,76 @@ function Tabs.Line(i)
     return line
 end
 
+-- Draw the lines into the pooled frames, one line frame per line. The kind
+-- argument ("session" or "lifetime") picks the column set for the head, row
+-- and total lines only; every record draws its columns and color from its own
+-- rec.kind. A non-table lines counts as empty, a non-number width uses 360.
+-- Returns the number of lines drawn.
+function Tabs.Draw(lines, width, kind)
+    if type(lines) ~= "table" then
+        lines = {}
+    end
+    if type(width) ~= "number" then
+        width = 360
+    end
+
+    for i, rec in ipairs(lines) do
+        local frame = Tabs.Line(i)
+        if frame ~= nil then
+            frame.itemID = rec.itemID
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPLEFT", Tabs.parent, "TOPLEFT", 0, -(Tabs.BODY_TOP + (i - 1) * Tabs.ROW_HEIGHT))
+            frame:SetWidth(width)
+            frame:Show()
+
+            local columns
+            if rec.kind == "note" or rec.kind == "more" then
+                columns = { { x = 16, w = math.max(40, width - 32), justify = "LEFT" } }
+            elseif rec.kind == "zonehead" or rec.kind == "zone" then
+                columns = Tabs.Columns(width, "zones")
+            else
+                columns = Tabs.Columns(width, kind)
+            end
+
+            local r, g, b
+            if rec.kind == "note" or rec.kind == "more" then
+                r, g, b = 0.6, 0.6, 0.6
+            elseif rec.kind == "head" or rec.kind == "zonehead" or rec.kind == "total" then
+                r, g, b = 1, 0.82, 0
+            else
+                r, g, b = 1, 1, 1
+            end
+
+            local cols = type(rec.cols) == "table" and rec.cols or {}
+            for j, col in ipairs(columns) do
+                local cell = frame.cells[j]
+                if cell ~= nil then
+                    cell:ClearAllPoints()
+                    cell:SetPoint("TOPLEFT", frame, "TOPLEFT", col.x, 0)
+                    cell:SetWidth(col.w)
+                    cell:SetJustifyH(col.justify)
+                    cell:SetText(cols[j] or "")
+                    cell:SetTextColor(r, g, b)
+                    cell:Show()
+                end
+            end
+            for j = #columns + 1, #frame.cells do
+                local cell = frame.cells[j]
+                if cell ~= nil then
+                    cell:SetText("")
+                end
+            end
+        end
+    end
+
+    for i = #lines + 1, #Tabs.pool do
+        local frame = Tabs.pool[i]
+        if frame ~= nil then
+            frame:Hide()
+        end
+    end
+
+    return #lines
+end
+
 ns.Tabs = Tabs
