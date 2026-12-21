@@ -289,6 +289,10 @@ function Bar.Layout()
     w.name:SetWordWrap(false)
     w.keyHint:SetWidth(Bar.WrapWidth(width, 16))
     w.keyHint:SetWordWrap(true)
+    -- A resized window changes how many body lines fit.
+    if ns.Tabs ~= nil and type(ns.Tabs.Refresh) == "function" and Bar.frame:IsShown() == true then
+        ns.Tabs.Refresh()
+    end
 end
 
 -- Remember the window size so reopening the bar restores it. Clamped through
@@ -583,6 +587,11 @@ function Bar.Refresh()
                 w.lureButton:Hide()
             end
         end
+    end
+
+    -- The body follows the same refresh as the rows above it.
+    if ns.Tabs ~= nil and type(ns.Tabs.Refresh) == "function" then
+        ns.Tabs.Refresh()
     end
 
 end
