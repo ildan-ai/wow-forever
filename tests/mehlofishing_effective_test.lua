@@ -1,5 +1,5 @@
--- The effective skill rows of the bar: what Refresh fills into w.effective and
--- w.breakdown for every case the client can throw at them. Every global goes
+-- The effective skill rows of the bar: what Refresh fills into w.effectiveValue
+-- and w.breakdown for every case the client can throw at them. Every global goes
 -- through put so it is restored afterwards, in the style of
 -- tests/mehlofishing_resize_test.lua; field checks use rawget because the fake's
 -- catch-all __index would hand back a no-op function for an unset key.
@@ -108,8 +108,8 @@ end
 
 -- Run one scenario: build, wire Keys/Core to the given view and env, install
 -- the client globals the Refresh body reads (UNITGUID/skill API/lockdown/binding
--- text), run Refresh, and restore them all. Returns the effective and breakdown
--- rows so the test can read their recorded SetText values.
+-- text), run Refresh, and restore them all. Returns the effective value and
+-- breakdown rows so the test can read their recorded SetText values.
 local function refresh(view, envStub, modifier, skillLineOverride)
     local frame = build()
     -- Make sure a build before this point left the bar visible for Refresh.
@@ -127,7 +127,7 @@ local function refresh(view, envStub, modifier, skillLineOverride)
     local ok, err = pcall(Bar.Refresh)
     restore()
     if not ok then error(err) end
-    return Bar.w.effective, Bar.w.breakdown
+    return Bar.w.effectiveValue, Bar.w.breakdown
 end
 
 return {
@@ -139,8 +139,9 @@ return {
             fishKeys = function() return {} end,
         }
         local eff, brk = refresh(view, envStub, 0)
-        eq(rawget(eff, "text"), "Effective |cff1eff00" .. "34" .. "|r")
+        eq(rawget(eff, "text"), "|cff1eff00" .. "34" .. "|r")
         eq(rawget(brk, "text"), "Skill 34, pole +0, no lure")
+        eq(rawget(Bar.w.effectiveLabel, "text"), "Effective")
     end,
 
     effective_with_a_lure = function(_, eq)
@@ -154,8 +155,8 @@ return {
             fishKeys = function() return {} end,
         }
         local eff, brk = refresh(view, envStub, 25)
-        eq(rawget(eff, "text"), "Effective |cff1eff00" .. "59" .. "|r")
-        eq(rawget(brk, "text"), "Skill 34, pole +0, lure +25 (Shiny Bauble, 9 min left)")
+        eq(rawget(eff, "text"), "|cff1eff00" .. "59" .. "|r")
+        eq(rawget(brk, "text"), "Skill 34, pole +0, lure |cff1eff00+25|r (Shiny Bauble, 9 min left)")
     end,
 
     effective_mismatch_shows_only_the_total = function(_, eq)
@@ -167,7 +168,7 @@ return {
             fishKeys = function() return {} end,
         }
         local eff, brk = refresh(view, envStub, 40)
-        eq(rawget(eff, "text"), "Effective |cff1eff00" .. "74" .. "|r")
+        eq(rawget(eff, "text"), "|cff1eff00" .. "74" .. "|r")
         eq(rawget(brk, "text"), "")
         -- An unknown enchant id maps to no lure bonus either: total only.
         local unknownEnv = {
@@ -176,7 +177,7 @@ return {
             fishKeys = function() return {} end,
         }
         eff, brk = refresh(view, unknownEnv, 25)
-        eq(rawget(eff, "text"), "Effective |cff1eff00" .. "59" .. "|r")
+        eq(rawget(eff, "text"), "|cff1eff00" .. "59" .. "|r")
         eq(rawget(brk, "text"), "")
     end,
 
@@ -205,7 +206,7 @@ return {
         }
         -- Nothing worn, so the parts cannot be checked: the total stands alone.
         local eff, brk = refresh(view, envStub, 0)
-        eq(rawget(eff, "text"), "Effective |cff1eff00" .. "34" .. "|r")
+        eq(rawget(eff, "text"), "|cff1eff00" .. "34" .. "|r")
         eq(rawget(brk, "text"), "")
     end,
 }
