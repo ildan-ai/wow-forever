@@ -82,8 +82,8 @@ function CheapestWay.CraftCost(ctx, reagents, out, makes)
     return result
 end
 
--- What the item is worth if you just sell it versus if you disenchant it.
--- The two numbers are independent: either one may be unknown (nil).
+-- What the item sells for, times how many one craft makes. Returns
+-- { sale = copper } or nil when the sale value is unknown.
 function CheapestWay.ReturnValue(ctx, itemID, makes)
     if type(ctx) ~= "table" then
         return nil
@@ -96,17 +96,10 @@ function CheapestWay.ReturnValue(ctx, itemID, makes)
             sale = value * count
         end
     end
-    local disenchant = nil
-    if type(MehloSkills_DisenchantValueFor) == "function" then
-        local ok, value = pcall(MehloSkills_DisenchantValueFor, itemID)
-        if ok then
-            disenchant = value
-        end
-    end
-    if sale == nil and disenchant == nil then
+    if sale == nil then
         return nil
     end
-    return { sale = sale, disenchant = disenchant }
+    return { sale = sale }
 end
 
 -- Make-or-buy for one reagent: does a learned recipe craft the item, and
@@ -322,27 +315,6 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
     end
 
     return result
-end
-
--- Expected copper value of disenchanting the item, wrapped defensively so
--- a bad row or a missing material price just means "unknown" instead of a
--- UI error. Returns nil whenever the estimate cannot be made.
-function MehloSkills_DisenchantValueFor(itemID, itemLevel, quality, isWeapon)
-    local ok, outcomes = pcall(function()
-        return ns.Disenchant.Outcomes(quality, itemLevel, isWeapon, itemID)
-    end)
-    if not ok or type(outcomes) ~= "table" or #outcomes == 0 then
-        return nil
-    end
-    local evOk, value = pcall(function()
-        return ns.Disenchant.ExpectedValue(outcomes, function(matID)
-            return MehloMarket_BuyPriceFor(matID)
-        end)
-    end)
-    if evOk and type(value) == "number" then
-        return value
-    end
-    return nil
 end
 
 return CheapestWay
