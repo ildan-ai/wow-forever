@@ -362,4 +362,179 @@ return {
         assert_eq(lines[3].kind, "more")
         assert_eq(lines[3].cols[1], "+3 more fish. Make the window taller.")
     end,
+
+    -- LifetimeLines: nocatches state gives header and note only.
+    lifetime_lines_nocatches = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "nocatches",
+            header = "Mehlo, counted since Dec 1.",
+            note = "No catches saved yet. Fish with the pole on and they are counted here.",
+            worthNote = nil,
+            rows = {},
+            total = { count = 0, worth = "" },
+            zones = {},
+        }
+        local lines = fresh.Tabs.LifetimeLines(model, 10)
+        assert_eq(#lines, 2)
+        assert_eq(lines[1].kind, "note")
+        assert_eq(lines[1].cols[1], "Mehlo, counted since Dec 1.")
+        assert_eq(lines[2].kind, "note")
+        assert_eq(lines[2].cols[1], "No catches saved yet. Fish with the pole on and they are counted here.")
+    end,
+
+    -- LifetimeLines: rows state with two zones and ample capacity gives the
+    -- full layout in order with the right columns.
+    lifetime_lines_rows_with_zones_full_layout = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "rows",
+            header = "Mehlo, counted since Dec 1.",
+            note = "Not recorded before Dec 1.",
+            worthNote = "last Market price, today",
+            rows = {
+                { itemID = 1, name = "Cod", count = 3, worth = "1g", last = "today" },
+                { itemID = 2, name = "Trout", count = 2, worth = "2g", last = "yesterday" },
+            },
+            total = { count = 5, worth = "3g" },
+            zones = {
+                { zone = "Elwynn", fish = 3, sessions = "2" },
+                { zone = "Durotar", fish = 2, sessions = "not recorded" },
+            },
+        }
+        -- Capacity large enough for every line including the zone block.
+        local lines = fresh.Tabs.LifetimeLines(model, 15)
+        -- Expected kinds: note(header), note(note), head, row, row, total, note(worthNote), zonehead, zone, zone
+        assert_eq(#lines, 10)
+        -- Header note
+        assert_eq(lines[1].kind, "note")
+        assert_eq(lines[1].cols[1], "Mehlo, counted since Dec 1.")
+        -- Body note
+        assert_eq(lines[2].kind, "note")
+        assert_eq(lines[2].cols[1], "Not recorded before Dec 1.")
+        -- Column head for fish
+        assert_eq(lines[3].kind, "head")
+        assert_eq(lines[3].cols[1], "Fish")
+        assert_eq(lines[3].cols[2], "Caught")
+        assert_eq(lines[3].cols[3], "Worth now")
+        assert_eq(lines[3].cols[4], "Last")
+        -- Row 1
+        assert_eq(lines[4].kind, "row")
+        assert_eq(lines[4].cols[1], "Cod")
+        assert_eq(lines[4].cols[2], "3")
+        assert_eq(lines[4].cols[3], "1g")
+        assert_eq(lines[4].cols[4], "today")
+        assert_eq(lines[4].itemID, 1)
+        -- Row 2
+        assert_eq(lines[5].kind, "row")
+        assert_eq(lines[5].cols[1], "Trout")
+        assert_eq(lines[5].cols[2], "2")
+        assert_eq(lines[5].cols[3], "2g")
+        assert_eq(lines[5].cols[4], "yesterday")
+        assert_eq(lines[5].itemID, 2)
+        -- Total
+        assert_eq(lines[6].kind, "total")
+        assert_eq(lines[6].cols[1], "Total")
+        assert_eq(lines[6].cols[2], "5")
+        assert_eq(lines[6].cols[3], "3g")
+        assert_eq(lines[6].cols[4], "")
+        -- Worth note
+        assert_eq(lines[7].kind, "note")
+        assert_eq(lines[7].cols[1], "last Market price, today")
+        -- Zone head
+        assert_eq(lines[8].kind, "zonehead")
+        assert_eq(lines[8].cols[1], "Zone")
+        assert_eq(lines[8].cols[2], "Fish")
+        assert_eq(lines[8].cols[3], "Sessions")
+        -- Zone 1
+        assert_eq(lines[9].kind, "zone")
+        assert_eq(lines[9].cols[1], "Elwynn")
+        assert_eq(lines[9].cols[2], "3")
+        assert_eq(lines[9].cols[3], "2")
+        -- Zone 2
+        assert_eq(lines[10].kind, "zone")
+        assert_eq(lines[10].cols[1], "Durotar")
+        assert_eq(lines[10].cols[2], "2")
+        assert_eq(lines[10].cols[3], "not recorded")
+    end,
+
+    -- LifetimeLines: small capacity keeps the zone reserve and shows a fish
+    -- more line; the zone head still appears when there's room left.
+    lifetime_lines_small_capacity_keeps_zone_reserve_shows_more = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "rows",
+            header = "H",
+            note = "N",
+            worthNote = "W",
+            rows = {
+                { itemID = 1, name = "A", count = 1, worth = "1g", last = "?" },
+                { itemID = 2, name = "B", count = 1, worth = "1g", last = "?" },
+                { itemID = 3, name = "C", count = 1, worth = "1g", last = "?" },
+                { itemID = 4, name = "D", count = 1, worth = "1g", last = "?" },
+                { itemID = 5, name = "E", count = 1, worth = "1g", last = "?" },
+            },
+            total = { count = 5, worth = "5g" },
+            zones = {
+                { zone = "Z1", fish = 3, sessions = "2" },
+            },
+        }
+        -- fixed = notesSoFar(2) + 1(head) + 1(total) + 1(worthNote) = 5.
+        -- zoneReserve = min(1+1, 4) = 2.
+        -- fishRoom = 9 - 5 - 2 = 2. Fit with 5 items in 2 rooms: shown = 1, more = "+4 more".
+        -- Lines so far: note(header), note(note), head, row, more, total, note(worthNote) = 7.
+        -- left = 9 - 7 = 2 ≥ 2, so draw zonehead and one zone.
+        local lines = fresh.Tabs.LifetimeLines(model, 9)
+        assert_eq(#lines <= 9, true)
+        -- Should contain the more line showing hidden fish.
+        local foundMore = false
+        for _, line in ipairs(lines) do
+            if line.kind == "more" then
+                foundMore = true
+            end
+        end
+        assert_eq(foundMore, true)
+        -- The zone head must be present because we reserved space.
+        local foundZoneHead = false
+        for _, line in ipairs(lines) do
+            if line.kind == "zonehead" then
+                foundZoneHead = true
+            end
+        end
+        assert_eq(foundZoneHead, true)
+    end,
+
+    -- LifetimeLines: capacity 0 and nil model give {}.
+    lifetime_lines_bad_input_gives_empty = function(_, assert_eq)
+        local fresh = freshTabs()
+        assert_eq(#fresh.Tabs.LifetimeLines(nil, 10), 0)
+        assert_eq(#fresh.Tabs.LifetimeLines({ state = "rows" }, 0), 0)
+        assert_eq(#fresh.Tabs.LifetimeLines("nope", 5), 0)
+        assert_eq(#fresh.Tabs.LifetimeLines({}, "x"), 0)
+        assert_eq(#fresh.Tabs.LifetimeLines({ state = "nocatches" }, -1), 0)
+    end,
+
+    -- LifetimeLines: result never exceeds capacity even with many lines.
+    lifetime_lines_result_never_exceeds_capacity = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "rows",
+            header = "header text",
+            note = "some note",
+            worthNote = "worth note",
+            rows = {
+                { itemID = 1, name = "X", count = 1, worth = "?", last = "?" },
+                { itemID = 2, name = "Y", count = 1, worth = "?", last = "?" },
+                { itemID = 3, name = "Z", count = 1, worth = "?", last = "?" },
+            },
+            total = { count = 3, worth = "?" },
+            zones = {
+                { zone = "A", fish = 1, sessions = "1" },
+                { zone = "B", fish = 2, sessions = "2" },
+            },
+        }
+        -- Ask for fewer than needed to force truncation.
+        local lines = fresh.Tabs.LifetimeLines(model, 5)
+        assert_eq(#lines <= 5, true)
+    end,
 }

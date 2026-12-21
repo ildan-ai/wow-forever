@@ -131,6 +131,107 @@ function Tabs.SessionLines(model, capacity)
     return cut(lines, capacity)
 end
 
+-- The lines of the "Lifetime" tab from a Body.LifetimeModel result, cut to
+-- capacity. Each line is { kind, cols = { strings }, itemID = number or nil }.
+-- Bad input never throws; anything that is not the right shape gives {}.
+-- The zone table keeps a reserve so a long fish list never starves it: its
+-- room is min(zoneCount + 1, 4), the head plus up to three zone lines.
+function Tabs.LifetimeLines(model, capacity)
+    if type(model) ~= "table" or type(capacity) ~= "number" or capacity < 1 then
+        return {}
+    end
+
+    local lines = {}
+
+    -- A header line when model.header is a string.
+    if type(model.header) == "string" then
+        lines[#lines + 1] = { kind = "note", cols = { model.header } }
+    end
+
+    local state = model.state
+
+    -- Not the rows state: just a note line (if present) and we're done.
+    if state ~= "rows" then
+        if type(model.note) == "string" then
+            lines[#lines + 1] = { kind = "note", cols = { model.note } }
+        end
+        return cut(lines, capacity)
+    end
+
+    -- The rows state: note + head + N rows + more + total + worthNote, then
+    -- the zone block in whatever is left.
+    local zones = type(model.zones) == "table" and model.zones or {}
+    local zoneCount = #zones
+    local notesSoFar = #lines
+    local fishFixed = notesSoFar + 1  -- head
+        + 1  -- total
+        + (type(model.worthNote) == "string" and 1 or 0)
+    local zoneReserve = zoneCount == 0 and 0 or math.min(zoneCount + 1, 4)
+
+    -- One row line per shown entry, skipping non-table entries.
+    if type(model.note) == "string" then
+        lines[#lines + 1] = { kind = "note", cols = { model.note } }
+    end
+    lines[#lines + 1] = { kind = "head", cols = { "Fish", "Caught", "Worth now", "Last" } }
+
+    local shown, more = Tabs.Fit(model.rows, capacity - fishFixed - zoneReserve, "fish")
+    if type(shown) == "table" then
+        for _, row in ipairs(shown) do
+            if type(row) == "table" then
+                lines[#lines + 1] = {
+                    kind = "row",
+                    cols = { row.name, tostring(row.count), row.worth, row.last },
+                    itemID = row.itemID,
+                }
+            end
+        end
+    end
+
+    -- The "+N more..." line when Tabs.Fit returned one.
+    if more ~= nil then
+        lines[#lines + 1] = { kind = "more", cols = { more } }
+    end
+
+    -- Total line, using count 0 and "" when total is missing.
+    local total = model.total
+    local totalCount = (type(total) == "table" and type(total.count) == "number")
+        and total.count or 0
+    local totalWorth = (type(total) == "table" and type(total.worth) == "string")
+        and total.worth or ""
+    lines[#lines + 1] = { kind = "total", cols = { "Total", tostring(totalCount), totalWorth, "" } }
+
+    -- Worth note line when it's a string.
+    if type(model.worthNote) == "string" then
+        lines[#lines + 1] = { kind = "note", cols = { model.worthNote } }
+    end
+
+    -- The zone block only draws with two free lines at least: one for its own
+    -- head and one for a zone line. With less room nothing is added.
+    if zoneCount > 0 then
+        local left = capacity - #lines
+        if left >= 2 then
+            lines[#lines + 1] = { kind = "zonehead", cols = { "Zone", "Fish", "Sessions" } }
+            local zshown, zmore = Tabs.Fit(zones, left - 1, "zones")
+            if type(zshown) == "table" then
+                for _, zone in ipairs(zshown) do
+                    if type(zone) == "table" then
+                        lines[#lines + 1] = {
+                            kind = "zone",
+                            cols = { zone.zone, tostring(zone.fish), zone.sessions },
+                        }
+                    end
+                end
+            end
+            if zmore ~= nil then
+                lines[#lines + 1] = { kind = "more", cols = { zmore } }
+            end
+        end
+    end
+
+    -- Keep the first lines, dropping from the end.
+    return cut(lines, capacity)
+end
+
 -- The margin every column stays inside on each side of the window.
 local MARGIN = 16
 
