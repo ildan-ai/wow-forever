@@ -461,6 +461,11 @@ function Bar.Build()
         Bar.SaveSize()
     end)
 
+    -- The tab strip and body belong to the window, so they are built once with it.
+    if ns.Tabs ~= nil and type(ns.Tabs.BuildTabs) == "function" then
+        ns.Tabs.BuildTabs(frame)
+    end
+
     -- Widths are measured against the frame once every widget exists.
     Bar.Layout()
 
@@ -586,8 +591,8 @@ end
 function Bar.Show(tab)
     Bar.Build()
     if Bar.frame ~= nil then
-        if tab ~= nil and ns.Body ~= nil and type(ns.Body.SelectTab) == "function" then
-            ns.Body.SelectTab(tab)
+        if tab ~= nil and ns.Tabs ~= nil and type(ns.Tabs.SelectTab) == "function" then
+            ns.Tabs.SelectTab(tab)
         end
         Bar.frame:Show()
         Bar.Refresh()
