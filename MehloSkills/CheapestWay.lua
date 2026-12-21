@@ -232,16 +232,20 @@ local function acquire(stock, item, qty, priceFn, recipes, partMode, allowMake)
     -- Choose: prefer-make always crafts when it can; cheapest takes the
     -- lower of make and buy.
     local choice = nil
+    local useMake = false
     if partMode == "prefer-make" and make ~= nil then
         choice = make
+        useMake = true
     elseif buy ~= nil and make ~= nil then
         if make < buy then
             choice = make
+            useMake = true
         else
             choice = buy
         end
     elseif make ~= nil then
         choice = make
+        useMake = true
     elseif buy ~= nil then
         choice = buy
     else
@@ -250,7 +254,7 @@ local function acquire(stock, item, qty, priceFn, recipes, partMode, allowMake)
 
     -- Carry the winning craft's stock back so the caller's working copy
     -- shows the raw materials consumed and the leftover units.
-    if make ~= nil and choice == make then
+    if useMake then
         for k in pairs(stock) do
             stock[k] = nil
         end
