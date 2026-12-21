@@ -696,6 +696,7 @@ return {
             case.setup(world, db)
             Keys.Evaluate()
 
+            local action = Keys.GetView().action
             local logBefore = #world.log
             local keyButtonBefore = world.keyButton
             local lureButtonBefore = world.lureButton
@@ -712,13 +713,21 @@ return {
             assert_eq(world.interact, interactBefore, case.name .. ": interact override unchanged")
             assert_eq(world.cast, castBefore, case.name .. ": cast override unchanged")
 
-            -- The only mutating calls the click may have cost are the clear
-            -- and re-evaluation inside the expired window; the arm itself adds
-            -- a cast entry, so allow that too. Nothing new armed beyond the
-            -- arm-and-disarm cycle.
+            -- The log entries from the click and the expired window only
+            -- contain calls the arm-and-disarm cycle legitimately makes. A
+            -- "cast" entry is allowed only when the state's published action
+            -- was "cast"; the re-evaluation after the window may re-apply the
+            -- fish key's interact override, so "interact" is allowed. Any
+            -- cvar-related entries ("setCVar") are also allowed since the
+            -- re-evaluation syncs CVars.
             for index = logBefore + 1, #world.log do
-                assert_eq(world.log[index] == "clear" or world.log[index] == "key"
-                    or world.log[index] == "lure" or world.log[index] == "cast", true, case.name .. ": unexpected call " .. tostring(world.log[index]))
+                local entry = world.log[index]
+                local ok = entry == "clear" or entry == "key" or entry == "lure"
+                    or entry == "interact" or entry == "setCVar"
+                    or (entry == "cast" and action == "cast")
+                if not ok then
+                    error(case.name .. ": unexpected log entry " .. tostring(entry))
+                end
             end
         end
     end,
