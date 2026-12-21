@@ -198,6 +198,17 @@ return {
         assert_eq(db.restore.SoftTargetInteract, "1")
     end,
 
+    -- EnsureDB keeps windowSize only when it is a table, same as windowPoint.
+    ensure_db_window_size_must_be_a_table = function(_, assert_eq)
+        local kept = Data.EnsureDB({ windowSize = { width = 400, height = 360 } })
+        assert_eq(type(kept.windowSize), "table")
+        assert_eq(kept.windowSize.width, 400)
+        local dropped = Data.EnsureDB({ windowSize = 500 })
+        assert_eq(dropped.windowSize, nil)
+        local missing = Data.EnsureDB(nil)
+        assert_eq(missing.windowSize, nil)
+    end,
+
     -- ParseLoot: fishing catches only, every api call type-checked first.
     parse_loot_reads_item_slots = function(_, assert_eq)
         local api = {

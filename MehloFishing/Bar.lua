@@ -2,12 +2,17 @@ local _, ns = ...
 
 local Bar = {}
 
--- Fixed window size. The lowest row of the bar sits at y 264 ("This trip"),
--- and a row needs about 40 pixels of room above the frame's bottom border so
--- its text never rides the border. 264 + 40 is the floor; HEIGHT is set to the
--- full 316 below that line.
+-- Window size and its resize limits. The lowest row of the bar sits at y 264
+-- ("This trip"), and a row needs about 40 pixels of room above the frame's
+-- bottom border so its text never rides the border. 264 + 40 is the floor;
+-- HEIGHT is set to the full 316 below that line and doubles as MIN_HEIGHT, so
+-- the frame can grow taller but never shrink past the last row.
 Bar.WIDTH = 330
 Bar.HEIGHT = 316
+Bar.MIN_WIDTH = 300
+Bar.MAX_WIDTH = 600
+Bar.MIN_HEIGHT = 316
+Bar.MAX_HEIGHT = 520
 
 -- What the one key does on the next press, shown as text on the bar. The
 -- decision comes from the view that Keys.Evaluate publishes; the oneKeyOn flag
@@ -183,14 +188,54 @@ local function optionalCall(fn, ...)
 end
 
 -- The anchor every line of the bar hangs from. frame is the one the text hangs
--- from, so SetPoint can receive the five values this returns directly. The x
--- values are offsets from the frame's LEFT edge and the y values count
--- downward, so the relative point is always the frame's TOPLEFT whatever the
--- caller's point is. Without this, a right-aligned line (point "TOPRIGHT",
--- x = 314) would anchor its own right edge 314 pixels right of the frame's
--- right edge and the text would land off the frame.
+-- from, so SetPoint can receive the five values this returns directly. Left-
+-- aligned rows (any point other than "TOPRIGHT") keep their offsets measured
+-- from the frame's LEFT edge and y counting downward: the relative point is the
+-- frame's TOPLEFT whatever the caller's point is. Right-aligned rows ("TOPRIGHT")
+-- measure x from the frame's RIGHT edge instead, so callers pass a value <= 0;
+-- without that, a line at x = -16 would anchor its own right edge 16 pixels off
+-- the frame. Returns the relative point as well so the row knows which edge it
+-- hangs from.
 function Bar.Anchor(frame, point, x, y)
+    if point == "TOPRIGHT" then
+        return "TOPRIGHT", frame, "TOPRIGHT", x, -y
+    end
     return point, frame, "TOPLEFT", x, -y
+end
+
+-- Clamp a window size into the resize limits and round it to whole pixels.
+-- Each argument that is not a number, or is NaN or infinite, falls back to its
+-- default (Bar.WIDTH / Bar.HEIGHT); every result then lands in [MIN, MAX] for
+-- its axis. Rounding uses math.floor(v + 0.5), so halves round up. Returns the
+-- width and the height. Used by the resizable frame before SetSize.
+function Bar.ClampSize(width, height)
+    if type(width) ~= "number" or width ~= width or width == math.huge or width == -math.huge then
+        width = Bar.WIDTH
+    end
+    if type(height) ~= "number" or height ~= height or height == math.huge or height == -math.huge then
+        height = Bar.HEIGHT
+    end
+    if width < Bar.MIN_WIDTH then
+        width = Bar.MIN_WIDTH
+    elseif width > Bar.MAX_WIDTH then
+        width = Bar.MAX_WIDTH
+    end
+    if height < Bar.MIN_HEIGHT then
+        height = Bar.MIN_HEIGHT
+    elseif height > Bar.MAX_HEIGHT then
+        height = Bar.MAX_HEIGHT
+    end
+    return math.floor(width + 0.5), math.floor(height + 0.5)
+end
+
+-- The width a text row may use inside the frame: everything left of the right
+-- margin (16 pixels). A non-number frameWidth gives the floor of 40 pixels, so
+-- callers never multiply by a bad measurement.
+function Bar.WrapWidth(frameWidth, left)
+    if type(frameWidth) ~= "number" then
+        return 40
+    end
+    return math.max(40, frameWidth - left - 16)
 end
 
 -- One fixed row of the bar: a FontString parented to the frame at a set point,

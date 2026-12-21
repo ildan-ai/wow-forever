@@ -297,24 +297,77 @@ return {
         assert_eq(Bar.SkillText(34, "75"), "")
     end,
 
-    -- Bar.Anchor: the relative point is always TOPLEFT, whatever the point is,
-    -- and y always counts downward from it. Checked with select because the
-    -- function hands back exactly five values.
-    anchor_is_always_measured_from_the_top_left = function(_, assert_eq)
+    -- Bar.Anchor: rows that hang from the left keep TOPLEFT; "TOPRIGHT" rows
+    -- measure x from the frame's right edge, so callers pass values <= 0.
+    -- Checked with select because the function hands back exactly five values.
+    anchor_left_rows_measure_from_the_left_and_right_rows_from_the_right = function(_, assert_eq)
         local frame = {}
-        local a, b, c, d, e = Bar.Anchor(frame, "TOPRIGHT", 314, 36)
+        local a, b, c, d, e = Bar.Anchor(frame, "TOPRIGHT", -16, 36)
         local f, g, h, i, j = Bar.Anchor(frame, "TOPLEFT", 16, 36)
-        assert_eq(select("#", Bar.Anchor(frame, "TOPRIGHT", 314, 36)), 5)
+        assert_eq(select("#", Bar.Anchor(frame, "TOPRIGHT", -16, 36)), 5)
         assert_eq(a, "TOPRIGHT")
         assert_eq(b, frame)
-        assert_eq(c, "TOPLEFT")
-        assert_eq(d, 314)
+        assert_eq(c, "TOPRIGHT")
+        assert_eq(d, -16)
         assert_eq(e, -36)
         assert_eq(f, "TOPLEFT")
         assert_eq(g, frame)
         assert_eq(h, "TOPLEFT")
         assert_eq(i, 16)
         assert_eq(j, -36)
+    end,
+
+    -- Bar.ClampSize: bad inputs fall back to the defaults, then clamp into the
+    -- resize limits, rounding halves up.
+    clamp_size_bad_inputs_give_defaults = function(_, assert_eq)
+        local w, h = Bar.ClampSize(nil, nil)
+        assert_eq(w, Bar.WIDTH)
+        assert_eq(h, Bar.HEIGHT)
+        w, h = Bar.ClampSize("x", "y")
+        assert_eq(w, Bar.WIDTH)
+        assert_eq(h, Bar.HEIGHT)
+        w, h = Bar.ClampSize(math.huge, math.huge)
+        assert_eq(w, Bar.MAX_WIDTH)
+        assert_eq(h, Bar.MAX_HEIGHT)
+        w, h = Bar.ClampSize(0 / 0, 0 / 0) -- NaN falls back to the defaults
+        assert_eq(w, Bar.WIDTH)
+        assert_eq(h, Bar.HEIGHT)
+        w, h = Bar.ClampSize(0, 0)
+        assert_eq(w, Bar.MIN_WIDTH)
+        assert_eq(h, Bar.MIN_HEIGHT)
+    end,
+
+    clamp_size_clamps_low_and_high = function(_, assert_eq)
+        local w, h = Bar.ClampSize(10, 10)
+        assert_eq(w, Bar.MIN_WIDTH)
+        assert_eq(h, Bar.MIN_HEIGHT)
+        w, h = Bar.ClampSize(9999, 9999)
+        assert_eq(w, Bar.MAX_WIDTH)
+        assert_eq(h, Bar.MAX_HEIGHT)
+    end,
+
+    clamp_size_rounds_to_nearest_integer = function(_, assert_eq)
+        local w, h = Bar.ClampSize(400.4, 400.6)
+        assert_eq(w, 400)
+        assert_eq(h, 401)
+        -- Passthrough of whole numbers.
+        w, h = Bar.ClampSize(400, 400)
+        assert_eq(w, 400)
+        assert_eq(h, 400)
+    end,
+
+    -- Bar.WrapWidth: room left of the 16-pixel right margin, floored at 40.
+    wrap_width_measures_inside_the_right_margin = function(_, assert_eq)
+        assert_eq(Bar.WrapWidth(330, 62), 252)
+        assert_eq(Bar.WrapWidth(100, 62), 40)
+        assert_eq(Bar.WrapWidth(nil, 62), 40)
+    end,
+
+    -- The size constants: HEIGHT doubles as MIN_HEIGHT and WIDTH sits between
+    -- the width bounds.
+    size_constants_are_ordered = function(_, assert_eq)
+        assert_eq(Bar.MIN_HEIGHT, Bar.HEIGHT)
+        assert(Bar.MIN_WIDTH <= Bar.WIDTH and Bar.WIDTH <= Bar.MAX_WIDTH)
     end,
 
     -- Bar.PlacementRecord: valid and invalid
