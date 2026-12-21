@@ -215,13 +215,13 @@ return {
             GetSkillLineInfo = function(index)
                 if index == 1 then
                     -- A header (isHeader = true) named something else
-                    return "Professions", true, nil, nil, nil, nil, nil, nil
+                    return "Professions", true, nil, nil, nil, nil, nil
                 elseif index == 2 then
                     -- Fishing as a regular skill line with numeric rank and max
-                    return "Fishing", false, nil, nil, 34, nil, nil, 75
+                    return "Fishing", false, nil, 34, nil, nil, 75
                 elseif index == 3 then
                     -- Another skill
-                    return "Cooking", false, nil, nil, 50, nil, nil, 300
+                    return "Cooking", false, nil, 50, nil, nil, 300
                 end
                 return nil
             end,
@@ -239,10 +239,10 @@ return {
             GetSkillLineInfo = function(index)
                 if index == 1 then
                     -- A header named "Fishing" (e.g. the profession category)
-                    return "Fishing", true, nil, nil, 999, nil, nil, 999
+                    return "Fishing", true, nil, 999, nil, nil, 999
                 elseif index == 2 then
                     -- The actual Fishing skill line
-                    return "Fishing", false, nil, nil, 42, nil, nil, 300
+                    return "Fishing", false, nil, 42, nil, nil, 300
                 end
                 return nil
             end,
@@ -278,7 +278,7 @@ return {
                 return 1
             end,
             GetSkillLineInfo = function()
-                return "Fishing", false, nil, nil, "not a number", nil, nil, "also not"
+                return "Fishing", false, nil, "not a number", nil, nil, "also not"
             end,
         }
         local rank, maxRank = Bar.FishingSkill(api)

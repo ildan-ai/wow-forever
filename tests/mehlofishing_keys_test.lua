@@ -202,6 +202,70 @@ local function newContinuationWorld(previous, opts)
     return world, env, db
 end
 
+-- The states the second click has to answer for, built in a fresh world
+-- per case. Every state is evaluated first, so the published action the
+-- machine sees is the one it was left with.
+local CLICK_STATES = {
+    { name = "no pole", setup = function(world) end },
+    {
+        name = "pole in bags",
+        setup = function(world)
+            world.bags = { [6256] = 1 }
+        end,
+    },
+    {
+        name = "pole worn idle",
+        setup = function(world)
+            world.equipped = 6256
+        end,
+    },
+    {
+        name = "pole worn channeling with bobber targeted",
+        setup = function(world)
+            world.equipped = 6256
+            world.channeling = true
+            world.soft = "Fishing Bobber"
+        end,
+    },
+    {
+        name = "pole worn channeling with a non-bobber target",
+        setup = function(world)
+            world.equipped = 6256
+            world.channeling = true
+            world.soft = "Innkeeper"
+        end,
+    },
+    {
+        name = "oneKey setting off",
+        setup = function(world, db)
+            db.settings.oneKey = false
+            world.bags = { [6256] = 1 }
+        end,
+    },
+    {
+        name = "in combat",
+        setup = function(world)
+            world.combat = true
+            world.equipped = 6256
+        end,
+    },
+}
+
+-- What the machine recorded after a click, mapped onto what the fish key
+-- would have done: a cast override reads "cast", an interact override
+-- whose buttons are exactly { "BUTTON2" } reads "loot", anything else or
+-- nothing at all reads nil.
+local function armedActionFromWorld(world)
+    if world.cast == "BUTTON2" then
+        return "cast"
+    end
+    if type(world.interact) == "table" and #world.interact == 1
+        and world.interact[1] == "BUTTON2" then
+        return "loot"
+    end
+    return nil
+end
+
 return {
     -- 1. Pole in bags, none worn: the key equips the best pole.
     equip_when_pole_in_bags = function(_, assert_eq)
@@ -603,70 +667,6 @@ return {
         assert_eq(world.cast, nil)
     end,
 
-    -- The states the second click has to answer for, built in a fresh world
-    -- per case. Every state is evaluated first, so the published action the
-    -- machine sees is the one it was left with.
-    local CLICK_STATES = {
-        { name = "no pole", setup = function(world) end },
-        {
-            name = "pole in bags",
-            setup = function(world)
-                world.bags = { [6256] = 1 }
-            end,
-        },
-        {
-            name = "pole worn idle",
-            setup = function(world)
-                world.equipped = 6256
-            end,
-        },
-        {
-            name = "pole worn channeling with bobber targeted",
-            setup = function(world)
-                world.equipped = 6256
-                world.channeling = true
-                world.soft = "Fishing Bobber"
-            end,
-        },
-        {
-            name = "pole worn channeling with a non-bobber target",
-            setup = function(world)
-                world.equipped = 6256
-                world.channeling = true
-                world.soft = "Innkeeper"
-            end,
-        },
-        {
-            name = "oneKey setting off",
-            setup = function(world, db)
-                db.settings.oneKey = false
-                world.bags = { [6256] = 1 }
-            end,
-        },
-        {
-            name = "in combat",
-            setup = function(world)
-                world.combat = true
-                world.equipped = 6256
-            end,
-        },
-    }
-
-    -- What the machine recorded after a click, mapped onto what the fish key
-    -- would have done: a cast override reads "cast", an interact override
-    -- whose buttons are exactly { "BUTTON2" } reads "loot", anything else or
-    -- nothing at all reads nil.
-    local function armedActionFromWorld(world)
-        if world.cast == "BUTTON2" then
-            return "cast"
-        end
-        if type(world.interact) == "table" and #world.interact == 1
-            and world.interact[1] == "BUTTON2" then
-            return "loot"
-        end
-        return nil
-    end
-
     -- 25. In every state the second right-click takes exactly the fish key's
     -- current action: cast when the key casts, loot when the key loots, and
     -- nothing armed for wait, none or equip.
@@ -712,11 +712,13 @@ return {
             assert_eq(world.interact, interactBefore, case.name .. ": interact override unchanged")
             assert_eq(world.cast, castBefore, case.name .. ": cast override unchanged")
 
-            -- The only mutating calls the click may have cost are the clear and
-            -- re-evaluation inside the expired window; nothing new armed.
+            -- The only mutating calls the click may have cost are the clear
+            -- and re-evaluation inside the expired window; the arm itself adds
+            -- a cast entry, so allow that too. Nothing new armed beyond the
+            -- arm-and-disarm cycle.
             for index = logBefore + 1, #world.log do
                 assert_eq(world.log[index] == "clear" or world.log[index] == "key"
-                    or world.log[index] == "lure", true, case.name .. ": unexpected call " .. tostring(world.log[index]))
+                    or world.log[index] == "lure" or world.log[index] == "cast", true, case.name .. ": unexpected call " .. tostring(world.log[index]))
             end
         end
     end,
