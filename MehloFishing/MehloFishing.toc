@@ -1,0 +1,20 @@
+## Interface: 16001
+## Title: Mehlo Fishing
+## Notes: One key to equip the pole, cast and loot the bobber, and a catch log with prices.
+## Author: Mehl
+## Version: 0.1.0
+## SavedVariables: MehloFishingDB
+## OptionalDeps: MehloMarket
+## AddonCompartmentFunc: MehloFishing_OnCompartmentClick
+## IconTexture: Interface\Icons\Trade_Fishing
+
+Data.lua
+Catches.lua
+Cvars.lua
+Keys.lua
+Env.lua
+Core.lua
+Settings.lua
+Bar.lua
+CatchesWindow.lua
+UI.lua

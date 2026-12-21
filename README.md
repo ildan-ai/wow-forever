@@ -6,7 +6,7 @@ Mellow addons for World of Warcraft: Forever, by Mehl.
 - Discord: https://discord.gg/UnXAyBVdT9
 - Source: https://github.com/ildan-ai/wow-forever
 - Report a problem: https://github.com/ildan-ai/wow-forever/issues
-- Changelogs: [Mehlo Bags](https://github.com/ildan-ai/wow-forever/blob/main/MehloBags/CHANGELOG.md), [Mehlo Gear](https://github.com/ildan-ai/wow-forever/blob/main/MehloGear/CHANGELOG.md), [Mehlo Market](https://github.com/ildan-ai/wow-forever/blob/main/MehloMarket/CHANGELOG.md), [Mehlo Quests](https://github.com/ildan-ai/wow-forever/blob/main/MehloQuests/CHANGELOG.md), [Mehlo Skills](https://github.com/ildan-ai/wow-forever/blob/main/MehloSkills/CHANGELOG.md)
+- Changelogs: [Mehlo Bags](https://github.com/ildan-ai/wow-forever/blob/main/MehloBags/CHANGELOG.md), [Mehlo Fishing](https://github.com/ildan-ai/wow-forever/blob/main/MehloFishing/CHANGELOG.md), [Mehlo Gear](https://github.com/ildan-ai/wow-forever/blob/main/MehloGear/CHANGELOG.md), [Mehlo Market](https://github.com/ildan-ai/wow-forever/blob/main/MehloMarket/CHANGELOG.md), [Mehlo Quests](https://github.com/ildan-ai/wow-forever/blob/main/MehloQuests/CHANGELOG.md), [Mehlo Skills](https://github.com/ildan-ai/wow-forever/blob/main/MehloSkills/CHANGELOG.md)
 
 Mehlo goes with the flow. Each addon builds on the code Blizzard already ships for Forever and adds its extras in harmony with it:
 
@@ -17,6 +17,7 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 | Addon | What it does |
 |---|---|
 | Mehlo Bags | Every character's bags, bank, mail and gold in one window, and tooltip counts across characters. Open with a key binding, `/mbags`, or the minimap addon menu. |
+| Mehlo Fishing | One key puts the pole on, casts and loots the bobber, with a catch log valued by Mehlo Market. It acts only on your key press and never in combat. |
 | Mehlo Quests | Hovering a quest item in your bags shows its quest, your progress, the quest level and its quest log heading; Ctrl-click it to set a waypoint, or use the key binding. |
 | Mehlo Gear | Remembers every character's equipped gear with item levels, and says whether a drop is an upgrade by your class and talent spec with built-in weights, and says how sure it is (high, medium or low confidence) with a one line reason. |
 | Mehlo Skills | Every character's spells, the trainer's list from their last visit, and their professions with recipes, recorded while you play. |
@@ -31,6 +32,10 @@ Open with `/mbags`, the key binding "Toggle Mehlo Bags" (Options, Keybindings, A
 ![Mehlo Bags window with the character list, bags, reagent bag and keyring](docs/screenshots/mehlo-bags-window.png)
 
 ![Item tooltip with Mehlo Bags counts per character and Mehlo Market prices and advice](docs/screenshots/mehlo-bags-market-tooltip.png)
+
+### Mehlo Fishing
+
+Set the key under Key Bindings, "Mehlo Fishing", then press it to put the pole on, cast and loot the bobber. Open the bar with `/mehlofishing` and the catch log with `/mehlofishing catches`. A double right-click option casts Fishing while the pole is on; a right-click on the bobber stays the game's own. There is no automatic recast: the next key press casts after you loot. Every setting changed while fishing is restored when the pole comes off. Both windows can be resized by the corner grip and remember their size and place.
 
 ### Mehlo Gear
 
