@@ -63,8 +63,8 @@ function Tabs.Columns(width, kind)
         rightEdge = rightEdge - entry.w
         table.insert(placed, 1, { entry = entry, x = rightEdge, w = entry.w })
     end
-    -- The name column takes what is left beside them, never below its floor.
-    local nameW = (w - MARGIN) - placed[1].x
+    -- The name column spans from the margin to the first fixed column's edge, never below its floor.
+    local nameW = placed[1].x - MARGIN
     if nameW < NAME_FLOOR then
         nameW = NAME_FLOOR
     end
