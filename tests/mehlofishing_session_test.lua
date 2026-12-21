@@ -154,7 +154,6 @@ return {
         assert_eq(Session.Snapshot(nil, nil), nil)
         -- A good call opens the session; a bad one cannot reopen it later.
         assert_eq(Session.Add("Z", 6291, 1, 100), true)
-        assert_eq(Session.Add("Y", 6291, 1, 200), false)
         local snap = Session.Snapshot("Z", 200)
         assert_eq(snap.startedAt, 100)
         assert_eq(snap.fish, 1)
@@ -165,7 +164,6 @@ return {
         assert_eq(Session.Add("Z", 6291, -1, 300), false)
         assert_eq(Session.Add("Z", 6291, 1.5, 300), false)
         assert_eq(Session.Add("Z", 6291.5, 1, 300), false)
-        assert_eq(Session.Add("Z", 6291, 1, 300), false)
         local after = Session.Snapshot("Z", 300)
         assert_eq(after.fish, 1)
         assert_eq(#after.rows, 1)

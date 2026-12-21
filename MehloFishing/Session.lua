@@ -83,6 +83,7 @@ function Session.Add(zoneArg, itemID, count, now)
         zone = zoneArg
         poleOnKnown = false
         counts = {}
+        lastActivity = nil
     end
     local firstCatch = lastActivity == nil
     counts[itemID] = (counts[itemID] or 0) + count
