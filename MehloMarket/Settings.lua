@@ -154,7 +154,7 @@ function _G.MehloMarket_OnCompartmentEnter(addonName, button)
     tooltip:SetText(lines[1].text)
     for lineIndex = 2, #lines do
         local line = lines[lineIndex]
-        tooltip:AddLine(line.text, line.r, line.g, line.b)
+        tooltip:AddLine(line.text, line.r, line.g, line.b, true)
     end
     tooltip:Show()
 end

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Hover a fish and Mehlo Market now says what it cooks into and what your bagged fish are worth to your Cooking. It shows each saved character with Cooking, how many Cooking points the fish in your bags give (an estimate), and what you caught with Mehlo Fishing. A fish with no recipe row shows only the price and your catches. Any line whose data is missing is left out.
+
 ## 0.5.1
 
 - The dust, essence and shard an item can give when you disenchant it were wrong for Forever. Mehlo Market now follows published Forever guides. Where no second source confirms a range, Mehlo Market gives no disenchant value and no advice: no "Disenchant" line, and no "sell to vendor", "auction it" or "disenchant it" line, for that item on a character that could disenchant it. Blue and purple items are in that group for now. The price lines still show.

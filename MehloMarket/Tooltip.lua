@@ -662,6 +662,16 @@ local function onItemTooltip(tooltip, data)
         stackCount(tooltip), { bind = bind, loading = loading, numberText = numberText,
             keep = keepVerdict, gearUpgrade = gearUpgrade,
             gearNoAnswer = gearNoAnswer })
+    local fishLines = {}
+    if type(ns.Fish) == "table" and type(ns.Fish.Lines) == "function" then
+        local fishOk, result = pcall(ns.Fish.Lines, data.id, {
+            now = now, playerGUID = guid, skillsDB = _G.MehloSkillsDB,
+            bagsDB = _G.MehloBagsDB, getCatches = _G.MehloFishing_GetCatches })
+        if fishOk and type(result) == "table" then fishLines = result end
+    end
+    for _, line in ipairs(fishLines) do
+        table.insert(lines, line)
+    end
     if #lines == 0 then
         return
     end
@@ -673,7 +683,7 @@ local function onItemTooltip(tooltip, data)
             tooltip:AddDoubleLine(line.left, line.right,
                 line.r, line.g, line.b, line.r, line.g, line.b)
         else
-            tooltip:AddLine(line.text, line.r, line.g, line.b)
+            tooltip:AddLine(line.text, line.r, line.g, line.b, true)
         end
     end
 end
