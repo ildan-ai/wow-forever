@@ -142,6 +142,53 @@ return {
         assert_eq(again.zone, "Silithus")
     end,
 
+    -- A round trip through another zone must not bring back a session that
+    -- Ended already reported as over. The old state stays dropped and the
+    -- next catch opens a fresh session with only its own fish.
+    zone_round_trip_does_not_revive_a_session = function(_, assert_eq)
+        local Session = freshSession()
+        assert_eq(Session.Add("A", 6291, 1, 100), true)
+        -- Moving to B ends the session for good.
+        assert_eq(Session.Snapshot("B", 200), nil)
+        -- Coming back to A inside the idle window must NOT revive it.
+        assert_eq(Session.Snapshot("A", 300), nil)
+        -- The next catch opens a fresh session and reports the first catch.
+        assert_eq(Session.Add("A", 6291, 1, 310), true)
+        local snap = Session.Snapshot("A", 310)
+        assert_eq(snap.fish, 1)
+    end,
+
+    -- Idle expiry also drops the counts, so the next catch is the only fish
+    -- the new session holds.
+    idle_expiry_drops_the_counts = function(_, assert_eq)
+        local Session, IDLE = freshSession()
+        assert_eq(Session.Add("X", 6291, 5, 100), true)
+        -- Well past the idle window the session is gone.
+        local afterIdle = 100 + IDLE + 101
+        assert_eq(Session.Snapshot("X", afterIdle), nil)
+        -- The next catch is a fresh session with only the new catch.
+        assert_eq(Session.Add("X", 6291, 2, afterIdle), true)
+        local snap = Session.Snapshot("X", afterIdle)
+        assert_eq(snap.fish, 2)
+        assert_eq(#snap.rows, 1)
+        assert_eq(snap.rows[1].count, 2)
+    end,
+
+    -- Observe reports true only when it actually dropped a session, so the
+    -- caller can tell a change from a no-op.
+    observe_reports_whether_it_dropped_a_session = function(_, assert_eq)
+        local Session = freshSession()
+        -- No session yet: nothing to drop.
+        assert_eq(Session.Observe("A", 100), false)
+        -- A live session: still nothing to drop.
+        assert_eq(Session.Add("A", 6291, 1, 100), true)
+        assert_eq(Session.Observe("A", 200), false)
+        -- Zone change ends it: Observe drops and reports true.
+        assert_eq(Session.Observe("B", 300), true)
+        -- Already dropped: no session to drop again.
+        assert_eq(Session.Observe("B", 400), false)
+    end,
+
     -- Every bad argument is rejected whole: no session opens, no count moves,
     -- and every valid call afterwards behaves as if the bad ones never came.
     each_bad_argument_rejected_without_changing_state = function(_, assert_eq)

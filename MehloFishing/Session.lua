@@ -91,12 +91,28 @@ function Session.Add(zoneArg, itemID, count, now)
     return firstCatch
 end
 
+-- Clear every field when Ended reports the session over, so a round trip
+-- through another zone cannot bring it back. Returns true only when a
+-- session was dropped, false when nothing changed.
+function Session.Observe(zoneAsk, now)
+    if not Session.Ended(zoneAsk, now) then
+        return false
+    end
+    startedAt = nil
+    zone = nil
+    poleOnKnown = nil
+    counts = nil
+    lastActivity = nil
+    return true
+end
+
 -- Hand out the live session for display: nil when there is none or it has
 -- ended. Otherwise a table built fresh on every call, sharing nothing with
 -- the module state, so the caller may use it freely. Rows are sorted by count
 -- descending with ties broken by item id ascending. fish is the sum of all
 -- counts, zero and rows empty until the first catch.
 function Session.Snapshot(zoneAsk, now)
+    Session.Observe(zoneAsk, now)
     if type(startedAt) ~= "number" or Session.Ended(zoneAsk, now) then
         return nil
     end
