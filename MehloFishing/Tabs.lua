@@ -47,6 +47,92 @@ function Tabs.Fit(items, room, noun)
     return out, "+" .. (#items - shown) .. " more " .. tostring(noun) .. ". Make the window taller."
 end
 
+-- The lines of the "This session" tab from a Body.SessionModel result, cut to
+-- capacity. Each line is { kind, cols = { strings }, itemID = number or nil }.
+-- Bad input never throws; anything that is not the right shape gives {}.
+function Tabs.SessionLines(model, capacity)
+    if type(model) ~= "table" or type(capacity) ~= "number" or capacity < 1 then
+        return {}
+    end
+
+    local lines = {}
+
+    -- A header line when model.header is a string.
+    if type(model.header) == "string" then
+        lines[#lines + 1] = { kind = "note", cols = { model.header } }
+    end
+
+    local state = model.state
+
+    -- Not the rows state: just a note line (if present) and we're done.
+    if state ~= "rows" then
+        if type(model.note) == "string" then
+            lines[#lines + 1] = { kind = "note", cols = { model.note } }
+        end
+        -- Cut to capacity from the end.
+        if #lines > capacity then
+            local out = {}
+            for i = #lines - capacity + 1, #lines do
+                out[#out + 1] = lines[i]
+            end
+            return out
+        end
+        return lines
+    end
+
+    -- The rows state: header note + head + N rows + more + total + worthNote.
+    local fixed = (type(model.header) == "string" and 1 or 0)
+        + 1  -- head
+        + 1  -- total
+        + (type(model.worthNote) == "string" and 1 or 0)
+
+    -- Head line.
+    lines[#lines + 1] = { kind = "head", cols = { "Fish", "Caught", "Worth now" } }
+
+    local shown, more = Tabs.Fit(model.rows, capacity - fixed, "fish")
+
+    -- One row line per shown entry, skipping non-table entries.
+    if type(shown) == "table" then
+        for _, row in ipairs(shown) do
+            if type(row) == "table" then
+                lines[#lines + 1] = {
+                    kind = "row",
+                    cols = { row.name, tostring(row.count), row.worth },
+                    itemID = row.itemID,
+                }
+            end
+        end
+    end
+
+    -- The "+N more..." line when Tabs.Fit returned one.
+    if more ~= nil then
+        lines[#lines + 1] = { kind = "more", cols = { more } }
+    end
+
+    -- Total line, using count 0 and "" when total is missing.
+    local total = model.total
+    local totalCount = (type(total) == "table" and type(total.count) == "number")
+        and total.count or 0
+    local totalWorth = (type(total) == "table" and type(total.worth) == "string")
+        and total.worth or ""
+    lines[#lines + 1] = { kind = "total", cols = { "Total", tostring(totalCount), totalWorth } }
+
+    -- Worth note line when it's a string.
+    if type(model.worthNote) == "string" then
+        lines[#lines + 1] = { kind = "note", cols = { model.worthNote } }
+    end
+
+    -- Cut to capacity from the end (remove extra lines past capacity).
+    if #lines > capacity then
+        local out = {}
+        for i = #lines - capacity + 1, #lines do
+            out[#out + 1] = lines[i]
+        end
+        return out
+    end
+    return lines
+end
+
 -- The margin every column stays inside on each side of the window.
 local MARGIN = 16
 

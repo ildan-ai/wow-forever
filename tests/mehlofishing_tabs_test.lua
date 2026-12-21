@@ -190,4 +190,148 @@ return {
         assert_eq(#shown, 2)
         assert_eq(note, nil)
     end,
+
+    -- SessionLines: nosession state gives header note + body note, nothing else.
+    session_lines_nosession = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "nosession",
+            header = "No session yet.",
+            note = "Put the pole on.",
+            worthNote = nil,
+            rows = {},
+            total = { count = 0, worth = "" },
+        }
+        local lines = fresh.Tabs.SessionLines(model, 10)
+        -- Header line + note line, two lines total.
+        assert_eq(#lines, 2)
+        assert_eq(lines[1].kind, "note")
+        assert_eq(lines[1].cols[1], "No session yet.")
+        assert_eq(lines[2].kind, "note")
+        assert_eq(lines[2].cols[1], "Put the pole on.")
+    end,
+
+    -- SessionLines: empty state gives header note (if any) + body note only.
+    session_lines_empty = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "empty",
+            header = "Started at 5 PM.",
+            note = "No fish caught yet.",
+            worthNote = nil,
+            rows = {},
+            total = { count = 0, worth = "" },
+        }
+        local lines = fresh.Tabs.SessionLines(model, 10)
+        assert_eq(#lines, 2)
+        assert_eq(lines[1].kind, "note")
+        assert_eq(lines[1].cols[1], "Started at 5 PM.")
+        assert_eq(lines[2].kind, "note")
+        assert_eq(lines[2].cols[1], "No fish caught yet.")
+    end,
+
+    -- SessionLines: rows state gives note, head, row(s), more, total, note in order.
+    session_lines_rows_state_order_and_content = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "rows",
+            header = "Since 3 PM (42 min)",
+            note = nil,
+            worthNote = "last Market price, today",
+            rows = {
+                { itemID = 1, name = "Cod", count = 3, worth = "1g" },
+                { itemID = 2, name = "Trout", count = 2, worth = "2g" },
+            },
+            total = { count = 5, worth = "3g" },
+        }
+        local lines = fresh.Tabs.SessionLines(model, 10)
+        -- note(header), head, row, row, total, note(worthNote) = 6 lines.
+        assert_eq(#lines, 6)
+        assert_eq(lines[1].kind, "note")
+        assert_eq(lines[1].cols[1], "Since 3 PM (42 min)")
+        assert_eq(lines[2].kind, "head")
+        assert_eq(lines[2].cols[1], "Fish")
+        assert_eq(lines[2].cols[2], "Caught")
+        assert_eq(lines[2].cols[3], "Worth now")
+        assert_eq(lines[3].kind, "row")
+        assert_eq(lines[3].cols[1], "Cod")
+        assert_eq(lines[3].cols[2], "3")
+        assert_eq(lines[3].cols[3], "1g")
+        assert_eq(lines[3].itemID, 1)
+        assert_eq(lines[4].kind, "row")
+        assert_eq(lines[4].cols[1], "Trout")
+        assert_eq(lines[4].cols[2], "2")
+        assert_eq(lines[4].cols[3], "2g")
+        assert_eq(lines[4].itemID, 2)
+        assert_eq(lines[5].kind, "total")
+        assert_eq(lines[5].cols[1], "Total")
+        assert_eq(lines[5].cols[2], "5")
+        assert_eq(lines[5].cols[3], "3g")
+        assert_eq(lines[6].kind, "note")
+        assert_eq(lines[6].cols[1], "last Market price, today")
+    end,
+
+    -- SessionLines: capacity that fits only 2 of 5 rows shows 1 row and a "+4 more" line.
+    -- capacity = fixed(4) + 2; room for rows = 2, Fit shows 1 + more line.
+    session_lines_capacity_fits_one_row_shows_more = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "rows",
+            header = "Since 3 PM",
+            note = nil,
+            worthNote = "prices here",
+            rows = {
+                { itemID = 1, name = "A", count = 1, worth = "1g" },
+                { itemID = 2, name = "B", count = 1, worth = "1g" },
+                { itemID = 3, name = "C", count = 1, worth = "1g" },
+                { itemID = 4, name = "D", count = 1, worth = "1g" },
+                { itemID = 5, name = "E", count = 1, worth = "1g" },
+            },
+            total = { count = 5, worth = "5g" },
+        }
+        -- fixed = 1(header) + 1(head) + 1(total) + 1(worthNote) = 4.
+        -- capacity = fixed + 2 = 6, so room = 6 - 4 = 2.
+        -- Tabs.Fit with 5 items in 2 rooms: shown = 1, more = "+4 more fish. Make the window taller."
+        local lines = fresh.Tabs.SessionLines(model, 6)
+        -- Lines: header note, head, 1 row, more, total, worthNote = 6 lines.
+        assert_eq(#lines, 6)
+        assert_eq(lines[1].kind, "note")  -- header
+        assert_eq(lines[2].kind, "head")
+        assert_eq(lines[3].kind, "row")   -- 1 row shown
+        assert_eq(lines[3].cols[1], "A")
+        assert_eq(lines[4].kind, "more")
+        assert_eq(lines[4].cols[1], "+4 more fish. Make the window taller.")
+        assert_eq(lines[5].kind, "total")
+        assert_eq(lines[6].kind, "note")  -- worthNote
+    end,
+
+    -- SessionLines: capacity 0 returns {}; nil model returns {}.
+    session_lines_bad_input_gives_empty = function(_, assert_eq)
+        local fresh = freshTabs()
+        assert_eq(#fresh.Tabs.SessionLines(nil, 10), 0)
+        assert_eq(#fresh.Tabs.SessionLines({ state = "rows" }, 0), 0)
+        assert_eq(#fresh.Tabs.SessionLines("nope", 5), 0)
+        assert_eq(#fresh.Tabs.SessionLines({}, "x"), 0)
+        assert_eq(#fresh.Tabs.SessionLines({ state = "nosession" }, -1), 0)
+    end,
+
+    -- SessionLines: result never exceeds capacity.
+    session_lines_result_never_exceeds_capacity = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "rows",
+            header = "header text",
+            note = nil,
+            worthNote = "some note",
+            rows = {
+                { itemID = 1, name = "X", count = 1, worth = "?" },
+                { itemID = 2, name = "Y", count = 1, worth = "?" },
+                { itemID = 3, name = "Z", count = 1, worth = "?" },
+            },
+            total = { count = 3, worth = "?" },
+        }
+        -- All 7 lines would fit in 8, but ask for 3 to force truncation.
+        local lines = fresh.Tabs.SessionLines(model, 3)
+        assert_eq(#lines <= 3, true)
+    end,
 }
