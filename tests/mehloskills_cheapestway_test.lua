@@ -331,4 +331,67 @@ function tests.cheaper_way_no_part_lines_without_parts(_, assert_eq)
     end
 end
 
+function tests.alternatives_skips_unpriced_candidate(_, assert_eq)
+    local skills = testSkills()
+    local recipes = skills.characters.G1.professions.Blacksmithing.recipes
+    table.insert(recipes, 1, {
+        recipeID = 20, name = "Unpriced Thing", learned = true, diff = 0,
+        out = 3010, makes = 1, r = { { id = 9999, qty = 1 } },
+    })
+    local pick = {
+        guid = "G1", profession = "Blacksmithing",
+        steps = {{
+            from = 100, to = 110, recipe = "Heavy Grinding Stone", out = 2000, makes = 1,
+            needs = {{ item = 2835, need = 50 }}
+        }}
+    }
+    local priceFn = function(id)
+        if id == 2835 then return { unit = 10 } end
+        if id == 2841 then return { unit = 5 } end
+        if id == 2840 then return { unit = 3 } end
+        return nil
+    end
+    local saleFn = function(id)
+        if id == 2000 then return 50 end
+        if id == 3000 then return 40 end
+        return nil
+    end
+    local alts = CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
+    assert_eq(alts[100] ~= nil, true, "a later priced candidate is still found")
+    assert_eq(alts[100].recipe, "Rough Bronze Leggings")
+    assert_eq(alts[100].show, true)
+end
+
+function tests.alternatives_prefers_a_shown_candidate(_, assert_eq)
+    local skills = testSkills()
+    local recipes = skills.characters.G1.professions.Blacksmithing.recipes
+    recipes[#recipes + 1] = {
+        recipeID = 21, name = "Cheap But No Return", learned = true, diff = 0,
+        out = 3011, makes = 1, r = { { id = 2840, qty = 1 } },
+    }
+    local pick = {
+        guid = "G1", profession = "Blacksmithing",
+        steps = {{
+            from = 100, to = 110, recipe = "Heavy Grinding Stone", out = 2000, makes = 1,
+            needs = {{ item = 2835, need = 50 }}
+        }}
+    }
+    local priceFn = function(id)
+        if id == 2835 then return { unit = 10 } end
+        if id == 2841 then return { unit = 5 } end
+        if id == 2840 then return { unit = 3 } end
+        return nil
+    end
+    local saleFn = function(id)
+        if id == 2000 then return 50 end
+        if id == 3000 then return 40 end
+        return nil
+    end
+    local alts = CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
+    assert_eq(alts[100] ~= nil, true)
+    assert_eq(alts[100].recipe, "Rough Bronze Leggings",
+        "a candidate that shows beats a bigger saving that is hidden")
+    assert_eq(alts[100].show, true)
+end
+
 return tests
