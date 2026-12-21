@@ -47,7 +47,8 @@ _G.Enum = savedEnum
 local Tooltip = marketNs.Tooltip
 assert(type(Tooltip) == "table", "Data.lua did not define ns.Tooltip")
 
-local NOW = 1703203200 -- Fri Dec 22 2023 00:00:00 UTC
+local ABSENT = {}
+local NOW = 1703203200 -- fixed clock for the tests
 
 -- Longjaw Mud Snapper reagent row from Paths.lua: itemID 6289 cooks into recipe 4592.
 local COOK_ROW = { prof = "Cooking", recipe = "Longjaw Mud Snapper", out = 4592, from = 50, to = 100, r = {{ id = 6289, n = 1 }} }
@@ -89,12 +90,17 @@ end
 
 local function fishCtx(overrides)
     overrides = overrides or {}
+    local function pick(key, default)
+        if not overrides[key] then return default end
+        if overrides[key] == ABSENT then return nil end
+        return overrides[key]
+    end
     return {
         now = NOW,
         playerGUID = OC_GUID,
-        skillsDB = (overrides.skillsDB ~= nil) and overrides.skillsDB or skillsDBFor(),
-        bagsDB = (overrides.bagsDB ~= nil) and overrides.bagsDB or bagsDBFor(21),
-        getCatches = (overrides.getCatches ~= nil) and overrides.getCatches or emptyCatches,
+        skillsDB = pick("skillsDB", skillsDBFor()),
+        bagsDB = pick("bagsDB", bagsDBFor(21)),
+        getCatches = pick("getCatches", emptyCatches),
     }
 end
 
@@ -104,6 +110,63 @@ local function makePriceDB(now)
         prices = { [LONGJAW_ID] = { unit = 10, seen = now - 86400, auctions = 1 } },
         settings = { vendor = true },
     }
+end
+
+local hoverGlobalNames = {
+    "MehloSkillsDB", "MehloBagsDB", "MehloFishing_GetCatches",
+    "UnitGUID", "time", "C_Item", "_tooltipCalls", "GameTooltip",
+}
+
+local function withHoverWorld(fn)
+    local savedGlobals = {}
+    for _, name in ipairs(hoverGlobalNames) do
+        savedGlobals[name] = _G[name]
+    end
+    local ok, err = pcall(function()
+        _G.time = function() return NOW end
+        _G.UnitGUID = function() return OC_GUID end
+        _G.C_Item = {
+            GetItemInfo = function(id)
+                if id == LONGJAW_ID then
+                    return "Longjaw Mud Snapper", nil, 1, 1, nil, nil, nil, nil, "", nil, 0
+                elseif id == ROCKSCALE_ID then
+                    return "Rockscale Cod", nil, 1, 1, nil, nil, nil, nil, "", nil, 0
+                end
+                return nil
+            end,
+            GetItemInfoInstant = function(id) return id end,
+        }
+        _G.GameTooltip = {
+            AddLine = function(_, ...)
+                local calls = _G._tooltipCalls
+                if type(calls) == "table" then
+                    calls[#calls + 1] = { kind = "AddLine", args = { ... } }
+                end
+            end,
+            AddDoubleLine = function(_, ...)
+                local calls = _G._tooltipCalls
+                if type(calls) == "table" then
+                    calls[#calls + 1] = { kind = "AddDoubleLine", args = { ... } }
+                end
+            end,
+            GetOwner = function() return nil end,
+        }
+        fn()
+    end)
+    for _, name in ipairs(hoverGlobalNames) do
+        _G[name] = savedGlobals[name]
+    end
+    if not ok then
+        error(err, 0)
+    end
+end
+
+local function hover(itemID)
+    _G._tooltipCalls = {}
+    Tooltip.OnItemTooltip(_G.GameTooltip, { id = itemID, lines = {} })
+    local calls = _G._tooltipCalls or {}
+    _G._tooltipCalls = nil
+    return calls
 end
 
 return {
@@ -270,7 +333,7 @@ end,
 
 ["tests.RockscalesNilGetCatchesReturnsEmpty"] = function(ns, assert_eq)
     local Fish = marketNs.Fish
-    local ctx = fishCtx({ getCatches = nil })
+    local ctx = fishCtx({ getCatches = ABSENT })
     local lines = Fish.Lines(ROCKSCALE_ID, ctx)
     assert_eq(#lines, 0, "nil getCatches should yield empty array")
 end,
@@ -284,39 +347,53 @@ end,
 
 ["tests.AbsentSkillsDBDropsOwnLines"] = function(ns, assert_eq)
     local Fish = marketNs.Fish
-    local ctx = fishCtx({ skillsDB = nil })
+    local ctx = fishCtx({ skillsDB = ABSENT })
     local lines = Fish.Lines(LONGJAW_ID, ctx)
-    for _, line in ipairs(lines) do
-        assert(line.text:find("Cooking", 1, true) == nil, "no cooking line when skillsDB nil: " .. line.text)
-    end
+    assert_eq(#lines, 1, "with skillsDB ABSENT expected exactly 1 line, got " .. #lines)
+    assert_eq(lines[1].text, "In your bags: 21")
 end,
 
 ["tests.AbsentBagsDBDropsOwnLines"] = function(ns, assert_eq)
     local Fish = marketNs.Fish
-    local ctx = fishCtx({ bagsDB = nil })
+    local ctx = fishCtx({ bagsDB = ABSENT })
     local lines = Fish.Lines(LONGJAW_ID, ctx)
-    for _, line in ipairs(lines) do
-        assert(line.text:find("In your bags:", 1, true) == nil, "no bags line when bagsDB nil: " .. line.text)
-    end
+    assert_eq(#lines, 2, "with bagsDB ABSENT expected exactly 2 lines, got " .. #lines)
+    assert_eq(lines[1].text, "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
+    assert_eq(lines[2].text, "Mehl Oc: Cooking 53 (saved today), recipe not learned")
 end,
 
 ["tests.AbsentGetCatchesDropsOwnLines"] = function(ns, assert_eq)
     local Fish = marketNs.Fish
-    local ctx = fishCtx({ getCatches = nil })
+    local ctx = fishCtx({ getCatches = ABSENT })
     local lines = Fish.Lines(LONGJAW_ID, ctx)
-    for _, line in ipairs(lines) do
-        assert(line.text:find("Caught by you:", 1, true) == nil, "no catch line when getCatches nil: " .. line.text)
-    end
+    assert_eq(#lines, 3, "with getCatches ABSENT expected exactly 3 lines, got " .. #lines)
+    assert_eq(lines[1].text, "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
+    assert_eq(lines[2].text, "Mehl Oc: Cooking 53 (saved today), recipe not learned")
+    assert_eq(lines[3].text, "In your bags: 21, about 19 Cooking points (estimate)")
 end,
 
 ["tests.ErroringGetCatchesDropsOnlyCatchLine"] = function(ns, assert_eq)
     local Fish = marketNs.Fish
     local ctx = fishCtx({ getCatches = erroringCatches() })
     local lines = Fish.Lines(LONGJAW_ID, ctx)
-    for _, line in ipairs(lines) do
-        assert(line.text:find("Caught by you:", 1, true) == nil, "no catch line on getCatches error: " .. line.text)
-    end
-    assert(#lines >= 2, "other lines should still be present")
+    assert_eq(#lines, 3, "with erroring getCatches expected exactly 3 lines, got " .. #lines)
+    assert_eq(lines[1].text, "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
+    assert_eq(lines[2].text, "Mehl Oc: Cooking 53 (saved today), recipe not learned")
+    assert_eq(lines[3].text, "In your bags: 21, about 19 Cooking points (estimate)")
+end,
+
+["tests.WrongShapesReturnCookingLineOnly"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    local ctx = fishCtx({
+        skillsDB = { version = 1, characters = { x = "junk" } },
+        bagsDB = { characters = "junk" },
+        getCatches = function() return "junk" end,
+    })
+    local ok, lines = pcall(Fish.Lines, LONGJAW_ID, ctx)
+    assert(ok, "wrong shapes must not error")
+    assert(type(lines) == "table", "Lines must return a table")
+    assert_eq(#lines, 1, "expected exactly 1 line, got " .. #lines)
+    assert_eq(lines[1].text, "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
 end,
 
 ["tests.NilPathsReturnsNoError"] = function(ns, assert_eq)
@@ -345,52 +422,52 @@ end,
     end
 end,
 
-["tests.TooltipGlueWithAllFishSources"] = function(ns, assert_eq)
-    local savedGlobals = {}
-    local globalNames = {
-        "MehloSkillsDB", "MehloBagsDB", "MehloFishing_GetCatches",
-        "UnitGUID", "time", "C_Item", "_tooltipCalls", "GameTooltip",
+["tests.MultiZoneCatchAggregatesTotal"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    local catchZone = {
+        ["Barrens"] = { [LONGJAW_ID] = { count = 2, first = NOW - 86400, last = NOW } },
+        ["Stranglethorn Vale"] = { [LONGJAW_ID] = { count = 5, first = NOW - 172800, last = NOW - 86400 } },
     }
-    for _, name in ipairs(globalNames) do
-        savedGlobals[name] = _G[name]
-    end
-
-    local restore = function()
-        for _, name in ipairs(globalNames) do
-            _G[name] = savedGlobals[name]
+    local ctx = fishCtx({ getCatches = catchesFor(catchZone) })
+    local lines = Fish.Lines(LONGJAW_ID, ctx)
+    local foundCatch = false
+    for _, line in ipairs(lines) do
+        if line.text:find("Caught by you:", 1, true) then
+            foundCatch = true
+            assert_eq(line.text, "Caught by you: 7, Stranglethorn Vale, 1d ago")
         end
     end
+    assert(foundCatch, "no aggregated catch line found")
+end,
 
-    local ok, err = pcall(function()
-        _G.time = function() return NOW end
-        _G.UnitGUID = function() return OC_GUID end
-        _G.C_Item = {
-            GetItemInfo = function(id)
-                if id == LONGJAW_ID then
-                    return "Longjaw Mud Snapper", nil, 1, 1, nil, nil, nil, nil, "", nil, 0
-                elseif id == ROCKSCALE_ID then
-                    return "Rockscale Cod", nil, 1, 1, nil, nil, nil, nil, "", nil, 0
-                end
-                return nil
-            end,
-            GetItemInfoInstant = function(id) return id end,
-        }
-        _G.GameTooltip = {
-            AddLine = function(_, ...)
-                local calls = _G._tooltipCalls
-                if type(calls) == "table" then
-                    calls[#calls + 1] = { kind = "AddLine", args = { ... } }
-                end
-            end,
-            AddDoubleLine = function(_, ...)
-                local calls = _G._tooltipCalls
-                if type(calls) == "table" then
-                    calls[#calls + 1] = { kind = "AddDoubleLine", args = { ... } }
-                end
-            end,
-            GetOwner = function() return nil end,
-        }
+["tests.ZeroCountOmitsCatchLine"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    local catchZone = { ["Stranglethorn Vale"] = { [LONGJAW_ID] = { count = 0, first = NOW, last = NOW } } }
+    local ctx = fishCtx({ getCatches = catchesFor(catchZone) })
+    local lines = Fish.Lines(LONGJAW_ID, ctx)
+    for _, line in ipairs(lines) do
+        assert(line.text:find("Caught by you:", 1, true) == nil, "zero count must omit catch line: " .. line.text)
+    end
+end,
 
+["tests.BankHeldItemsNotCountedInBags"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    local bdb = bagsDBFor(21)
+    bdb.characters[OC_GUID].bank = { [LONGJAW_ID] = 40 }
+    local ctx = fishCtx({ bagsDB = bdb })
+    local lines = Fish.Lines(LONGJAW_ID, ctx)
+    local foundBagLine = false
+    for _, line in ipairs(lines) do
+        if line.text:find("In your bags:", 1, true) then
+            foundBagLine = true
+            assert_eq(line.text, "In your bags: 21, about 19 Cooking points (estimate)")
+        end
+    end
+    assert(foundBagLine, "bag line must still show when bank has extra items")
+end,
+
+["tests.TooltipGlueWithAllFishSources"] = function(ns, assert_eq)
+    withHoverWorld(function()
         _G.MehloSkillsDB = skillsDBFor()
         _G.MehloBagsDB = bagsDBFor(21)
         local catchZone = { ["Stranglethorn Vale"] = { [LONGJAW_ID] = { count = 3, first = NOW - 7200, last = NOW - 172800 } } }
@@ -398,29 +475,33 @@ end,
 
         marketNs.db = makePriceDB(NOW)
 
-        _G._tooltipCalls = {}
-        Tooltip.OnItemTooltip(_G.GameTooltip, { id = LONGJAW_ID, lines = {} })
-        local calls = _G._tooltipCalls or {}
-        _G._tooltipCalls = nil
+        local calls = hover(LONGJAW_ID)
 
+        -- Collect first string argument from each call; for AddDoubleLine take args[1].
         local texts = {}
-        local fishCallIndices = {}
-        for idx, call in ipairs(calls) do
-            for _, arg in ipairs(call.args) do
+        for _, call in ipairs(calls) do
+            local src = (call.kind == "AddDoubleLine") and call.args[1] or call.args[1]
+            local found = nil
+            for _, arg in ipairs({ src }) do
                 if type(arg) == "string" then
-                    texts[#texts + 1] = arg
+                    found = arg
                     break
                 end
             end
+            if found then
+                texts[#texts + 1] = found
+            end
         end
 
-        assert(#texts >= 4, "expected at least 4 text lines (price + 3 longjaw), got " .. #texts)
-        assert(texts[1]:find("Lowest buyout", 1, true), "first line must be Lowest buyout")
+        assert_eq(#texts, 5, "expected exactly 5 text lines, got " .. #texts)
+        assert(texts[1]:find("Lowest buyout", 1, true), "first line must contain Lowest buyout")
+        assert_eq(texts[2], "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
+        assert_eq(texts[3], "Mehl Oc: Cooking 53 (saved today), recipe not learned")
+        assert_eq(texts[4], "In your bags: 21, about 19 Cooking points (estimate)")
+        assert_eq(texts[5], "Caught by you: 3, Stranglethorn Vale, 2d ago")
 
-        assert(texts[2]:find("Cooks into Longjaw Mud Snapper", 1, true), "second line should be Cooks into")
-        assert(texts[3]:find("Mehl Oc: Cooking 53", 1, true), "third line should be skill line")
-        assert(texts[4]:find("In your bags: 21", 1, true), "fourth line should be bags line")
-
+        -- Fish calls (not price) must carry args[5] == true.
+        local fishCount = 0
         for idx, call in ipairs(calls) do
             local firstArg = call.args[1]
             if type(firstArg) == "string" and (
@@ -429,66 +510,17 @@ end,
                 firstArg:find("In your bags:", 1, true) or
                 firstArg:find("Caught by you:", 1, true)
             ) then
-                fishCallIndices[#fishCallIndices + 1] = idx
+                fishCount = fishCount + 1
                 assert_eq(call.args[5], true, "fish line call " .. idx .. " must pass true as 5th arg")
             end
         end
 
-        assert(#fishCallIndices >= 3, "expected at least 3 fish lines, got " .. #fishCallIndices)
-
-        restore()
+        assert_eq(fishCount, 4, "expected exactly 4 fish calls, got " .. fishCount)
     end)
-
-    restore()
-    if not ok then
-        error(err, 0)
-    end
 end,
 
 ["tests.TooltipGlueRockscaleWithPriceAndCatch"] = function(ns, assert_eq)
-    local savedGlobals = {}
-    local globalNames = {
-        "MehloSkillsDB", "MehloBagsDB", "MehloFishing_GetCatches",
-        "UnitGUID", "time", "C_Item", "_tooltipCalls", "GameTooltip",
-    }
-    for _, name in ipairs(globalNames) do
-        savedGlobals[name] = _G[name]
-    end
-
-    local restore = function()
-        for _, name in ipairs(globalNames) do
-            _G[name] = savedGlobals[name]
-        end
-    end
-
-    local ok, err = pcall(function()
-        _G.time = function() return NOW end
-        _G.UnitGUID = function() return OC_GUID end
-        _G.C_Item = {
-            GetItemInfo = function(id)
-                if id == ROCKSCALE_ID then
-                    return "Rockscale Cod", nil, 1, 1, nil, nil, nil, nil, "", nil, 0
-                end
-                return nil
-            end,
-            GetItemInfoInstant = function(id) return id end,
-        }
-        _G.GameTooltip = {
-            AddLine = function(_, ...)
-                local calls = _G._tooltipCalls
-                if type(calls) == "table" then
-                    calls[#calls + 1] = { kind = "AddLine", args = { ... } }
-                end
-            end,
-            AddDoubleLine = function(_, ...)
-                local calls = _G._tooltipCalls
-                if type(calls) == "table" then
-                    calls[#calls + 1] = { kind = "AddDoubleLine", args = { ... } }
-                end
-            end,
-            GetOwner = function() return nil end,
-        }
-
+    withHoverWorld(function()
         _G.MehloSkillsDB = nil
         _G.MehloBagsDB = nil
         local catchZone = { ["Stranglethorn Vale"] = { [ROCKSCALE_ID] = { count = 1, first = NOW, last = NOW } } }
@@ -500,10 +532,7 @@ end,
             settings = { vendor = true },
         }
 
-        _G._tooltipCalls = {}
-        Tooltip.OnItemTooltip(_G.GameTooltip, { id = ROCKSCALE_ID, lines = {} })
-        local calls = _G._tooltipCalls or {}
-        _G._tooltipCalls = nil
+        local calls = hover(ROCKSCALE_ID)
 
         local texts = {}
         for _, call in ipairs(calls) do
@@ -518,60 +547,11 @@ end,
         assert(#texts >= 2, "expected price + catch lines, got " .. #texts)
         assert(texts[1]:find("Lowest buyout", 1, true), "first line must be Lowest buyout")
         assert(texts[2]:find("Caught by you:", 1, true), "second line must be catch line")
-
-        restore()
     end)
-
-    restore()
-    if not ok then
-        error(err, 0)
-    end
 end,
 
 ["tests.TooltipGlueRockscaleNoPriceOnlyCatch"] = function(ns, assert_eq)
-    local savedGlobals = {}
-    local globalNames = {
-        "MehloSkillsDB", "MehloBagsDB", "MehloFishing_GetCatches",
-        "UnitGUID", "time", "C_Item", "_tooltipCalls", "GameTooltip",
-    }
-    for _, name in ipairs(globalNames) do
-        savedGlobals[name] = _G[name]
-    end
-
-    local restore = function()
-        for _, name in ipairs(globalNames) do
-            _G[name] = savedGlobals[name]
-        end
-    end
-
-    local ok, err = pcall(function()
-        _G.time = function() return NOW end
-        _G.UnitGUID = function() return OC_GUID end
-        _G.C_Item = {
-            GetItemInfo = function(id)
-                if id == ROCKSCALE_ID then
-                    return "Rockscale Cod", nil, 1, 1, nil, nil, nil, nil, "", nil, 0
-                end
-                return nil
-            end,
-            GetItemInfoInstant = function(id) return id end,
-        }
-        _G.GameTooltip = {
-            AddLine = function(_, ...)
-                local calls = _G._tooltipCalls
-                if type(calls) == "table" then
-                    calls[#calls + 1] = { kind = "AddLine", args = { ... } }
-                end
-            end,
-            AddDoubleLine = function(_, ...)
-                local calls = _G._tooltipCalls
-                if type(calls) == "table" then
-                    calls[#calls + 1] = { kind = "AddDoubleLine", args = { ... } }
-                end
-            end,
-            GetOwner = function() return nil end,
-        }
-
+    withHoverWorld(function()
         _G.MehloSkillsDB = nil
         _G.MehloBagsDB = nil
         local catchZone = { ["Stranglethorn Vale"] = { [ROCKSCALE_ID] = { count = 1, first = NOW, last = NOW } } }
@@ -583,10 +563,7 @@ end,
             settings = { vendor = true },
         }
 
-        _G._tooltipCalls = {}
-        Tooltip.OnItemTooltip(_G.GameTooltip, { id = ROCKSCALE_ID, lines = {} })
-        local calls = _G._tooltipCalls or {}
-        _G._tooltipCalls = nil
+        local calls = hover(ROCKSCALE_ID)
 
         local texts = {}
         for _, call in ipairs(calls) do
@@ -606,92 +583,31 @@ end,
             end
         end
         assert(hasCatch, "catch line must show when only fish data exists")
-
-        restore()
     end)
-
-    restore()
-    if not ok then
-        error(err, 0)
-    end
 end,
 
 ["tests.TooltipGlueAbsentFishGlobalsShowsOnlyPrice"] = function(ns, assert_eq)
-    local savedGlobals = {}
-    local globalNames = {
-        "MehloSkillsDB", "MehloBagsDB", "MehloFishing_GetCatches",
-        "UnitGUID", "time", "C_Item", "_tooltipCalls", "GameTooltip",
-    }
-    for _, name in ipairs(globalNames) do
-        savedGlobals[name] = _G[name]
-    end
-
-    local restore = function()
-        for _, name in ipairs(globalNames) do
-            _G[name] = savedGlobals[name]
-        end
-    end
-
-    local ok, err = pcall(function()
-        _G.time = function() return NOW end
-        _G.UnitGUID = function() return OC_GUID end
-        _G.C_Item = {
-            GetItemInfo = function(id)
-                if id == LONGJAW_ID then
-                    return "Longjaw Mud Snapper", nil, 1, 1, nil, nil, nil, nil, "", nil, 0
-                end
-                return nil
-            end,
-            GetItemInfoInstant = function(id) return id end,
-        }
-        _G.GameTooltip = {
-            AddLine = function(_, ...)
-                local calls = _G._tooltipCalls
-                if type(calls) == "table" then
-                    calls[#calls + 1] = { kind = "AddLine", args = { ... } }
-                end
-            end,
-            AddDoubleLine = function(_, ...)
-                local calls = _G._tooltipCalls
-                if type(calls) == "table" then
-                    calls[#calls + 1] = { kind = "AddDoubleLine", args = { ... } }
-                end
-            end,
-            GetOwner = function() return nil end,
-        }
-
+    withHoverWorld(function()
         _G.MehloSkillsDB = nil
         _G.MehloBagsDB = nil
         _G.MehloFishing_GetCatches = nil
 
         marketNs.db = makePriceDB(NOW)
 
-        _G._tooltipCalls = {}
-        local hoverOk = pcall(Tooltip.OnItemTooltip, _G.GameTooltip, { id = LONGJAW_ID, lines = {} })
-        local calls = _G._tooltipCalls or {}
-        _G._tooltipCalls = nil
+        local calls = hover(LONGJAW_ID)
 
-        assert(hoverOk, "OnItemTooltip must not error with absent fish globals")
+        assert_eq(#calls, 1, "expected exactly 1 call (price only), got " .. #calls)
 
-        local texts = {}
-        for _, call in ipairs(calls) do
-            for _, arg in ipairs(call.args) do
-                if type(arg) == "string" then
-                    texts[#texts + 1] = arg
-                    break
-                end
+        local firstText = nil
+        for _, arg in ipairs(calls[1].args) do
+            if type(arg) == "string" then
+                firstText = arg
+                break
             end
         end
 
-        assert(#texts == 1, "expected exactly 1 line (price only), got " .. #texts .. ": " .. texts[1])
-        assert(texts[1]:find("Lowest buyout", 1, true), "only line must be Lowest buyout")
-
-        restore()
+        assert(firstText, "first call must have a string argument")
+        assert(firstText:find("Lowest buyout", 1, true), "only line must contain Lowest buyout")
     end)
-
-    restore()
-    if not ok then
-        error(err, 0)
-    end
 end,
 }
