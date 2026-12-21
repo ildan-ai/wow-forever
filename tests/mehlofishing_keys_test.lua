@@ -63,6 +63,10 @@ local function newWorld(opts)
         clears = 0,
         interact = nil,
         cast = nil,
+        rightDown = false,
+        -- One entry per afterRelease call: the arm callback waiting for the
+        -- right button to come up. The fake never runs it by itself.
+        releaseQueue = {},
         -- One entry per setCVar call: the name, the value written, and the
         -- restore value saved before that call. restoreAtCall is read at the
         -- moment of the call, so later changes to db.restore do not rewrite it.
@@ -155,8 +159,33 @@ local function newWorld(opts)
     end
 
     function env.overrideCast(button)
+        -- A BUTTON2 binding is refused while the right button is physically
+        -- down: the press has gone to the game, and binding now would aim the
+        -- upcoming release at this cast. Record the refusal attempt instead.
+        if button == "BUTTON2" and world.rightDown then
+            world.castWhileDown = true
+            return false
+        end
         world.log[#world.log + 1] = "cast"
         world.cast = button
+        return true
+    end
+
+    function env.rightDown()
+        return world.rightDown
+    end
+
+    function env.afterRelease(fn)
+        world.releaseQueue[#world.releaseQueue + 1] = fn
+    end
+
+    -- The queued arms, run in order as "the right button came up".
+    function world.release()
+        local q = world.releaseQueue
+        world.releaseQueue = {}
+        for _, fn in ipairs(q) do
+            fn()
+        end
     end
 
     function env.after(seconds, fn)
@@ -612,6 +641,8 @@ return {
         Keys.Evaluate()
         local clearsBefore = world.clears
         Keys.OnRightClickUp(false)
+        -- The fake never releases by itself: the button must come up first.
+        world.release()
         assert_eq(world.cast, "BUTTON2")
         assert_eq(Keys.armed, true)
         assert_eq(#world.timers, 1)
@@ -687,6 +718,7 @@ return {
         world.equipped = 6256
         Keys.Evaluate()
         Keys.OnRightClickUp(false)
+        world.release()
         -- The first arm's window passes with no second click: disarm.
         world.timers[1]()
         assert_eq(Keys.armed, false)
@@ -694,6 +726,7 @@ return {
 
         -- The second click arms again.
         Keys.OnRightClickUp(false)
+        world.release()
         assert_eq(Keys.armed, true)
         assert_eq(#world.timers, 2)
         assert_eq(world.cast, "BUTTON2")
@@ -704,10 +737,10 @@ return {
     end,
 
     -- 24. Channeling with the bobber targeted is loot, not cast: the double
-    -- right-click arms the interact override for exactly one button, made
-    -- after the one Evaluate already set while publishing its view, and no
-    -- cast override at all.
-    double_right_click_while_channeling_sets_the_interact_override_not_the_cast = function(_, assert_eq)
+    -- right-click never overrides BUTTON2 in the loot state at all, so the
+    -- game's own right-click keeps working on the bobber and the player's own
+    -- interact binding stays untouched.
+    double_right_click_in_the_loot_state_leaves_right_click_to_the_game = function(_, assert_eq)
         local world, _, _ = newWorld()
         world.equipped = 6256
         world.channeling = true
@@ -719,27 +752,18 @@ return {
 
         local logBefore = #world.log
         Keys.OnRightClickUp(false)
+        world.release()
 
-        -- The arm added exactly one override call, an interact override.
-        local callsAfterEvaluate = {}
-        for index = logBefore + 1, #world.log do
-            callsAfterEvaluate[#callsAfterEvaluate + 1] = world.log[index]
-        end
-        assert_eq(#callsAfterEvaluate, 1)
-        assert_eq(callsAfterEvaluate[1], "interact")
-
-        -- The armed override is for exactly one button: BUTTON2, the second
-        -- mouse button, never the player's own binding.
-        assert_eq(type(world.interact), "table")
-        assert_eq(#world.interact, 1)
-        assert_eq(world.interact[1], "BUTTON2")
+        -- The click changed nothing: no override call was made at all.
+        assert_eq(#world.log, logBefore)
         assert_eq(world.cast, nil)
+        -- The fish key still holds the player's own F9, never BUTTON2.
+        assert_eq(world.interact[1], "F9")
     end,
 
-    -- 25. In every state the second right-click takes exactly the fish key's
-    -- current action: cast when the key casts, loot when the key loots, and
-    -- nothing armed for wait, none or equip.
-    double_right_click_action_equals_the_fish_key_action_in_every_state = function(_, assert_eq)
+    -- 25. Only the "cast" state arms anything on the second right-click:
+    -- every other action, including loot, arms nothing at all.
+    double_right_click_arms_the_cast_action_only = function(_, assert_eq)
         for _, case in ipairs(CLICK_STATES) do
             local world, _, db = newWorld()
             case.setup(world, db)
@@ -747,9 +771,10 @@ return {
 
             local action = Keys.GetView().action
             Keys.OnRightClickUp(false)
+            world.release()
             local armed = armedActionFromWorld(world)
-            if action == "cast" or action == "loot" then
-                assert_eq(armed, action, case.name .. ": second click takes the fish key action")
+            if action == "cast" then
+                assert_eq(armed, "cast", case.name .. ": only cast arms")
             else
                 assert_eq(armed, nil, case.name .. ": nothing is armed for action " .. tostring(action))
             end
@@ -773,6 +798,7 @@ return {
             local castBefore = world.cast
 
             Keys.OnRightClickUp(false)
+            world.release()
             world.runTimers()
 
             -- The fake client ran everything the window owed; the override set
@@ -799,6 +825,59 @@ return {
                 end
             end
         end
+    end,
+
+    -- The arm waits for the release: nothing is overridden inside the click
+    -- event itself, only once the right button is actually up.
+    double_right_click_waits_for_the_release = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+
+        Keys.OnRightClickUp(false)
+        -- Before the button comes up there is no override and no arm.
+        assert_eq(world.cast, nil)
+        assert_eq(Keys.armed, false)
+
+        world.release()
+        assert_eq(world.cast, "BUTTON2")
+        assert_eq(Keys.armed, true)
+    end,
+
+    -- With the right button physically down at arm time the cast override is
+    -- refused: setting it now would aim the upcoming release at this cast and
+    -- strand the player in mouselook.
+    no_button2_override_is_set_while_the_right_button_is_down = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+
+        world.rightDown = true
+        Keys.OnRightClickUp(false)
+        -- The fake runs the callback even though the button is still down.
+        world.release()
+
+        assert_eq(world.castWhileDown, true)
+        assert_eq(Keys.armed, false)
+        assert_eq(world.cast, nil)
+    end,
+
+    -- An Evaluate between the click and the release cancels the pending arm:
+    -- the loot state means the second click must not take anything over.
+    an_evaluate_between_click_and_release_cancels_the_arm = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+
+        Keys.OnRightClickUp(false)
+        -- Channeling with the bobber targeted now: the action is loot.
+        world.channeling = true
+        world.soft = "Fishing Bobber"
+        Keys.Evaluate()
+        world.release()
+
+        assert_eq(world.cast, nil)
+        assert_eq(Keys.armed, false)
     end,
 
     -- 23. The Cvars module on its own: saves before it changes, restores what

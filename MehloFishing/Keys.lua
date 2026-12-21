@@ -231,16 +231,17 @@ function Keys.OnCombatEnd()
     Keys.Evaluate()
 end
 
--- The first release of a right-click pair. This is the only path that sets an
--- override during a click, so it is guarded hard: it does nothing unless the
--- double click setting is on, the pole is worn, the player is out of combat,
--- nothing is under the mouse, and a click is not already waiting. The second
--- click takes whatever the fish key's action is at this moment: cast when the
--- key casts, loot the bobber when the key loots; "equip", "wait" and "none"
--- arm nothing. A single right-click is never touched. The override is set only
--- after the first click is released. A token marks this arm so a later click
--- cannot clear the wrong one, and the timer re-evaluates once the window
--- passes, which is what takes the override back off.
+-- The first release of a right-click pair. The arm happens only for the
+-- "cast" action: in the loot state BUTTON2 is never overridden, so the game's
+-- own right-click keeps working on the bobber. It is also never done inside
+-- the click event itself: the arm steps are deferred until the right button
+-- is physically up (env.afterRelease). Setting the binding while the press is
+-- still held would send the release somewhere else and can leave the game
+-- stuck in mouselook. Guards: the double click setting is on, the pole is
+-- worn, the player is out of combat, nothing is under the mouse, a click is
+-- not already waiting, and the action is "cast". A token marks this arm so a
+-- later click cannot clear the wrong one, and the timer re-evaluates once the
+-- window passes, which is what takes the override back off.
 function Keys.OnRightClickUp(mouseoverExists)
     if Keys.db == nil or Keys.env == nil then
         return
@@ -260,24 +261,57 @@ function Keys.OnRightClickUp(mouseoverExists)
     if Keys.armed == true then
         return
     end
-
-    local env = Keys.env
-    -- The second click does what the fish key does right now: cast, or loot
-    -- the bobber. "equip", "wait" and "none" leave no override, so return here.
-    if not overrideForAction(env, Keys.view.action, { "BUTTON2" }) then
+    -- Only the cast action arms anything: in the loot state the game's own
+    -- right-click must keep working on the bobber, so BUTTON2 stays free.
+    if Keys.view.action ~= "cast" then
         return
     end
-    Keys.armed = true
-    Keys.armToken = Keys.armToken + 1
-    local token = Keys.armToken
-    env.after(Data.DOUBLE_CLICK_WINDOW, function()
-        -- Still this same arm? Then the window ran out with no second click,
-        -- so disarm and let Evaluate drop the override.
-        if Keys.armToken == token and Keys.armed then
-            Keys.armed = false
-            Keys.Evaluate()
+
+    local env = Keys.env
+
+    -- The arm steps, run once the right button is actually up. Every guard is
+    -- re-checked here because the world may have changed between the click and
+    -- the release.
+    local function arm()
+        if Keys.db == nil or Keys.env == nil then
+            return
         end
-    end)
+        if Keys.db.settings.doubleClick == false then
+            return
+        end
+        if Keys.view.poleWorn ~= true then
+            return
+        end
+        if Keys.env.inCombat() == true then
+            return
+        end
+        if Keys.armed == true then
+            return
+        end
+        if Keys.view.action ~= "cast" then
+            return
+        end
+        if env.overrideCast("BUTTON2") == false then
+            return
+        end
+        Keys.armed = true
+        Keys.armToken = Keys.armToken + 1
+        local token = Keys.armToken
+        env.after(Data.DOUBLE_CLICK_WINDOW, function()
+            -- Still this same arm? Then the window ran out with no second
+            -- click, so disarm and let Evaluate drop the override.
+            if Keys.armToken == token and Keys.armed then
+                Keys.armed = false
+                Keys.Evaluate()
+            end
+        end)
+    end
+
+    if type(env.afterRelease) == "function" then
+        env.afterRelease(arm)
+    else
+        arm()
+    end
 end
 
 ns.Keys = Keys
