@@ -397,6 +397,49 @@ end,
     assert_eq(lines[3].text, "In your bags: 21, about 19 Cooking points (estimate)")
 end,
 
+["tests.NonTableRecipesOmitsOnlyTheRecipeClause"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    local charEntry = {
+        name = "Mehl", surname = "Oc", lastSeen = NOW,
+        professions = { Cooking = { skill = 53, max = 300, recipes = "unavailable" } },
+    }
+    local sdb = skillsDBFor({ char = charEntry })
+    local ctx = fishCtx({ skillsDB = sdb })
+    local lines = Fish.Lines(LONGJAW_ID, ctx)
+    assert_eq(#lines, 3, "expected exactly 3 lines, got " .. #lines)
+    assert_eq(lines[1].text, "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
+    assert_eq(lines[2].text, "Mehl Oc: Cooking 53 (saved today)")
+    assert_eq(lines[3].text, "In your bags: 21, about 19 Cooking points (estimate)")
+end,
+
+["tests.IncompleteRecipeRowDoesNotHideCatchLine"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    local targetEntry = nil
+    for _, e in ipairs(marketNs.Paths.entries) do
+        if e.prof == "Cooking" and type(e.r) == "table" then
+            for _, reagent in ipairs(e.r) do
+                if type(reagent) == "table" and reagent.id == LONGJAW_ID then
+                    targetEntry = e
+                    break
+                end
+            end
+        end
+        if targetEntry then break end
+    end
+    assert(targetEntry, "could not find Longjaw cooking entry")
+    local savedFrom = targetEntry.from
+    targetEntry.from = nil
+    local ok, err = pcall(function()
+        local catchZone = { ["Stranglethorn Vale"] = { [LONGJAW_ID] = { count = 5, first = NOW, last = NOW } } }
+        local ctx = fishCtx({ getCatches = catchesFor(catchZone) })
+        local lines = Fish.Lines(LONGJAW_ID, ctx)
+        assert_eq(#lines, 1, "expected exactly 1 line, got " .. #lines)
+        assert_eq(lines[1].text, "Caught by you: 5, Stranglethorn Vale, today")
+    end)
+    targetEntry.from = savedFrom
+    if not ok then error(err, 0) end
+end,
+
 ["tests.WrongShapesReturnCookingLineOnly"] = function(ns, assert_eq)
     local Fish = marketNs.Fish
     local ctx = fishCtx({
@@ -416,9 +459,11 @@ end,
     local savedPaths = marketNs.Paths
     marketNs.Paths = nil
     local ctx = fishCtx()
-    local ok, err = pcall(function() Fish.Lines(LONGJAW_ID, ctx) end)
+    local ok, lines = pcall(function() return Fish.Lines(LONGJAW_ID, ctx) end)
     marketNs.Paths = savedPaths
-    assert(ok, "ns.Paths=nil must not error: " .. tostring(err))
+    assert(ok, "ns.Paths=nil must not error: " .. tostring(lines))
+    assert(type(lines) == "table", "Lines must return a table")
+    assert_eq(#lines, 0, "empty getCatches with nil Paths should yield empty array, got " .. #lines)
 end,
 
 ["tests.AllLinesHaveWrapAndNoNil"] = function(ns, assert_eq)
