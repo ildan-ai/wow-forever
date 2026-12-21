@@ -238,10 +238,98 @@ return {
         for _, p in ipairs(fresh.points) do
             if p.point == "TOPLEFT" and p.relPoint == "TOPLEFT"
                 and p.x == 12 and p.y == -34 then
-                assert(p.rel == G.UIParent, "fresh frame must anchor under UIParent")
+                -- build() restored UIParent after Building, so check the name
+                -- the fake widget kept instead of the live global.
+                assert(p.rel ~= nil and rawget(p.rel, "name") == "UIParent", "fresh frame must anchor under UIParent")
                 found = true
             end
         end
         assert(found, "fresh build never replayed the saved point")
+    end,
+
+    -- Show after Build draws: every TOPRIGHT anchor sits on or left of the frame's
+    -- right edge (negative x), and at least four such anchors exist.
+    catches_right_aligned_text_hangs_from_the_right_with_a_negative_x = function(_, eq)
+        local frame = build(makeDB())
+        Window.Show()
+        local count = 0
+        for _, w in ipairs(all) do
+            for _, p in ipairs(w.points) do
+                if p.point == "TOPRIGHT" then
+                    assert(type(p.x) == "number" and p.x <= 0, "TOPRIGHT anchor must hang with a negative x")
+                    count = count + 1
+                end
+            end
+        end
+        assert(count >= 4, "expected at least 4 TOPRIGHT anchors, got " .. count)
+    end,
+
+    -- The footer folds onto more lines, the header stays one line; Refresh gives
+    -- every pool text column its measured width with wrapping off.
+    catches_wrapping_lines_have_a_width_and_names_do_not_wrap = function(_, eq)
+        local frame = build(makeDB())
+        Window.Show()
+        eq(rawget(Window.footer, "wordWrap"), true)
+        eq(rawget(Window.footer, "width"), rawget(frame, "width") - 32)
+        eq(rawget(Window.header, "wordWrap"), false)
+        assert(#Window.pool > 0, "no pool lines were drawn")
+        for _, widgets in ipairs(Window.pool) do
+            eq(rawget(widgets.text, "wordWrap"), false)
+            eq(rawget(widgets.text, "width"), Window.TextWidth(rawget(frame, "width") - 42))
+        end
+    end,
+
+    -- A resize reflows through OnSizeChanged, and the next Refresh measures any
+    -- new pool line against the widened content frame.
+    catches_widths_follow_a_resize_and_late_lines = function(_, eq)
+        local frame = build(makeDB({ catchesSize = { width = 400, height = 330 } }))
+        eq(rawget(frame, "width"), 400)
+        frame.width = 500
+        frame.scripts.OnSizeChanged()
+        eq(rawget(Window.footer, "width"), 468)
+        eq(rawget(Window.content, "width"), 458)
+        -- More catches than the old pool held, so Refresh builds late lines.
+        fish.db.catches["Player-1"]["Zone C"] = {}
+        for id = 6300, 6319 do
+            fish.db.catches["Player-1"]["Zone C"][id] = { count = 1, first = 1, last = 2 }
+        end
+        Window.Refresh()
+        for _, widgets in ipairs(Window.pool) do
+            eq(rawget(widgets.text, "width"), Window.TextWidth(458))
+        end
+    end,
+
+    -- While combat holds the grip is dead: pressing leaves sizing unset; out of
+    -- it presses start sizing on the bottom-right corner.
+    catches_grip_is_dead_in_combat = function(_, eq)
+        local frame = build(makeDB())
+        local grip
+        for _, w in ipairs(all) do
+            if w.name == "MehloFishingCatchesGrip" then grip = w; break end
+        end
+        assert(grip ~= nil, "grip was not created")
+
+        -- build() restored every global before returning, so the combat stub is
+        -- gone; install it inside the test like the bar's version does, and keep
+        -- restore() running even when an assertion fails.
+        local ok, err = pcall(function()
+            put("InCombatLockdown", function() return combat end)
+
+            -- Out of combat: pressing starts sizing on the bottom-right corner.
+            combat = false
+            frame.sizing = nil
+            grip.scripts.OnMouseDown(grip)
+            -- rawget, not a plain read: the fake's catch-all __index would hand
+            -- back a no-op function for an unset "sizing" and hide a missing one.
+            eq(rawget(frame, "sizing"), "BOTTOMRIGHT")
+
+            -- In combat: pressing does nothing, so sizing stays unset.
+            frame.sizing = nil
+            combat = true
+            grip.scripts.OnMouseDown(grip)
+            eq(rawget(frame, "sizing"), nil)
+        end)
+        restore()
+        if not ok then error(err) end
     end,
 }
