@@ -13,7 +13,15 @@ local function newUI()
         end
     end
     ns.Bar = {
-        Show = record("Show"), Hide = record("Hide"),
+        Show = function(...)
+            -- A real window is shown by Show, unless a test refuses the build
+            -- with state.refuseShow; that models a Show that never took.
+            record("Show")(...)
+            if not state.refuseShow then
+                state.shown = true
+            end
+        end,
+        Hide = record("Hide"),
         Refresh = record("Refresh"), Toggle = record("Toggle"),
         IsShown = function() return state.shown end,
     }
@@ -48,17 +56,46 @@ return {
         assert_eq(s.log[1], "Refresh")
     end,
 
+    -- A Show that did not take (the build was refused) is retried on the next
+    -- pass; a Show that took is never repeated.
+    onview_retries_a_show_that_did_not_take = function(_, assert_eq)
+        local UI, s = newUI()
+        s.refuseShow = true
+        UI.OnView({ poleWorn = true })
+        assert_eq(s.log[1], "Show") -- first pass calls Show once
+        s.refuseShow = false
+        UI.OnView({ poleWorn = true })
+        assert_eq(s.log[2], "Show") -- the refused Show is retried
+        UI.OnView({ poleWorn = true })
+        local shows = 0
+        for _, e in ipairs(s.log) do
+            if e == "Show" then shows = shows + 1 end
+        end
+        assert_eq(shows, 2) -- a Show that took is never repeated
+    end,
+
+    -- A window the player closes by hand stays closed.
+    onview_does_not_reopen_a_window_closed_by_hand = function(_, assert_eq)
+        local UI, s = newUI()
+        UI.OnView({ poleWorn = true }) -- Show runs and takes
+        s.shown = false -- the player closed it by hand
+        UI.OnView({ poleWorn = true })
+        local shows = 0
+        for _, e in ipairs(s.log) do
+            if e == "Show" then shows = shows + 1 end
+        end
+        assert_eq(shows, 1) -- no second Show for a hand-closed window
+    end,
+
     -- The pole coming off hides only a bar that is actually open.
     onview_hides_only_an_open_bar_when_the_pole_comes_off = function(_, assert_eq)
         local UI, s = newUI()
-        UI.OnView({ poleWorn = true })
-        s.shown = true
+        s.shown = true -- the window is open before the pole comes off
         UI.OnView({ poleWorn = false })
-        assert_eq(s.log[3], "Hide") -- an open bar closes
-        UI.OnView({ poleWorn = true })
+        assert_eq(s.log[1], "Hide") -- an open bar closes
         s.shown = false
         UI.OnView({ poleWorn = false })
-        assert_eq(s.log[7], "Refresh") -- closed bar: no extra Hide
+        assert_eq(s.log[2], "Refresh") -- closed bar: no extra Hide
     end,
 
     -- Anything not a table (nil here) never reaches the bar.
