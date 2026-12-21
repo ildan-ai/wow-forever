@@ -162,7 +162,8 @@ end
 -- Returns table keyed by step.from -> { recipe, spend, back, savePct,
 -- saveCopper, show, parts }, or {} when nothing is cheaper. parts lists
 -- the alternative recipe's reagents that a learned recipe crafts cheaper
--- per unit than buying: { itemId, name, buyCost, craftCost, makes }.
+-- per unit than buying: { itemId, name, buyCost, craftCost, makes }. A
+-- candidate that shows is preferred over a hidden one with a bigger raw saving.
 --
 -- pick: the planner's pick table with steps[].needs
 -- skills: the skills db (skills.characters[guid].professions[prof].recipes)
@@ -268,32 +269,32 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
                         break
                     end
                 end
-                if not altPriced then
-                    break
-                end
+                if altPriced then
+                    -- Candidate return
+                    local altBack = nil
+                    local sv = saleFn(cand.out)
+                    if type(sv) == "number" then
+                        altBack = sv * span * cand.makes
+                    end
 
-                -- Candidate return
-                local altBack = nil
-                local sv = saleFn(cand.out)
-                if type(sv) == "number" then
-                    altBack = sv * span * cand.makes
-                end
-
-                -- Compare
-                local cmp = CheapestWay.Compare(
-                    { spend = routeSpend, back = routeBack or 0 },
-                    { spend = altSpend, back = altBack or 0 }
-                )
-                if cmp and (bestAlt == nil or cmp.saveCopper > bestAlt.saveCopper) then
-                    bestAlt = {
-                        recipe = cand.name,
-                        spend = altSpend,
-                        back = altBack,
-                        savePct = cmp.savePct,
-                        saveCopper = cmp.saveCopper,
-                        show = cmp.show,
-                    }
-                    bestCand = cand
+                    -- Compare
+                    local cmp = CheapestWay.Compare(
+                        { spend = routeSpend, back = routeBack or 0 },
+                        { spend = altSpend, back = altBack or 0 }
+                    )
+                    if cmp and (bestAlt == nil
+                        or (cmp.show and not bestAlt.show)
+                        or (cmp.show == bestAlt.show and cmp.saveCopper > bestAlt.saveCopper)) then
+                        bestAlt = {
+                            recipe = cand.name,
+                            spend = altSpend,
+                            back = altBack,
+                            savePct = cmp.savePct,
+                            saveCopper = cmp.saveCopper,
+                            show = cmp.show,
+                        }
+                        bestCand = cand
+                    end
                 end
             end
         end
