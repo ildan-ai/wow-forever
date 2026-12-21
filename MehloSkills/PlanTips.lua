@@ -395,7 +395,7 @@ function PlanTips.CheaperWay(alt)
         icon = nil,
         lines = lines,
         blocks = nil,
-        foot = "Prices every material at the market, what you hold included. The game does not say when it turns yellow.",
+        foot = "What you hold counts as free. The game does not say when it turns yellow.",
     }
 end
 
