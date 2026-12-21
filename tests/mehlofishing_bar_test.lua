@@ -1,0 +1,329 @@
+local ns = ...
+
+-- Bar.lua owns the text and logic shown on the fishing bar. It reads the view
+-- that Keys.Evaluate publishes and turns it into display strings. We load Data
+-- and Bar into a fresh namespace so every test works against a clean module.
+local fish = {}
+local dataChunk = loadfile("MehloFishing/Data.lua")
+assert(dataChunk, "cannot load MehloFishing/Data.lua")
+dataChunk("MehloFishing", fish)
+assert(type(fish.Data) == "table", "Data.lua did not define ns.Data")
+
+local barChunk = loadfile("MehloFishing/Bar.lua")
+assert(barChunk, "cannot load MehloFishing/Bar.lua")
+barChunk("MehloFishing", fish)
+assert(type(fish.Bar) == "table", "Bar.lua did not define ns.Bar")
+
+local Bar = fish.Bar
+
+return {
+    -- Bar.NextPress: equip with and without a pole name
+    next_press_equip_with_pole_name = function(_, assert_eq)
+        assert_eq(
+            Bar.NextPress({ action = "equip", poleID = 6256 }, true, "Fishing Pole"),
+            "put on Fishing Pole"
+        )
+    end,
+
+    next_press_equip_without_pole_name = function(_, assert_eq)
+        assert_eq(
+            Bar.NextPress({ action = "equip", poleID = 6256 }, true, nil),
+            "put on your Fishing Pole"
+        )
+    end,
+
+    -- Bar.NextPress: cast, loot, wait
+    next_press_cast = function(_, assert_eq)
+        assert_eq(
+            Bar.NextPress({ action = "cast", poleWorn = true }, true, nil),
+            "cast Fishing"
+        )
+    end,
+
+    next_press_loot = function(_, assert_eq)
+        assert_eq(
+            Bar.NextPress({ action = "loot", poleWorn = true }, true, nil),
+            "loot the bobber"
+        )
+    end,
+
+    next_press_wait = function(_, assert_eq)
+        assert_eq(
+            Bar.NextPress({ action = "wait", poleWorn = true }, true, nil),
+            "nothing yet (the target is not the bobber)"
+        )
+    end,
+
+    -- Bar.NextPress: oneKeyOn=false
+    next_press_one_key_off = function(_, assert_eq)
+        assert_eq(
+            Bar.NextPress({ action = "equip", poleID = 6256 }, false, "Fishing Pole"),
+            "nothing (the one key is off in Settings)"
+        )
+    end,
+
+    -- Bar.NextPress: nil view
+    next_press_nil_view = function(_, assert_eq)
+        assert_eq(
+            Bar.NextPress(nil, true, nil),
+            "nothing (no Fishing Pole in your bags)"
+        )
+    end,
+
+    -- Bar.NextPress: view with poleWorn true and unknown action
+    next_press_pole_worn_unknown_action = function(_, assert_eq)
+        assert_eq(
+            Bar.NextPress({ action = "somethingElse", poleWorn = true }, true, nil),
+            "nothing"
+        )
+    end,
+
+    -- Bar.NextPress: no pole (unknown action without poleWorn)
+    next_press_no_pole_unknown_action = function(_, assert_eq)
+        assert_eq(
+            Bar.NextPress({ action = "somethingElse", poleWorn = false }, true, nil),
+            "nothing (no Fishing Pole in your bags)"
+        )
+    end,
+
+    -- Bar.KeyLine: nil, empty, one key, two keys
+    key_line_nil = function(_, assert_eq)
+        local text, isSet = Bar.KeyLine(nil)
+        assert_eq(text, "not set")
+        assert_eq(isSet, false)
+    end,
+
+    key_line_empty = function(_, assert_eq)
+        local text, isSet = Bar.KeyLine({})
+        assert_eq(text, "not set")
+        assert_eq(isSet, false)
+    end,
+
+    key_line_one_key = function(_, assert_eq)
+        local text, isSet = Bar.KeyLine({ "F1" })
+        assert_eq(text, "F1")
+        assert_eq(isSet, true)
+    end,
+
+    key_line_two_keys_joined_by_comma_space = function(_, assert_eq)
+        local text, isSet = Bar.KeyLine({ "F1", "F2" })
+        assert_eq(text, "F1, F2")
+        assert_eq(isSet, true)
+    end,
+
+    -- Bar.KEY_HELP exact string
+    key_help_exact = function(_, assert_eq)
+        assert_eq(
+            Bar.KEY_HELP,
+            "Set it in Key Bindings under Mehlo Fishing. Pick a key you use for nothing else."
+        )
+    end,
+
+    -- Bar.NextHint exact string
+    next_hint_exact = function(_, assert_eq)
+        assert_eq(Bar.NextHint(), "Changes as you fish: cast, then loot.")
+    end,
+
+    -- Bar.PoleLine: worn, in bags (with note), none
+    pole_line_worn = function(_, assert_eq)
+        local text, note = Bar.PoleLine({ poleWorn = true, poleID = 6256 }, "Fishing Pole")
+        assert_eq(text, "Fishing Pole (on)")
+        assert_eq(note, nil)
+    end,
+
+    pole_line_in_bags_with_note = function(_, assert_eq)
+        local text, note = Bar.PoleLine({ poleWorn = false, poleID = 6256 }, "Fishing Pole")
+        assert_eq(text, "Fishing Pole (in bags)")
+        assert_eq(note, "The fish key equips it first.")
+    end,
+
+    pole_line_none = function(_, assert_eq)
+        local text, note = Bar.PoleLine({ poleWorn = false }, "Fishing Pole")
+        assert_eq(text, "none in bags")
+        assert_eq(note, nil)
+    end,
+
+    -- Bar.LureLine: on pole, in bags with pole worn (button true) and pole not
+    -- worn (button false), none; with the exact text "Nightcrawlers x5"
+    lure_line_on_pole = function(_, assert_eq)
+        local text, button = Bar.LureLine({ lureOn = true })
+        assert_eq(text, "on the pole")
+        assert_eq(button, false)
+    end,
+
+    lure_line_in_bags_with_pole_worn = function(_, assert_eq)
+        local text, button = Bar.LureLine({
+            lureID = 6530,
+            lureName = "Nightcrawlers",
+            lureCount = 5,
+            poleWorn = true,
+        })
+        assert_eq(text, "Nightcrawlers x5")
+        assert_eq(button, true)
+    end,
+
+    lure_line_in_bags_with_pole_not_worn = function(_, assert_eq)
+        local text, button = Bar.LureLine({
+            lureID = 6530,
+            lureName = "Nightcrawlers",
+            lureCount = 5,
+            poleWorn = false,
+        })
+        assert_eq(text, "Nightcrawlers x5")
+        assert_eq(button, false)
+    end,
+
+    lure_line_none = function(_, assert_eq)
+        local text, button = Bar.LureLine({})
+        assert_eq(text, "none in bags")
+        assert_eq(button, false)
+    end,
+
+    -- Bar.TripText: 0, 1, 2, nil, negative, 2.9
+    trip_text_zero = function(_, assert_eq)
+        assert_eq(Bar.TripText(0), "0 fish")
+    end,
+
+    trip_text_one = function(_, assert_eq)
+        assert_eq(Bar.TripText(1), "1 fish")
+    end,
+
+    trip_text_two = function(_, assert_eq)
+        assert_eq(Bar.TripText(2), "2 fish")
+    end,
+
+    trip_text_nil = function(_, assert_eq)
+        assert_eq(Bar.TripText(nil), "0 fish")
+    end,
+
+    trip_text_negative = function(_, assert_eq)
+        assert_eq(Bar.TripText(-3), "0 fish")
+    end,
+
+    trip_text_float_truncates = function(_, assert_eq)
+        assert_eq(Bar.TripText(2.9), "2 fish")
+    end,
+
+    -- Bar.FishingSkill: finds rank and max among other skills and headers;
+    -- ignores a header named Fishing; missing API; throwing API; non-numeric
+    -- ranks
+    fishing_skill_finds_rank_and_max = function(_, assert_eq)
+        local api = {
+            GetNumSkillLines = function()
+                return 5
+            end,
+            GetSkillLineInfo = function(index)
+                if index == 1 then
+                    -- A header (isHeader = true) named something else
+                    return "Professions", true, nil, nil, nil, nil, nil, nil
+                elseif index == 2 then
+                    -- Fishing as a regular skill line with numeric rank and max
+                    return "Fishing", false, nil, nil, 34, nil, nil, 75
+                elseif index == 3 then
+                    -- Another skill
+                    return "Cooking", false, nil, nil, 50, nil, nil, 300
+                end
+                return nil
+            end,
+        }
+        local rank, maxRank = Bar.FishingSkill(api)
+        assert_eq(rank, 34)
+        assert_eq(maxRank, 75)
+    end,
+
+    fishing_skill_ignores_header_named_fishing = function(_, assert_eq)
+        local api = {
+            GetNumSkillLines = function()
+                return 3
+            end,
+            GetSkillLineInfo = function(index)
+                if index == 1 then
+                    -- A header named "Fishing" (e.g. the profession category)
+                    return "Fishing", true, nil, nil, 999, nil, nil, 999
+                elseif index == 2 then
+                    -- The actual Fishing skill line
+                    return "Fishing", false, nil, nil, 42, nil, nil, 300
+                end
+                return nil
+            end,
+        }
+        local rank, maxRank = Bar.FishingSkill(api)
+        assert_eq(rank, 42)
+        assert_eq(maxRank, 300)
+    end,
+
+    fishing_skill_missing_api = function(_, assert_eq)
+        local rank, maxRank = Bar.FishingSkill({})
+        assert_eq(rank, nil)
+        assert_eq(maxRank, nil)
+    end,
+
+    fishing_skill_throwing_api = function(_, assert_eq)
+        local api = {
+            GetNumSkillLines = function()
+                error("boom")
+            end,
+            GetSkillLineInfo = function()
+                return nil
+            end,
+        }
+        local rank, maxRank = Bar.FishingSkill(api)
+        assert_eq(rank, nil)
+        assert_eq(maxRank, nil)
+    end,
+
+    fishing_skill_non_numeric_ranks = function(_, assert_eq)
+        local api = {
+            GetNumSkillLines = function()
+                return 1
+            end,
+            GetSkillLineInfo = function()
+                return "Fishing", false, nil, nil, "not a number", nil, nil, "also not"
+            end,
+        }
+        local rank, maxRank = Bar.FishingSkill(api)
+        assert_eq(rank, nil)
+        assert_eq(maxRank, nil)
+    end,
+
+    -- Bar.SkillText: "Fishing 34/75" and ""
+    skill_text_with_numbers = function(_, assert_eq)
+        assert_eq(Bar.SkillText(34, 75), "Fishing 34/75")
+    end,
+
+    skill_text_missing_numbers = function(_, assert_eq)
+        assert_eq(Bar.SkillText(nil, nil), "")
+        assert_eq(Bar.SkillText("34", 75), "")
+        assert_eq(Bar.SkillText(34, "75"), "")
+    end,
+
+    -- Bar.PlacementRecord: valid and invalid
+    placement_record_valid = function(_, assert_eq)
+        local record = Bar.PlacementRecord("CENTER", "CENTER", 100, 200)
+        assert_eq(type(record), "table")
+        assert_eq(record.point, "CENTER")
+        assert_eq(record.relPoint, "CENTER")
+        assert_eq(record.x, 100)
+        assert_eq(record.y, 200)
+    end,
+
+    placement_record_invalid_missing_point = function(_, assert_eq)
+        local record = Bar.PlacementRecord(nil, "CENTER", 100, 200)
+        assert_eq(record, nil)
+    end,
+
+    placement_record_invalid_missing_rel_point = function(_, assert_eq)
+        local record = Bar.PlacementRecord("CENTER", nil, 100, 200)
+        assert_eq(record, nil)
+    end,
+
+    placement_record_invalid_non_numeric_x = function(_, assert_eq)
+        local record = Bar.PlacementRecord("CENTER", "CENTER", "100", 200)
+        assert_eq(record, nil)
+    end,
+
+    placement_record_invalid_non_numeric_y = function(_, assert_eq)
+        local record = Bar.PlacementRecord("CENTER", "CENTER", 100, "200")
+        assert_eq(record, nil)
+    end,
+}
