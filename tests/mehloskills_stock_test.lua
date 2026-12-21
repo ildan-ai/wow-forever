@@ -335,7 +335,8 @@ function tests.StockIndexStaysSeparateFromUI(_, assert_eq)
     local wanted = {
         Build = true, Get = true, Holders = true, BagCount = true,
         TotalCount = true, Crafts = true, Known = true, builds = true,
-        Recorded = true, Guids = true, Counts = true, Memo = true,
+        Recorded = true, Guids = true, Counts = true, Held = true,
+        Memo = true,
     }
     local seen = {}
     for name in pairs(ns2.Stock) do
@@ -347,6 +348,34 @@ function tests.StockIndexStaysSeparateFromUI(_, assert_eq)
     end
     local extra = next(seen)
     assert_eq(extra, nil, "the module exposes nothing else")
+end
+
+function tests.StockHeldIsBagsPlusBankOfOneCharacter(_, assert_eq)
+    local _, Stock = loadStock()
+    local db = {
+        characters = {
+            G1 = {
+                bagItems = { { itemID = 100, count = 3 } },
+                bankItems = { { itemID = 100, count = 2 }, { itemID = 200, count = 5 } },
+                mailItems = { { itemID = 100, count = 9 }, { itemID = 300, count = 4 } },
+                bankScannedAt = 5,
+            },
+            G2 = { bagItems = { { itemID = 100, count = 7 } } },
+        },
+    }
+    local index = Stock.Build(db)
+    assert_eq(Stock.Held(index, "G1")[100], 5,
+        "held adds bags and bank of one character, not mail")
+    assert_eq(Stock.Held(index, "G1")[200], 5, "held counts bank items")
+    assert_eq(Stock.Held(index, "G1")[300], nil,
+        "mail only items are not held")
+    assert_eq(Stock.Held(index, "G2")[100], 7, "held is per character")
+    assert_eq(next(Stock.Held(index, "nobody")), nil,
+        "an unknown guid gives an empty table")
+    assert_eq(next(Stock.Held(nil, "G1")), nil,
+        "a nil index gives an empty table")
+    assert_eq(next(Stock.Held(index, nil)), nil,
+        "a nil guid gives an empty table")
 end
 
 return tests
