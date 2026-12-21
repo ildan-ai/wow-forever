@@ -3,7 +3,7 @@
 local G = _G
 local saved = {}
 local function put(name, value)
-    if not (name in saved) then saved[name] = { has = name in G, old = G[name] } end
+    if saved[name] == nil then saved[name] = { has = G[name] ~= nil, old = G[name] } end
     G[name] = value
 end
 
@@ -21,6 +21,8 @@ end
 local world = { cvars = {}, sets = {}, created = {}, bindings = {}, timers = {} }
 
 local function withClient(fn)
+    world.cvars, world.sets, world.created, world.bindings = {}, {}, {}, {}
+    world.timers, world.overrides, world.spells, world.clears, world.stateDrivers = {}, {}, {}, nil, nil
     put("CreateFrame", function(kind, name, parent, template)
         local f = newFrame(kind, name, template)
         world.created[#world.created + 1] = f
