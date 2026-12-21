@@ -9,6 +9,7 @@
 ## IconTexture: Interface\Icons\Trade_Fishing
 
 Data.lua
+Pick.lua
 Catches.lua
 Session.lua
 Body.lua
