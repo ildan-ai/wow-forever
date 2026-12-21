@@ -280,27 +280,15 @@ function Bar.Layout()
     end
     -- Rows that may wrap get room up to the 16-pixel right margin after their
     -- left offset, and stay wrapping so long notes fold onto more lines.
-    -- The effective rows share that room: the total stays one line under a
-    -- wide window, while the breakdown folds when it runs long.
-    w.effective:SetWidth(Bar.WrapWidth(width, 16))
-    w.effective:SetWordWrap(false)
     w.breakdown:SetWidth(Bar.WrapWidth(width, 16))
     w.breakdown:SetWordWrap(true)
     w.breakdown:SetHeight(28)
-    w.next:SetWidth(Bar.WrapWidth(width, 62))
-    w.next:SetWordWrap(true)
-    w.keyHelp:SetWidth(Bar.WrapWidth(width, 32))
-    w.keyHelp:SetWordWrap(true)
-    w.poleNote:SetWidth(Bar.WrapWidth(width, 32))
-    w.poleNote:SetWordWrap(true)
-    w.poleNote:SetHeight(24)
     -- The player name keeps its room beside the skill line, but is floored so a
     -- narrow window still shows part of a name; it stays one line.
     w.name:SetWidth(math.max(40, width - 130))
     w.name:SetWordWrap(false)
-    -- The splash label reads better on one line even as the window shrinks.
-    w.splashText:SetWidth(Bar.WrapWidth(width, 42))
-    w.splashText:SetWordWrap(false)
+    w.keyHint:SetWidth(Bar.WrapWidth(width, 16))
+    w.keyHint:SetWordWrap(true)
 end
 
 -- Remember the window size so reopening the bar restores it. Clamped through
