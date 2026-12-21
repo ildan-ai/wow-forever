@@ -212,7 +212,13 @@ function PlanModel.Build(ctx)
             if model.alternatives == nil then
               model.alternatives = {}
             end
-            model.alternatives[i] = ns.CheapestWay.Alternatives(entry.pick, ctx.skills, ctx.price, altSale)
+            -- What the crafter holds counts as free when the alternatives are priced.
+            local held = nil
+            if type(ctx.stock) == "table" and type(ns.Stock) == "table"
+                and type(ns.Stock.Held) == "function" and entry.pick.guid ~= nil then
+              held = ns.Stock.Held(ctx.stock, entry.pick.guid)
+            end
+            model.alternatives[i] = ns.CheapestWay.Alternatives(entry.pick, ctx.skills, ctx.price, altSale, held)
           end
         end
       end
