@@ -164,8 +164,8 @@ function Body.SessionModel(snap, ctx)
     local snapRows = type(snap.rows) == "table" and snap.rows or {}
     for index = 1, #snapRows do
         local entry = snapRows[index]
-        if type(entry) == "table" then
-            local itemID = type(entry.itemID) == "number" and entry.itemID or nil
+        if type(entry) == "table" and type(entry.itemID) == "number" then
+            local itemID = entry.itemID
             local count = type(entry.count) == "number" and entry.count or 0
             local name = nil
             if type(ctx.nameOf) == "function" then

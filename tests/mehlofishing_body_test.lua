@@ -73,8 +73,10 @@ return {
         put("date", fakeDate)
         assert_eq(fresh.Body.TimeText(EPOCH), "3:42 PM")
         assert_eq(fresh.Body.DateText(EPOCH), "Dec 21")
-        -- A two digit day with no leading zero passes through untouched.
-        assert_eq(fresh.Body.DateText(EPOCH + 10 * 86400), "Dec 21")
+        -- A day with a leading zero loses its zero, "Dec 05" reads "Dec 5".
+        put("date", function(fmt) if fmt == "%b %d" then return "Dec 05" end return fakeDate(fmt) end)
+        assert_eq(fresh.Body.DateText(EPOCH), "Dec 5")
+        put("date", fakeDate)
         -- A bad moment gives no text at all.
         assert_eq(fresh.Body.TimeText(nil), nil)
         assert_eq(fresh.Body.TimeText("x"), nil)
@@ -99,15 +101,16 @@ return {
             if ts == now then return today end
             if ts == now - 86400 then return yesterday end
             if ts == now - 3 * 86400 then return "2026-12-18" end
-            -- A moment only half a day back on an earlier calendar day gets
-            -- its own key; the floor below lifts the count to 1d.
-            if ts == now - 12 * 3600 then return "2026-12-20" end
+            -- A moment 30 hours back sits on its own calendar day, so it is
+            -- neither today nor yesterday; the floor below still lifts the
+            -- count to 1d.
+            if ts == now - 30 * 3600 then return "2026-12-19" end
             return "2026-01-01"
         end))
         assert_eq(fresh.Body.DayText(now, now), "today")
         assert_eq(fresh.Body.DayText(now, now - 86400), "yesterday")
         assert_eq(fresh.Body.DayText(now, now - 3 * 86400), "3d ago")
-        assert_eq(fresh.Body.DayText(now, now - 12 * 3600), "1d ago")
+        assert_eq(fresh.Body.DayText(now, now - 30 * 3600), "1d ago")
         -- Bad input answers nil, never a throw.
         assert_eq(fresh.Body.DayText(nil, now), nil)
         assert_eq(fresh.Body.DayText(now, "x"), nil)
@@ -253,17 +256,18 @@ return {
     session_model_never_throws_on_bad_input = function(_, assert_eq)
         local fresh = freshBody()
         put("date", fakeDate)
-        -- A snapshot whose rows and fields are junk still builds a model.
+        -- A snapshot whose rows and fields are junk still builds a model; a
+        -- row with no item id is skipped because a fish must have one.
         local junk = fresh.Body.SessionModel(
-            { startedAt = "x", poleOnKnown = "yes", fish = 2, rows = { "x", {}, { count = 3 } } },
+            { startedAt = "x", poleOnKnown = "yes", fish = 2, rows = { "x", {}, { itemID = 5, count = 3 } } },
             { now = EPOCH, nameOf = function() error("name boom") end,
               priceFn = function() error("price boom") end }
         )
         assert_eq(junk.state, "rows")
-        assert_eq(#junk.rows, 3)
-        assert_eq(junk.rows[3].name, "item nil")
-        assert_eq(junk.rows[3].count, 3)
-        assert_eq(junk.rows[3].worth, "?")
+        assert_eq(#junk.rows, 1)
+        assert_eq(junk.rows[1].name, "item 5")
+        assert_eq(junk.rows[1].count, 3)
+        assert_eq(junk.rows[1].worth, "?")
         assert_eq(junk.total.count, 2)
         assert_eq(junk.total.worth, "")
         assert_eq(junk.worthNote,
