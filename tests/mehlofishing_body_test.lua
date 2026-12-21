@@ -293,7 +293,8 @@ return {
         local model = fresh.Body.LifetimeModel(nil, nil)
         assert_eq(model.state, "nocatches")
         assert_eq(model.note, "No catches saved yet. Fish with the pole on and they are counted here.")
-        assert_eq(model.header, nil)
+        assert_eq(model.header,
+            "This character, counted since Mehlo Fishing was installed (date unknown)")
         assert_eq(model.worthNote, nil)
         assert_eq(#model.rows, 0)
         assert_eq(#model.zones, 0)
