@@ -121,4 +121,185 @@ return {
         )
         assert_eq(Pick.CanChoose(two), true)
     end,
+
+    -- Rows, pole row: worn pole, no pole anywhere, pole in the bags only.
+    rows_pole_states = function(_, assert_eq)
+        local worn = Pick.Rows({
+            poleWorn = true,
+            poleID = 6256,
+            poleName = "Fishing Pole",
+            poleIcon = 62560,
+            poleBonus = 0,
+        })
+        assert_eq(worn.pole.state, "worn")
+        assert_eq(worn.pole.name, "Fishing Pole")
+        assert_eq(worn.pole.note, "Worn")
+        assert_eq(worn.pole.equip, "hidden")
+
+        local none = Pick.Rows({})
+        assert_eq(none.pole.state, "none")
+        assert_eq(none.pole.name, "No pole")
+        assert_eq(none.pole.note, "None in your bags")
+        assert_eq(none.pole.equip, "hidden")
+
+        local bags = Pick.Rows({ poleID = 6256, poleBonus = 0 })
+        assert_eq(bags.pole.state, "bags")
+        assert_eq(bags.pole.equip, "enabled")
+    end,
+
+    -- Rows, lure row: the states "on", "pick" and "none" and the notes and
+    -- buttons they carry.
+    rows_lure_states = function(_, assert_eq)
+        -- A lure on the pole hides the apply button; the minutes line only
+        -- shows when minutes is known.
+        local on = Pick.Rows({
+            poleWorn = true,
+            poleID = 6256,
+            lureOnID = 6532,
+            lureOnName = "Bright Baubles",
+            lureOnBonus = 75,
+            minutes = 2,
+        })
+        assert_eq(on.lure.state, "on")
+        assert_eq(on.lure.name, "Bright Baubles")
+        assert_eq(on.lure.note, "On the pole, ~2 min left")
+        assert_eq(on.lure.apply, "hidden")
+
+        local picked = Pick.Rows({
+            poleWorn = true,
+            poleID = 6256,
+            carried = Pick.Carried({ [6533] = 3 }, function(id)
+                return "Lure" .. id
+            end),
+            picked = { id = 6533, bonus = 100, count = 3, name = "Aquadynamic Fish Attractor", icon = 65330 },
+        })
+        assert_eq(picked.lure.state, "pick")
+        assert_eq(picked.lure.apply, "enabled")
+        assert_eq(picked.lure.note, "None on. Pick one, then Apply.")
+        assert_eq(picked.lure.picker.bonus, 100)
+
+        local none = Pick.Rows({ poleWorn = true, poleID = 6256 })
+        assert_eq(none.lure.state, "none")
+        assert_eq(none.lure.name, "None on")
+        assert_eq(none.lure.note, "None in your bags")
+        assert_eq(none.lure.apply, "hidden")
+    end,
+
+    -- Rows, pick row: the strongest carried lure is what is offered, the
+    -- arrow only with two kinds, and the picker disabled while picking is
+    -- locked by combat.
+    rows_pick_presents_strongest = function(_, assert_eq)
+        local carried = Pick.Carried(
+            { [6533] = 3, [6532] = 4 },
+            function(id)
+                if id == 6533 then return "Aquadynamic Fish Attractor" end
+                if id == 6532 then return "Bright Baubles" end
+                return nil
+            end
+        )
+        local picked = Pick.Choose(carried, nil)
+        local out = Pick.Rows({
+            poleWorn = true,
+            poleID = 6256,
+            carried = carried,
+            picked = picked,
+        })
+        assert_eq(out.lure.state, "pick")
+        assert_eq(out.lure.picker.name, "Aquadynamic Fish Attractor")
+        assert_eq(out.lure.picker.count, 3)
+        assert_eq(out.lure.picker.arrow, true)
+        assert_eq(out.lure.apply, "enabled")
+
+        -- Combat disables the picker itself and the apply button, and the
+        -- note promises both return after the fight.
+        local fighting = Pick.Rows({
+            poleWorn = true,
+            poleID = 6256,
+            carried = carried,
+            picked = picked,
+            inCombat = true,
+        })
+        assert_eq(fighting.lure.picker.enabled, false)
+        assert_eq(fighting.lure.apply, "disabled")
+        assert_eq(fighting.lure.note, "In combat. Equip and Apply return after the fight.")
+    end,
+
+    -- Rows, pick row: one kind of lure carries no arrow.
+    rows_pick_arrow_only_with_two_kinds = function(_, assert_eq)
+        local carried = Pick.Carried(
+            { [6533] = 3 },
+            function(id) return "Lure" .. id end
+        )
+        local out = Pick.Rows({
+            poleWorn = true,
+            poleID = 6256,
+            carried = carried,
+            picked = Pick.Choose(carried, nil),
+        })
+        assert_eq(out.lure.state, "pick")
+        assert_eq(out.lure.picker.arrow, false)
+    end,
+
+    -- Rows: a pole only in the bags, with lures carried, keeps the pick row
+    -- alive but locks apply until the pole is on.
+    rows_pole_in_bags_picks_disabled = function(_, assert_eq)
+        local carried = Pick.Carried(
+            { [6533] = 3, [6532] = 4 },
+            function(id)
+                if id == 6533 then return "Aquadynamic Fish Attractor" end
+                if id == 6532 then return "Bright Baubles" end
+                return nil
+            end
+        )
+        local out = Pick.Rows({
+            poleID = 6256,
+            poleName = "Fishing Pole",
+            poleBonus = 0,
+            carried = carried,
+            picked = Pick.Choose(carried, nil),
+        })
+        assert_eq(out.pole.state, "bags")
+        assert_eq(out.pole.equip, "enabled")
+        assert_eq(out.pole.note, "In your bags. The fish key also equips it.")
+        assert_eq(out.lure.state, "pick")
+        assert_eq(out.lure.picker.enabled, true)
+        assert_eq(out.lure.apply, "disabled")
+        assert_eq(out.lure.note, "Equip the pole first.")
+    end,
+
+    -- Rows: in combat with the pole in the bags, the pole button and the
+    -- picker are disabled and the note says so.
+    rows_in_combat_with_bags = function(_, assert_eq)
+        local carried = Pick.Carried(
+            { [6533] = 3 },
+            function(id) return "Lure" .. id end
+        )
+        local out = Pick.Rows({
+            poleID = 6256,
+            poleName = "Fishing Pole",
+            carried = carried,
+            picked = Pick.Choose(carried, nil),
+            inCombat = true,
+        })
+        assert_eq(out.pole.state, "bags")
+        assert_eq(out.pole.equip, "disabled")
+        assert_eq(out.pole.note, "In your bags. In combat.")
+        assert_eq(out.lure.picker.enabled, false)
+        assert_eq(out.lure.apply, "disabled")
+        assert_eq(out.lure.note, "In combat. Equip and Apply return after the fight.")
+    end,
+
+    -- Rows: an enchant that is on but not recognised reads as "A lure" and
+    -- shows no minutes line when minutes is unknown.
+    rows_unrecognised_enchant = function(_, assert_eq)
+        local out = Pick.Rows({
+            poleWorn = true,
+            poleID = 6256,
+            lureOnID = -1,
+        })
+        assert_eq(out.lure.state, "on")
+        assert_eq(out.lure.name, "A lure")
+        assert_eq(out.lure.note, "On the pole")
+        assert_eq(out.lure.apply, "hidden")
+    end,
 }
