@@ -48,7 +48,7 @@ function Body.DateText(ts)
     if text == nil then
         return nil
     end
-    return (text:gsub(" (%d)%d$", " %1"))
+    return (text:gsub(" 0(%d)$", " %1"))
 end
 
 -- One day of seconds, the yard the day lines below measure in.
