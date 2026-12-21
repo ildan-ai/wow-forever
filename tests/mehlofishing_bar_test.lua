@@ -299,18 +299,22 @@ return {
 
     -- Bar.Anchor: the relative point is always TOPLEFT, whatever the point is,
     -- and y always counts downward from it. Checked with select because the
-    -- function hands back four values.
+    -- function hands back exactly five values.
     anchor_is_always_measured_from_the_top_left = function(_, assert_eq)
-        local a, b, c, d = select(1, Bar.Anchor("TOPRIGHT", 314, 36))
-        local e, f, g, h = Bar.Anchor("TOPLEFT", 16, 36)
+        local frame = {}
+        local a, b, c, d, e = Bar.Anchor(frame, "TOPRIGHT", 314, 36)
+        local f, g, h, i, j = Bar.Anchor(frame, "TOPLEFT", 16, 36)
+        assert_eq(select("#", Bar.Anchor(frame, "TOPRIGHT", 314, 36)), 5)
         assert_eq(a, "TOPRIGHT")
-        assert_eq(b, "TOPLEFT")
-        assert_eq(c, 314)
-        assert_eq(d, -36)
-        assert_eq(e, "TOPLEFT")
+        assert_eq(b, frame)
+        assert_eq(c, "TOPLEFT")
+        assert_eq(d, 314)
+        assert_eq(e, -36)
         assert_eq(f, "TOPLEFT")
-        assert_eq(g, 16)
-        assert_eq(h, -36)
+        assert_eq(g, frame)
+        assert_eq(h, "TOPLEFT")
+        assert_eq(i, 16)
+        assert_eq(j, -36)
     end,
 
     -- Bar.PlacementRecord: valid and invalid
