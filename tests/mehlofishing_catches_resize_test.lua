@@ -133,6 +133,17 @@ chunk("MehloFishing/Catches.lua", fish)
 chunk("MehloFishing/CatchesWindow.lua", fish)
 local Window = fish.CatchesWindow
 
+-- build() restores every global before returning, so Show/Refresh inside a test
+-- would fail on a missing time/UnitGUID. Re-install them for the duration of fn
+-- and always restore afterwards, even when fn raises.
+local function withLiveClient(fn)
+    put("time", function() return 1000 end)
+    put("UnitGUID", function() return "Player-1" end)
+    local ok, err = pcall(fn)
+    restore()
+    if not ok then error(err) end
+end
+
 -- Fresh database per call: settings filled with the shipped defaults, and the
 -- sample log the window draws. catchesPoint/catchesSize ride along in extra.
 local function makeDB(extra)
@@ -251,7 +262,9 @@ return {
     -- right edge (negative x), and at least four such anchors exist.
     catches_right_aligned_text_hangs_from_the_right_with_a_negative_x = function(_, eq)
         local frame = build(makeDB())
-        Window.Show()
+        withLiveClient(function()
+            Window.Show()
+        end)
         local count = 0
         for _, w in ipairs(all) do
             for _, p in ipairs(w.points) do
@@ -268,35 +281,39 @@ return {
     -- every pool text column its measured width with wrapping off.
     catches_wrapping_lines_have_a_width_and_names_do_not_wrap = function(_, eq)
         local frame = build(makeDB())
-        Window.Show()
-        eq(rawget(Window.footer, "wordWrap"), true)
-        eq(rawget(Window.footer, "width"), rawget(frame, "width") - 32)
-        eq(rawget(Window.header, "wordWrap"), false)
-        assert(#Window.pool > 0, "no pool lines were drawn")
-        for _, widgets in ipairs(Window.pool) do
-            eq(rawget(widgets.text, "wordWrap"), false)
-            eq(rawget(widgets.text, "width"), Window.TextWidth(rawget(frame, "width") - 42))
-        end
+        withLiveClient(function()
+            Window.Show()
+            eq(rawget(Window.footer, "wordWrap"), true)
+            eq(rawget(Window.footer, "width"), rawget(frame, "width") - 32)
+            eq(rawget(Window.header, "wordWrap"), false)
+            assert(#Window.pool > 0, "no pool lines were drawn")
+            for _, widgets in ipairs(Window.pool) do
+                eq(rawget(widgets.text, "wordWrap"), false)
+                eq(rawget(widgets.text, "width"), Window.TextWidth(rawget(frame, "width") - 42))
+            end
+        end)
     end,
 
     -- A resize reflows through OnSizeChanged, and the next Refresh measures any
     -- new pool line against the widened content frame.
     catches_widths_follow_a_resize_and_late_lines = function(_, eq)
         local frame = build(makeDB({ catchesSize = { width = 400, height = 330 } }))
-        eq(rawget(frame, "width"), 400)
-        frame.width = 500
-        frame.scripts.OnSizeChanged()
-        eq(rawget(Window.footer, "width"), 468)
-        eq(rawget(Window.content, "width"), 458)
-        -- More catches than the old pool held, so Refresh builds late lines.
-        fish.db.catches["Player-1"]["Zone C"] = {}
-        for id = 6300, 6319 do
-            fish.db.catches["Player-1"]["Zone C"][id] = { count = 1, first = 1, last = 2 }
-        end
-        Window.Refresh()
-        for _, widgets in ipairs(Window.pool) do
-            eq(rawget(widgets.text, "width"), Window.TextWidth(458))
-        end
+        withLiveClient(function()
+            eq(rawget(frame, "width"), 400)
+            frame.width = 500
+            frame.scripts.OnSizeChanged()
+            eq(rawget(Window.footer, "width"), 468)
+            eq(rawget(Window.content, "width"), 458)
+            -- More catches than the old pool held, so Refresh builds late lines.
+            fish.db.catches["Player-1"]["Zone C"] = {}
+            for id = 6300, 6319 do
+                fish.db.catches["Player-1"]["Zone C"][id] = { count = 1, first = 1, last = 2 }
+            end
+            Window.Refresh()
+            for _, widgets in ipairs(Window.pool) do
+                eq(rawget(widgets.text, "width"), Window.TextWidth(458))
+            end
+        end)
     end,
 
     -- While combat holds the grip is dead: pressing leaves sizing unset; out of
