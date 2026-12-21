@@ -50,6 +50,11 @@ Data.LURE_BY_ENCHANT = {
     [666] = 6811,
 }
 
+-- How long one session may go without a catch before it ends. A gap this long
+-- means the last outing is over and a new one started, so the counts begin
+-- again from scratch; anything shorter keeps the same session going.
+Data.SESSION_IDLE_SECONDS = 1800
+
 -- The bonus an item id gives when used as a fishing pole.
 function Data.PoleBonus(id)
     local value = Data.POLE_BONUS[id]
