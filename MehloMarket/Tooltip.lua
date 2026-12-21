@@ -683,7 +683,7 @@ local function onItemTooltip(tooltip, data)
             tooltip:AddDoubleLine(line.left, line.right,
                 line.r, line.g, line.b, line.r, line.g, line.b)
         else
-            tooltip:AddLine(line.text, line.r, line.g, line.b, line.wrap)
+            tooltip:AddLine(line.text, line.r, line.g, line.b, true)
         end
     end
 end
