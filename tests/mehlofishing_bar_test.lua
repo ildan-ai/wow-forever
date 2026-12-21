@@ -326,9 +326,11 @@ return {
         w, h = Bar.ClampSize("x", "y")
         assert_eq(w, Bar.WIDTH)
         assert_eq(h, Bar.HEIGHT)
+        -- An infinite size is not a usable measurement either, so it too
+        -- falls back to the defaults instead of clamping into the limits.
         w, h = Bar.ClampSize(math.huge, math.huge)
-        assert_eq(w, Bar.MAX_WIDTH)
-        assert_eq(h, Bar.MAX_HEIGHT)
+        assert_eq(w, Bar.WIDTH)
+        assert_eq(h, Bar.HEIGHT)
         w, h = Bar.ClampSize(0 / 0, 0 / 0) -- NaN falls back to the defaults
         assert_eq(w, Bar.WIDTH)
         assert_eq(h, Bar.HEIGHT)

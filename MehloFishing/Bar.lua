@@ -253,7 +253,58 @@ local function line(font, point, x, y, width, justify)
         text:SetWidth(width)
     end
     text:SetJustifyH(justify)
+    -- Every row stays one line and is cut off when it runs past its width, so
+    -- a bad width never reflows the whole layout; rows that should wrap turn
+    -- this back on in Layout.
+    text:SetWordWrap(false)
     return text
+end
+
+-- Re-measure every row against the frame's current width. Called whenever the
+-- frame changes size (the OnSizeChanged script) so wrapped rows grow with the
+-- window instead of leaving text clipped at the old width. Does nothing until
+-- Build has made a frame and its widgets, because there is nothing to reflow
+-- before that point. The right column is anchored from the frame's right edge
+-- (see Bar.Anchor), so it follows the resize on its own; only these widths are
+-- measured here.
+function Bar.Layout()
+    if Bar.frame == nil or Bar.w == nil then
+        return
+    end
+    local w = Bar.w
+    -- A measurement that is not a number would make every width below nonsense,
+    -- so fall back to the shipped width in that case.
+    local width = Bar.frame:GetWidth()
+    if type(width) ~= "number" then
+        width = Bar.WIDTH
+    end
+    -- Rows that may wrap get room up to the 16-pixel right margin after their
+    -- left offset, and stay wrapping so long notes fold onto more lines.
+    w.next:SetWidth(Bar.WrapWidth(width, 62))
+    w.next:SetWordWrap(true)
+    w.keyHelp:SetWidth(Bar.WrapWidth(width, 32))
+    w.keyHelp:SetWordWrap(true)
+    w.poleNote:SetWidth(Bar.WrapWidth(width, 32))
+    w.poleNote:SetWordWrap(true)
+    w.poleNote:SetHeight(24)
+    -- The player name keeps its room beside the skill line, but is floored so a
+    -- narrow window still shows part of a name; it stays one line.
+    w.name:SetWidth(math.max(40, width - 130))
+    w.name:SetWordWrap(false)
+    -- The splash label reads better on one line even as the window shrinks.
+    w.splashText:SetWidth(Bar.WrapWidth(width, 42))
+    w.splashText:SetWordWrap(false)
+end
+
+-- Remember the window size so reopening the bar restores it. Clamped through
+-- ClampSize first, so a broken measurement never persists an unusable size.
+-- Skipped without a built frame or a database, since there is neither a size
+-- to read nor somewhere to save one.
+function Bar.SaveSize()
+    if Bar.frame ~= nil and type(ns.db) == "table" then
+        local width, height = Bar.ClampSize(Bar.frame:GetWidth(), Bar.frame:GetHeight())
+        ns.db.windowSize = { width = width, height = height }
+    end
 end
 
 -- Build the bar window once, the first time it is asked to show. Nothing runs
@@ -277,7 +328,31 @@ function Bar.Build()
     if type(frame.SetTitle) == "function" then
         frame:SetTitle("Mehlo Fishing")
     end
-    frame:SetSize(Bar.WIDTH, Bar.HEIGHT)
+    -- Open at the size the player left it, clamped into the resize limits so a
+    -- corrupt save never opens an unusable window; ClampSize falls back to the
+    -- shipped size when no measurement is there.
+    local savedSize = type(ns.db) == "table" and ns.db.windowSize or nil
+    if type(savedSize) ~= "table" then
+        savedSize = {}
+    end
+    frame:SetSize(Bar.ClampSize(savedSize.width, savedSize.height))
+    frame:SetResizable(true)
+    -- Newer clients take one call with all four bounds; older ones expose two
+    -- setters instead. Whichever exists gets the same numbers.
+    if type(frame.SetResizeBounds) == "function" then
+        frame:SetResizeBounds(Bar.MIN_WIDTH, Bar.MIN_HEIGHT, Bar.MAX_WIDTH, Bar.MAX_HEIGHT)
+    else
+        if type(frame.SetMinResize) == "function" then
+            frame:SetMinResize(Bar.MIN_WIDTH, Bar.MIN_HEIGHT)
+        end
+        if type(frame.SetMaxResize) == "function" then
+            frame:SetMaxResize(Bar.MAX_WIDTH, Bar.MAX_HEIGHT)
+        end
+    end
+    -- Every resize reflows the rows, since their widths depend on the frame.
+    frame:SetScript("OnSizeChanged", function()
+        Bar.Layout()
+    end)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
@@ -319,9 +394,11 @@ function Bar.Build()
     local w = {}
     Bar.w = w
 
-    -- Row 36: who is playing and what their Fishing skill is.
+    -- Row 36: who is playing and what their Fishing skill is. The value hangs
+    -- from the frame's right edge, so it follows a wider window instead of
+    -- sitting at a pixel fixed to the old 330-wide layout.
     w.name = line("GameFontHighlight", "TOPLEFT", 16, 36, nil, "LEFT")
-    w.skill = line("GameFontHighlight", "TOPRIGHT", 314, 36, nil, "RIGHT")
+    w.skill = line("GameFontHighlight", "TOPRIGHT", -16, 36, nil, "RIGHT")
 
     -- Row 64: the icon for the next press, a gold-brown border behind it, and
     -- the two lines of what the one key will do next.
@@ -336,35 +413,39 @@ function Bar.Build()
     w.icon:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -64)
     w.iconTexture = w.icon:CreateTexture(nil, "ARTWORK")
     w.iconTexture:SetAllPoints(w.icon)
-    w.next = line("GameFontNormal", "TOPLEFT", 62, 64, 252, "LEFT")
-    w.next:SetWordWrap(true)
+    w.next = line("GameFontNormal", "TOPLEFT", 62, 64, nil, "LEFT")
+    -- Layout sets the wrapping width from the frame's current size; only the
+    -- fixed height stays here.
     w.next:SetHeight(36)
 
     -- Rows 112 and 130: the fish key and its help hint.
     w.keyLabel = line("GameFontNormal", "TOPLEFT", 16, 112, nil, "LEFT")
-    w.keyValue = line("GameFontHighlight", "TOPRIGHT", 314, 112, nil, "RIGHT")
-    w.keyHelp = line("GameFontHighlightSmall", "TOPLEFT", 32, 130, 282, "LEFT")
+    w.keyValue = line("GameFontHighlight", "TOPRIGHT", -16, 112, nil, "RIGHT")
+    w.keyHelp = line("GameFontHighlightSmall", "TOPLEFT", 32, 130, nil, "LEFT")
     w.keyHelp:SetTextColor(0.6, 0.6, 0.6)
-    w.keyHelp:SetWordWrap(true)
+    -- Layout sets the wrapping width from the frame's current size; only the
+    -- fixed height stays here.
     w.keyHelp:SetHeight(30)
 
     -- Rows 166 and 184: the pole in hand and a note about equipping it.
     w.poleLabel = line("GameFontNormal", "TOPLEFT", 16, 166, nil, "LEFT")
-    w.poleValue = line("GameFontHighlight", "TOPRIGHT", 314, 166, nil, "RIGHT")
+    w.poleValue = line("GameFontHighlight", "TOPRIGHT", -16, 166, nil, "RIGHT")
     w.poleNote = line("GameFontHighlightSmall", "TOPLEFT", 32, 184, nil, "LEFT")
     w.poleNote:SetTextColor(0.6, 0.6, 0.6)
 
     -- Row 210: the lure state and the secure button that applies it. The
     -- button stays hidden until Refresh decides a lure can be applied.
     w.lureLabel = line("GameFontNormal", "TOPLEFT", 16, 210, nil, "LEFT")
-    w.lureValue = line("GameFontHighlight", "TOPRIGHT", 234, 210, nil, "RIGHT")
+    w.lureValue = line("GameFontHighlight", "TOPRIGHT", -100, 210, nil, "RIGHT")
     local lureButton = ns.Core and ns.Core.lureButton
     if type(lureButton) == "table" then
         if type(lureButton.SetParent) == "function" then
             lureButton:SetParent(frame)
         end
         lureButton:SetSize(76, 18)
-        lureButton:SetPoint("TOPLEFT", frame, "TOPLEFT", 238, -208)
+        -- Anchored from the frame's right edge like the other value rows, so
+        -- it stays inside the window when the bar is resized.
+        lureButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -208)
         if not Bar.lureStyled then
             -- Styled once: the dark red backing and the small label the
             -- template-less button would otherwise draw without.
@@ -412,7 +493,38 @@ function Bar.Build()
     -- lowest row; see Bar.WIDTH and Bar.HEIGHT at the top of the file for why
     -- the frame is tall enough to carry it clear of the bottom border.
     w.tripLabel = line("GameFontNormal", "TOPLEFT", 16, 264, nil, "LEFT")
-    w.tripValue = line("GameFontHighlight", "TOPRIGHT", 314, 264, nil, "RIGHT")
+    w.tripValue = line("GameFontHighlight", "TOPRIGHT", -16, 264, nil, "RIGHT")
+
+    -- The drag grip in the corner. It drives StartSizing so the player can grab
+    -- one small button instead of hunting the frame edge; on release the new
+    -- size is saved. While lockdown holds, sizing would move the protected lure
+    -- button anchored to this frame, which the client forbids, so the grip
+    -- stays dead until combat ends.
+    local grip = _G.CreateFrame("Button", "MehloFishingBarGrip", frame)
+    grip:SetSize(16, 16)
+    grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
+    local gripNormal = grip:CreateTexture(nil, "BACKGROUND")
+    gripNormal:SetAllPoints(grip)
+    gripNormal:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    local gripHighlight = grip:CreateTexture(nil, "HIGHLIGHT")
+    gripHighlight:SetAllPoints(grip)
+    gripHighlight:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    local gripPushed = grip:CreateTexture(nil, "PRESSED")
+    gripPushed:SetAllPoints(grip)
+    gripPushed:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function()
+        if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true then
+            return
+        end
+        frame:StartSizing("BOTTOMRIGHT", true)
+    end)
+    grip:SetScript("OnMouseUp", function()
+        frame:StopMovingOrSizing()
+        Bar.SaveSize()
+    end)
+
+    -- Widths are measured against the frame once every widget exists.
+    Bar.Layout()
 
     return frame
 end
