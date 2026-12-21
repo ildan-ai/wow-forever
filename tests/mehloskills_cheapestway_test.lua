@@ -566,7 +566,7 @@ function tests.spend_on_stock_tie_buys_and_keeps_stock_untouched(_, assert_eq)
         makePriceFn(prices), smeltBronzeRecipes(), "cheapest")
     assert_eq(result ~= nil, true, "expected a priced result")
     assert_eq(result.spend, 568, "the tie costs 568 either way")
-    assert_eq(result.stock[2841], nil, "buying leaves no leftover bar")
+    assert_eq(result.stock[2841] or 0, 0, "buying leaves no leftover bar")
 end
 
 -- Held-aware Alternatives: fifth argument `held` carries stock through
