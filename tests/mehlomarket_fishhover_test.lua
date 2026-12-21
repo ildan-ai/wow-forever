@@ -607,6 +607,59 @@ end,
     end)
 end,
 
+-- Tooltip.OnItemTooltip reaches KeepVerdict through the module table,
+-- so the stub below swaps it there and puts it back afterwards even
+-- when an assertion fails (pcall, restore, re-raise). Each verdict
+-- renders as one AddLine call; every content AddLine of each hover must
+-- carry args[5] == true. AddDoubleLine calls are left out on purpose.
+["tests.TooltipTextLinesWrapIncludingVerdicts"] = function(ns, assert_eq)
+    local savedKeepVerdict = Tooltip.KeepVerdict
+    local ok, err = pcall(function()
+        withHoverWorld(function()
+            _G.MehloSkillsDB = nil
+            _G.MehloBagsDB = nil
+            _G.MehloFishing_GetCatches = nil
+            marketNs.db = makePriceDB(NOW)
+
+            local cases = {
+                { kind = "keep",
+                  verdict = { kind = "keep", make = "Elixir" },
+                  expect = "Mehlo: use it to make Elixir" },
+                { kind = "send",
+                  verdict = { kind = "send", to = "Alt", make = "Elixir" },
+                  expect = "Mehlo: send it to Alt to make Elixir" },
+                { kind = "maybe",
+                  verdict = { kind = "maybe", name = "Alt", prof = "Alchemy" },
+                  expect = "Mehlo: Alt may need this for Alchemy. Open their profession window to check." },
+            }
+            for _, case in ipairs(cases) do
+                -- One stub per verdict, returned right before its hover.
+                Tooltip.KeepVerdict = function() return case.verdict end
+                local calls = hover(LONGJAW_ID)
+                Tooltip.KeepVerdict = savedKeepVerdict
+
+                local found = false
+                for _, call in ipairs(calls) do
+                    if call.kind == "AddLine" then
+                        local firstArg = call.args[1]
+                        if type(firstArg) == "string" and firstArg ~= " " then
+                            -- The wrap flag on every content line, the verdict included.
+                            assert_eq(call.args[5], true,
+                                case.kind .. " verdict tooltip: content AddLine must pass true as 5th arg")
+                            if firstArg == case.expect then
+                                found = true
+                            end
+                        end
+                    end
+                end
+                assert(found, "no recorded call whose first argument is: " .. case.expect)
+            end
+        end)
+    end)
+    Tooltip.KeepVerdict = savedKeepVerdict
+    if not ok then error(err, 0) end
+end,
+
 ["tests.TooltipGlueAbsentFishGlobalsKeepsPriceAndCookLine"] = function(ns, assert_eq)
     withHoverWorld(function()
         _G.MehloSkillsDB = nil
