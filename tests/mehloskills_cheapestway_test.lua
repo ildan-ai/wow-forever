@@ -466,4 +466,84 @@ function tests.alternatives_prefers_the_bigger_net(_, assert_eq)
     assert_eq(alts[100].show, true)
 end
 
+-- SpendOnStock: pure make-or-buy for a whole craft span, drawing down held
+-- stock, buying the rest, and possibly crafting missing reagents in-house.
+-- All prices are plain copper integers.
+
+local function smeltBronzeRecipes()
+    return {
+        { name = "Smelt Bronze", learned = true, out = 2841, makes = 2,
+          r = { { id = 2840, qty = 2 }, { id = 3576, qty = 1 } } },
+    }
+end
+
+local function makePriceFn(prices)
+    return function(id)
+        local p = prices[id]
+        if p == nil then return nil end
+        return { unit = p }
+    end
+end
+
+function tests.spend_on_stock_makes_parts_from_held_raw(_, assert_eq)
+    local stock = { [2841] = 15, [2840] = 81 }
+    local prices = { [2841] = 230, [2840] = 156, [3576] = 256 }
+    local result = CheapestWay.SpendOnStock(
+        stock, { { id = 2841, n = 6 } }, 8,
+        makePriceFn(prices), smeltBronzeRecipes(), "cheapest")
+    assert_eq(result ~= nil, true, "expected a priced result")
+    assert_eq(result.spend, 4352, "spend")
+    assert_eq(result.stock[2841], 1, "leftover Bronze Bars")
+    assert_eq(result.stock[2840], 47, "leftover Copper Bars")
+    assert_eq(stock[2841], 15, "caller's Bronze Bars untouched")
+    assert_eq(stock[2840], 81, "caller's Copper Bars untouched")
+end
+
+function tests.spend_on_stock_prefer_make_vs_cheapest(_, assert_eq)
+    local stock = { [2841] = 15, [2840] = 81 }
+    local prices = { [2841] = 100, [2840] = 156, [3576] = 256 }
+    local reagents = { { id = 2841, n = 6 } }
+    local recipes = smeltBronzeRecipes()
+
+    local cheapest = CheapestWay.SpendOnStock(
+        stock, reagents, 8, makePriceFn(prices), recipes, "cheapest")
+    assert_eq(cheapest ~= nil, true, "cheapest: expected a result")
+    assert_eq(cheapest.spend, 3300, "cheapest: buying at 100c each beats crafting")
+
+    local preferMake = CheapestWay.SpendOnStock(
+        stock, reagents, 8, makePriceFn(prices), recipes, "prefer-make")
+    assert_eq(preferMake ~= nil, true, "prefer-make: expected a result")
+    assert_eq(preferMake.spend, 4352, "prefer-make: crafts even when buying would be cheaper")
+end
+
+function tests.spend_on_stock_nil_when_unpriced(_, assert_eq)
+    local r1 = CheapestWay.SpendOnStock(
+        {}, { { id = 9999, n = 1 } }, 1,
+        makePriceFn({}), {}, "cheapest")
+    assert_eq(r1, nil, "no price and no recipe means nil")
+
+    local prices = { [2840] = 156 }
+    local r2 = CheapestWay.SpendOnStock(
+        {}, { { id = 2841, n = 6 } }, 8,
+        makePriceFn(prices), smeltBronzeRecipes(), "cheapest")
+    assert_eq(r2, nil, "unpriced craft reagent means nil")
+end
+
+function tests.spend_on_stock_makes_when_item_has_no_price(_, assert_eq)
+    local stock = {}
+    local prices = { [2840] = 156, [3576] = 256 }
+    local reagents = { { id = 2841, n = 2 } }
+    local recipes = smeltBronzeRecipes()
+
+    local cheapest = CheapestWay.SpendOnStock(
+        stock, reagents, 1, makePriceFn(prices), recipes, "cheapest")
+    assert_eq(cheapest ~= nil, true, "cheapest: expected a result")
+    assert_eq(cheapest.spend, 568, "cheapest: one smelt costs 2*156 + 256")
+
+    local preferMake = CheapestWay.SpendOnStock(
+        stock, reagents, 1, makePriceFn(prices), recipes, "prefer-make")
+    assert_eq(preferMake ~= nil, true, "prefer-make: expected a result")
+    assert_eq(preferMake.spend, 568, "prefer-make: one smelt costs 2*156 + 256")
+end
+
 return tests
