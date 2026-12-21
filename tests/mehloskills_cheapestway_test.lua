@@ -331,6 +331,16 @@ function tests.cheaper_way_no_part_lines_without_parts(_, assert_eq)
     end
 end
 
+function tests.cheaper_way_foot_says_held_counts_as_free(_, assert_eq)
+    local tip = PlanTips.CheaperWay({
+        recipe = "X", saveCopper = 3000, savePct = 0.30, spend = 7000,
+        parts = {},
+    })
+    assert_eq(tip.foot,
+        "What you hold counts as free. The game does not say when it turns yellow.",
+        "the foot says held materials are free")
+end
+
 function tests.alternatives_skips_unpriced_candidate(_, assert_eq)
     local skills = testSkills()
     local recipes = skills.characters.G1.professions.Blacksmithing.recipes
