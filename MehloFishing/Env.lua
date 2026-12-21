@@ -15,11 +15,12 @@ local Env = {}
 -- own owner frame, never by changing a binding the player made themselves.
 
 -- Build the frames the one key works through: the key button that carries the
--- macro for one press, the lure button that applies the enchant and casts, and
--- the owner frame that holds the override bindings. When the client has no
--- CreateFrame nothing is created and an empty table comes back, so callers can
--- still ask for the pieces without crashing. Returns
--- { keyButton = ..., lureButton = ..., owner = ... }.
+-- macro for one press, the lure button that applies the enchant and casts, the
+-- equip button that wears the pole, and the owner frame that holds the override
+-- bindings. When the client has no CreateFrame nothing is created and an empty
+-- table comes back, so callers can still ask for the pieces without crashing.
+-- Returns
+-- { keyButton = ..., lureButton = ..., equipButton = ..., owner = ... }.
 function Env.CreateFrames()
     local frames = {}
     if type(_G.CreateFrame) ~= "function" then
@@ -38,6 +39,13 @@ function Env.CreateFrames()
     frames.lureButton = _G.CreateFrame("Button", "MehloFishingLure", _G.UIParent, "SecureActionButtonTemplate")
     if type(frames.lureButton.RegisterForClicks) == "function" then
         frames.lureButton:RegisterForClicks("AnyUp", "AnyDown")
+    end
+
+    -- The equip button gets the same click registration as the other two so a
+    -- key binding fires in both ActionButtonUseKeyDown settings.
+    frames.equipButton = _G.CreateFrame("Button", "MehloFishingEquip", _G.UIParent, "SecureActionButtonTemplate")
+    if type(frames.equipButton.RegisterForClicks) == "function" then
+        frames.equipButton:RegisterForClicks("AnyUp", "AnyDown")
     end
 
     -- The owner frame is secure and state driven. A state driver fires a state
@@ -260,13 +268,36 @@ function Env.Build(frames)
         return nil
     end
 
-    -- Write the one key button and the lure button through the shared macro
-    -- writer, so a press either runs the decided macro or does nothing.
+    -- The icon behind an item id. The cached lookup is preferred when present,
+    -- otherwise the older single call; a result that is not a number or a
+    -- non-empty string gives nil, so unknown items never point the window at a
+    -- missing texture.
+    env.itemIcon = function(id)
+        local icon = nil
+        if type(_G.C_Item) == "table" and type(_G.C_Item.GetItemIconByID) == "function" then
+            icon = _G.C_Item.GetItemIconByID(id)
+        elseif type(_G.GetItemIcon) == "function" then
+            icon = _G.GetItemIcon(id)
+        end
+        if type(icon) == "number" then
+            return icon
+        end
+        if type(icon) == "string" and icon ~= "" then
+            return icon
+        end
+        return nil
+    end
+
+    -- Write the key, lure and equip buttons through the shared macro writer, so
+    -- a press either runs the decided macro or does nothing.
     env.setKeyButton = function(text)
         Env.SetMacro(frames.keyButton, text)
     end
     env.setLureButton = function(text)
         Env.SetMacro(frames.lureButton, text)
+    end
+    env.setEquipButton = function(text)
+        Env.SetMacro(frames.equipButton, text)
     end
 
     -- Whether the right mouse button is physically down right now. True only

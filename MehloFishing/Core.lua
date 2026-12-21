@@ -17,12 +17,13 @@ _G.BINDING_HEADER_MEHLOFISHING = "Mehlo Fishing"
 _G["BINDING_NAME_CLICK MehloFishingKey:LeftButton"] = "Fish key: equip the pole, cast, loot the bobber"
 
 -- The frames the one key works through: the key button that carries the macro
--- for one press, the lure button that applies the enchant and casts (UI
--- reparents it once it builds), and the owner frame that holds the override
--- bindings.
+-- for one press, the lure button that applies the enchant and casts and the
+-- equip button that wears the pole (UI reparents both once it builds), and the
+-- owner frame that holds the override bindings.
 Core.frames = ns.Env.CreateFrames()
 Core.env = ns.Env.Build(Core.frames)
 Core.lureButton = Core.frames.lureButton
+Core.equipButton = Core.frames.equipButton
 
 if type(_G.CreateFrame) == "function" then
     local frame = _G.CreateFrame("Frame")
