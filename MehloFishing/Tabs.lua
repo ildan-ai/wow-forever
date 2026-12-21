@@ -336,6 +336,7 @@ end
 -- its text, sizes it, anchors it, and wires OnClick to Tabs.SelectTab(label).
 -- Finally calls Tabs.SelectTab(Tabs.selected) so the selected look is applied.
 function Tabs.BuildTabs(parent)
+    Tabs.parent = parent
     if next(Tabs.tabs) ~= nil then
         return
     end
@@ -388,6 +389,57 @@ function Tabs.BuildTabs(parent)
 
     -- Apply the selected look once so the current selection shows.
     Tabs.SelectTab(Tabs.selected)
+end
+
+-- Pooled line frames for the tab body. Tabs.parent is the window the tab
+-- buttons and line frames live in, set by BuildTabs. Tabs.pool caches the
+-- line frames by index so a redraw reuses them instead of rebuilding.
+Tabs.parent = nil
+Tabs.pool = {}
+
+-- The pooled line frame i, created on first use. Returns nil without a parent
+-- or CreateFrame. Each line is a Button Tabs.ROW_HEIGHT tall with a list
+-- line.cells of 4 FontStrings and an itemID field its OnEnter tooltip uses.
+function Tabs.Line(i)
+    if Tabs.parent == nil or type(_G.CreateFrame) ~= "function" then
+        return nil
+    end
+
+    local line = Tabs.pool[i]
+    if line ~= nil then
+        return line
+    end
+
+    line = _G.CreateFrame("Button", nil, Tabs.parent)
+    line:SetHeight(Tabs.ROW_HEIGHT)
+
+    line.cells = {}
+    for c = 1, 4 do
+        local cell = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        cell:SetWordWrap(false)
+        line.cells[#line.cells + 1] = cell
+    end
+
+    line:SetScript("OnEnter", function()
+        if type(line.itemID) == "number" and type(_G.GameTooltip) == "table" then
+            _G.GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
+            if type(_G.GameTooltip.SetItemByID) == "function" then
+                _G.GameTooltip:SetItemByID(line.itemID)
+            else
+                _G.GameTooltip:SetHyperlink("item:" .. line.itemID)
+            end
+            _G.GameTooltip:Show()
+        end
+    end)
+
+    line:SetScript("OnLeave", function()
+        if type(_G.GameTooltip) == "table" then
+            _G.GameTooltip:Hide()
+        end
+    end)
+
+    Tabs.pool[i] = line
+    return line
 end
 
 ns.Tabs = Tabs
