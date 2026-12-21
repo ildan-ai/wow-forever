@@ -156,6 +156,150 @@ function CheapestWay.PartCost(itemId, recipes, priceFn)
     return nil
 end
 
+-- The copper price of having qty of item on hand. Held units are free
+-- (they already count against stock), the rest is bought at the market
+-- unit price or, when allowMake and a learned recipe outputs the item,
+-- crafted from raw materials that are themselves only held or bought
+-- (parts of a part are never made). When crafting wins, the chosen
+-- craft's stock snapshot replaces `stock` so callers see the raw
+-- materials consumed and any leftover units. Returns the copper cost or
+-- nil when neither buying nor crafting can be priced.
+local function acquire(stock, item, qty, priceFn, recipes, partMode, allowMake)
+    -- Spend what is held first; that part is free.
+    local use = math.min(qty, stock[item] or 0)
+    stock[item] = (stock[item] or 0) - use
+    local rem = qty - use
+    if rem <= 0 then
+        return 0
+    end
+
+    -- Buy the remainder at the market price.
+    local buy = nil
+    local p = priceFn(item)
+    if type(p) == "table" and type(p.unit) == "number" then
+        buy = p.unit * rem
+    end
+
+    -- Craft the remainder with every learned recipe that outputs it.
+    local make = nil
+    local makeStock = nil
+    if allowMake then
+        for _, rec in ipairs(recipes) do
+            if type(rec) == "table" and rec.learned == true and rec.out == item
+                and type(rec.r) == "table" and #rec.r > 0 then
+                local makes = (type(rec.makes) == "number" and rec.makes >= 1) and math.floor(rec.makes) or 1
+                local crafts = math.ceil(rem / makes)
+                local trial = {}
+                for k, v in pairs(stock) do
+                    trial[k] = v
+                end
+                local total = 0
+                local ok = true
+                for _, r in ipairs(rec.r) do
+                    if type(r) ~= "table" or type(r.id) ~= "number"
+                        or type(r.qty) ~= "number" or r.qty <= 0 then
+                        ok = false
+                        break
+                    end
+                    local c = acquire(trial, r.id, r.qty * crafts, priceFn, recipes, partMode, false)
+                    if c == nil then
+                        ok = false
+                        break
+                    end
+                    total = total + c
+                end
+                if ok then
+                    local leftover = crafts * makes - rem
+                    if leftover > 0 then
+                        trial[item] = (trial[item] or 0) + leftover
+                    end
+                    -- Keep the lowest total; an earlier recipe wins a tie.
+                    if make == nil or total < make then
+                        make = total
+                        makeStock = trial
+                    end
+                end
+            end
+        end
+    end
+
+    -- Choose: prefer-make always crafts when it can; cheapest takes the
+    -- lower of make and buy.
+    local choice = nil
+    if partMode == "prefer-make" and make ~= nil then
+        choice = make
+    elseif buy ~= nil and make ~= nil then
+        if make < buy then
+            choice = make
+        else
+            choice = buy
+        end
+    elseif make ~= nil then
+        choice = make
+    elseif buy ~= nil then
+        choice = buy
+    else
+        return nil
+    end
+
+    -- Carry the winning craft's stock back so the caller's working copy
+    -- shows the raw materials consumed and the leftover units.
+    if make ~= nil and choice == make then
+        for k in pairs(stock) do
+            stock[k] = nil
+        end
+        for k, v in pairs(makeStock) do
+            stock[k] = v
+        end
+    end
+    return choice
+end
+
+-- Make-or-buy for one whole craft span: draws down the crafter's held
+-- stock first (held units are free), buys the rest at market prices, and
+-- crafts missing items in-house when a learned recipe can beat buying
+-- them. Carries the remaining stock through the route so later steps
+-- price what is still held instead of paying again. Returns
+-- { spend = copper, stock = newStockTable } or nil when any reagent
+-- cannot be priced.
+function CheapestWay.SpendOnStock(stock, reagents, span, priceFn, recipes, partMode)
+    if type(priceFn) ~= "function" or type(span) ~= "number" or span < 1 then
+        return nil
+    end
+    if type(reagents) ~= "table" then
+        return nil
+    end
+    if type(stock) ~= "table" then
+        stock = {}
+    end
+    if type(recipes) ~= "table" then
+        recipes = {}
+    end
+    if partMode ~= "prefer-make" then
+        partMode = "cheapest"
+    end
+
+    -- Work on a copy: the caller's table is never modified.
+    local work = {}
+    for k, v in pairs(stock) do
+        work[k] = v
+    end
+
+    local total = 0
+    for _, reagent in ipairs(reagents) do
+        if type(reagent) ~= "table" or type(reagent.id) ~= "number"
+            or type(reagent.n) ~= "number" or reagent.n <= 0 then
+            return nil
+        end
+        local c = acquire(work, reagent.id, reagent.n * span, priceFn, recipes, partMode, true)
+        if c == nil then
+            return nil
+        end
+        total = total + c
+    end
+    return { spend = total, stock = work }
+end
+
 -- For each step in a pick, find the best cheaper alternative among the
 -- character's learned orange recipes. Buy-all cost (held stock is ignored
 -- for the headline -- held-at-sale-value is computed in the hover).
