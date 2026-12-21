@@ -130,7 +130,7 @@ return {
         assert_eq(#vars, 4)
         for _, v in ipairs(vars) do
             if v[1] == "MEHLOFISHING_DOUBLE_CLICK" then
-                assert_eq(v[2], "Double right-click does what the fish key does (pole on only)")
+                assert_eq(v[2], "Double right-click casts Fishing (pole on only)")
             end
         end
         local found = false

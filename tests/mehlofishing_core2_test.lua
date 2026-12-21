@@ -22,8 +22,15 @@ end
 -- Trimmed to what these tests read: recorded frames plus override writes.
 local world = { created = {} }
 
+-- Run one frame of the client timer queue: take the list, reset it, call each.
+local function runTimers()
+    local timers = world.timers
+    world.timers = {}
+    for _, fn in ipairs(timers) do fn() end
+end
+
 local function withClient(fn)
-    world.created, world.overrides, world.spells = {}, {}, {}
+    world.created, world.overrides, world.spells, world.timers = {}, {}, {}, {}
     put("CreateFrame", function(kind, name, parent, template)
         local f = newFrame(kind, name, template)
         world.created[#world.created + 1] = f
@@ -39,7 +46,8 @@ local function withClient(fn)
     put("SetOverrideBindingSpell", function(frame, prio, key, s) world.spells[#world.spells+1] = { frame, prio, key, s } end)
     put("ClearOverrideBindings", function(frame) end)
     put("SetBinding", function() error("player binding touched") end)
-    put("C_Timer", { After = function(sec, fn) end })
+    put("C_Timer", { After = function(sec, fn) world.timers[#world.timers + 1] = fn end })
+    put("IsMouseButtonDown", function() return false end)
     put("time", function() return 1000 end)
     local ok, err = pcall(fn)
     for n, r in pairs(saved) do if r.has then G[n] = r.old else G[n] = nil end end
@@ -131,6 +139,7 @@ return {
             fish.Core.OnEvent("PLAYER_EQUIPMENT_CHANGED")
             put("GameTooltip", { IsShown = function() return false end })
             G.WorldFrame.hooks.OnMouseUp(nil, "RightButton")
+            runTimers()
             eq(#world.spells, 1, "the double-click cast override is armed")
             eq(#world.overrides, 0, "no interact override")
         end)
@@ -142,7 +151,32 @@ return {
             fish.Core.OnEvent("PLAYER_EQUIPMENT_CHANGED")
             put("GameTooltip", { IsShown = function() return true end })
             G.WorldFrame.hooks.OnMouseUp(nil, "RightButton")
+            runTimers()
             eq(#world.spells + #world.overrides, 0, "a shown tooltip leaves nothing armed")
+        end)
+    end,
+
+    -- With the right button still held down the deferred arm keeps waiting:
+    -- neither timer frame may record anything, and only after the button goes
+    -- up does the next frame arm exactly one cast override.
+    click_hook_waits_while_the_right_button_is_down_and_never_arms_in_loot = function(_, eq)
+        local buttonUp = false
+        withClient(function()
+            local fish = login({
+                GetInventoryItemID = function() return 6256 end,
+                UnitExists = function() return false end,
+                IsMouseButtonDown = function() return not buttonUp end,
+            })
+            fish.Core.OnEvent("PLAYER_EQUIPMENT_CHANGED")
+            put("GameTooltip", { IsShown = function() return false end })
+            G.WorldFrame.hooks.OnMouseUp(nil, "RightButton")
+            runTimers()
+            runTimers()
+            eq(#world.spells, 0, "nothing arms while the button is down")
+            eq(#world.overrides, 0, "no interact override either")
+            buttonUp = true
+            runTimers()
+            eq(#world.spells, 1, "the cast override arms once the button is up")
         end)
     end,
 
