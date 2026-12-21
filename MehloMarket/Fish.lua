@@ -13,7 +13,7 @@ end
 -- Format an age in seconds into a human string: "today" for < 86400, else Nd ago.
 -- Returns nil when now or t is not a finite number.
 local function ageText(now, t)
-    if not finite(now) or not finite(t) then
+    if not finite(now) or not finite(t) or t <= 0 then
         return nil
     end
     local age = now - t
@@ -125,6 +125,8 @@ function Fish.Lines(itemID, ctx)
         end
         
         -- 2. Character skill lines
+        if row then
+        
         if type(ctx.skillsDB) == "table"
             and ctx.skillsDB.version == 1
             and type(ctx.skillsDB.characters) == "table" then
@@ -168,7 +170,7 @@ function Fish.Lines(itemID, ctx)
                     text = text .. " (saved " .. savedAge .. ")"
                 end
                 
-                if recipeKnown(c.cooking.recipes, row and row.out) then
+                if recipeKnown(c.cooking.recipes, row.out) then
                     text = text .. ", recipe known"
                 elseif c.cooking.recipes and next(c.cooking.recipes) ~= nil then
                     text = text .. ", recipe not learned"
@@ -222,6 +224,7 @@ function Fish.Lines(itemID, ctx)
                 end
             end
         end
+        end -- close if row gate
         
         -- 4. Catch line
         if type(ctx.getCatches) == "function" then
