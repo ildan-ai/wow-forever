@@ -217,6 +217,11 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
     local mine = skill ~= nil and skill > 0
     local altEnchanter = not mine and Market.HasEnchanter(db) or false
     local disenchant = nil
+    -- True when disenchanting is open to a character but the table has
+    -- no confirmed answer for this item. The advice then says nothing,
+    -- so "auction it" or "sell to vendor" never reads as if disenchanting
+    -- had been compared and lost.
+    local disenchantUnsourced = false
     if mine or (altEnchanter and allow.altDisenchant) then
         local kind = Disenchant.EquipLocKind(info.equipLoc)
         if kind then
@@ -226,6 +231,8 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
                 disenchant = Disenchant.ExpectedValue(outcomes, function(materialID)
                     return Market.RecentPrice(db, materialID, now)
                 end)
+            elseif Disenchant.IsUnsourced(info.quality, info.itemLevel, isWeapon, itemID) then
+                disenchantUnsourced = true
             end
         end
     end
@@ -305,13 +312,21 @@ function Tooltip.MarketLines(db, itemID, info, now, playerGUID, moneyText, count
         -- line that would have shown; the advice line never shows twice.
         local upgradeWins = type(opts) == "table" and opts.gearUpgrade == true
         local advice = not upgradeWins and Market.Advise(vendor, gatedAuction, disenchant, mine) or nil
+        -- With no confirmed disenchant answer the plain advice is held
+        -- back; the grey no-answer line below still takes its place when
+        -- Mehlo Gear has no answer either.
+        local held = false
+        if advice and disenchantUnsourced then
+            advice = nil
+            held = true
+        end
         local noAnswer = type(opts) == "table" and opts.gearNoAnswer == true
             and type(info.equipLoc) == "string" and info.equipLoc ~= ""
             and type(info.quality) == "number" and info.quality ~= 0
-        if advice and shows.advice ~= false then
+        if (advice or held) and shows.advice ~= false then
             if noAnswer then
                 lines[#lines + 1] = line(NO_ANSWER_TEXT, DOUBTFUL)
-            else
+            elseif advice then
                 lines[#lines + 1] = line(ADVICE_TEXT[advice], ADVICE_COLOR)
             end
         end

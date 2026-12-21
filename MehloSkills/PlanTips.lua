@@ -350,6 +350,55 @@ function PlanTips.Contested(model, ctx, c)
     return nil
 end
 
+function PlanTips.CheaperWay(alt)
+    if type(alt) ~= "table" then
+        return nil
+    end
+    local lines = {}
+    if alt.saveCopper ~= nil then
+        local pct = math.floor((alt.savePct or 0) * 100)
+        local routeSpend = (alt.spend or 0) + alt.saveCopper
+        lines[#lines + 1] = "Route spends " .. tostring(math.floor(routeSpend)) .. "c."
+        lines[#lines + 1] = "This alternative spends " .. tostring(math.floor(alt.spend or 0)) .. "c."
+        lines[#lines + 1] = "Saves " .. tostring(math.floor(alt.saveCopper)) .. "c (" .. pct .. " percent)."
+    end
+    if alt.back ~= nil then
+        lines[#lines + 1] = "Come back: " .. tostring(math.floor(alt.back)) .. "c."
+    end
+    -- Make-or-buy: for reagents a learned recipe crafts cheaper than the
+    -- market, one line each, plain copper amounts. Costs are already
+    -- per unit; when the craft yields more than one per craft that is
+    -- said out loud so the numbers stay comparable.
+    if type(alt.parts) == "table" then
+        for _, part in ipairs(alt.parts) do
+            if type(part) == "table" and type(part.buyCost) == "number"
+                and type(part.craftCost) == "number" then
+                local save = part.buyCost - part.craftCost
+                if save > 0 then
+                    local name = part.name
+                    if type(name) ~= "string" or name == "" then
+                        name = "item " .. tostring(part.itemId)
+                    end
+                    local line = name .. ": buy " .. tostring(math.floor(part.buyCost))
+                        .. "c, make " .. tostring(math.floor(part.craftCost)) .. "c"
+                    if type(part.makes) == "number" and part.makes > 1 then
+                        line = line .. " per unit"
+                    end
+                    line = line .. " (saves " .. tostring(math.floor(save)) .. "c)"
+                    lines[#lines + 1] = line
+                end
+            end
+        end
+    end
+    return {
+        title = alt.recipe,
+        icon = nil,
+        lines = lines,
+        blocks = nil,
+        foot = "What you hold counts as free. The game does not say when it turns yellow.",
+    }
+end
+
 ns.PlanTips = PlanTips
 
 return PlanTips

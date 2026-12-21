@@ -368,4 +368,43 @@ tests.maximum_rises_after_goal_set = function(_, assert_eq)
     _G.MehloMarket_LevelingStepsFor = nil
 end
 
+tests.build_passes_crafter_held_stock_to_alternatives = function(_, assert_eq)
+    local ns2 = loadAll(false)
+    local db = world()
+    _G.MehloMarket_LevelingStepsFor = F.stepsFn({ STEP_MINING })
+
+    local savedBuy = _G.MehloMarket_BuyPriceFor
+    local savedSale = _G.MehloMarket_SaleValueFor
+    _G.MehloMarket_BuyPriceFor = function() return { unit = 1 } end
+    _G.MehloMarket_SaleValueFor = function() return 1 end
+
+    local bags = F.bagsDB()
+    F.hold(bags, "G1", "bags", 2770, 3)
+    F.hold(bags, "G1", "bank", 2770, 2)
+    F.hold(bags, "G1", "bags", 555, 4)
+    F.hold(bags, "G2", "bags", 2770, 9)
+    F.hold(bags, "G1", "mail", 777, 6)
+
+    local seen = {}
+    ns2.CheapestWay = { Alternatives = function(pick, skills, priceFn, saleFn, held)
+        seen.pick = pick
+        seen.held = held
+        seen.calls = (seen.calls or 0) + 1
+        return {}
+    end }
+
+    local ctx = ns2.PlanModel.Context({ skills = db, bags = bags, settings = { planPicks = { { guid = "G1", profession = "Mining", goal = 40 } } }, loggedGuid = "G1" })
+    local model = ns2.PlanModel.Build(ctx)
+    assert_eq(model.entries[1].pick.ok, true, "the pick plans")
+    assert_eq(seen.calls, 1, "alternatives asked once")
+    assert_eq(type(seen.held), "table", "held table passed")
+    assert_eq(seen.held[2770], 5, "crafter bags plus bank, not another character")
+    assert_eq(seen.held[555], 4, "other held item")
+    assert_eq(seen.held[777], nil, "mail is not held")
+
+    _G.MehloMarket_BuyPriceFor = savedBuy
+    _G.MehloMarket_SaleValueFor = savedSale
+    _G.MehloMarket_LevelingStepsFor = nil
+end
+
 return tests

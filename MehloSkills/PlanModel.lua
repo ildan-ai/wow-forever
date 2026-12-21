@@ -201,6 +201,28 @@ function PlanModel.Build(ctx)
         end
     end
     model.allReached = allReached
+    -- Cheapest-way alternatives for each active pick, computed at build time
+    -- so the view layer never needs the price functions.
+    if type(ns.CheapestWay) == "table" and type(ns.CheapestWay.Alternatives) == "function"
+        and type(ctx) == "table" and type(ctx.price) == "function" then
+      local altSale = type(_G.MehloMarket_SaleValueFor) == "function" and _G.MehloMarket_SaleValueFor or nil
+      if altSale ~= nil and type(ctx.skills) == "table" then
+        for i, entry in ipairs(model.entries) do
+          if type(entry) == "table" and type(entry.pick) == "table" and entry.pick.ok == true then
+            if model.alternatives == nil then
+              model.alternatives = {}
+            end
+            -- What the crafter holds counts as free when the alternatives are priced.
+            local held = nil
+            if type(ctx.stock) == "table" and type(ns.Stock) == "table"
+                and type(ns.Stock.Held) == "function" and entry.pick.guid ~= nil then
+              held = ns.Stock.Held(ctx.stock, entry.pick.guid)
+            end
+            model.alternatives[i] = ns.CheapestWay.Alternatives(entry.pick, ctx.skills, ctx.price, altSale, held)
+          end
+        end
+      end
+    end
     return model
 end
 

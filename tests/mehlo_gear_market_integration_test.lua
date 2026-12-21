@@ -152,7 +152,7 @@ local function pricedDB(now)
         prices = {
             [2589] = { unit = 200, seen = now - 7200, auctions = 3 },
             [11083] = { unit = 40, seen = now - 60, auctions = 2 },
-            [10998] = { unit = 150, seen = now - 60, auctions = 1 },
+            [11082] = { unit = 150, seen = now - 60, auctions = 1 },
             [11084] = { unit = 900, seen = now - 60, auctions = 1 },
         },
         enchanters = { ["guid-enchanter"] = 225 },
@@ -198,7 +198,7 @@ local function withWorld(spec, fn)
             GetItemInfo = function()
                 -- Positions: 1=name, 2=link, 3=quality, 4=itemLevel,
                 -- 5=minLevel, 9=equipLoc, 11=sellPrice.
-                return "Cand", spec.link, 2, 25, spec.minLevel,
+                return "Cand", spec.link, 2, 30, spec.minLevel,
                     nil, nil, nil, spec.equipLoc, nil, 50
             end,
             GetItemInfoInstant = function()
