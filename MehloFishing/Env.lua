@@ -26,16 +26,18 @@ function Env.CreateFrames()
         return frames
     end
 
-    -- Both buttons register clicks in their released form, because only the
-    -- release decides which of the cast or loot actions runs.
+    -- Both buttons register both click edges: the template picks whichever edge
+    -- the ActionButtonUseKeyDown setting asks for (key presses act on key down
+    -- with that setting on and on key up without it), so a key binding fires in
+    -- both settings; mouse clicks still act on release.
     frames.keyButton = _G.CreateFrame("Button", "MehloFishingKey", _G.UIParent, "SecureActionButtonTemplate")
     if type(frames.keyButton.RegisterForClicks) == "function" then
-        frames.keyButton:RegisterForClicks("AnyUp")
+        frames.keyButton:RegisterForClicks("AnyUp", "AnyDown")
     end
 
     frames.lureButton = _G.CreateFrame("Button", "MehloFishingLure", _G.UIParent, "SecureActionButtonTemplate")
     if type(frames.lureButton.RegisterForClicks) == "function" then
-        frames.lureButton:RegisterForClicks("AnyUp")
+        frames.lureButton:RegisterForClicks("AnyUp", "AnyDown")
     end
 
     -- The owner frame is secure and state driven. A state driver fires a state

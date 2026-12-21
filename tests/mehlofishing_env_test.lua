@@ -801,6 +801,56 @@ return {
         end)
     end,
 
+    -- 1b. Both secure buttons register for both click edges (AnyUp and AnyDown):
+    -- with ActionButtonUseKeyDown on, the secure handler acts on key down, so a
+    -- button registered for "AnyUp" alone never fires from a key binding. The
+    -- template picks the edge the setting asks for; mouse clicks still act on
+    -- release. Exactly one RegisterForClicks call per button carries them.
+    env_secure_buttons_register_for_both_click_edges = function(_, assert_eq)
+        withClient(function()
+            local created = {}
+
+            _G.CreateFrame = function(kind, name, parent, template)
+                local frame = fakeFrame()
+                table.insert(created, { kind = kind, name = name, template = template })
+                return frame
+            end
+            _G.UIParent = fakeFrame()
+            _G.WorldFrame = fakeFrame()
+
+            local fish = {}
+            loadAll(fish)
+
+            local frames = fish.Env.CreateFrames()
+
+            -- Each button has exactly one RegisterForClicks call whose recorded
+            -- arguments are "AnyUp" at index 1 and "AnyDown" at index 2.
+            local function findRegistration(button)
+                local found = nil
+                local count = 0
+                for _, entry in ipairs(button.calls) do
+                    if entry.method == "RegisterForClicks" then
+                        count = count + 1
+                        found = entry
+                    end
+                end
+                return count, found
+            end
+
+            local keyCount, keyCall = findRegistration(frames.keyButton)
+            assert_eq(keyCount, 1)
+            assert_eq(type(keyCall), "table")
+            assert_eq(keyCall[1], "AnyUp")
+            assert_eq(keyCall[2], "AnyDown")
+
+            local lureCount, lureCall = findRegistration(frames.lureButton)
+            assert_eq(lureCount, 1)
+            assert_eq(type(lureCall), "table")
+            assert_eq(lureCall[1], "AnyUp")
+            assert_eq(lureCall[2], "AnyDown")
+        end)
+    end,
+
     -- Final: stubs are restored after every test. We capture the original
     -- CreateFrame before any test runs, then check it is still there after.
     stubs_are_restored = function(_, assert_eq)
