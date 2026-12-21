@@ -410,14 +410,14 @@ return {
             }
             local env = fish.Env.Build(frames)
 
-            -- Drain helper: run every queued callback that was added so far.
+            -- Drain helper: run one frame of queued callbacks. The held-button
+            -- wait re-queues itself every frame, so draining to empty would
+            -- never finish; one frame per call matches the game's cadence.
             local function drainTimers()
-                local count = 0
-                while #timerQueue > 0 do
-                    local fn = table.remove(timerQueue, 1)
+                local batch = timerQueue
+                timerQueue = {}
+                for _, fn in ipairs(batch) do
                     fn()
-                    count = count + 1
-                    if count > 50 then error("timer loop did not settle") end
                 end
             end
 
@@ -435,7 +435,7 @@ return {
             assert_eq(#recorded.clearOverrideBindings, 0)
             assert_eq(#recorded.setOverrideBinding, 0)
 
-            -- Release for real: the next drain runs the deferred clear.
+            -- Release for real: the deferred clear notices it this same frame.
             rightDownFlag = false
             drainTimers()
             assert_eq(#recorded.clearOverrideBindings, 0)
@@ -476,6 +476,7 @@ return {
             _G.MouselookStop = function()
                 table.insert(recorded.mouselookStop, true)
             end
+            _G.SetOverrideBindingSpell = function() end
             _G.ClearOverrideBindings = function(frame)
                 table.insert(recorded.clearOverrideBindings, { frame = frame })
             end
@@ -542,13 +543,13 @@ return {
             }
             local env = fish.Env.Build(frames)
 
+            -- One frame drains one callback; a held wait re-queues itself, so
+            -- draining to empty would never settle.
             local function drainTimers()
-                local count = 0
-                while #timerQueue > 0 do
-                    local fn = table.remove(timerQueue, 1)
+                local batch = timerQueue
+                timerQueue = {}
+                for _, fn in ipairs(batch) do
                     fn()
-                    count = count + 1
-                    if count > 50 then error("timer loop did not settle") end
                 end
             end
 
