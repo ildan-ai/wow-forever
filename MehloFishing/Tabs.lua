@@ -285,4 +285,109 @@ function Tabs.Columns(width, kind)
     return out
 end
 
+-- The offset of the tab row below the window top.
+Tabs.TAB_TOP = 164
+
+-- State fields for the two tabs: which one is selected and the built buttons.
+Tabs.selected = "This session"
+Tabs.tabs = {}
+
+-- Returns the currently selected tab name.
+function Tabs.Selected()
+    return Tabs.selected
+end
+
+-- Selects a tab by name. Ignores a name not in Tabs.NAMES (returns false).
+-- Sets Tabs.selected = name; calls tab:SetSelected(label == name) on each
+-- built tab; then calls Tabs.Refresh() when it is a function. Returns true.
+function Tabs.SelectTab(name)
+    -- Ignore a name not in Tabs.NAMES.
+    local validName = false
+    for _, n in ipairs(Tabs.NAMES) do
+        if n == name then
+            validName = true
+            break
+        end
+    end
+    if not validName then
+        return false
+    end
+
+    Tabs.selected = name
+
+    -- SetSelected on each built tab, only when that method exists.
+    for _, tab in pairs(Tabs.tabs) do
+        if type(tab.SetSelected) == "function" then
+            tab:SetSelected(tab.tabText == name)
+        end
+    end
+
+    -- Refresh when it's a function.
+    if type(Tabs.Refresh) == "function" then
+        Tabs.Refresh()
+    end
+
+    return true
+end
+
+-- Builds the tab buttons into parent. Idempotent: returns early when Tabs.tabs
+-- already has entries. Needs _G.CreateFrame to be a function or nothing happens.
+-- For each label in Tabs.NAMES, creates a Button with MinimalTabTemplate, sets
+-- its text, sizes it, anchors it, and wires OnClick to Tabs.SelectTab(label).
+-- Finally calls Tabs.SelectTab(Tabs.selected) so the selected look is applied.
+function Tabs.BuildTabs(parent)
+    if next(Tabs.tabs) ~= nil then
+        return
+    end
+
+    if type(_G.CreateFrame) ~= "function" then
+        return
+    end
+
+    local previousTab = nil
+    for i, label in ipairs(Tabs.NAMES) do
+        local tab = _G.CreateFrame("Button", "MehloFishingTab" .. i, parent, "MinimalTabTemplate")
+        tab.tabText = label
+
+        -- Call OnLoad only when it's a function.
+        if type(tab.OnLoad) == "function" then
+            tab:OnLoad()
+        end
+
+        -- When tab.Text is a table with SetText, set the label.
+        if type(tab.Text) == "table" and type(tab.Text.SetText) == "function" then
+            tab.Text:SetText(label)
+        end
+
+        -- Width from GetStringWidth (a number), plus padding; else default 110.
+        local width = 110
+        if type(tab.Text) == "table" and type(tab.Text.GetStringWidth) == "function" then
+            local w = tab.Text:GetStringWidth()
+            if type(w) == "number" then
+                width = w + 40
+            end
+        end
+
+        tab:SetSize(width, 37)
+
+        -- Anchor: first tab at TOPLEFT of parent, others LEFT of previous.
+        if i == 1 then
+            tab:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -Tabs.TAB_TOP)
+        else
+            tab:SetPoint("LEFT", previousTab, "RIGHT", 5, 0)
+        end
+
+        -- Wire OnClick to select this tab.
+        tab:SetScript("OnClick", function()
+            Tabs.SelectTab(label)
+        end)
+
+        Tabs.tabs[label] = tab
+        previousTab = tab
+    end
+
+    -- Apply the selected look once so the current selection shows.
+    Tabs.SelectTab(Tabs.selected)
+end
+
 ns.Tabs = Tabs
