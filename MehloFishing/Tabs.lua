@@ -25,6 +25,28 @@ function Tabs.Capacity(frameHeight)
     return math.max(0, math.floor((frameHeight - Tabs.BODY_TOP - Tabs.BODY_BOTTOM) / Tabs.ROW_HEIGHT))
 end
 
+-- Truncate a list to what fits in room lines: hand back the same table when
+-- it fits, or the first room - 1 entries plus a "+N more noun." note that
+-- claims the one line kept free for it. A non-table counts as empty and a
+-- room that is not a number counts as 0, so partial snapshots still lay out.
+function Tabs.Fit(items, room, noun)
+    if type(items) ~= "table" then
+        items = {}
+    end
+    if type(room) ~= "number" then
+        room = 0
+    end
+    if #items <= room then
+        return items, nil
+    end
+    local shown = math.max(0, room - 1)
+    local out = {}
+    for i = 1, shown do
+        out[i] = items[i]
+    end
+    return out, "+" .. (#items - shown) .. " more " .. tostring(noun) .. ". Make the window taller."
+end
+
 -- The margin every column stays inside on each side of the window.
 local MARGIN = 16
 

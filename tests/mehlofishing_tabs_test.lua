@@ -137,4 +137,57 @@ return {
             assert_eq(weird[i].justify, session[i].justify)
         end
     end,
+
+    -- A list that fits in the room comes back untouched: the very same table
+    -- and no truncation note.
+    tabs_fit_all_items_returns_same_table_and_nil = function(_, assert_eq)
+        local fresh = freshTabs()
+        local items = { "a", "b", "c" }
+        local shown, note = fresh.Tabs.Fit(items, 4, "fish")
+        assert_eq(shown, items)
+        assert_eq(note, nil)
+        assert_eq(#shown, 3)
+        assert_eq(shown[2], "b")
+    end,
+
+    -- One too many: only room - 1 items are shown so one line is left for
+    -- the note, which counts everything hidden. Five items in four lines show
+    -- three with "+2 more fish."
+    tabs_fit_one_too_many_shows_room_minus_one_with_note = function(_, assert_eq)
+        local fresh = freshTabs()
+        local items = { "a", "b", "c", "d", "e" }
+        local shown, note = fresh.Tabs.Fit(items, 4, "fish")
+        assert_eq(#shown, 3)
+        assert_eq(shown[1], "a")
+        assert_eq(shown[3], "c")
+        assert_eq(note, "+2 more fish. Make the window taller.")
+    end,
+
+    -- No room at all hides everything but still reports every item as hidden;
+    -- whether the caller has a line for the note is its own decision.
+    tabs_fit_zero_room_shows_nothing_but_counts_all = function(_, assert_eq)
+        local fresh = freshTabs()
+        local items = { "a", "b", "c", "d", "e" }
+        local shown, note = fresh.Tabs.Fit(items, 0, "fish")
+        assert_eq(#shown, 0)
+        assert_eq(note, "+5 more fish. Make the window taller.")
+    end,
+
+    -- Bad input never throws: anything that is not a table counts as an empty
+    -- list and anything that is not a number counts as no room.
+    tabs_fit_bad_input_does_not_throw = function(_, assert_eq)
+        local fresh = freshTabs()
+        local shown, note = fresh.Tabs.Fit(nil, 4, "fish")
+        assert_eq(#shown, 0)
+        assert_eq(note, nil)
+        shown, note = fresh.Tabs.Fit("nope", "wide", "fish")
+        assert_eq(#shown, 0)
+        assert_eq(note, nil)
+        shown, note = fresh.Tabs.Fit({ "a", "b" }, true, "fish")
+        assert_eq(#shown, 0)
+        assert_eq(note, "+2 more fish. Make the window taller.")
+        shown, note = fresh.Tabs.Fit({ "a", "b" }, 2, 7)
+        assert_eq(#shown, 2)
+        assert_eq(note, nil)
+    end,
 }
