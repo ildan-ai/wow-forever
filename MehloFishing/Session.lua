@@ -58,12 +58,13 @@ function Session.PoleOn(zoneStart, now)
     lastActivity = nil
 end
 
--- Add one catch to the running session and say whether it opened that
--- session: true on the first catch of a session, so the caller can count one
--- session per zone, false on a later one. Every argument is checked first and
--- a bad call leaves the session untouched. A missing or ended session is
--- started first, with poleOnKnown false because no pole opened it. Then the
--- count grows and the last activity moves to now.
+-- Add one catch to the running session and say whether the session had no
+-- catch before this call: true on the first catch of a session even when the
+-- pole already opened it, so the caller can count one session per zone, false
+-- on a later one. Every argument is checked first and a bad call leaves the
+-- session untouched. A missing or ended session is started first, with
+-- poleOnKnown false because no pole opened it. Then the count grows and the
+-- last activity moves to now.
 function Session.Add(zoneArg, itemID, count, now)
     if type(zoneArg) ~= "string" or zoneArg == "" then
         return false
@@ -77,17 +78,16 @@ function Session.Add(zoneArg, itemID, count, now)
     if type(now) ~= "number" then
         return false
     end
-    local fresh = false
     if type(startedAt) ~= "number" or Session.Ended(zoneArg, now) then
         startedAt = now
         zone = zoneArg
         poleOnKnown = false
         counts = {}
-        fresh = true
     end
+    local firstCatch = lastActivity == nil
     counts[itemID] = (counts[itemID] or 0) + count
     lastActivity = now
-    return fresh
+    return firstCatch
 end
 
 -- Hand out the live session for display: nil when there is none or it has
