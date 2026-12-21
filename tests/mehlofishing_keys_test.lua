@@ -157,6 +157,15 @@ local function newWorld(opts)
         return #world.timers
     end
 
+    -- The queued window expirations, run in order. This is how a test plays
+    -- "the double click window passed with no second click" and lets the fake
+    -- world finish what an expired arm owes: disarm and re-evaluate.
+    function world.runTimers()
+        for index = 1, #world.timers do
+            world.timers[index]()
+        end
+    end
+
     Keys.Init(env, db)
     return world, env, db
 end
@@ -514,7 +523,8 @@ return {
             Keys.OnRightClickUp(false)
             assert_eq(world.cast, nil)
         end
-        -- (e) the bobber is out
+        -- (e) the bobber is out: channeling now arms the fish key's loot
+        -- action on the second click, so a cast override is never set.
         do
             local world, _, _ = newWorld()
             world.equipped = 6256
@@ -523,6 +533,17 @@ return {
             Keys.Evaluate()
             Keys.OnRightClickUp(false)
             assert_eq(world.cast, nil)
+        end
+        -- (f) pole in the bags but not worn: the second click takes the equip
+        -- action, which arms nothing and leaves no override of any kind.
+        do
+            local world, _, _ = newWorld()
+            world.bags = { [6256] = 1 }
+            Keys.Evaluate()
+            Keys.OnRightClickUp(false)
+            assert_eq(world.cast, nil)
+            assert_eq(world.interact, nil)
+            assert_eq(Keys.GetView().action, "equip")
         end
     end,
 
@@ -547,6 +568,157 @@ return {
         -- A stale timer from the first arm must not touch the second one.
         world.timers[1]()
         assert_eq(Keys.armed, true)
+    end,
+
+    -- 24. Channeling with the bobber targeted is loot, not cast: the double
+    -- right-click arms the interact override for exactly one button, made
+    -- after the one Evaluate already set while publishing its view, and no
+    -- cast override at all.
+    double_right_click_while_channeling_sets_the_interact_override_not_the_cast = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.channeling = true
+        world.soft = "Fishing Bobber"
+        Keys.Evaluate()
+        -- Evaluate's own loot pass left the fish key Interact With Target.
+        assert_eq(type(world.interact), "table")
+        assert_eq(world.interact[1], "F9")
+
+        local logBefore = #world.log
+        Keys.OnRightClickUp(false)
+
+        -- The arm added exactly one override call, an interact override.
+        local callsAfterEvaluate = {}
+        for index = logBefore + 1, #world.log do
+            callsAfterEvaluate[#callsAfterEvaluate + 1] = world.log[index]
+        end
+        assert_eq(#callsAfterEvaluate, 1)
+        assert_eq(callsAfterEvaluate[1], "interact")
+
+        -- The armed override is for exactly one button: BUTTON2, the second
+        -- mouse button, never the player's own binding.
+        assert_eq(type(world.interact), "table")
+        assert_eq(#world.interact, 1)
+        assert_eq(world.interact[1], "BUTTON2")
+        assert_eq(world.cast, nil)
+    end,
+
+    -- The states the second click has to answer for, built in a fresh world
+    -- per case. Every state is evaluated first, so the published action the
+    -- machine sees is the one it was left with.
+    local CLICK_STATES = {
+        { name = "no pole", setup = function(world) end },
+        {
+            name = "pole in bags",
+            setup = function(world)
+                world.bags = { [6256] = 1 }
+            end,
+        },
+        {
+            name = "pole worn idle",
+            setup = function(world)
+                world.equipped = 6256
+            end,
+        },
+        {
+            name = "pole worn channeling with bobber targeted",
+            setup = function(world)
+                world.equipped = 6256
+                world.channeling = true
+                world.soft = "Fishing Bobber"
+            end,
+        },
+        {
+            name = "pole worn channeling with a non-bobber target",
+            setup = function(world)
+                world.equipped = 6256
+                world.channeling = true
+                world.soft = "Innkeeper"
+            end,
+        },
+        {
+            name = "oneKey setting off",
+            setup = function(world, db)
+                db.settings.oneKey = false
+                world.bags = { [6256] = 1 }
+            end,
+        },
+        {
+            name = "in combat",
+            setup = function(world)
+                world.combat = true
+                world.equipped = 6256
+            end,
+        },
+    }
+
+    -- What the machine recorded after a click, mapped onto what the fish key
+    -- would have done: a cast override reads "cast", an interact override
+    -- whose buttons are exactly { "BUTTON2" } reads "loot", anything else or
+    -- nothing at all reads nil.
+    local function armedActionFromWorld(world)
+        if world.cast == "BUTTON2" then
+            return "cast"
+        end
+        if type(world.interact) == "table" and #world.interact == 1
+            and world.interact[1] == "BUTTON2" then
+            return "loot"
+        end
+        return nil
+    end
+
+    -- 25. In every state the second right-click takes exactly the fish key's
+    -- current action: cast when the key casts, loot when the key loots, and
+    -- nothing armed for wait, none or equip.
+    double_right_click_action_equals_the_fish_key_action_in_every_state = function(_, assert_eq)
+        for _, case in ipairs(CLICK_STATES) do
+            local world, _, db = newWorld()
+            case.setup(world, db)
+            Keys.Evaluate()
+
+            local action = Keys.GetView().action
+            Keys.OnRightClickUp(false)
+            local armed = armedActionFromWorld(world)
+            if action == "cast" or action == "loot" then
+                assert_eq(armed, action, case.name .. ": second click takes the fish key action")
+            else
+                assert_eq(armed, nil, case.name .. ": nothing is armed for action " .. tostring(action))
+            end
+        end
+    end,
+
+    -- 26. A single right-click changes nothing: no second click comes, the
+    -- window runs out, and the key button and the overrides end up exactly as
+    -- they were before the click, in every state.
+    single_right_click_changes_nothing_in_any_state = function(_, assert_eq)
+        for _, case in ipairs(CLICK_STATES) do
+            local world, _, db = newWorld()
+            case.setup(world, db)
+            Keys.Evaluate()
+
+            local logBefore = #world.log
+            local keyButtonBefore = world.keyButton
+            local lureButtonBefore = world.lureButton
+            local interactBefore = world.interact
+            local castBefore = world.cast
+
+            Keys.OnRightClickUp(false)
+            world.runTimers()
+
+            -- The fake client ran everything the window owed; the override set
+            -- is back to what Evaluate had left behind.
+            assert_eq(world.keyButton, keyButtonBefore, case.name .. ": key button unchanged")
+            assert_eq(world.lureButton, lureButtonBefore, case.name .. ": lure button unchanged")
+            assert_eq(world.interact, interactBefore, case.name .. ": interact override unchanged")
+            assert_eq(world.cast, castBefore, case.name .. ": cast override unchanged")
+
+            -- The only mutating calls the click may have cost are the clear and
+            -- re-evaluation inside the expired window; nothing new armed.
+            for index = logBefore + 1, #world.log do
+                assert_eq(world.log[index] == "clear" or world.log[index] == "key"
+                    or world.log[index] == "lure", true, case.name .. ": unexpected call " .. tostring(world.log[index]))
+            end
+        end
     end,
 
     -- 23. The Cvars module on its own: saves before it changes, restores what
