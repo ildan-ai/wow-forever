@@ -529,7 +529,8 @@ function Bar.Refresh()
         end
     end
     local total, pole, lure = ns.Data.EffectiveSkill(rank, modifier, wornPole, lureID)
-    w.effective:SetText(Bar.EffectiveText(total))
+    w.effectiveLabel:SetText("Effective")
+    w.effectiveValue:SetText(Bar.EffectiveText(total))
     local breakdownText = ""
     if pole ~= nil then
         local lureName = nil
@@ -546,32 +547,6 @@ function Bar.Refresh()
         poleName = env.itemName(view.poleID)
     end
 
-    -- What the one key does next, plus the grey hint beneath it.
-    local text = Bar.NextPress(view, ns.db.settings.oneKey ~= false, poleName)
-    w.next:SetText("|cffffd100Next press:|r " .. text .. "\n|cff9a9a9a" .. Bar.NextHint() .. "|r")
-
-    -- The icon matching the next press: the pole's own icon, the fishing icon
-    -- for the cast step, the fish icon for loot, a question mark otherwise.
-    local path = "Interface\\Icons\\INV_Misc_QuestionMark"
-    if view.action == "equip" and view.poleID ~= nil then
-        path = nil
-        if _G.C_Item ~= nil and type(_G.C_Item.GetItemIconByID) == "function" then
-            path = _G.C_Item.GetItemIconByID(view.poleID)
-        elseif type(_G.GetItemIcon) == "function" then
-            path = _G.GetItemIcon(view.poleID)
-        end
-        if path == nil then
-            path = "Interface\\Icons\\Trade_Fishing"
-        end
-    elseif view.action == "cast" then
-        path = "Interface\\Icons\\Trade_Fishing"
-    elseif view.action == "loot" then
-        path = "Interface\\Icons\\INV_Misc_Fish_02"
-    end
-    w.iconTexture:SetTexture(path)
-
-    -- The fish key line: bound names joined, or "not set" flagged red with the
-    -- help text shown under it.
     local names = {}
     if env ~= nil and type(env.fishKeys) == "function" then
         for _, key in ipairs(env.fishKeys()) do
@@ -583,19 +558,11 @@ function Bar.Refresh()
         end
     end
     local keyValue, isSet = Bar.KeyLine(names)
-    w.keyLabel:SetText("Fish key")
-    if isSet then
-        w.keyValue:SetText(keyValue)
-    else
-        w.keyValue:SetText("|cffff5a4f" .. keyValue .. "|r")
-    end
-    w.keyHelp:SetText(isSet and "" or Bar.KEY_HELP)
+    w.keyHint:SetText(isSet and "" or ("|cffff5a4f" .. keyValue .. ". " .. Bar.KEY_HELP .. "|r"))
 
-    -- The pole line and its optional note.
-    local poleText, poleNote = Bar.PoleLine(view, poleName)
+    local poleText = Bar.PoleLine(view, poleName)
     w.poleLabel:SetText("Pole")
     w.poleValue:SetText(poleText)
-    w.poleNote:SetText(poleNote or "")
 
     -- The lure line. The secure button only changes parents out of combat; in
     -- combat it is left exactly as it is and the next refresh fixes it.
@@ -613,20 +580,15 @@ function Bar.Refresh()
         end
     end
 
-    -- The splash check mirrors the setting, which defaults to on.
-    if type(w.splash.SetChecked) == "function" then
-        w.splash:SetChecked(ns.db.settings.splash ~= false)
-    end
-
-    -- This trip's catch count.
-    w.tripLabel:SetText("This trip")
-    w.tripValue:SetText(Bar.TripText(view.trip))
 end
 
 -- Open the bar: build it once, then show and fill it.
-function Bar.Show()
+function Bar.Show(tab)
     Bar.Build()
     if Bar.frame ~= nil then
+        if tab ~= nil and ns.Body ~= nil and type(ns.Body.SelectTab) == "function" then
+            ns.Body.SelectTab(tab)
+        end
         Bar.frame:Show()
         Bar.Refresh()
     end
