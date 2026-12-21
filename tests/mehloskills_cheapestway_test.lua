@@ -394,4 +394,30 @@ function tests.alternatives_prefers_a_shown_candidate(_, assert_eq)
     assert_eq(alts[100].show, true)
 end
 
+function tests.alternatives_unpriced_step_does_not_hide_later_steps(_, assert_eq)
+    local pick = {
+        guid = "G1", profession = "Blacksmithing", steps = {
+            { from = 100, to = 110, recipe = "Unpriced Step", out = 2001, makes = 1,
+              needs = {{ item = 7777, need = 5 }} },
+            { from = 110, to = 120, recipe = "Heavy Grinding Stone", out = 2000, makes = 1,
+              needs = {{ item = 2835, need = 50 }} } }
+    }
+    local priceFn = function(id)
+        if id == 2835 then return { unit = 10 } end
+        if id == 2841 then return { unit = 5 } end
+        if id == 2840 then return { unit = 3 } end
+        return nil
+    end
+    local saleFn = function(id)
+        if id == 2000 then return 50 end
+        if id == 3000 then return 40 end
+        return nil
+    end
+    local alts = CheapestWay.Alternatives(pick, testSkills(), priceFn, saleFn)
+    assert_eq(alts[100], nil, "the unpriced step gets no advice")
+    assert_eq(alts[110] ~= nil, true, "a later priced step is still advised")
+    assert_eq(alts[110].recipe, "Rough Bronze Leggings")
+    assert_eq(alts[110].show, true)
+end
+
 return tests
