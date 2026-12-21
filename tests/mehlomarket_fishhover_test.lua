@@ -169,6 +169,20 @@ local function hover(itemID)
     return calls
 end
 
+-- The content text of every recorded tooltip call: args[1] when it is a
+-- string, minus the single-space spacer AddLine(" ") the tooltip adds
+-- before its own lines, which is not a content line.
+local function shownTexts(calls)
+    local texts = {}
+    for _, call in ipairs(calls or {}) do
+        local text = call.args and call.args[1]
+        if type(text) == "string" and text ~= " " then
+            texts[#texts + 1] = text
+        end
+    end
+    return texts
+end
+
 return {
 ["tests.LongjawFullCase"] = function(ns, assert_eq)
     local Fish = marketNs.Fish
@@ -349,8 +363,9 @@ end,
     local Fish = marketNs.Fish
     local ctx = fishCtx({ skillsDB = ABSENT })
     local lines = Fish.Lines(LONGJAW_ID, ctx)
-    assert_eq(#lines, 1, "with skillsDB ABSENT expected exactly 1 line, got " .. #lines)
-    assert_eq(lines[1].text, "In your bags: 21")
+    assert_eq(#lines, 2, "with skillsDB ABSENT expected exactly 2 lines, got " .. #lines)
+    assert_eq(lines[1].text, "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
+    assert_eq(lines[2].text, "In your bags: 21")
 end,
 
 ["tests.AbsentBagsDBDropsOwnLines"] = function(ns, assert_eq)
@@ -476,22 +491,7 @@ end,
         marketNs.db = makePriceDB(NOW)
 
         local calls = hover(LONGJAW_ID)
-
-        -- Collect first string argument from each call; for AddDoubleLine take args[1].
-        local texts = {}
-        for _, call in ipairs(calls) do
-            local src = (call.kind == "AddDoubleLine") and call.args[1] or call.args[1]
-            local found = nil
-            for _, arg in ipairs({ src }) do
-                if type(arg) == "string" then
-                    found = arg
-                    break
-                end
-            end
-            if found then
-                texts[#texts + 1] = found
-            end
-        end
+        local texts = shownTexts(calls)
 
         assert_eq(#texts, 5, "expected exactly 5 text lines, got " .. #texts)
         assert(texts[1]:find("Lowest buyout", 1, true), "first line must contain Lowest buyout")
@@ -533,20 +533,11 @@ end,
         }
 
         local calls = hover(ROCKSCALE_ID)
+        local texts = shownTexts(calls)
 
-        local texts = {}
-        for _, call in ipairs(calls) do
-            for _, arg in ipairs(call.args) do
-                if type(arg) == "string" then
-                    texts[#texts + 1] = arg
-                    break
-                end
-            end
-        end
-
-        assert(#texts >= 2, "expected price + catch lines, got " .. #texts)
-        assert(texts[1]:find("Lowest buyout", 1, true), "first line must be Lowest buyout")
-        assert(texts[2]:find("Caught by you:", 1, true), "second line must be catch line")
+        assert_eq(#texts, 2, "expected exactly 2 text lines, got " .. #texts)
+        assert(texts[1]:find("Lowest buyout", 1, true), "first line must contain Lowest buyout")
+        assert_eq(texts[2], "Caught by you: 1, Stranglethorn Vale, today")
     end)
 end,
 
@@ -564,29 +555,14 @@ end,
         }
 
         local calls = hover(ROCKSCALE_ID)
+        local texts = shownTexts(calls)
 
-        local texts = {}
-        for _, call in ipairs(calls) do
-            for _, arg in ipairs(call.args) do
-                if type(arg) == "string" then
-                    texts[#texts + 1] = arg
-                    break
-                end
-            end
-        end
-
-        assert(#texts >= 1, "expected at least catch line even without price, got " .. #texts)
-        local hasCatch = false
-        for _, text in ipairs(texts) do
-            if text:find("Caught by you:", 1, true) then
-                hasCatch = true
-            end
-        end
-        assert(hasCatch, "catch line must show when only fish data exists")
+        assert_eq(#texts, 1, "expected exactly 1 text line, got " .. #texts)
+        assert_eq(texts[1], "Caught by you: 1, Stranglethorn Vale, today")
     end)
 end,
 
-["tests.TooltipGlueAbsentFishGlobalsShowsOnlyPrice"] = function(ns, assert_eq)
+["tests.TooltipGlueAbsentFishGlobalsKeepsPriceAndCookLine"] = function(ns, assert_eq)
     withHoverWorld(function()
         _G.MehloSkillsDB = nil
         _G.MehloBagsDB = nil
@@ -594,20 +570,14 @@ end,
 
         marketNs.db = makePriceDB(NOW)
 
-        local calls = hover(LONGJAW_ID)
+        local ok, calls = pcall(hover, LONGJAW_ID)
+        assert(ok, "hover must not raise: " .. tostring(calls))
 
-        assert_eq(#calls, 1, "expected exactly 1 call (price only), got " .. #calls)
+        local texts = shownTexts(calls)
 
-        local firstText = nil
-        for _, arg in ipairs(calls[1].args) do
-            if type(arg) == "string" then
-                firstText = arg
-                break
-            end
-        end
-
-        assert(firstText, "first call must have a string argument")
-        assert(firstText:find("Lowest buyout", 1, true), "only line must contain Lowest buyout")
+        assert_eq(#texts, 2, "expected exactly 2 text lines, got " .. #texts)
+        assert(texts[1]:find("Lowest buyout", 1, true), "first line must contain Lowest buyout")
+        assert_eq(texts[2], "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
     end)
 end,
 }
