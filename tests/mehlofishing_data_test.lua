@@ -673,4 +673,14 @@ return {
             assert_eq(Data.LURE_IDS[lureID], true)
         end
     end,
+
+    -- 265 was seen in game on a plain Fishing Pole with a +75 modifier, so it
+    -- is Bright Baubles (item 6532, bonus 75); 266 (item 6533, bonus 100) is
+    -- inferred from that and not yet seen in game.
+    lure_enchant_265_is_bright_baubles_plus_75 = function(_, assert_eq)
+        assert_eq(Data.LURE_BY_ENCHANT[265], 6532)
+        assert_eq(Data.LureBonus(Data.LURE_BY_ENCHANT[265]), 75)
+        assert_eq(Data.LURE_BY_ENCHANT[266], 6533)
+        assert_eq(Data.LureBonus(Data.LURE_BY_ENCHANT[266]), 100)
+    end,
 }

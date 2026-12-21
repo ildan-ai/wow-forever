@@ -41,11 +41,14 @@ Data.POLE_BONUS = {
 }
 
 -- The temporary enchant id the weapon reports for each lure item id.
+-- 265 was seen in game on a plain Fishing Pole with a +75 modifier, so it
+-- is Bright Baubles (item 6532, bonus 75); 266 (item 6533, bonus 100) is
+-- inferred from that and not yet seen in game.
 Data.LURE_BY_ENCHANT = {
     [263] = 6529,
     [264] = 6530,
-    [265] = 6533,
-    [266] = 6532,
+    [265] = 6532,
+    [266] = 6533,
     [267] = 7307,
     [666] = 6811,
 }
