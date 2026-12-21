@@ -2,57 +2,15 @@ local _, ns = ...
 
 local Bar = {}
 
--- Window size and its resize limits. The lowest row of the bar sits at y 304
--- ("This trip"), and a row needs about 40 pixels of room above the frame's
--- bottom border so its text never rides the border. 304 + 40 is the floor;
--- HEIGHT is set to the full 356 below that line and doubles as MIN_HEIGHT, so
--- the frame can grow taller but never shrink past the last row.
-Bar.WIDTH = 330
-Bar.HEIGHT = 356
-Bar.MIN_WIDTH = 300
-Bar.MAX_WIDTH = 600
-Bar.MIN_HEIGHT = 356
-Bar.MAX_HEIGHT = 520
-
--- What the one key does on the next press, shown as text on the bar. The
--- decision comes from the view that Keys.Evaluate publishes; the oneKeyOn flag
--- lets the caller say the player turned the addon off in Settings, and
--- poleName is the display name of the pole in the bags so the text can use
--- the real item name rather than a generic label.
-function Bar.NextPress(view, oneKeyOn, poleName)
-    if oneKeyOn == false then
-        return "nothing (the one key is off in Settings)"
-    end
-    if view == nil or type(view) ~= "table" then
-        return "nothing (no Fishing Pole in your bags)"
-    end
-    if view.action == "equip" then
-        return "put on " .. (poleName or "your Fishing Pole")
-    end
-    if view.action == "cast" then
-        return "cast Fishing"
-    end
-    if view.action == "loot" then
-        return "loot the bobber"
-    end
-    if view.action == "wait" then
-        return "nothing yet (the target is not the bobber)"
-    end
-    -- Any other action, including nil or a view that is not a table, means
-    -- there is no pole to act on. When one is worn the action is genuinely
-    -- "nothing"; when none is worn the player simply lacks a pole.
-    if view.poleWorn ~= true then
-        return "nothing (no Fishing Pole in your bags)"
-    end
-    return "nothing"
-end
-
--- The grey hint line under the next press text. Always the same string,
--- but kept as a function so callers do not hardcode the message and a later
--- change has one place to update.
-function Bar.NextHint()
-    return "Changes as you fish: cast, then loot."
-end
+-- Window size and its resize limits. The header rows end near y 160, and the
+-- two tab bodies below need room for a table, so the default height leaves
+-- space under the headers while keeping the minimum small enough not to crowd.
+Bar.WIDTH = 360
+Bar.HEIGHT = 460
+Bar.MIN_WIDTH = 340
+Bar.MAX_WIDTH = 640
+Bar.MIN_HEIGHT = 400
+Bar.MAX_HEIGHT = 760
 
 -- The list of keys bound to the fish key action, joined for display. keyTexts
 -- is a list of strings from the binding query. When the list is empty or is
@@ -107,20 +65,6 @@ function Bar.LureLine(view)
     return "none in bags", false
 end
 
--- The catch count for the current trip as text. One fish reads "1 fish"
--- (singular), any other positive count reads "N fish". Non-number, negative
--- or zero counts read "0 fish".
-function Bar.TripText(n)
-    if type(n) ~= "number" or n < 1 then
-        return "0 fish"
-    end
-    local count = math.floor(n)
-    if count == 1 then
-        return "1 fish"
-    end
-    return count .. " fish"
-end
-
 -- The Fishing skill rank, max and bonus points from the client skill API. The
 -- client returns name, isHeader, isExpanded, rank, tempPoints, modifier, maxRank
 -- in that order; the modifier counts the bonus points from pole, lure and gear.
@@ -156,13 +100,14 @@ function Bar.FishingSkill(api)
     return nil, nil, nil
 end
 
--- The total skill as text in green: the number wrapped in the client's color
--- codes. A total that is not a number shows nothing rather than a guess.
+-- The total skill as colored text: the number wrapped in the client's green
+-- color codes with no label, since "Effective" now has its own row. A total
+-- that is not a number shows nothing rather than a guess.
 function Bar.EffectiveText(total)
     if type(total) ~= "number" then
         return ""
     end
-    return "Effective |cff1eff00" .. total .. "|r"
+    return "|cff1eff00" .. total .. "|r"
 end
 
 -- Whole minutes left on the enchant, rounded up and floored at one, since any
@@ -176,18 +121,25 @@ function Bar.MinutesLeft(ms)
 end
 
 -- One line breaking the effective skill into its parts: the base rank, the pole
--- bonus, and the lure bonus with its name and remaining minutes when known.
--- Without a numeric rank, pole or lure there is no honest breakdown, so the
--- line stays empty.
+-- bonus, and the lure bonus with its name and remaining minutes when known. The
+-- line itself is grey; only a bonus above zero is colored green. Without a
+-- numeric rank, pole or lure there is no honest breakdown, so the line stays
+-- empty.
 function Bar.BreakdownText(rank, pole, lure, lureName, minutes)
     if type(rank) ~= "number" or type(pole) ~= "number" or type(lure) ~= "number" then
         return ""
     end
-    local text = "Skill " .. rank .. ", pole +" .. pole
+    local function bonus(n)
+        if n > 0 then
+            return "|cff1eff00+" .. n .. "|r"
+        end
+        return "+" .. n
+    end
+    local text = "Skill " .. rank .. ", pole " .. bonus(pole)
     if lure == 0 then
         return text .. ", no lure"
     end
-    text = text .. ", lure +" .. lure
+    text = text .. ", lure " .. bonus(lure)
     local note = ""
     if type(lureName) == "string" and lureName ~= "" then
         note = lureName
