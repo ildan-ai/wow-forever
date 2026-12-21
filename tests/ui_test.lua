@@ -1686,4 +1686,146 @@ function tests.UIDrawnItemButtonsCarryHolderGUID(ns, assert_eq)
     if not ok then error(err, 0) end
 end
 
+-- Fake tooltip: records AddLine/AddDoubleLine calls so tests can check
+-- whether the long-text lines pass wrap == true to GameTooltip:AddLine.
+local function fakeTooltip()
+    local tip = { lines = {} }
+    function tip:SetOwner() end
+    function tip:SetText() end
+    function tip:SetHyperlink() end
+    function tip:SetItemByID() end
+    function tip:Show() end
+    function tip:Hide() end
+    tip.AddLine = function(self, text, r, g, b, wrap)
+        self.lines[#self.lines + 1] = { text = text, wrap = wrap }
+    end
+    tip.AddDoubleLine = function(self, left, right)
+        self.lines[#self.lines + 1] = { left = left, right = right, double = true }
+    end
+    return tip
+end
+
+-- Runs body with _G.GameTooltip replaced by a fresh fake tooltip, then
+-- restores the global. Any error inside body fails the test.
+local function withTooltip(body)
+    local tip = fakeTooltip()
+    local saved = _G.GameTooltip
+    _G.GameTooltip = tip
+    local ok, err = pcall(body, tip)
+    _G.GameTooltip = saved
+    assert(ok, err)
+end
+
+-- First recorded line whose text starts with prefix, or nil.
+local function lineWithText(tip, prefix)
+    for _, line in ipairs(tip.lines) do
+        if type(line.text) == "string" and string.sub(line.text, 1, #prefix) == prefix then
+            return line
+        end
+    end
+    return nil
+end
+
+-- Sets up the globals and db needed to draw the sidebar, draws the Bags
+-- view, runs body, then restores everything and redraws. Same shape as
+-- UIBagsViewBlanksLeftoverTitlesAfterAllView.
+local function withDrawnSidebar(characters, body)
+    local saved = { C_Item = _G.C_Item, UnitGUID = _G.UnitGUID,
+        SetItemButtonTexture = _G.SetItemButtonTexture, SetItemButtonCount = _G.SetItemButtonCount,
+        MoneyFrame_Update = _G.MoneyFrame_Update, C_ClassColor = _G.C_ClassColor }
+    local names = { "C_Item", "UnitGUID", "SetItemButtonTexture", "SetItemButtonCount", "MoneyFrame_Update", "C_ClassColor" }
+    _G.C_Item = {
+        GetItemInfoInstant = function(itemID) return itemID, nil, nil, nil, 134400 end,
+        GetItemInfo = function() return nil end,
+    }
+    _G.UnitGUID = function() return "guid-a" end
+    _G.SetItemButtonTexture = function() end
+    _G.SetItemButtonCount = function() end
+    _G.MoneyFrame_Update = function() end
+    _G.C_ClassColor = { GetClassColor = function()
+        return { WrapTextInColorCode = function(_, text) return text end }
+    end }
+    local savedDb = ns.db
+    ns.db = { version = 1, settings = { showKeyring = false }, characters = characters }
+    if _G.MehloBagsFrame == nil then ns.UI.Toggle() end
+    local ok, err = pcall(function()
+        pcall(ns.UI.SelectView, "Bags")
+        body()
+    end)
+    pcall(ns.UI.SelectView, "Bags")
+    for _, name in ipairs(names) do _G[name] = saved[name] end
+    ns.db = savedDb
+    assert(ok, err)
+end
+
+-- The item hover line passes wrap == true so long names break instead of
+-- running off the tooltip edge.
+function tests.UITooltipItemLineWraps(ns, assert_eq)
+    withTooltip(function(tip)
+        ns.UI.ItemOnEnter({ itemID = 2320,
+            tooltipLine = "A Very Long Item Name Of The Deep Reaches (bags 12)" })
+        local line = lineWithText(tip, "A Very Long Item Name")
+        assert(line ~= nil, "item line was recorded")
+        assert_eq(line.wrap, true, "item line wraps")
+    end)
+end
+
+-- The sort hint line passes wrap == true so the long hint text wraps.
+function tests.UITooltipSortTipWraps(ns, assert_eq)
+    if _G.MehloBagsFrame == nil then ns.UI.Toggle() end
+    withTooltip(function(tip)
+        ns.UI.SortOnEnter()
+        assert(#tip.lines >= 1, "sort tooltip recorded at least one line")
+        for i, line in ipairs(tip.lines) do
+            assert(line.wrap == true, "sort tip line " .. i .. " wraps")
+        end
+    end)
+end
+
+-- Sidebar row hover: the zone and last-seen lines pass wrap == true so
+-- long zone names wrap instead of truncating or overflowing.
+function tests.UITooltipRowZoneAndLastSeenWrap(ns, assert_eq)
+    withDrawnSidebar({ ["guid-a"] = {
+        name = "Mehl", class = "ROGUE", money = 0, lastSeen = 0,
+        zone = "The Very Long Named Zone Of Wrapping Words",
+        bags = {}, bank = {}, mail = {}, equipped = {},
+        bagItems = {}, bankItems = {}, mailItems = {},
+        bankSeen = true, mailSeen = true,
+    } }, function()
+        withTooltip(function(tip)
+            ns.UI.RowOnEnter({ index = 1 })
+            local zone = lineWithText(tip, "Zone: The Very Long Named Zone")
+            assert(zone ~= nil, "row 1 was not drawn (zone line missing)")
+            assert_eq(zone.wrap, true, "zone line wraps")
+            local seen = lineWithText(tip, "Last seen: ")
+            assert(seen ~= nil, "row 1 was not drawn (last-seen line missing)")
+            assert_eq(seen.wrap, true, "last-seen line wraps")
+        end)
+    end)
+end
+
+-- Double-line tooltips stay short by construction: name on the left and
+-- counts on the right, so the wrap change must not have lengthened them.
+function tests.UITooltipDoubleLinesStayShort(ns, assert_eq)
+    if ns.Tooltip == nil then
+        local chunk = loadfile("MehloBags/Tooltip.lua")
+        assert(chunk, "cannot load MehloBags/Tooltip.lua")
+        chunk("MehloBags", ns)
+    end
+    local db = { version = 1, characters = { ["guid-a"] = {
+        name = "Aaaaaaaaaaaa Bbbbbbbbbbbbbbb", class = "ROGUE", money = 0, lastSeen = 1,
+        bags = { [2320] = 999999 }, bank = { [2320] = 999999 }, mail = { [2320] = 999999 },
+        equipped = { [2320] = 999999 },
+        bagItems = { { itemID = 2320, count = 999999 } },
+        bankItems = { { itemID = 2320, count = 999999 } },
+        mailItems = { { itemID = 2320, count = 999999 } },
+    } } }
+    local lines = ns.Tooltip.Lines(db, 2320, nil)
+    assert(#lines >= 1, "tooltip produced at least one line")
+    for i, line in ipairs(lines) do
+        assert(#line.left <= 40, "line " .. i .. " left is short: " .. #line.left)
+        assert(#line.right <= 70, "line " .. i .. " right is short: " .. #line.right)
+    end
+end
+
 return tests

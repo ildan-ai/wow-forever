@@ -1306,10 +1306,13 @@ local function itemOnEnter(button)
         tooltip:SetItemByID(button.itemID)
     end
     if button.tooltipLine then
-        tooltip:AddLine(button.tooltipLine)
+        tooltip:AddLine(button.tooltipLine, 1, 1, 1, true)
     end
     tooltip:Show()
 end
+
+-- Exposed so tests can record the tooltip calls.
+UI.ItemOnEnter = itemOnEnter
 
 local function itemOnLeave()
     if _G.GameTooltip then
@@ -1814,8 +1817,8 @@ local function rowOnEnter(row)
         local first, second = UI.UnrecordedTooltip(record)
         tooltip:SetOwner(row, UI.RowTooltipAnchor())
         tooltip:AddLine(Data.DisplayName(record))
-        tooltip:AddLine(first, 0.5, 0.5, 0.5)
-        tooltip:AddLine(second)
+        tooltip:AddLine(first, 0.5, 0.5, 0.5, true)
+        tooltip:AddLine(second, 1, 1, 1, true)
         tooltip:Show()
         return
     end
@@ -1828,13 +1831,16 @@ local function rowOnEnter(row)
     tooltip:SetOwner(row, UI.RowTooltipAnchor())
     tooltip:AddLine(name)
     local isCurrent = rowGuids[row.index] ~= nil and rowGuids[row.index] == currentGuid()
-    tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date))
+    tooltip:AddLine("Last seen: " .. UI.LastSeenText(record, isCurrent, date), 1, 1, 1, true)
     local zoneLine = UI.RowZoneLine(record)
     if zoneLine then
-        tooltip:AddLine(zoneLine)
+        tooltip:AddLine(zoneLine, 1, 1, 1, true)
     end
     tooltip:Show()
 end
+
+-- Exposed so tests can record the tooltip calls.
+UI.RowOnEnter = rowOnEnter
 
 local function rowOnClick(row)
     local guid = rowGuids[row.index]
@@ -2739,15 +2745,18 @@ local function buildFrame()
         -- saved view can never reach the real container API.
         UI.SortNow(sortContext(), _G.C_Container)
     end)
-    sortButton:SetScript("OnEnter", function()
+    -- Exposed so tests can record the tooltip calls.
+    local function sortOnEnter()
         local tooltip = _G.GameTooltip
         if tooltip then
             tooltip:SetOwner(sortButton, "ANCHOR_TOP")
             tooltip:SetText(UI.SORT_LABEL)
-            tooltip:AddLine(UI.SortTip(sortButton.sortCall), 1, 1, 1)
+            tooltip:AddLine(UI.SortTip(sortButton.sortCall), 1, 1, 1, true)
             tooltip:Show()
         end
-    end)
+    end
+    UI.SortOnEnter = sortOnEnter
+    sortButton:SetScript("OnEnter", sortOnEnter)
     sortButton:SetScript("OnLeave", itemOnLeave)
 
     -- The resize grip sits in the bottom right corner, like the chat window's.

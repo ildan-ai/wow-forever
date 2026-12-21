@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Long tooltip lines in Mehlo Bags now wrap, so a long item name, zone name or help text no longer stretches the tooltip across the screen.
+
 ## 0.5.0
 
 - Mehlo Bags now saves when each character's bank was last scanned, so other Mehlo addons can show how old the bank data is. Existing saved data keeps working; a character shows the time after its next bank visit.
