@@ -52,6 +52,7 @@ local function withClient(fn)
         "PickupContainerItem", "NUM_BAG_SLOTS", "C_Container", "UnitExists",
         "UnitName", "GetInventoryItemID", "GetWeaponEnchantInfo", "GetItemInfo",
         "C_Item", "UnitIsDeadOrGhost",
+        "IsMouseButtonDown", "IsMouselooking", "MouselookStop",
     }
     for _, name in ipairs(fields) do
         saved[name] = _G[name]
@@ -317,6 +318,246 @@ return {
             -- One ClearOverrideBindings call on the owner frame.
             assert_eq(#recorded.clearOverrideBindings, 1)
             assert_eq(recorded.clearOverrideBindings[1].frame, ownerFrame)
+        end)
+    end,
+
+    -- 5a. Setting a BUTTON2 cast while the right button is already down is
+    -- refused. The press has gone to the game's turn-or-action, so binding now
+    -- would aim the upcoming release at this cast and strand the player in
+    -- mouselook when they let go; no binding may be written at all. With the
+    -- button up the same call writes one BindingSpell.
+    cast_override_on_button2_refused_while_right_button_down = function(_, assert_eq)
+        withClient(function()
+            local spells = {}
+            local rightDownFlag = true
+            _G.IsMouseButtonDown = function(button)
+                if button == "RightButton" then return rightDownFlag end
+                return false
+            end
+            _G.SetOverrideBindingSpell = function(frame, isPriority, key, action)
+                table.insert(spells, { frame = frame, key = key, action = action })
+            end
+
+            local ownerFrame = fakeFrame()
+            local fish = {}
+            loadAll(fish)
+            local frames = {
+                keyButton = fakeFrame(),
+                lureButton = fakeFrame(),
+                owner = ownerFrame,
+            }
+            local env = fish.Env.Build(frames)
+
+            -- Button held: the set is refused, nothing written.
+            assert_eq(env.overrideCast("BUTTON2"), false)
+            assert_eq(#spells, 0)
+
+            -- Button released: the set goes through and reports success.
+            rightDownFlag = false
+            assert_eq(env.overrideCast("BUTTON2"), true)
+            assert_eq(#spells, 1)
+            assert_eq(spells[1].frame, ownerFrame)
+            assert_eq(spells[1].key, "BUTTON2")
+            assert_eq(spells[1].action, "Fishing")
+        end)
+    end,
+
+    -- 5b. Clearing while the right button is held keeps the BUTTON2 override in
+    -- place until the release actually happens. Wiping mid-hold would send the
+    -- release to the wrong action and leave the client spinning in mouselook;
+    -- only the interact keys are cleared now, and the BUTTON2 clear plus the
+    -- mouselook stop run once the button is really up.
+    clearing_a_button2_override_waits_for_the_release = function(_, assert_eq)
+        withClient(function()
+            local recorded = {
+                setOverrideBinding = {},
+                clearOverrideBindings = {},
+                mouselookStop = {},
+            }
+            local timerQueue = {}
+            local rightDownFlag = false
+            local looking = false
+            _G.IsMouseButtonDown = function(button)
+                if button == "RightButton" then return rightDownFlag end
+                return false
+            end
+            _G.IsMouselooking = function() return looking end
+            _G.MouselookStop = function()
+                table.insert(recorded.mouselookStop, true)
+            end
+            _G.C_Timer = {
+                After = function(_, fn)
+                    table.insert(timerQueue, fn)
+                end,
+            }
+            _G.SetOverrideBinding = function(frame, isPriority, key, action)
+                table.insert(recorded.setOverrideBinding, {
+                    frame = frame, isPriority = isPriority, key = key, action = action
+                })
+            end
+            _G.SetOverrideBindingSpell = function() end
+            _G.ClearOverrideBindings = function(frame)
+                table.insert(recorded.clearOverrideBindings, { frame = frame })
+            end
+
+            local ownerFrame = fakeFrame()
+            local fish = {}
+            loadAll(fish)
+            local frames = {
+                keyButton = fakeFrame(),
+                lureButton = fakeFrame(),
+                owner = ownerFrame,
+            }
+            local env = fish.Env.Build(frames)
+
+            -- Drain helper: run every queued callback that was added so far.
+            local function drainTimers()
+                local count = 0
+                while #timerQueue > 0 do
+                    local fn = table.remove(timerQueue, 1)
+                    fn()
+                    count = count + 1
+                    if count > 50 then error("timer loop did not settle") end
+                end
+            end
+
+            -- Set the BUTTON2 override with the button up.
+            env.overrideCast("BUTTON2")
+            drainTimers()
+
+            -- Now hold the button and clear.
+            rightDownFlag = true
+            env.clearOverrides()
+            -- The full wipe must not happen mid-hold.
+            assert_eq(#recorded.clearOverrideBindings, 0)
+            -- Draining timers while still held does not release it either.
+            drainTimers()
+            assert_eq(#recorded.clearOverrideBindings, 0)
+            assert_eq(#recorded.setOverrideBinding, 0)
+
+            -- Release for real: the next drain runs the deferred clear.
+            rightDownFlag = false
+            drainTimers()
+            assert_eq(#recorded.clearOverrideBindings, 0)
+            -- The deferred path wrote the BUTTON2 removal itself, on the owner.
+            assert_eq(#recorded.setOverrideBinding, 1)
+            assert_eq(recorded.setOverrideBinding[1].frame, ownerFrame)
+            assert_eq(recorded.setOverrideBinding[1].isPriority, false)
+            assert_eq(recorded.setOverrideBinding[1].key, "BUTTON2")
+            assert_eq(recorded.setOverrideBinding[1].action, nil)
+
+            -- With the client reporting a stuck mouselook, the stop runs too.
+            looking = true
+            env.overrideCast("BUTTON2")
+            drainTimers()
+            rightDownFlag = true
+            env.clearOverrides()
+            rightDownFlag = false
+            drainTimers()
+            assert_eq(#recorded.mouselookStop, 1)
+        end)
+    end,
+
+    -- 5c. A plain clear while the button is up wipes everything and stops a
+    -- stuck mouselook straight away, since there is no held press to protect.
+    -- With the client not mouselooking, no stop call is made.
+    mouselook_stop_runs_when_looking_is_stuck_after_a_plain_clear = function(_, assert_eq)
+        withClient(function()
+            local recorded = {
+                clearOverrideBindings = {},
+                mouselookStop = {},
+            }
+            local looking = true
+            _G.IsMouseButtonDown = function(button)
+                if button == "RightButton" then return false end
+                return false
+            end
+            _G.IsMouselooking = function() return looking end
+            _G.MouselookStop = function()
+                table.insert(recorded.mouselookStop, true)
+            end
+            _G.ClearOverrideBindings = function(frame)
+                table.insert(recorded.clearOverrideBindings, { frame = frame })
+            end
+
+            local ownerFrame = fakeFrame()
+            local fish = {}
+            loadAll(fish)
+            local frames = {
+                keyButton = fakeFrame(),
+                lureButton = fakeFrame(),
+                owner = ownerFrame,
+            }
+            local env = fish.Env.Build(frames)
+
+            -- BUTTON2 set while up, then a plain clear with a stuck mouselook:
+            -- the full wipe runs once and the stop unwedges the camera once.
+            env.overrideCast("BUTTON2")
+            env.clearOverrides()
+            assert_eq(#recorded.clearOverrideBindings, 1)
+            assert_eq(recorded.clearOverrideBindings[1].frame, ownerFrame)
+            assert_eq(#recorded.mouselookStop, 1)
+
+            -- Not mouselooking: no stop call on another plain clear.
+            looking = false
+            env.overrideCast("BUTTON2")
+            env.clearOverrides()
+            assert_eq(#recorded.clearOverrideBindings, 2)
+            assert_eq(#recorded.mouselookStop, 1)
+        end)
+    end,
+
+    -- 5d. Even with a stuck mouselook the stop never runs while the right
+    -- button is held: interrupting mid-press is what recreates the stuck state.
+    -- It waits for the release together with the deferred BUTTON2 clear.
+    mouselook_stop_never_runs_while_the_button_is_down = function(_, assert_eq)
+        withClient(function()
+            local recorded = { mouselookStop = {} }
+            local timerQueue = {}
+            local rightDownFlag = false
+            _G.IsMouseButtonDown = function(button)
+                if button == "RightButton" then return rightDownFlag end
+                return false
+            end
+            _G.IsMouselooking = function() return true end
+            _G.MouselookStop = function()
+                table.insert(recorded.mouselookStop, true)
+            end
+            _G.C_Timer = {
+                After = function(_, fn)
+                    table.insert(timerQueue, fn)
+                end,
+            }
+            _G.SetOverrideBinding = function() end
+            _G.SetOverrideBindingSpell = function() end
+            _G.ClearOverrideBindings = function() end
+
+            local ownerFrame = fakeFrame()
+            local fish = {}
+            loadAll(fish)
+            local frames = {
+                keyButton = fakeFrame(),
+                lureButton = fakeFrame(),
+                owner = ownerFrame,
+            }
+            local env = fish.Env.Build(frames)
+
+            local function drainTimers()
+                local count = 0
+                while #timerQueue > 0 do
+                    local fn = table.remove(timerQueue, 1)
+                    fn()
+                    count = count + 1
+                    if count > 50 then error("timer loop did not settle") end
+                end
+            end
+
+            env.overrideCast("BUTTON2")
+            rightDownFlag = true
+            env.clearOverrides()
+            drainTimers()
+            -- Still held: no stop, whatever the mouselook flag says.
+            assert_eq(#recorded.mouselookStop, 0)
         end)
     end,
 

@@ -249,20 +249,110 @@ function Env.Build(frames)
         Env.SetMacro(frames.lureButton, text)
     end
 
+    -- Whether the right mouse button is physically down right now. True only
+    -- when the client reports the flag as true; any missing read answers false,
+    -- which keeps the BUTTON2 handling below on the safe (clearing) side.
+    env.rightDown = function()
+        if type(_G.IsMouseButtonDown) ~= "function" then
+            return false
+        end
+        return _G.IsMouseButtonDown("RightButton") == true
+    end
+
+    -- Run fn on the first frame the right button is up. A deferred clear cannot
+    -- run while the button is still held: releasing the press would then land
+    -- on the game's own turn-or-action instead of the override, which strands
+    -- the player in mouselook forever. Without a usable timer env.after runs
+    -- callbacks at once, so waiting that way would recurse without bound; here
+    -- fn is called directly instead, since nothing can be waited for anyway.
+    env.afterRelease = function(fn)
+        local timer = _G.C_Timer
+        if type(timer) ~= "table" or type(timer.After) ~= "function" then
+            fn()
+            return
+        end
+        local function step()
+            if env.rightDown() then
+                env.after(0, step)
+            else
+                fn()
+            end
+        end
+        env.after(0, step)
+    end
+
+    -- Stop a mouselook that got stuck. Changing the BUTTON2 binding under a
+    -- held press makes the release go elsewhere and the client can stay in
+    -- mouselook with the camera spinning; the stop call unwedges it once the
+    -- button is really up. Never called while the button is down: interrupting
+    -- mid-press is what recreates the stuck state in the first place.
+    local function healMouselook()
+        if type(_G.IsMouselooking) ~= "function" or _G.IsMouselooking() ~= true then
+            return
+        end
+        if type(_G.MouselookStop) ~= "function" then
+            return
+        end
+        if env.rightDown() then
+            return
+        end
+        pcall(_G.MouselookStop)
+    end
+
     -- Drop every override sitting on the owner frame, so an old decision never
     -- leaves a binding behind. The player's own bindings are never touched.
+    -- When a BUTTON2 override is live and the right button is physically down
+    -- the full wipe must not happen: the press went to the game, so clearing
+    -- the binding mid-hold sends the release to the wrong action and leaves
+    -- the player stuck in mouselook. Only the interact keys, which the press
+    -- never claimed, are cleared now; the BUTTON2 clear is deferred until the
+    -- button is actually released.
     env.clearOverrides = function()
         if type(frames.owner) ~= "table" then
+            return
+        end
+        if frames.button2 == true and env.rightDown() then
+            -- Clear only the remembered interact keys by hand, so the deferred
+            -- BUTTON2 clear below stays the single writer of that binding.
+            if type(_G.SetOverrideBinding) == "function" then
+                for index = 1, #(frames.interactKeys or {}) do
+                    local key = frames.interactKeys[index]
+                    if key ~= nil then
+                        pcall(_G.SetOverrideBinding, frames.owner, false, key, nil)
+                    end
+                end
+            end
+            frames.interactKeys = {}
+            local token = frames.button2Token
+            env.afterRelease(function()
+                -- The token check drops a stale deferral: if another set or
+                -- clear already replaced this deferral, this one must not fire.
+                if frames.button2 == true and frames.button2Token == token then
+                    pcall(_G.SetOverrideBinding, frames.owner, false, "BUTTON2", nil)
+                    frames.button2 = false
+                    -- With the binding finally gone the release lands where the
+                    -- press started, but the client may still sit in mouselook,
+                    -- so the stop call cleans that up.
+                    healMouselook()
+                end
+            end)
             return
         end
         if type(_G.ClearOverrideBindings) ~= "function" then
             return
         end
         pcall(_G.ClearOverrideBindings, frames.owner)
+        frames.interactKeys = {}
+        if frames.button2 == true then
+            frames.button2 = false
+            healMouselook()
+        end
     end
 
     -- Bind the given keys to Interact With Target on the owner frame only, for
-    -- the loot step of the one key.
+    -- the loot step of the one key. The keys are also remembered in a plain
+    -- copy so a mid-hold clear can undo exactly these bindings by hand instead
+    -- of wiping the whole owner frame.
     env.overrideInteract = function(keys)
         if type(frames.owner) ~= "table" or type(_G.SetOverrideBinding) ~= "function" then
             return
@@ -270,16 +360,22 @@ function Env.Build(frames)
         if type(keys) ~= "table" then
             return
         end
+        local remembered = {}
         for index = 1, #keys do
             local key = keys[index]
             if key ~= nil then
                 pcall(_G.SetOverrideBinding, frames.owner, false, key, "INTERACTTARGET")
+                remembered[#remembered + 1] = key
             end
         end
+        frames.interactKeys = remembered
     end
 
     -- Bind a key to the Fishing spell on the owner frame only, for the second
-    -- click of a double click.
+    -- click of a double click. BUTTON2 is refused while the right button is
+    -- already down: the press has gone to the game's turn-or-action, so binding
+    -- now would aim the upcoming release at this cast and strand the player in
+    -- mouselook when they let go. Other keys behave as before and report success.
     env.overrideCast = function(key)
         if type(frames.owner) ~= "table" then
             return
@@ -287,7 +383,17 @@ function Env.Build(frames)
         if type(_G.SetOverrideBindingSpell) ~= "function" then
             return
         end
+        if key == "BUTTON2" then
+            if env.rightDown() then
+                return false
+            end
+            pcall(_G.SetOverrideBindingSpell, frames.owner, false, key, "Fishing")
+            frames.button2 = true
+            frames.button2Token = (frames.button2Token or 0) + 1
+            return true
+        end
         pcall(_G.SetOverrideBindingSpell, frames.owner, false, key, "Fishing")
+        return true
     end
 
     -- Run a callback later through the client timer when it exists, so a window

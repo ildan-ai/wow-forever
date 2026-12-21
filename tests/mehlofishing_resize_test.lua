@@ -279,7 +279,9 @@ return {
             frame.sizing = nil
             frame.stopped = nil
             grip.scripts.OnMouseDown(grip)
-            eq(frame.sizing, "BOTTOMRIGHT")
+            -- rawget, not a plain read: the fake's catch-all __index would hand
+            -- back a no-op function for an unset "sizing" and hide a missing one.
+            eq(rawget(frame, "sizing"), "BOTTOMRIGHT")
 
             -- Release saves the current size (clamped by SaveSize into db).
             frame.width, frame.height = 450, 380
@@ -292,7 +294,7 @@ return {
             frame.sizing = nil
             combat = true
             grip.scripts.OnMouseDown(grip)
-            eq(frame.sizing, nil)
+            eq(rawget(frame, "sizing"), nil)
         end)
         restore()
         if not ok then error(err) end
