@@ -65,18 +65,33 @@ function Bar.LureLine(view)
     return "none in bags", false
 end
 
--- The Fishing skill rank, max and bonus points from the client skill API. The
--- client returns name, isHeader, isExpanded, rank, tempPoints, modifier, maxRank
--- in that order; the modifier counts the bonus points from pole, lure and gear.
--- Walks every skill line looking for the first non-header line named "Fishing"
--- with a numeric rank and maxRank. Both client functions are called inside a
--- pcall so a missing or broken API never throws. Returns rank, maxRank and the
--- modifier (the number or nil when it is not a number) when found, or nil, nil
--- and nil otherwise. Callers that ask for two values keep working unchanged.
+-- The Fishing skill rank, max and bonus points. The C_SkillInfo table API wins
+-- when present; GetSkillLineInfo(i) there returns one table with name, isHeader,
+-- rank, modifier, maxRank. The legacy multi-return global shape is the fallback.
+-- Both sources try every line inside pcall. Returns rank, maxRank, modifier-or-nil.
 function Bar.FishingSkill(api)
     if type(api) ~= "table" then
         return nil, nil, nil
     end
+
+    -- 1. C_SkillInfo table API.
+    local csi = api.C_SkillInfo
+    if type(csi) == "table" and type(csi.GetNumSkillLines) == "function"
+        and type(csi.GetSkillLineInfo) == "function" then
+        local ok, numLines = pcall(csi.GetNumSkillLines)
+        if ok and type(numLines) == "number" then
+            for index = 1, numLines do
+                local lineOk, info = pcall(csi.GetSkillLineInfo, index)
+                if lineOk and type(info) == "table"
+                    and info.name == "Fishing" and info.isHeader ~= true
+                    and type(info.rank) == "number" and type(info.maxRank) == "number" then
+                    return info.rank, info.maxRank, type(info.modifier) == "number" and info.modifier or nil
+                end
+            end
+        end
+    end
+
+    -- 2. Legacy global shape (multi-return GetSkillLineInfo).
     if type(api.GetNumSkillLines) ~= "function" then
         return nil, nil, nil
     end
@@ -518,7 +533,11 @@ function Bar.Refresh()
 
     -- Skill rank straight from the client skill API, plus its modifier so the
     -- effective total below can be cross-checked against the parts.
-    local rank, maxRank, modifier = Bar.FishingSkill({ GetNumSkillLines = _G.GetNumSkillLines, GetSkillLineInfo = _G.GetSkillLineInfo })
+    local rank, maxRank, modifier = Bar.FishingSkill({
+        C_SkillInfo = _G.C_SkillInfo,
+        GetNumSkillLines = _G.GetNumSkillLines,
+        GetSkillLineInfo = _G.GetSkillLineInfo,
+    })
     w.skill:SetText(Bar.SkillText(rank, maxRank))
 
     -- The effective total in green, and underneath it the one-line breakdown

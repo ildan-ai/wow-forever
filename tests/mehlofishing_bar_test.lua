@@ -216,6 +216,86 @@ return {
         assert_eq(modifier, nil)
     end,
 
+    -- Bar.FishingSkill: C_SkillInfo table API returns tables, not multi-return values
+    fishing_skill_reads_c_skillinfo_tables = function(_, assert_eq)
+        local api = {
+            C_SkillInfo = {
+                GetNumSkillLines = function() return 3 end,
+                GetSkillLineInfo = function(i)
+                    if i == 1 then
+                        return { name = "Professions", isHeader = true, rank = nil, modifier = nil, maxRank = nil }
+                    elseif i == 2 then
+                        return { name = "Fishing", isHeader = false, rank = 135, modifier = 75, maxRank = 225 }
+                    else
+                        return { name = "Cooking", isHeader = false, rank = 50, modifier = nil, maxRank = 300 }
+                    end
+                end,
+            },
+        }
+        local rank, maxRank, modifier = Bar.FishingSkill(api)
+        assert_eq(rank, 135)
+        assert_eq(maxRank, 225)
+        assert_eq(modifier, 75)
+    end,
+
+    -- Bar.FishingSkill: C_SkillInfo takes priority over legacy globals
+    fishing_skill_c_skillinfo_wins_over_legacy = function(_, assert_eq)
+        local api = {
+            C_SkillInfo = {
+                GetNumSkillLines = function() return 1 end,
+                GetSkillLineInfo = function(_)
+                    return { name = "Fishing", isHeader = false, rank = 200, modifier = 10, maxRank = 300 }
+                end,
+            },
+            GetNumSkillLines = function() return 1 end,
+            GetSkillLineInfo = function()
+                return "Fishing", false, nil, 50, nil, nil, 75
+            end,
+        }
+        local rank, maxRank = Bar.FishingSkill(api)
+        assert_eq(rank, 200)
+        assert_eq(maxRank, 300)
+    end,
+
+    -- Bar.FishingSkill: falls through to legacy when C_SkillInfo has no Fishing line
+    fishing_skill_falls_back_to_legacy_when_c_skillinfo_missing_fishing = function(_, assert_eq)
+        local api = {
+            C_SkillInfo = {
+                GetNumSkillLines = function() return 2 end,
+                GetSkillLineInfo = function(i)
+                    if i == 1 then
+                        return { name = "Cooking", isHeader = false, rank = 50, modifier = nil, maxRank = 300 }
+                    else
+                        return { name = "Mining", isHeader = false, rank = 1, modifier = nil, maxRank = 75 }
+                    end
+                end,
+            },
+            GetNumSkillLines = function() return 1 end,
+            GetSkillLineInfo = function()
+                return "Fishing", false, nil, 42, nil, nil, 300
+            end,
+        }
+        local rank, maxRank = Bar.FishingSkill(api)
+        assert_eq(rank, 42)
+        assert_eq(maxRank, 300)
+    end,
+
+    -- Bar.FishingSkill: C_SkillInfo non-numeric modifier returns nil
+    fishing_skill_c_skillinfo_non_numeric_modifier_is_nil = function(_, assert_eq)
+        local api = {
+            C_SkillInfo = {
+                GetNumSkillLines = function() return 1 end,
+                GetSkillLineInfo = function(_)
+                    return { name = "Fishing", isHeader = false, rank = 100, modifier = "oops", maxRank = 200 }
+                end,
+            },
+        }
+        local rank, maxRank, modifier = Bar.FishingSkill(api)
+        assert_eq(rank, 100)
+        assert_eq(maxRank, 200)
+        assert_eq(modifier, nil)
+    end,
+
     -- Bar.EffectiveText: the total wrapped in green color codes; anything else
     -- shows nothing.
     effective_text_shows_the_total_in_green = function(_, assert_eq)
