@@ -87,10 +87,14 @@ local function newWidget(kind, name)
         self.stopped = true
     end
     function w:CreateFontString(...)
-        return newWidget("FontString", nil)
+        local f = newWidget("FontString", nil)
+        all[#all + 1] = f
+        return f
     end
     function w:CreateTexture(...)
-        return newWidget("Texture", nil)
+        local t = newWidget("Texture", nil)
+        all[#all + 1] = t
+        return t
     end
     return w
 end
@@ -182,7 +186,10 @@ return {
         -- not a function) must fall back to SetMinResize/SetMaxResize.
         local legacyClass = function(kind, name)
             local w = newWidget(kind, name)
-            w.SetResizeBounds = nil
+            -- The fake's catch-all __index would return a no-op function for any
+            -- missing key, so nil hides nothing; rawset with a boolean makes
+            -- type(frame.SetResizeBounds) != "function".
+            rawset(w, "SetResizeBounds", false)
             w.SetMinResize = function(self, a, b) self.minResize = { a, b } end
             w.SetMaxResize = function(self, a, b) self.maxResize = { a, b } end
             return w
@@ -258,26 +265,36 @@ return {
         end
         assert(grip ~= nil, "grip was not created")
 
-        -- Out of combat: pressing starts sizing on the bottom-right corner.
-        combat = false
-        frame.width = nil
-        frame.height = nil
-        frame.sizing = nil
-        frame.stopped = nil
-        grip.scripts.OnMouseDown(grip)
-        eq(frame.sizing, "BOTTOMRIGHT")
+        -- build() restored every global before returning, so the combat stub is
+        -- gone; re-install it to watch the grip handlers below. Restore at the
+        -- very end, wrapping the body in pcall so restore() still runs when an
+        -- assertion fails.
+        local ok, err = pcall(function()
+            put("InCombatLockdown", function() return combat end)
 
-        -- Release saves the current size (clamped by SaveSize into db).
-        frame.width, frame.height = 450, 380
-        grip.scripts.OnMouseUp(grip)
-        eq(frame.stopped, true)
-        local size = fish.db.windowSize
-        eq(size.width, 450); eq(size.height, 380)
+            -- Out of combat: pressing starts sizing on the bottom-right corner.
+            combat = false
+            frame.width = nil
+            frame.height = nil
+            frame.sizing = nil
+            frame.stopped = nil
+            grip.scripts.OnMouseDown(grip)
+            eq(frame.sizing, "BOTTOMRIGHT")
 
-        -- In combat: pressing does nothing, so sizing stays unset.
-        frame.sizing = nil
-        combat = true
-        grip.scripts.OnMouseDown(grip)
-        eq(frame.sizing, nil)
+            -- Release saves the current size (clamped by SaveSize into db).
+            frame.width, frame.height = 450, 380
+            grip.scripts.OnMouseUp(grip)
+            eq(frame.stopped, true)
+            local size = fish.db.windowSize
+            eq(size.width, 450); eq(size.height, 380)
+
+            -- In combat: pressing does nothing, so sizing stays unset.
+            frame.sizing = nil
+            combat = true
+            grip.scripts.OnMouseDown(grip)
+            eq(frame.sizing, nil)
+        end)
+        restore()
+        if not ok then error(err) end
     end,
 }
