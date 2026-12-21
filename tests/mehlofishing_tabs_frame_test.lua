@@ -353,4 +353,59 @@ return {
         assert_eq(fresh.Tabs.selected, "This session")
         assert_eq(next(fresh.Tabs.tabs), nil)  -- empty initially
     end,
+
+    -- Context with all inputs present.
+    tabs_context_all_inputs = function(_, assert_eq)
+        local ns = freshTabs()
+        put("time", function() return 1000 end)
+        put("UnitGUID", function() return "guid-123" end)
+        put("C_Item", { GetItemNameByID = function(id) return "item-" .. id end })
+        put("MehloMarket_BuyPriceFor", function(id) return id * 10 end)
+        ns.db = { characters = { ["guid-123"] = { name = "Thrall" } }, installed = 42 }
+        ns.Data = { DisplayName = function(r) return r and r.name or "Unknown" end }
+        ns.Core = { CurrentZone = function() return "The Barrens" end }
+        ns.Keys = { GetView = function() return { poleWorn = true } end }
+
+        local ctx = ns.Tabs.Context()
+        assert_eq(ctx.now, 1000)
+        assert_eq(ctx.guid, "guid-123")
+        assert_eq(ctx.name, "Thrall")
+        assert_eq(ctx.zone, "The Barrens")
+        assert_eq(ctx.poleWorn, true)
+        assert_eq(ctx.installed, 42)
+        assert_eq(ctx.nameOf(6291), "item-6291")
+        assert_eq(ctx.priceFn(5), 50)
+        restore()
+    end,
+
+    -- Context with everything missing gives nils and nil-returning functions.
+    tabs_context_all_missing = function(_, assert_eq)
+        local ns = freshTabs()
+        local ctx = ns.Tabs.Context()
+        assert_eq(ctx.now, nil)
+        assert_eq(ctx.guid, nil)
+        -- ns.Data doesn't exist, so pcall catches the error and name stays nil.
+        assert_eq(ctx.name, nil)
+        assert_eq(ctx.zone, nil)
+        assert_eq(ctx.poleWorn, nil)
+        assert_eq(ctx.installed, nil)
+        assert_eq(ctx.nameOf(1), nil)
+        assert_eq(ctx.priceFn, nil)
+    end,
+
+    -- An erroring CurrentZone gives zone nil.
+    tabs_context_erroring_zone = function(_, assert_eq)
+        local ns = freshTabs()
+        ns.Core = { CurrentZone = function() error("zone boom") end }
+        local ctx = ns.Tabs.Context()
+        assert_eq(ctx.zone, nil)
+    end,
+
+    -- poleWorn is false when the view says false.
+    tabs_context_pole_worn_false = function(_, assert_eq)
+        local ns = freshTabs()
+        ns.Keys = { GetView = function() return { poleWorn = false } end }
+        local ctx = ns.Tabs.Context()
+        assert_eq(ctx.poleWorn, nil)
+    end,
 }

@@ -514,4 +514,84 @@ function Tabs.Draw(lines, width, kind)
     return #lines
 end
 
+-- The live inputs the two Body models need, gathered into one table. Every
+-- field is guarded so a missing client API never throws.
+function Tabs.Context()
+    local ctx = {}
+
+    -- time may be absent on a stripped client.
+    if type(_G.time) == "function" then
+        local t = _G.time()
+        if type(t) == "number" then
+            ctx.now = t
+        end
+    end
+
+    -- UnitGUID may be absent; only a string result is useful.
+    if type(_G.UnitGUID) == "function" then
+        local g = _G.UnitGUID("player")
+        if type(g) == "string" then
+            ctx.guid = g
+        end
+    end
+
+    -- DisplayName needs a valid db and guid; pcall guards a missing Data table.
+    do
+        local ok, result
+        if type(ctx.guid) == "string" and type(ns.db) == "table" then
+            local record = ns.db.characters and ns.db.characters[ctx.guid] or nil
+            ok, result = pcall(ns.Data.DisplayName, record)
+        else
+            ok, result = pcall(function() return ns.Data.DisplayName(nil) end)
+        end
+        if ok and type(result) == "string" then
+            ctx.name = result
+        end
+    end
+
+    -- Core may be absent or CurrentZone missing.
+    if ns.Core ~= nil and type(ns.Core.CurrentZone) == "function" then
+        local ok, z = pcall(ns.Core.CurrentZone)
+        if ok and type(z) == "string" then
+            ctx.zone = z
+        end
+    end
+
+    -- Keys view may be absent; poleWorn is true only when the view says so.
+    if ns.Keys ~= nil and type(ns.Keys.GetView) == "function" then
+        local view = ns.Keys.GetView()
+        if type(view) == "table" and view.poleWorn == true then
+            ctx.poleWorn = true
+        end
+    end
+
+    -- installed must be a number to be meaningful.
+    if type(ns.db) == "table" and type(ns.db.installed) == "number" then
+        ctx.installed = ns.db.installed
+    end
+
+    -- Item names from the market cache or the old tooltip; neither exists on
+    -- a stripped client, so the function returns nil.
+    if _G.C_Item ~= nil and type(_G.C_Item.GetItemNameByID) == "function" then
+        ctx.nameOf = function(itemID)
+            return _G.C_Item.GetItemNameByID(itemID)
+        end
+    elseif type(_G.GetItemInfo) == "function" then
+        ctx.nameOf = function(itemID)
+            return _G.GetItemInfo(itemID)
+        end
+    else
+        ctx.nameOf = function() return nil end
+    end
+
+    -- Market price lookup when the addon is loaded.
+    if type(_G.MehloMarket_BuyPriceFor) == "function" then
+        ctx.priceFn = function(itemID)
+            return _G.MehloMarket_BuyPriceFor(itemID)
+        end
+    end
+
+    return ctx
+end
+
 ns.Tabs = Tabs
