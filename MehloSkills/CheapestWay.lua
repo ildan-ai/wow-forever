@@ -240,86 +240,84 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
                 end
             end
         end
-        if not routePriced then
-            break
-        end
-
-        -- Route return: sale value of total output
-        local routeBack = nil
-        if type(step.out) == "number" then
-            local sv = saleFn(step.out)
-            if type(sv) == "number" then
-                routeBack = sv * span * stepMakes
+        if routePriced then
+            -- Route return: sale value of total output
+            local routeBack = nil
+            if type(step.out) == "number" then
+                local sv = saleFn(step.out)
+                if type(sv) == "number" then
+                    routeBack = sv * span * stepMakes
+                end
             end
-        end
 
-        local bestAlt = nil
-        local bestCand = nil
-        for _, cand in ipairs(orange) do
-            if cand.name ~= stepName then
-                -- Candidate cost: each reagent * span crafts
-                local altSpend = 0
-                local altPriced = true
-                for _, r in ipairs(cand.r) do
-                    local p = priceFn(r.id)
-                    if type(p) == "table" and type(p.unit) == "number" then
-                        altSpend = altSpend + p.unit * r.n * span
-                    else
-                        altPriced = false
-                        break
+            local bestAlt = nil
+            local bestCand = nil
+            for _, cand in ipairs(orange) do
+                if cand.name ~= stepName then
+                    -- Candidate cost: each reagent * span crafts
+                    local altSpend = 0
+                    local altPriced = true
+                    for _, r in ipairs(cand.r) do
+                        local p = priceFn(r.id)
+                        if type(p) == "table" and type(p.unit) == "number" then
+                            altSpend = altSpend + p.unit * r.n * span
+                        else
+                            altPriced = false
+                            break
+                        end
+                    end
+                    if altPriced then
+                        -- Candidate return
+                        local altBack = nil
+                        local sv = saleFn(cand.out)
+                        if type(sv) == "number" then
+                            altBack = sv * span * cand.makes
+                        end
+
+                        -- Compare
+                        local cmp = CheapestWay.Compare(
+                            { spend = routeSpend, back = routeBack or 0 },
+                            { spend = altSpend, back = altBack or 0 }
+                        )
+                        if cmp and (bestAlt == nil
+                            or (cmp.show and not bestAlt.show)
+                            or (cmp.show == bestAlt.show and cmp.saveCopper > bestAlt.saveCopper)) then
+                            bestAlt = {
+                                recipe = cand.name,
+                                spend = altSpend,
+                                back = altBack,
+                                savePct = cmp.savePct,
+                                saveCopper = cmp.saveCopper,
+                                show = cmp.show,
+                            }
+                            bestCand = cand
+                        end
                     end
                 end
-                if altPriced then
-                    -- Candidate return
-                    local altBack = nil
-                    local sv = saleFn(cand.out)
-                    if type(sv) == "number" then
-                        altBack = sv * span * cand.makes
-                    end
+            end
 
-                    -- Compare
-                    local cmp = CheapestWay.Compare(
-                        { spend = routeSpend, back = routeBack or 0 },
-                        { spend = altSpend, back = altBack or 0 }
-                    )
-                    if cmp and (bestAlt == nil
-                        or (cmp.show and not bestAlt.show)
-                        or (cmp.show == bestAlt.show and cmp.saveCopper > bestAlt.saveCopper)) then
-                        bestAlt = {
-                            recipe = cand.name,
-                            spend = altSpend,
-                            back = altBack,
-                            savePct = cmp.savePct,
-                            saveCopper = cmp.saveCopper,
-                            show = cmp.show,
+            if bestAlt ~= nil then
+                -- Make-or-buy: for each reagent of the alternative's own
+                -- recipe (never the route step's needs), is there a learned
+                -- recipe that crafts it cheaper per unit than buying it?
+                local parts = {}
+                for _, r in ipairs(bestCand.r) do
+                    local part = CheapestWay.PartCost(r.id, prof.recipes, priceFn)
+                    if part ~= nil and part.perUnit < part.buyCost then
+                        parts[#parts + 1] = {
+                            itemId = r.id,
+                            name = part.craftName,
+                            buyCost = part.buyCost,
+                            craftCost = part.perUnit,
+                            makes = part.makes,
                         }
-                        bestCand = cand
                     end
                 end
-            end
-        end
-
-        if bestAlt ~= nil then
-            -- Make-or-buy: for each reagent of the alternative's own
-            -- recipe (never the route step's needs), is there a learned
-            -- recipe that crafts it cheaper per unit than buying it?
-            local parts = {}
-            for _, r in ipairs(bestCand.r) do
-                local part = CheapestWay.PartCost(r.id, prof.recipes, priceFn)
-                if part ~= nil and part.perUnit < part.buyCost then
-                    parts[#parts + 1] = {
-                        itemId = r.id,
-                        name = part.craftName,
-                        buyCost = part.buyCost,
-                        craftCost = part.perUnit,
-                        makes = part.makes,
-                    }
+                if #parts > 0 then
+                    bestAlt.parts = parts
                 end
+                result[from] = bestAlt
             end
-            if #parts > 0 then
-                bestAlt.parts = parts
-            end
-            result[from] = bestAlt
         end
     end
 
