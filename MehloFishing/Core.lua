@@ -42,6 +42,11 @@ if type(_G.CreateFrame) == "function" then
         "UPDATE_BINDINGS",
         "PLAYER_REGEN_DISABLED",
         "PLAYER_REGEN_ENABLED",
+        -- A dead player or a ghost must not keep the fishing settings changed,
+        -- so death and release re-run the decision.
+        "PLAYER_DEAD",
+        "PLAYER_ALIVE",
+        "PLAYER_UNGHOST",
         "UNIT_INVENTORY_CHANGED",
         "GET_ITEM_INFO_RECEIVED",
         "LOOT_OPENED",

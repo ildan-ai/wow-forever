@@ -174,6 +174,21 @@ function Env.Build(frames)
         return _G.GetInventoryItemID("player", 16) or nil
     end
 
+    -- Whether the player is dead or a ghost, read inside a pcall because the
+    -- unit query may throw on some clients; a failing read or a missing global
+    -- answers false, so an unknown answer never reads as dead. True only when
+    -- the client reports the player is dead or a ghost.
+    env.isDead = function()
+        if type(_G.UnitIsDeadOrGhost) ~= "function" then
+            return false
+        end
+        local ok, dead = pcall(_G.UnitIsDeadOrGhost, "player")
+        if not ok then
+            return false
+        end
+        return dead == true
+    end
+
     -- Channeling shares the spell check defined once above.
     env.channeling = Env.IsFishingChannel
 

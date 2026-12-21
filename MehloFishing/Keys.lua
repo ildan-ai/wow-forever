@@ -102,10 +102,15 @@ function Keys.Evaluate()
     -- table they can walk.
     local counts = env.bagCounts() or {}
     local equipped = env.equippedID()
+    -- A dead player or a ghost is not fishing: nothing may stay changed or
+    -- armed while the player is dead, so the pole counts as not worn. The read
+    -- goes through env.isDead when it is there; a missing reader never reads
+    -- as dead.
+    local dead = type(env.isDead) == "function" and env.isDead() == true
     -- Wearing a pole means the item in the main hand is one of the known
     -- poles, decided by the set in one lookup.
-    local poleWorn = (equipped ~= nil and Data.POLES[equipped] == true)
-    local poleID = Data.FindPole(counts)
+    local poleWorn = (not dead) and (equipped ~= nil and Data.POLES[equipped] == true)
+    local bagPoleID = Data.FindPole(counts)
     -- A bobber can only be out while a pole is worn, so a channel with no
     -- pole worn does not count as fishing.
     local channeling = poleWorn and env.channeling() == true
@@ -133,7 +138,7 @@ function Keys.Evaluate()
         settingOn = Keys.db.settings.oneKey ~= false,
         inCombat = false,
         poleWorn = poleWorn,
-        poleInBags = poleID,
+        poleInBags = bagPoleID,
         channeling = channeling,
         bobberTargeted = bobberTargeted,
     })
@@ -143,7 +148,7 @@ function Keys.Evaluate()
     -- touched: env only exposes overrides on the addon's own frame.
     env.clearOverrides()
     if action == "equip" then
-        env.setKeyButton("/equip [nocombat] item:" .. poleID)
+        env.setKeyButton("/equip [nocombat] item:" .. bagPoleID)
     elseif action == "cast" then
         env.setKeyButton("/cast [nocombat] Fishing")
     elseif action == "loot" then
@@ -177,11 +182,13 @@ function Keys.Evaluate()
     end
 
     -- Publish what was seen and decided. hasKey answers whether any key is
-    -- bound to the fish key action at all.
+    -- bound to the fish key action at all. The poleID names the pole that is
+    -- actually being worn, which is what labels the bar; without a worn pole it
+    -- falls back to the best pole carried in the bags.
     Keys.view = {
         action = action,
         poleWorn = poleWorn,
-        poleID = poleID,
+        poleID = poleWorn and equipped or bagPoleID,
         channeling = channeling,
         lureID = lureID,
         lureCount = lureCount,
