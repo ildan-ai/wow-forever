@@ -113,6 +113,39 @@ return {
         end)
     end,
 
+    -- Positive control for the two tests above: they pass even when arming is
+    -- broken because no pole is worn, which makes Keys.OnRightClickUp bail at
+    -- the poleWorn check before it ever looks at the tooltip. With a pole worn
+    -- (the 6256 returned by GetInventoryItemID("player", 16) is in Data.POLES),
+    -- PLAYER_EQUIPMENT_CHANGED re-evaluates so the decision sees it, and the
+    -- first right-click over open ground arms exactly one override: the Fishing
+    -- spell bound to BUTTON2, recorded through SetOverrideBindingSpell in
+    -- world.spells, with nothing on world.overrides. In a second client the same
+    -- call over a shown GameTooltip arms nothing, total zero.
+    click_hook_arms_on_open_ground_and_not_over_a_tooltip = function(_, eq)
+        withClient(function()
+            local fish = login({
+                GetInventoryItemID = function() return 6256 end,
+                UnitExists = function() return false end,
+            })
+            fish.Core.OnEvent("PLAYER_EQUIPMENT_CHANGED")
+            put("GameTooltip", { IsShown = function() return false end })
+            G.WorldFrame.hooks.OnMouseUp(nil, "RightButton")
+            eq(#world.spells, 1, "the double-click cast override is armed")
+            eq(#world.overrides, 0, "no interact override")
+        end)
+        withClient(function()
+            local fish = login({
+                GetInventoryItemID = function() return 6256 end,
+                UnitExists = function() return false end,
+            })
+            fish.Core.OnEvent("PLAYER_EQUIPMENT_CHANGED")
+            put("GameTooltip", { IsShown = function() return true end })
+            G.WorldFrame.hooks.OnMouseUp(nil, "RightButton")
+            eq(#world.spells + #world.overrides, 0, "a shown tooltip leaves nothing armed")
+        end)
+    end,
+
     -- The world tooltip is up for objects too: a shown GameTooltip with no unit
     -- under the cursor still counts as something there, so nothing is armed.
     click_hook_right_button_over_an_object_tooltip_does_nothing = function(_, eq)

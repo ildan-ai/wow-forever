@@ -342,4 +342,13 @@ return {
         local record = Bar.PlacementRecord("CENTER", "CENTER", 100, "200")
         assert_eq(record, nil)
     end,
+
+    -- The fixed layout's lowest row ("This trip") sits at y 264 and a row needs
+    -- about 40 pixels of room above the frame's bottom border, so the bar must
+    -- be at least 304 tall; the shipped size is 316. The width stays at 330.
+    frame_is_tall_enough_for_the_lowest_row = function(_, assert_eq)
+        assert(Bar.HEIGHT >= 264 + 40,
+            "Bar.HEIGHT must leave room for the row at y 264 plus ~40px of space above the bottom border")
+        assert_eq(Bar.WIDTH, 330)
+    end,
 }

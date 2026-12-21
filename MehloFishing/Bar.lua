@@ -2,6 +2,13 @@ local _, ns = ...
 
 local Bar = {}
 
+-- Fixed window size. The lowest row of the bar sits at y 264 ("This trip"),
+-- and a row needs about 40 pixels of room above the frame's bottom border so
+-- its text never rides the border. 264 + 40 is the floor; HEIGHT is set to the
+-- full 316 below that line.
+Bar.WIDTH = 330
+Bar.HEIGHT = 316
+
 -- What the one key does on the next press, shown as text on the bar. The
 -- decision comes from the view that Keys.Evaluate publishes; the oneKeyOn flag
 -- lets the caller say the player turned the addon off in Settings, and
@@ -224,7 +231,7 @@ function Bar.Build()
     if type(frame.SetTitle) == "function" then
         frame:SetTitle("Mehlo Fishing")
     end
-    frame:SetSize(330, 292)
+    frame:SetSize(Bar.WIDTH, Bar.HEIGHT)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
@@ -355,7 +362,9 @@ function Bar.Build()
         end
     end)
 
-    -- Row 264: how many fish this trip caught.
+    -- Row 264: how many fish this trip caught. This is the fixed layout's
+    -- lowest row; see Bar.WIDTH and Bar.HEIGHT at the top of the file for why
+    -- the frame is tall enough to carry it clear of the bottom border.
     w.tripLabel = line("GameFontNormal", "TOPLEFT", 16, 264, nil, "LEFT")
     w.tripValue = line("GameFontHighlight", "TOPRIGHT", 314, 264, nil, "RIGHT")
 
