@@ -180,8 +180,10 @@ end
 -- picture lays out the rows. Every label on the bar comes through here so no
 -- line repeats the parenting boilerplate.
 local function line(font, point, x, y, width, justify)
-    local text = _G.MehloFishingBar.frame:CreateFontString(nil, "OVERLAY", font)
-    text:SetPoint(point, _G.MehloFishingBar.frame, point, x, -y)
+    -- The global MehloFishingBar name is the frame itself, so anchor to this
+    -- module's field; reading _G.MehloFishingBar.frame would be nil.
+    local text = Bar.frame:CreateFontString(nil, "OVERLAY", font)
+    text:SetPoint(point, Bar.frame, point, x, -y)
     if width then
         text:SetWidth(width)
     end
@@ -194,6 +196,11 @@ end
 -- call finds the frame already built and does nothing.
 function Bar.Build()
     if Bar.frame ~= nil then
+        return
+    end
+    -- Reparenting the protected lure button is refused while lockdown holds, so
+    -- build nothing in combat; the caller asks again once out of it.
+    if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true then
         return
     end
     if type(_G.CreateFrame) ~= "function" or _G.UIParent == nil or type(_G.UISpecialFrames) ~= "table" then
@@ -364,12 +371,17 @@ function Bar.Refresh()
     local guid = (_G.UnitGUID ~= nil and _G.UnitGUID("player")) or nil
     local record = type(guid) == "string" and type(ns.db.characters) == "table" and ns.db.characters[guid] or nil
     local name = ns.Data.DisplayName(record)
-    local _, class, level = nil, nil, nil
+    local class, level = nil, nil
     if record ~= nil then
         class = record.class
         level = record.level
     end
-    local classColor = (_G.C_ClassColor ~= nil and type(_G.C_ClassColor.GetClassColor) == "function") and _G.C_ClassColor.GetClassColor(class) or nil
+    -- GetClassColor throws on a nil class, so only look the color up when the
+    -- record gave a real token; otherwise the name stays uncolored.
+    local classColor
+    if type(class) == "string" and _G.C_ClassColor ~= nil and type(_G.C_ClassColor.GetClassColor) == "function" then
+        classColor = _G.C_ClassColor.GetClassColor(class) or nil
+    end
     if classColor ~= nil and type(classColor.WrapTextInColorCode) == "function" then
         name = classColor:WrapTextInColorCode(name)
     end
