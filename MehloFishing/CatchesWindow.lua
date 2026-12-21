@@ -16,6 +16,56 @@ Window.TITLE = "Mehlo Fishing: Catches"
 Window.COL_EACH = "each"
 Window.COL_TOTAL = "total"
 
+-- Window size and its resize limits, in the same spirit as the bar's: the
+-- width opens wide enough for the money columns with room to spare, the height
+-- leaves headroom over the footer, and both axes can only grow within their
+-- bounds. MIN_HEIGHT keeps the scroll list usable; MAX_WIDTH keeps a very wide
+-- window from pushing the money columns off the screen edge.
+Window.WIDTH = 400
+Window.HEIGHT = 330
+Window.MIN_WIDTH = 320
+Window.MAX_WIDTH = 700
+Window.MIN_HEIGHT = 220
+Window.MAX_HEIGHT = 700
+
+-- Clamp a window size into the resize limits and round it to whole pixels,
+-- exactly like the bar's clamp. Each argument that is not a number, or is NaN
+-- or infinite, falls back to its default (Window.WIDTH / Window.HEIGHT); every
+-- result then lands in [MIN, MAX] for its axis. Rounding uses
+-- math.floor(v + 0.5), so halves round up. Returns the width and the height.
+-- Used by the resizable frame before SetSize.
+function Window.ClampSize(width, height)
+    if type(width) ~= "number" or width ~= width or width == math.huge or width == -math.huge then
+        width = Window.WIDTH
+    end
+    if type(height) ~= "number" or height ~= height or height == math.huge or height == -math.huge then
+        height = Window.HEIGHT
+    end
+    if width < Window.MIN_WIDTH then
+        width = Window.MIN_WIDTH
+    elseif width > Window.MAX_WIDTH then
+        width = Window.MAX_WIDTH
+    end
+    if height < Window.MIN_HEIGHT then
+        height = Window.MIN_HEIGHT
+    elseif height > Window.MAX_HEIGHT then
+        height = Window.MAX_HEIGHT
+    end
+    return math.floor(width + 0.5), math.floor(height + 0.5)
+end
+
+-- The width one pooled text column may use inside the content frame: the space
+-- left of the each column after the 150 pixels those two columns reserve on
+-- the right, floored at 40 so even a narrow window shows part of the name. A
+-- non-number contentWidth gives that floor, so callers never multiply by a bad
+-- measurement.
+function Window.TextWidth(contentWidth)
+    if type(contentWidth) ~= "number" then
+        return 40
+    end
+    return math.max(40, contentWidth - 150)
+end
+
 -- Hand back one price lookup for the market addon. When Mehlo Market has not
 -- loaded its API there is no price and nil answers; when it exists the call is
 -- passed straight through, because callers wrap PriceFn in their own pcall and
@@ -135,8 +185,12 @@ local function makeLine(font)
         total = Window.content:CreateFontString(nil, "OVERLAY", font),
     }
     widgets.text:SetPoint("TOPLEFT", Window.content, "TOPLEFT", 0, -8)
-    widgets.text:SetWidth(200)
+    -- Layout re-measures this width whenever the frame resizes; the starting
+    -- value is the default content width so a line drawn before any resize
+    -- still reads at the shipped size. One line only, like the bar's rows.
+    widgets.text:SetWidth(Window.TextWidth(Window.WIDTH - 42))
     widgets.text:SetJustifyH("LEFT")
+    widgets.text:SetWordWrap(false)
     widgets.each:SetPoint("TOPRIGHT", Window.content, "TOPRIGHT", -145, -8)
     widgets.each:SetWidth(65)
     widgets.each:SetJustifyH("RIGHT")
@@ -192,6 +246,9 @@ end
 -- the window promises: gold zone headers with their column labels, normal item
 -- rows, and sums whose total is worth the eye drawn above the rest.
 local function drawLines(lines)
+    -- Pool lines may have been made at an older width, so measure every row
+    -- against the frame now that a draw starts.
+    Window.Layout()
     local y = 0
     local lastKind = nil
     for index = 1, #lines do
@@ -244,6 +301,59 @@ local function drawLines(lines)
     Window.content:SetHeight(y + 8)
 end
 
+-- Remember the window size so reopening the catches window restores it.
+-- Clamped through ClampSize first, so a broken measurement never persists an
+-- unusable size. Skipped without a built frame or a database, since there is
+-- neither a size to read nor somewhere to save one.
+function Window.SaveSize()
+    if Window.frame ~= nil and type(ns.db) == "table" then
+        local width, height = Window.ClampSize(Window.frame:GetWidth(), Window.frame:GetHeight())
+        ns.db.catchesSize = { width = width, height = height }
+    end
+end
+
+-- Re-measure every widget against the frame's current width. Called whenever
+-- the frame changes size (the OnSizeChanged script), at the end of Build once
+-- the widgets exist, and at the start of drawLines so pool lines made while
+-- the window was wider or narrower than now still read right. Does nothing
+-- until Build has made a frame and its header, because there is nothing to
+-- reflow before that point. The money columns anchor from the frame's right
+-- edge with negative offsets, so they follow a resize on their own; only these
+-- widths are measured here.
+function Window.Layout()
+    if Window.frame == nil or Window.header == nil then
+        return
+    end
+    -- A measurement that is not a number would make every width below
+    -- nonsense, so fall back to the shipped width in that case.
+    local width = Window.frame:GetWidth()
+    if type(width) ~= "number" then
+        width = Window.WIDTH
+    end
+    -- The header keeps 16 pixels of margin on each side and stays one line,
+    -- like the bar's rows; a long name simply runs on under the title.
+    Window.header:SetWidth(width - 32)
+    Window.header:SetWordWrap(false)
+    -- The footer folds onto more lines when the list is priced, and gets the
+    -- same left-right margins as the header.
+    Window.footer:SetWidth(width - 32)
+    Window.footer:SetWordWrap(true)
+    -- The empty body centers inside the scroll frame; its wrap width leaves a
+    -- little room on each side so the two grey lines never touch the edges.
+    Window.empty:SetWidth(width - 60)
+    Window.empty:SetWordWrap(true)
+    -- The content frame carries the pooled lines; 42 pixels leave room for
+    -- the scrollbar on the right and the frame borders.
+    Window.content:SetWidth(width - 42)
+    -- Every pooled text column measures against the content frame, which is
+    -- itself width - 42 wide; Layout must also run when new lines join the
+    -- pool, which is why drawLines calls this too.
+    for _, widgets in ipairs(Window.pool) do
+        widgets.text:SetWidth(Window.TextWidth(width - 42))
+        widgets.text:SetWordWrap(false)
+    end
+end
+
 -- Build the catches window once, the first time it is asked to show. Nothing
 -- runs while this file loads; Show builds and opens it, and Refresh fills it.
 -- A second call finds the frame already built and does nothing.
@@ -265,7 +375,33 @@ function Window.Build()
     if type(frame.SetTitle) == "function" then
         frame:SetTitle(Window.TITLE)
     end
-    frame:SetSize(400, 330)
+    -- Open at the size the player left it, clamped into the resize limits so a
+    -- corrupt save never opens an unusable window; ClampSize falls back to the
+    -- shipped size when no measurement is there. A missing table simply reads
+    -- nil fields, which ClampSize turns into the defaults.
+    local savedSize = type(ns.db) == "table" and ns.db.catchesSize or nil
+    if type(savedSize) ~= "table" then
+        savedSize = {}
+    end
+    frame:SetSize(Window.ClampSize(savedSize.width, savedSize.height))
+    frame:SetResizable(true)
+    -- Newer clients take one call with all four bounds; older ones expose two
+    -- setters instead. Whichever exists gets the same numbers.
+    if type(frame.SetResizeBounds) == "function" then
+        frame:SetResizeBounds(Window.MIN_WIDTH, Window.MIN_HEIGHT, Window.MAX_WIDTH, Window.MAX_HEIGHT)
+    else
+        if type(frame.SetMinResize) == "function" then
+            frame:SetMinResize(Window.MIN_WIDTH, Window.MIN_HEIGHT)
+        end
+        if type(frame.SetMaxResize) == "function" then
+            frame:SetMaxResize(Window.MAX_WIDTH, Window.MAX_HEIGHT)
+        end
+    end
+    -- Every resize reflows the rows and columns, since their widths depend on
+    -- the frame.
+    frame:SetScript("OnSizeChanged", function()
+        Window.Layout()
+    end)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
@@ -275,11 +411,27 @@ function Window.Build()
     end)
     frame:SetScript("OnDragStop", function()
         frame:StopMovingOrSizing()
+        -- Save the new place only against the screen itself, matching how the
+        -- bar persists its position; anchors under other frames would not
+        -- survive a reload.
+        local point, relativeTo, relPoint, x, y = frame:GetPoint(1)
+        if (relativeTo == nil or relativeTo == _G.UIParent) and type(ns.db) == "table" then
+            if type(point) == "string" and type(relPoint) == "string"
+                and type(x) == "number" and type(y) == "number" then
+                ns.db.catchesPoint = { point = point, relPoint = relPoint, x = x, y = y }
+            end
+        end
     end)
 
-    -- No saved placement: the window always opens near the top center of the
-    -- screen, just left of dead center, clear of the chat and map corners.
-    frame:SetPoint("CENTER", _G.UIParent, "CENTER", 40, -20)
+    -- Open where the player left it, else near the top center of the screen,
+    -- just left of dead center, clear of the chat and map corners.
+    local saved = type(ns.db) == "table" and ns.db.catchesPoint or nil
+    if type(saved) == "table" and type(saved.point) == "string" and type(saved.relPoint) == "string"
+        and type(saved.x) == "number" and type(saved.y) == "number" then
+        frame:SetPoint(saved.point, _G.UIParent, saved.relPoint, saved.x, saved.y)
+    else
+        frame:SetPoint("CENTER", _G.UIParent, "CENTER", 40, -20)
+    end
 
     -- Escape closes the window: the name joins UISpecialFrames the way the
     -- game keeps its own windows closable by the key.
@@ -293,8 +445,8 @@ function Window.Build()
 
     Window.frame = frame
 
-    -- Row 36: who the log belongs to. The string carries no width and no wrap,
-    -- so a long name simply runs on under the title.
+    -- Row 36: who the log belongs to. The string carries no width here;
+    -- Layout measures it against the frame so a resize follows.
     Window.header = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     Window.header:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -36)
 
@@ -305,7 +457,9 @@ function Window.Build()
     Window.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -60)
     Window.scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -30, 40)
     Window.content = _G.CreateFrame("Frame", nil, Window.scroll)
-    Window.content:SetSize(340, 1)
+    -- The height starts at one pixel; drawLines grows it to the list. The
+    -- width follows the frame through Layout instead of a fixed 340.
+    Window.content:SetSize(Window.WIDTH - 42, 1)
     Window.scroll:SetScrollChild(Window.content)
 
     -- The empty body replaces the whole list when nothing was caught yet: two
@@ -321,14 +475,39 @@ function Window.Build()
 
     -- The grey footer under everything: prices and age, filled by Refresh. It
     -- starts wrapped to its own width; the two lines of height come from the
-    -- text itself, since a fixed height would crop longer messages.
+    -- text itself, since a fixed height would crop longer messages. Layout
+    -- measures both widths against the frame.
     Window.footer = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     Window.footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 16, 14)
-    Window.footer:SetWidth(370)
     Window.footer:SetWordWrap(true)
     Window.footer:SetTextColor(0.6, 0.6, 0.6)
 
     Window.pool = {}
+
+    -- The drag grip in the corner, built exactly like the bar's: it drives
+    -- StartSizing so the player can grab one small button instead of hunting
+    -- the frame edge, and on release the new size is saved. While lockdown
+    -- holds, sizing would move frames anchored to this one, which the client
+    -- forbids, so the grip stays dead until combat ends.
+    local grip = _G.CreateFrame("Button", "MehloFishingCatchesGrip", frame)
+    grip:SetSize(16, 16)
+    grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function()
+        if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true then
+            return
+        end
+        frame:StartSizing("BOTTOMRIGHT", true)
+    end)
+    grip:SetScript("OnMouseUp", function()
+        frame:StopMovingOrSizing()
+        Window.SaveSize()
+    end)
+
+    -- Widths are measured against the frame once every widget exists.
+    Window.Layout()
 end
 
 -- Fill every widget from the newest saved log. Nothing happens without a built

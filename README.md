@@ -35,7 +35,7 @@ Open with `/mbags`, the key binding "Toggle Mehlo Bags" (Options, Keybindings, A
 
 ### Mehlo Fishing
 
-Set the key under Key Bindings, "Mehlo Fishing", then press it to put the pole on, cast and loot the bobber. Open the bar with `/mehlofishing` and the catch log with `/mehlofishing catches`. A double right-click option does what the fish key does while the pole is on. There is no automatic recast: the next key press casts after you loot. Every setting changed while fishing is restored when the pole comes off.
+Set the key under Key Bindings, "Mehlo Fishing", then press it to put the pole on, cast and loot the bobber. Open the bar with `/mehlofishing` and the catch log with `/mehlofishing catches`. A double right-click option casts Fishing while the pole is on; a right-click on the bobber stays the game's own. There is no automatic recast: the next key press casts after you loot. Every setting changed while fishing is restored when the pole comes off. Both windows can be resized by the corner grip and remember their size and place.
 
 ### Mehlo Gear
 
