@@ -165,12 +165,12 @@ return {
         -- Saved size wins when usable.
         local frame = build(makeDB({ windowSize = { width = 420, height = 400 } }))
         eq(frame.width, 420); eq(frame.height, 400)
-        -- No save: shipped size 330 x 356.
+        -- No save: shipped size 360 x 460.
         frame = build(makeDB())
-        eq(frame.width, 330); eq(frame.height, 356)
-        -- A corrupt save clamps into the limits: 5000 -> 600, 1 -> 356.
+        eq(frame.width, 360); eq(frame.height, 460)
+        -- A corrupt save clamps into the limits: 5000 -> 640, 1 -> 400.
         frame = build(makeDB({ windowSize = { width = 5000, height = 1 } }))
-        eq(frame.width, 600); eq(frame.height, 356)
+        eq(frame.width, 640); eq(frame.height, 400)
     end,
 
     bar_resize_bounds_are_set = function(_, eq)
@@ -178,7 +178,7 @@ return {
         eq(rawget(frame, "resizable"), true)
         local b = rawget(frame, "bounds")
         eq(#b, 4)
-        eq(b[1], 300); eq(b[2], 356); eq(b[3], 600); eq(b[4], 520)
+        eq(b[1], 340); eq(b[2], 400); eq(b[3], 640); eq(b[4], 760)
     end,
 
     bar_resize_bounds_fall_back_to_min_max_setters = function(_, eq)
@@ -199,8 +199,8 @@ return {
         local xr = rawget(frame, "maxResize")
         assert(mr ~= nil and xr ~= nil, "legacy setters were never called")
         eq(#mr, 2); eq(#xr, 2)
-        eq(mr[1], 300); eq(mr[2], 356)
-        eq(xr[1], 600); eq(xr[2], 520)
+        eq(mr[1], 340); eq(mr[2], 400)
+        eq(xr[1], 640); eq(xr[2], 760)
     end,
 
     every_right_aligned_row_hangs_from_the_right_edge_with_a_negative_x = function(_, eq)
@@ -218,28 +218,25 @@ return {
                 end
             end
         end
-        -- Guard against passing empty: the layout carries five right rows
-        -- (skill, keyValue, poleValue, lureValue, tripValue).
-        assert(count >= 5, "expected at least 5 TOPRIGHT rows, saw " .. count)
+        -- Guard against passing empty: the layout carries four right rows
+        -- (skill, effectiveValue, poleValue, lureValue).
+        assert(count >= 4, "expected at least 4 TOPRIGHT rows, saw " .. count)
     end,
 
     wrapping_rows_have_a_width_and_single_line_rows_do_not_wrap = function(_, eq)
         build(makeDB())
         local w = Bar.w
-        local fw = 330
-        -- The three rows that fold: width is WrapWidth(330, left).
-        eq(rawget(w.next, "wordWrap"), true)
-        eq(rawget(w.next, "width"), Bar.WrapWidth(fw, 62))
-        eq(rawget(w.keyHelp, "wordWrap"), true)
-        eq(rawget(w.keyHelp, "width"), Bar.WrapWidth(fw, 32))
-        eq(rawget(w.poleNote, "wordWrap"), true)
-        eq(rawget(w.poleNote, "width"), Bar.WrapWidth(fw, 32))
+        local fw = 360
+        -- The two rows that fold: breakdown and keyHint, width WrapWidth(360, 16).
+        eq(rawget(w.breakdown, "wordWrap"), true)
+        eq(rawget(w.breakdown, "width"), Bar.WrapWidth(fw, 16))
+        eq(rawget(w.keyHint, "wordWrap"), true)
+        eq(rawget(w.keyHint, "width"), Bar.WrapWidth(fw, 16))
         -- Everything else stays one line.
         local single = {
-            w.name, w.skill, w.keyLabel, w.keyValue,
+            w.name, w.skill, w.effectiveLabel, w.effectiveValue,
             w.poleLabel, w.poleValue,
-            w.lureLabel, w.lureValue, w.tripLabel, w.tripValue,
-            w.splashText,
+            w.lureLabel, w.lureValue,
         }
         for i, row in ipairs(single) do
             eq(rawget(row, "wordWrap"), false, "row #" .. i .. " must not wrap")
@@ -250,12 +247,9 @@ return {
         local frame = build(makeDB())
         frame.width = 500
         frame.scripts.OnSizeChanged()
-        -- effective/breakdown: 500 - 16 - 16 = 468. next: 500 - 62 - 16 = 422.
-        -- keyHelp/poleNote: 500 - 32 - 16 = 452.
-        eq(Bar.w.effective.width, 468)
+        -- breakdown/keyHint: 500 - 16 - 16 = 468.
         eq(Bar.w.breakdown.width, 468)
-        eq(Bar.w.next.width, 500 - 62 - 16)
-        eq(Bar.w.keyHelp.width, 452)
+        eq(Bar.w.keyHint.width, 468)
         -- name keeps its room beside the skill line: floor(width - 130) = 370.
         eq(Bar.w.name.width, 370)
     end,
@@ -315,11 +309,11 @@ return {
             eq(rawget(frame, "sizing"), "BOTTOMRIGHT")
 
             -- Release saves the current size (clamped by SaveSize into db).
-            frame.width, frame.height = 450, 380
+            frame.width, frame.height = 450, 420
             grip.scripts.OnMouseUp(grip)
             eq(frame.stopped, true)
             local size = fish.db.windowSize
-            eq(size.width, 450); eq(size.height, 380)
+            eq(size.width, 450); eq(size.height, 420)
 
             -- In combat: pressing does nothing, so sizing stays unset.
             frame.sizing = nil
