@@ -594,4 +594,35 @@ function Tabs.Context()
     return ctx
 end
 
+-- Paint the selected tab from live data. A failed lookup falls back to an
+-- empty state rather than breaking the window.
+function Tabs.Refresh()
+    if Tabs.parent == nil or type(ns.db) ~= "table" then
+        return 0
+    end
+    local ctx = Tabs.Context()
+    local width = type(Tabs.parent.GetWidth) == "function" and Tabs.parent:GetWidth() or 360
+    local height = type(Tabs.parent.GetHeight) == "function" and Tabs.parent:GetHeight() or 460
+    local capacity = Tabs.Capacity(height)
+    local lines, kind
+    if Tabs.selected == "Lifetime" then
+        kind = "lifetime"
+        local life = nil
+        if type(ctx.guid) == "string" then
+            local ok, result = pcall(ns.Catches.Lifetime, ns.db, ctx.guid, ctx.priceFn)
+            if ok then life = result end
+        end
+        lines = Tabs.LifetimeLines(ns.Body.LifetimeModel(life, ctx), capacity)
+    else
+        kind = "session"
+        local snap = nil
+        if ctx.zone ~= nil and ctx.now ~= nil then
+            local ok, result = pcall(ns.Session.Snapshot, ctx.zone, ctx.now)
+            if ok then snap = result end
+        end
+        lines = Tabs.SessionLines(ns.Body.SessionModel(snap, ctx), capacity)
+    end
+    return Tabs.Draw(lines, width, kind)
+end
+
 ns.Tabs = Tabs

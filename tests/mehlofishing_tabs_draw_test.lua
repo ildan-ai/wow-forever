@@ -382,4 +382,155 @@ return {
         assert_eq(frame.cells[3].text, "2")
         assert_eq(frame.cells[4].text, "")
     end,
+
+    -- Session tab with no session draws "No session yet..." note line.
+    refresh_session_tab_no_session_draws_note = function(_, assert_eq)
+        local saved = {}
+        local function put(name, value)
+            if saved[name] == nil then saved[name] = { has = _G[name] ~= nil, old = _G[name] } end
+            _G[name] = value
+        end
+        local function restore()
+            for name, record in pairs(saved) do
+                if record.has then _G[name] = record.old else _G[name] = nil end
+            end
+            saved = {}
+        end
+
+        put("time", function() return 1000 end)
+        put("UnitGUID", function() return "guid-123" end)
+
+        local ns = {}
+        loadfile("MehloFishing/Data.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Catches.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Session.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Body.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Tabs.lua")("MehloFishing", ns)
+
+        ns.Core = { CurrentZone = function() return "Barrens" end }
+        ns.db = { characters = {}, catches = {} }
+
+        local frames = fakeCreateFrameRecorder()
+        local fakeParent = { kind = "Window", name = "TestWindow" }
+        fakeParent.GetWidth = function() return 360 end
+        fakeParent.GetHeight = function() return 460 end
+        ns.Tabs.BuildTabs(fakeParent)
+
+        local drawn = ns.Tabs.Refresh()
+        assert(drawn > 0, "Refresh should draw lines")
+
+        local firstFrame = frames[3]
+        local noteCell = firstFrame.cells[1]
+        assert(noteCell.text:find("No session yet", 1, true) == 1,
+            "first cell should start with 'No session yet', got: " .. tostring(noteCell.text))
+
+        restore()
+    end,
+
+    -- After Session.Add, session tab draws head line and row with itemID.
+    refresh_session_tab_with_catch_draws_head_and_row = function(_, assert_eq)
+        local saved = {}
+        local function put(name, value)
+            if saved[name] == nil then saved[name] = { has = _G[name] ~= nil, old = _G[name] } end
+            _G[name] = value
+        end
+        local function restore()
+            for name, record in pairs(saved) do
+                if record.has then _G[name] = record.old else _G[name] = nil end
+            end
+            saved = {}
+        end
+
+        put("time", function() return 1100 end)
+        put("UnitGUID", function() return "guid-123" end)
+
+        local ns = {}
+        loadfile("MehloFishing/Data.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Catches.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Session.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Body.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Tabs.lua")("MehloFishing", ns)
+
+        ns.Core = { CurrentZone = function() return "Barrens" end }
+        ns.db = { characters = {}, catches = {} }
+
+        local frames = fakeCreateFrameRecorder()
+        local fakeParent = { kind = "Window", name = "TestWindow" }
+        fakeParent.GetWidth = function() return 360 end
+        fakeParent.GetHeight = function() return 460 end
+        ns.Tabs.BuildTabs(fakeParent)
+
+        ns.Session.Add("Barrens", 6291, 2, 1000)
+
+        local drawn = ns.Tabs.Refresh()
+        assert(drawn >= 2, "Refresh should draw at least head and one row")
+
+        local headFrame = frames[3]
+        assert_eq(headFrame.cells[1].text, "Fish")
+
+        local rowFrame = frames[4]
+        assert_eq(rowFrame.itemID, 6291)
+
+        restore()
+    end,
+
+    -- Lifetime tab with no saved catches draws counted-since header and note;
+    -- with no parent returns 0.
+    refresh_lifetime_tab_no_catches_draws_note_and_no_parent_returns_zero = function(_, assert_eq)
+        local saved = {}
+        local function put(name, value)
+            if saved[name] == nil then saved[name] = { has = _G[name] ~= nil, old = _G[name] } end
+            _G[name] = value
+        end
+        local function restore()
+            for name, record in pairs(saved) do
+                if record.has then _G[name] = record.old else _G[name] = nil end
+            end
+            saved = {}
+        end
+
+        put("time", function() return 1000 end)
+        put("UnitGUID", function() return "guid-123" end)
+        put("date", function(fmt, ts)
+            if fmt == "%Y-%m-%d" then return "2026-12-21" end
+            if fmt == "%b %d" then return "Dec 21" end
+            return "unknown"
+        end)
+
+        local ns = {}
+        loadfile("MehloFishing/Data.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Catches.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Session.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Body.lua")("MehloFishing", ns)
+        loadfile("MehloFishing/Tabs.lua")("MehloFishing", ns)
+
+        ns.Core = { CurrentZone = function() return "Barrens" end }
+        ns.db = { characters = {}, catches = {} }
+
+        local frames = fakeCreateFrameRecorder()
+        local fakeParent = { kind = "Window", name = "TestWindow" }
+        fakeParent.GetWidth = function() return 360 end
+        fakeParent.GetHeight = function() return 460 end
+        ns.Tabs.BuildTabs(fakeParent)
+
+        ns.Tabs.SelectTab("Lifetime")
+
+        local drawn = ns.Tabs.Refresh()
+        assert(drawn > 0, "Refresh should draw lines")
+
+        local firstFrame = frames[3]
+        local headerCell = firstFrame.cells[1]
+        assert(headerCell.text:find("counted since Mehlo Fishing was installed", 1, true) ~= nil,
+            "first line should contain 'counted since Mehlo Fishing was installed', got: " .. tostring(headerCell.text))
+
+        local secondFrame = frames[4]
+        local noteCell = secondFrame.cells[1]
+        assert_eq(noteCell.text, "No catches saved yet. Fish with the pole on and they are counted here.")
+
+        ns.Tabs.parent = nil
+        local noParentDrawn = ns.Tabs.Refresh()
+        assert_eq(noParentDrawn, 0)
+
+        restore()
+    end,
 }
