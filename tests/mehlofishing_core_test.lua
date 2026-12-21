@@ -40,6 +40,7 @@ local function withClient(fn)
     put("ClearOverrideBindings", function(frame) world.clears = (world.clears or 0) + 1 end)
     put("SetBinding", function() error("player binding touched") end)
     put("C_Timer", { After = function(sec, fn) world.timers[#world.timers+1] = { sec, fn } end })
+    put("time", function() return 1000 end)
     local ok, err = pcall(fn)
     for n, r in pairs(saved) do if r.has then G[n] = r.old else G[n] = nil end end
     if not ok then error(err) end
@@ -57,13 +58,13 @@ end
 return {
     core_login_creates_db_and_restores_a_changed_session = function(_, eq)
         withClient(function()
-            G.MehloFishingDB = { restore = { SoftTargetInteract = "1" } }
+            put("MehloFishingDB", { restore = { SoftTargetInteract = "1" } })
             world.cvars.SoftTargetInteract = "3"
-            G.UnitGUID = function() return "Player-1" end
-            G.UnitName = function() return "Oc", "Mehl" end
-            G.UnitClass = function() return nil, "Hunter" end
-            G.UnitLevel = function() return 7 end
-            G.GetInventoryItemID = function() return nil end
+            put("UnitGUID", function() return "Player-1" end)
+            put("UnitName", function() return "Oc", "Mehl" end)
+            put("UnitClass", function() return nil, "Hunter" end)
+            put("UnitLevel", function() return 7 end)
+            put("GetInventoryItemID", function() return nil end)
             local fish = loadAll()
             fish.Core.OnEvent("PLAYER_LOGIN")
             eq(fish.db, G.MehloFishingDB, "db reused")
@@ -72,25 +73,24 @@ return {
             local rec = G.MehloFishingDB.characters["Player-1"]
             eq(rec.name, "Oc"); eq(rec.surname, "Mehl"); eq(rec.level, 7); eq(rec.class, "Hunter")
             local reg = {}
-            for _, fr in ipairs(world.created) do if fr.name == nil then for _, c in ipairs(fr.calls) do if c[1]=="RegisterEvent" then reg[c[2]]=true end end end end
+            for _, fr in ipairs(world.created) do if rawget(fr, "name") == nil then for _, c in ipairs(fr.calls) do if c[1]=="RegisterEvent" then reg[c[2]]=true end end end end
             eq(reg.PLAYER_LOGIN, true); eq(reg.LOOT_OPENED, true)
         end)
     end,
 
     core_records_loot_once_per_window = function(_, eq)
         withClient(function()
-            G.MehloFishingDB = {}
-            G.UnitGUID = function() return "Player-1" end
-            G.UnitName = function() return "A","B" end
-            G.UnitClass = function() return nil,"W" end
-            G.UnitLevel = function() return 1 end
-            G.IsFishingLoot = function() return true end
-            G.GetNumLootItems = function() return 1 end
-            G.LootSlotHasItem = function() return true end
-            G.GetLootSlotLink = function() return "item:6291" end
-            G.GetLootSlotInfo = function() return "i","n",2 end
-            G.GetRealZoneText = function() return "Durotar" end
-            G.time = function() return 1000 end
+            put("MehloFishingDB", {})
+            put("UnitGUID", function() return "Player-1" end)
+            put("UnitName", function() return "A","B" end)
+            put("UnitClass", function() return nil,"W" end)
+            put("UnitLevel", function() return 1 end)
+            put("IsFishingLoot", function() return true end)
+            put("GetNumLootItems", function() return 1 end)
+            put("LootSlotHasItem", function() return true end)
+            put("GetLootSlotLink", function() return "item:6291" end)
+            put("GetLootSlotInfo", function() return "i","n",2 end)
+            put("GetRealZoneText", function() return "Durotar" end)
             local fish = loadAll()
             fish.Core.OnEvent("PLAYER_LOGIN")
             fish.Core.OnEvent("LOOT_OPENED"); fish.Core.OnEvent("LOOT_OPENED")
@@ -103,16 +103,16 @@ return {
 
     core_ignores_loot_that_is_not_fishing = function(_, eq)
         withClient(function()
-            G.MehloFishingDB = {}
-            G.UnitGUID = function() return "Player-1" end
-            G.UnitName = function() return "A","B" end
-            G.UnitClass = function() return nil,"W" end
-            G.UnitLevel = function() return 1 end
-            G.IsFishingLoot = function() return false end
-            G.GetNumLootItems = function() return 1 end
-            G.LootSlotHasItem = function() return true end
-            G.GetLootSlotLink = function() return "item:6291" end
-            G.GetRealZoneText = function() return "Durotar" end
+            put("MehloFishingDB", {})
+            put("UnitGUID", function() return "Player-1" end)
+            put("UnitName", function() return "A","B" end)
+            put("UnitClass", function() return nil,"W" end)
+            put("UnitLevel", function() return 1 end)
+            put("IsFishingLoot", function() return false end)
+            put("GetNumLootItems", function() return 1 end)
+            put("LootSlotHasItem", function() return true end)
+            put("GetLootSlotLink", function() return "item:6291" end)
+            put("GetRealZoneText", function() return "Durotar" end)
             local fish = loadAll()
             fish.Core.OnEvent("PLAYER_LOGIN")
             fish.Core.OnEvent("LOOT_OPENED")
