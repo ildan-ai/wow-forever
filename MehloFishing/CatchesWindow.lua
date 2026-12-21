@@ -309,8 +309,10 @@ function Window.Build()
     Window.scroll:SetScrollChild(Window.content)
 
     -- The empty body replaces the whole list when nothing was caught yet: two
-    -- lines centered on the scroll frame, both grey.
-    Window.empty = Window.scroll:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    -- lines centered on the scroll frame, both grey. Parented to the frame
+    -- rather than the scroll child: Refresh hides the scroll frame when there
+    -- are no catches, which would hide a child text along with it.
+    Window.empty = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     Window.empty:SetPoint("CENTER", Window.scroll)
     Window.empty:SetTextColor(0.6, 0.6, 0.6)
     Window.empty:SetJustifyH("CENTER")
