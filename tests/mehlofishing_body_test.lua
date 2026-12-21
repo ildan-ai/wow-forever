@@ -284,4 +284,171 @@ return {
         assert_eq(ctxless.state, "empty")
         restore()
     end,
+
+    -- No lifetime catches at all: the note asks for the first catch with the
+    -- pole on, and there are no header, price note, rows, worth or zones. A
+    -- zero count or a missing life behaves like no save either.
+    lifetime_model_nocatches_state = function(_, assert_eq)
+        local fresh = freshBody()
+        local model = fresh.Body.LifetimeModel(nil, nil)
+        assert_eq(model.state, "nocatches")
+        assert_eq(model.note, "No catches saved yet. Fish with the pole on and they are counted here.")
+        assert_eq(model.header, nil)
+        assert_eq(model.worthNote, nil)
+        assert_eq(#model.rows, 0)
+        assert_eq(#model.zones, 0)
+        assert_eq(model.total.count, 0)
+        assert_eq(model.total.worth, "")
+        local empty = fresh.Body.LifetimeModel({ fish = 0 }, { installed = 5 })
+        assert_eq(empty.state, "nocatches")
+        local partial = fresh.Body.LifetimeModel({}, {})
+        assert_eq(partial.state, "nocatches")
+    end,
+
+    -- Priced rows carry their money from Life through MoneyText of the summed
+    -- total; the unpriced row shows "?", each last line reads against now, the
+    -- total names every fish but only the priced worth, the price note quotes
+    -- the oldest seen and the missing price, and the note dates the install as
+    -- the earlier of installed and earliest.
+    lifetime_model_rows_total_and_last = function(_, assert_eq)
+        local fresh = freshBody()
+        local now = EPOCH + 7200
+        -- The day line asks for calendar days only; every moment below is its
+        -- own day, so a fixed date would make the last lines lie about age.
+        put("date", function(fmt, ts)
+            if fmt == "%Y-%m-%d" then
+                return string.format("day-%d", math.floor(ts / 86400))
+            end
+            if fmt == "%b %d" then
+                return "Dec 21"
+            end
+            error("unexpected date format: " .. tostring(fmt))
+        end)
+        local life = {
+            fish = 17,
+            worth = 236,
+            unpriced = 1,
+            oldestSeen = now - 3600,
+            earliest = EPOCH,
+            rows = {
+                { itemID = 6291, count = 12, last = now - 2 * 86400, unit = 107, total = 1284 },
+                { itemID = 6308, count = 5, last = now - 86400 },
+            },
+            zones = {},
+        }
+        local ctx = {
+            name = "Thrall",
+            installed = EPOCH,
+            now = now,
+            nameOf = function(itemID)
+                if itemID == 6291 then return "Raw Brilliant Smallfish" end
+                return nil
+            end,
+        }
+        local model = fresh.Body.LifetimeModel(life, ctx)
+        assert_eq(model.state, "rows")
+        assert_eq(#model.rows, 2)
+        -- The priced row: name from nameOf, worth from MoneyText of the sum.
+        assert_eq(model.rows[1].itemID, 6291)
+        assert_eq(model.rows[1].name, "Raw Brilliant Smallfish")
+        assert_eq(model.rows[1].count, 12)
+        assert_eq(model.rows[1].worth, "12s 84c")
+        assert_eq(model.rows[1].last, "2d ago")
+        -- The unpriced row: name falls back to the id, worth is "?".
+        assert_eq(model.rows[2].itemID, 6308)
+        assert_eq(model.rows[2].name, "item 6308")
+        assert_eq(model.rows[2].count, 5)
+        assert_eq(model.rows[2].worth, "?")
+        assert_eq(model.rows[2].last, "1d ago")
+        -- The total counts every fish but values only the priced row.
+        assert_eq(model.total.count, 17)
+        assert_eq(model.total.worth, "2s 36c")
+        -- The price note quotes the oldest seen and the missing price.
+        assert_eq(model.worthNote,
+            "last Market price, 1h ago; ? has no price and is left out of the total")
+        -- The note names the install day, which is when counting began. The
+        -- stub pins "Dec 21" no matter the timestamp, so the exact number can
+        -- only be checked by giving installed later than earliest and reading
+        -- the day it wins in the next call below.
+        assert_eq(model.note, "Not recorded before Dec 21")
+        put("date", fakeDate)
+        -- With earliest later than installed, installed stays the earlier one.
+        local lateEarliest = fresh.Body.LifetimeModel(
+            { fish = 3, earliest = EPOCH + 2 * 86400, rows = {} },
+            { installed = EPOCH, now = now }
+        )
+        assert_eq(lateEarliest.note, "Not recorded before Dec 21")
+        -- And the header keeps the character name and the same start day.
+        local head = fresh.Body.LifetimeModel(
+            { fish = 3, rows = {} },
+            { name = "Thrall", installed = EPOCH }
+        )
+        assert_eq(head.header,
+            "Thrall, counted since Mehlo Fishing was installed (Dec 21)")
+        local anonymous = fresh.Body.LifetimeModel({ fish = 3, rows = {} }, nil)
+        assert_eq(anonymous.header,
+            "This character, counted since Mehlo Fishing was installed (date unknown)")
+        restore()
+    end,
+
+    -- Every zone line carries its fish; the session count is text only when
+    -- the save really recorded one, otherwise it reads "not recorded". A
+    -- broken zone name never reaches the list.
+    lifetime_model_zones_sessions_not_recorded = function(_, assert_eq)
+        local fresh = freshBody()
+        local life = {
+            fish = 6,
+            rows = {},
+            zones = {
+                { zone = "The Barrens", fish = 4, sessions = 3 },
+                { zone = "Alterac Mountains", fish = 2, sessions = 0 },
+                { zone = "Durotar", fish = 0 },
+                { zone = 5, fish = 1 },
+            },
+        }
+        local model = fresh.Body.LifetimeModel(life, nil)
+        assert_eq(model.state, "rows")
+        assert_eq(#model.zones, 3)
+        assert_eq(model.zones[1].zone, "The Barrens")
+        assert_eq(model.zones[1].fish, 4)
+        assert_eq(model.zones[1].sessions, "3")
+        assert_eq(model.zones[2].zone, "Alterac Mountains")
+        assert_eq(model.zones[2].sessions, "not recorded")
+        assert_eq(model.zones[3].zone, "Durotar")
+        assert_eq(model.zones[3].sessions, "not recorded")
+    end,
+
+    -- Nothing throws on bad input: a missing life is no catches, junk rows are
+    -- skipped or fall back, a throwing name lookup still leaves a row, and a
+    -- non table context behaves like no context.
+    lifetime_model_never_throws_on_bad_input = function(_, assert_eq)
+        local fresh = freshBody()
+        put("date", fakeDate)
+        -- A life whose rows and fields are junk still builds a model; a row
+        -- with no item id is skipped because a fish must have one.
+        local junk = fresh.Body.LifetimeModel(
+            { fish = 4, rows = { "x", {}, { itemID = 5, count = 3, last = "no" } },
+              zones = { "x", {} } },
+            { now = EPOCH, nameOf = function() error("name boom") end }
+        )
+        assert_eq(junk.state, "rows")
+        assert_eq(#junk.rows, 1)
+        assert_eq(junk.rows[1].name, "item 5")
+        assert_eq(junk.rows[1].count, 3)
+        assert_eq(junk.rows[1].worth, "?")
+        assert_eq(junk.rows[1].last, "")
+        assert_eq(#junk.zones, 0)
+        assert_eq(junk.total.count, 4)
+        assert_eq(junk.total.worth, "")
+        assert_eq(junk.worthNote,
+            "No Market prices yet. Mehlo Market fills them in after a scan.")
+        assert_eq(junk.note, "Not recorded before the addon was installed")
+        -- A garbage life is no catches at all.
+        local garbage = fresh.Body.LifetimeModel("x", { installed = "yes" })
+        assert_eq(garbage.state, "nocatches")
+        -- A context that is not a table behaves like no context.
+        local ctxless = fresh.Body.LifetimeModel({ fish = 3, rows = {} }, "x")
+        assert_eq(ctxless.state, "rows")
+        restore()
+    end,
 }

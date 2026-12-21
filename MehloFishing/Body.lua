@@ -238,4 +238,137 @@ function Body.SessionModel(snap, ctx)
     }
 end
 
+-- Turn the lifetime snapshot into the whole text of the "Lifetime" tab:
+-- state says which body to draw, header the one line under the title, note
+-- the grey sentence that tells the player old fish are not counted, worthNote
+-- the price sentence, rows the catch rows, total the count and worth summary,
+-- zones the zone summaries. life is the Catches.Lifetime result or nil or
+-- partial. ctx carries name, installed, now and nameOf and may be nil or
+-- partial, because a caller may ask with less than all of it.
+function Body.LifetimeModel(life, ctx)
+    ctx = type(ctx) == "table" and ctx or {}
+
+    -- The counting begins at whichever moment is earlier, the addon install or
+    -- the first saved catch, since neither alone can claim the whole history.
+    -- When only one of them is known it stands; when neither is, no date is
+    -- known and the texts below fall back to an unknown day.
+    local installedAt = nil
+    if type(ctx.installed) == "number" and type(life) == "table"
+        and type(life.earliest) == "number"
+    then
+        installedAt = math.min(ctx.installed, life.earliest)
+    elseif type(ctx.installed) == "number" then
+        installedAt = ctx.installed
+    elseif type(life) == "table" and type(life.earliest) == "number" then
+        installedAt = life.earliest
+    end
+
+    -- Nothing was ever saved for this character: the note promises what the
+    -- tab will show once the first fish lands, and every list stays empty.
+    if type(life) ~= "table" or type(life.fish) ~= "number" or life.fish == 0 then
+        return {
+            state = "nocatches",
+            header = nil,
+            note = "No catches saved yet. Fish with the pole on and they are counted here.",
+            worthNote = nil,
+            rows = {},
+            total = { count = 0, worth = "" },
+            zones = {},
+        }
+    end
+
+    -- One row per snapshot entry in the same order. A broken id is skipped,
+    -- since a fish must have one to be drawn. The name falls back to "item
+    -- <id>" through pcall so a lookup that throws or answers junk simply
+    -- leaves the row unnamed instead of breaking the list. Each row's worth is
+    -- its summed total through MoneyText, and "?" marks a row with no price,
+    -- because Catches.Lifetime priced the rows before handing them over.
+    local rows = {}
+    local lifeRows = type(life.rows) == "table" and life.rows or {}
+    for index = 1, #lifeRows do
+        local entry = lifeRows[index]
+        if type(entry) == "table" and type(entry.itemID) == "number" then
+            local itemID = entry.itemID
+            local name = nil
+            if type(ctx.nameOf) == "function" then
+                local ok, value = pcall(ctx.nameOf, itemID)
+                if ok and type(value) == "string" and value ~= "" then
+                    name = value
+                end
+            end
+            if name == nil then
+                name = "item " .. tostring(itemID)
+            end
+            rows[#rows + 1] = {
+                itemID = itemID,
+                name = name,
+                count = type(entry.count) == "number" and entry.count or 0,
+                worth = ns.Data.MoneyText(type(entry.total) == "number" and entry.total or nil) or "?",
+                last = Body.DayText(ctx.now, entry.last) or "",
+            }
+        end
+    end
+
+    -- The price sentence follows the same rules as the session tab: any worth
+    -- quotes the age of the oldest seen among the priced rows and admits the
+    -- missing price, and with nothing priced the sentence waits for the first
+    -- market scan instead of claiming a value. unpriced counts only the items
+    -- left out, and the tail names that hole only when there is one.
+    local worthNote = nil
+    if type(life.worth) == "number" then
+        worthNote = "last Market price, "
+            .. (ns.Data.AgeText(ctx.now, life.oldestSeen) or "age unknown")
+        if type(life.unpriced) == "number" and life.unpriced > 0 then
+            worthNote = worthNote .. "; ? has no price and is left out of the total"
+        end
+    else
+        worthNote = "No Market prices yet. Mehlo Market fills them in after a scan."
+    end
+
+    -- The note tells the player where the counting starts: before that day the
+    -- fish were never recorded, so the lines above never claim more than the
+    -- save holds. Without any date at all the wording drops the day.
+    local note = "Not recorded before "
+        .. (installedAt ~= nil and (Body.DateText(installedAt) or "the addon was installed")
+            or "the addon was installed")
+
+    -- The total counts every fish but values only the worth Lifetime already
+    -- summed, so the sum never pretends the unpriced fish are worth nothing.
+    -- MoneyText can refuse a total, and then the cell stays empty.
+    local total = {
+        count = life.fish,
+        worth = ns.Data.MoneyText(life.worth) or "",
+    }
+
+    -- One zone line per snapshot entry that carries a zone name, in the same
+    -- order. The session count is a number only when the save really recorded
+    -- one, so an older save reads "not recorded" instead of a fake zero.
+    local zones = {}
+    local lifeZones = type(life.zones) == "table" and life.zones or {}
+    for index = 1, #lifeZones do
+        local entry = lifeZones[index]
+        if type(entry) == "table" and type(entry.zone) == "string" then
+            zones[#zones + 1] = {
+                zone = entry.zone,
+                fish = type(entry.fish) == "number" and entry.fish or 0,
+                sessions = (type(entry.sessions) == "number" and entry.sessions >= 1)
+                    and tostring(entry.sessions)
+                    or "not recorded",
+            }
+        end
+    end
+
+    return {
+        state = "rows",
+        header = (type(ctx.name) == "string" and ctx.name or "This character")
+            .. ", counted since Mehlo Fishing was installed ("
+            .. (Body.DateText(installedAt) or "date unknown") .. ")",
+        note = note,
+        worthNote = worthNote,
+        rows = rows,
+        total = total,
+        zones = zones,
+    }
+end
+
 ns.Body = Body
