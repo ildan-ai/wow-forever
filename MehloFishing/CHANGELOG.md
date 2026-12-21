@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-- First release. One key, set in Key Bindings under "Mehlo Fishing", puts the best fishing pole you carry on, casts, and loots the bobber, with no mouse aiming. Hold it down or tap it: each press does the next thing.
+- First release. One key, set in Key Bindings under "Mehlo Fishing", puts the best fishing pole you carry on, casts, and loots the bobber, with no mouse aiming. Each press does the next thing.
 - Double right-click on open ground does what the fish key does, while the pole is on. A single right-click is never touched, and it never puts the pole on.
 - There is no automatic recast. The game needs a key press or click for every cast, so after you loot, the next fish key press or double right-click casts.
 - A Use lure button on the bar applies a lure you already carry to the pole.

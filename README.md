@@ -6,7 +6,7 @@ Mellow addons for World of Warcraft: Forever, by Mehl.
 - Discord: https://discord.gg/UnXAyBVdT9
 - Source: https://github.com/ildan-ai/wow-forever
 - Report a problem: https://github.com/ildan-ai/wow-forever/issues
-- Changelogs: [Mehlo Bags](https://github.com/ildan-ai/wow-forever/blob/main/MehloBags/CHANGELOG.md), [Mehlo Gear](https://github.com/ildan-ai/wow-forever/blob/main/MehloGear/CHANGELOG.md), [Mehlo Market](https://github.com/ildan-ai/wow-forever/blob/main/MehloMarket/CHANGELOG.md), [Mehlo Fishing](https://github.com/ildan-ai/wow-forever/blob/main/MehloFishing/CHANGELOG.md), [Mehlo Quests](https://github.com/ildan-ai/wow-forever/blob/main/MehloQuests/CHANGELOG.md), [Mehlo Skills](https://github.com/ildan-ai/wow-forever/blob/main/MehloSkills/CHANGELOG.md)
+- Changelogs: [Mehlo Bags](https://github.com/ildan-ai/wow-forever/blob/main/MehloBags/CHANGELOG.md), [Mehlo Fishing](https://github.com/ildan-ai/wow-forever/blob/main/MehloFishing/CHANGELOG.md), [Mehlo Gear](https://github.com/ildan-ai/wow-forever/blob/main/MehloGear/CHANGELOG.md), [Mehlo Market](https://github.com/ildan-ai/wow-forever/blob/main/MehloMarket/CHANGELOG.md), [Mehlo Quests](https://github.com/ildan-ai/wow-forever/blob/main/MehloQuests/CHANGELOG.md), [Mehlo Skills](https://github.com/ildan-ai/wow-forever/blob/main/MehloSkills/CHANGELOG.md)
 
 Mehlo goes with the flow. Each addon builds on the code Blizzard already ships for Forever and adds its extras in harmony with it:
 
