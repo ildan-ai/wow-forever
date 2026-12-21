@@ -28,6 +28,8 @@ PlanRight.lua
 PlanView.lua
 PlanFrame.lua
 PlanWindow.lua
+FishPlanData.lua
+FishPlan.lua
 Rotations.lua
 UI.lua
 Settings.lua
