@@ -297,6 +297,22 @@ return {
         assert_eq(Bar.SkillText(34, "75"), "")
     end,
 
+    -- Bar.Anchor: the relative point is always TOPLEFT, whatever the point is,
+    -- and y always counts downward from it. Checked with select because the
+    -- function hands back four values.
+    anchor_is_always_measured_from_the_top_left = function(_, assert_eq)
+        local a, b, c, d = select(1, Bar.Anchor("TOPRIGHT", 314, 36))
+        local e, f, g, h = Bar.Anchor("TOPLEFT", 16, 36)
+        assert_eq(a, "TOPRIGHT")
+        assert_eq(b, "TOPLEFT")
+        assert_eq(c, 314)
+        assert_eq(d, -36)
+        assert_eq(e, "TOPLEFT")
+        assert_eq(f, "TOPLEFT")
+        assert_eq(g, 16)
+        assert_eq(h, -36)
+    end,
+
     -- Bar.PlacementRecord: valid and invalid
     placement_record_valid = function(_, assert_eq)
         local record = Bar.PlacementRecord("CENTER", "CENTER", 100, 200)

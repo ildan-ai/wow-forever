@@ -415,6 +415,18 @@ return {
         assert_eq(Keys.GetView().poleWorn, true)
     end,
 
+    -- 29. Dead with a spare pole in the bags: the key must do nothing at all,
+    -- not equip the spare. NextAction alone would answer "equip".
+    dead_player_with_a_spare_pole_gets_no_equip_action = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.dead = true
+        world.equipped = 6256
+        world.bags = { [6365] = 1 }
+        Keys.Evaluate()
+        assert_eq(world.keyButton, nil)
+        assert_eq(Keys.GetView().action, "none")
+    end,
+
     -- 28. The published poleID names the pole that is actually being worn,
     -- which is what labels the bar; without a worn pole it falls back to the
     -- best pole carried in the bags.

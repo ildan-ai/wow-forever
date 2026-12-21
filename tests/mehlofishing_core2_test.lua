@@ -112,4 +112,17 @@ return {
             eq(#world.spells, 0, "no cast override"); eq(#world.overrides, 0, "no interact override")
         end)
     end,
+
+    -- The world tooltip is up for objects too: a shown GameTooltip with no unit
+    -- under the cursor still counts as something there, so nothing is armed.
+    click_hook_right_button_over_an_object_tooltip_does_nothing = function(_, eq)
+        withClient(function()
+            login({
+                UnitExists = function() return false end,
+                GameTooltip = { IsShown = function() return true end },
+            })
+            G.WorldFrame.hooks.OnMouseUp(nil, "RightButton")
+            eq(#world.spells, 0, "no cast override"); eq(#world.overrides, 0, "no interact override")
+        end)
+    end,
 }

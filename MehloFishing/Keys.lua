@@ -142,6 +142,9 @@ function Keys.Evaluate()
         channeling = channeling,
         bobberTargeted = bobberTargeted,
     })
+    -- A dead player is never equipping or fishing, even when a spare pole sits in
+    -- the bags: NextAction would say "equip", so force "none" while dead.
+    if dead then action = "none" end
 
     -- Every override the addon may have set is removed first, so a decision
     -- never leaves an old binding behind. The player's own bindings are never

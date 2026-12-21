@@ -245,6 +245,16 @@ function Core.InstallClickHook()
         if type(_G.UnitExists) == "function" then
             mouseoverExists = _G.UnitExists("mouseover") == true
         end
+        -- The world tooltip is up for units and objects alike: a mailbox, a
+        -- node or any other object under the cursor shows it without a unit
+        -- existing, so a shown GameTooltip also counts as something under the
+        -- mouse.
+        if mouseoverExists == false
+            and type(_G.GameTooltip) == "table"
+            and type(_G.GameTooltip.IsShown) == "function"
+            and _G.GameTooltip:IsShown() == true then
+            mouseoverExists = true
+        end
         ns.Keys.OnRightClickUp(mouseoverExists)
     end)
 end

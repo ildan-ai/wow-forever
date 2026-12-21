@@ -175,6 +175,16 @@ local function optionalCall(fn, ...)
     return nil
 end
 
+-- The anchor every line of the bar hangs from. The x values are offsets from
+-- the frame's LEFT edge and the y values count downward, so the relative point
+-- is always the frame's TOPLEFT whatever the caller's point is. Without this,
+-- a right-aligned line (point "TOPRIGHT", x = 314) would anchor its own right
+-- edge 314 pixels right of the frame's right edge and the text would land off
+-- the frame.
+function Bar.Anchor(point, x, y)
+    return point, "TOPLEFT", x, -y
+end
+
 -- One fixed row of the bar: a FontString parented to the frame at a set point,
 -- anchored from the TOPLEFT of the frame with offsets counted downward as the
 -- picture lays out the rows. Every label on the bar comes through here so no
@@ -183,7 +193,9 @@ local function line(font, point, x, y, width, justify)
     -- The global MehloFishingBar name is the frame itself, so anchor to this
     -- module's field; reading _G.MehloFishingBar.frame would be nil.
     local text = Bar.frame:CreateFontString(nil, "OVERLAY", font)
-    text:SetPoint(point, Bar.frame, point, x, -y)
+    -- Bar.Anchor keeps the relative point TOPLEFT for every row, so the x
+    -- offsets in the layout below are all measured from the left edge.
+    text:SetPoint(Bar.Anchor(point, x, y))
     if width then
         text:SetWidth(width)
     end
