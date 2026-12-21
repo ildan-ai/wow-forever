@@ -208,7 +208,7 @@ function Catches.Lifetime(db, guid, priceFn)
                 if type(entry) == "table" and type(entry.count) == "number" and entry.count >= 1 then
                     local agg = items[itemID]
                     if type(agg) ~= "table" then
-                        agg = { itemID = itemID, count = 0, last = entry.last }
+                        agg = { itemID = itemID, count = entry.count, last = entry.last }
                         items[itemID] = agg
                         itemOrder[#itemOrder + 1] = itemID
                     else
@@ -247,9 +247,9 @@ function Catches.Lifetime(db, guid, priceFn)
     -- Price once per item: each row is looked up a single time, so an item caught
     -- in several zones contributes its summed total only once and every unpriced
     -- row counts toward `unpriced` exactly one time.
-    if type(priceFn) == "function" then
-        for index = 1, #rows do
-            local row = rows[index]
+    for index = 1, #rows do
+        local row = rows[index]
+        if type(priceFn) == "function" then
             local ok, result = pcall(priceFn, row.itemID)
             if ok and type(result) == "table"
                 and type(result.unit) == "number" and result.unit > 0
@@ -268,6 +268,10 @@ function Catches.Lifetime(db, guid, priceFn)
                 row.total = nil
                 unpriced = unpriced + 1
             end
+        else
+            row.unit = nil
+            row.total = nil
+            unpriced = unpriced + 1
         end
     end
     table.sort(rows, function(a, b)
