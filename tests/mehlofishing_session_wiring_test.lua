@@ -114,6 +114,7 @@ return {
             put("MehloFishingDB", {})
             local fish = loadAll()
             stubBar(fish)
+            fish.CatchesWindow = { Refresh = function() end }
             fish.Core.OnEvent("PLAYER_LOGIN")
             local db = fish.db
             local sessions = db.sessions["Player-1"]
@@ -161,9 +162,10 @@ return {
             eq(snap.startedAt, now)
             eq(snap.zone, "Durotar")
             -- The transition only: another worn pass changes no session.
+            local started = now
             now = now + 5
             fish.UI.OnView({ poleWorn = true })
-            eq(fish.Session.Snapshot("Durotar", now + 5).startedAt, now)
+            eq(fish.Session.Snapshot("Durotar", now).startedAt, started)
             -- And the bar only showed on the transitions.
             eq(bar.log[1], "Show")
         end)
