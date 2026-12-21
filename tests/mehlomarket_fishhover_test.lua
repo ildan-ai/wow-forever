@@ -625,4 +625,143 @@ end,
         assert_eq(texts[2], "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
     end)
 end,
+
+["tests.OnlyCurrentCharacterLine"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    
+    local sdb = {
+        version = 1,
+        characters = {
+            [OC_GUID] = {
+                name = "Mehl", surname = "Oc", lastSeen = NOW,
+                professions = { Cooking = { skill = 53, max = 300, recipes = {
+                    { out = 6290, learned = true, name = "Other Recipe" },
+                } } },
+            },
+            ["guid-other"] = {
+                name = "Other", surname = "Om", lastSeen = NOW,
+                professions = { Cooking = { skill = 80, max = 300, recipes = {} } },
+            },
+        },
+    }
+    
+    local ctx = fishCtx({ skillsDB = sdb })
+    local lines = Fish.Lines(LONGJAW_ID, ctx)
+    
+    assert(#lines == 3, "expected exactly 3 lines, got " .. #lines)
+    assert_eq(lines[1].text, "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
+    assert_eq(lines[2].text, "Mehl Oc: Cooking 53 (saved today), recipe not learned")
+    assert_eq(lines[3].text, "In your bags: 21, about 19 Cooking points (estimate)")
+    
+    for i = 1, #lines do
+        assert(lines[i].text:find("Om", 1, true) == nil, "line " .. i .. " must not mention Om")
+    end
+end,
+
+["tests.CurrentCharacterWithoutCookingGetsNoCharacterLine"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    
+    local sdb = {
+        version = 1,
+        characters = {
+            ["guid-other"] = {
+                name = "Other", surname = "Om", lastSeen = NOW,
+                professions = {},
+            },
+        },
+    }
+    
+    local ctx = fishCtx({ skillsDB = sdb })
+    local lines = Fish.Lines(LONGJAW_ID, ctx)
+    
+    assert(#lines == 2, "expected exactly 2 lines, got " .. #lines)
+    assert_eq(lines[1].text, "Cooks into Longjaw Mud Snapper, Cooking 50 to 100")
+    assert_eq(lines[2].text, "In your bags: 21")
+end,
+
+["tests.CatfishBelowRangeShowsBagsCountOnly"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    
+    local CATFISH_ID = 6308
+    local bdb = {
+        characters = {
+            [OC_GUID] = { bags = { [CATFISH_ID] = 16 } },
+        },
+    }
+    
+    local ctx = fishCtx({ bagsDB = bdb })
+    local lines = Fish.Lines(CATFISH_ID, ctx)
+    
+    local foundBagLine = false
+    for _, line in ipairs(lines) do
+        if line.text:find("In your bags:", 1, true) then
+            foundBagLine = true
+            assert_eq(line.text, "In your bags: 16")
+        end
+    end
+    assert(foundBagLine, "no bags line found for Catfish")
+end,
+
+["tests.CatfishInRangeShowsPoints"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    
+    local CATFISH_ID = 6308
+    local bdb = {
+        characters = {
+            [OC_GUID] = { bags = { [CATFISH_ID] = 16 } },
+        },
+    }
+    
+    local charEntry = {
+        name = "Mehl", surname = "Oc", lastSeen = NOW,
+        professions = { Cooking = { skill = 120, max = 300, recipes = {
+            { out = 6290, learned = true, name = "Other Recipe" },
+        } } },
+    }
+    local sdb = skillsDBFor({ char = charEntry })
+    
+    local ctx = fishCtx({ bagsDB = bdb, skillsDB = sdb })
+    local lines = Fish.Lines(CATFISH_ID, ctx)
+    
+    local foundBagLine = false
+    for _, line in ipairs(lines) do
+        if line.text:find("In your bags:", 1, true) then
+            foundBagLine = true
+            assert_eq(line.text, "In your bags: 16, about 14 Cooking points (estimate)")
+        end
+    end
+    assert(foundBagLine, "no bags line with points found for Catfish in range")
+end,
+
+["tests.PointsNotShownAtOrAboveRangeEnd"] = function(ns, assert_eq)
+    local Fish = marketNs.Fish
+    
+    local CATFISH_ID = 6308
+    local bdb = {
+        characters = {
+            [OC_GUID] = { bags = { [CATFISH_ID] = 16 } },
+        },
+    }
+    
+    local charEntry = {
+        name = "Mehl", surname = "Oc", lastSeen = NOW,
+        professions = { Cooking = { skill = 150, max = 300, recipes = {
+            { out = 6290, learned = true, name = "Other Recipe" },
+        } } },
+    }
+    local sdb = skillsDBFor({ char = charEntry })
+    
+    local ctx = fishCtx({ bagsDB = bdb, skillsDB = sdb })
+    local lines = Fish.Lines(CATFISH_ID, ctx)
+    
+    local foundBagLine = false
+    for _, line in ipairs(lines) do
+        if line.text:find("In your bags:", 1, true) then
+            foundBagLine = true
+            assert_eq(line.text, "In your bags: 16")
+            assert(line.text:find("Cooking points", 1, true) == nil, "should omit estimate when rank >= range.to: " .. line.text)
+        end
+    end
+    assert(foundBagLine, "no bags-only line found for Catfish at rank 150")
+end,
 }
