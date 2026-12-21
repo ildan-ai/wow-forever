@@ -6,10 +6,12 @@ local CheapestWay = {}
 ns.CheapestWay = CheapestWay
 
 -- Compare the current route against the alternative. Copper amounts in.
--- Returns { show, savePct, saveCopper } when the advice is worth drawing,
--- nil when the inputs are unusable. save > 0 means the alternative costs
--- less up front; backLoss counts reagents the current route refunds that
--- the alternative would not, so it eats into the savings.
+-- Returns { show, savePct, saveCopper, net } when the advice is worth
+-- drawing, nil when the inputs are unusable. save > 0 means the alternative
+-- costs less up front; backLoss counts reagents the current route refunds
+-- that the alternative would not, so it eats into the savings. Returns nil
+-- when the alternative spend is unknown (never treated as free).
+-- net is save minus backLoss.
 function CheapestWay.Compare(routeCost, altCost)
     if type(routeCost) ~= "table" or type(altCost) ~= "table" then
         return nil
@@ -18,13 +20,18 @@ function CheapestWay.Compare(routeCost, altCost)
     if spend == nil or spend <= 0 then
         return nil
     end
-    local save = spend - (tonumber(altCost.spend) or 0)
+    local altSpend = tonumber(altCost.spend)
+    if altSpend == nil then
+        return nil
+    end
+    local save = spend - altSpend
     local backLoss = (tonumber(routeCost.back) or 0) - (tonumber(altCost.back) or 0)
     local savePct = save / spend
-    if not (savePct >= 0.10) or not (save >= 100) or not (save - backLoss >= 0) then
-        return { show = false, savePct = savePct, saveCopper = save }
+    local net = save - backLoss
+    if not (savePct >= 0.10) or not (save >= 100) or not (net >= 0) then
+        return { show = false, savePct = savePct, saveCopper = save, net = net }
     end
-    return { show = true, savePct = savePct, saveCopper = save }
+    return { show = true, savePct = savePct, saveCopper = save, net = net }
 end
 
 -- Total material cost of one craft: everything in stock is free, the rest
@@ -156,7 +163,8 @@ end
 -- saveCopper, show, parts }, or {} when nothing is cheaper. parts lists
 -- the alternative recipe's reagents that a learned recipe crafts cheaper
 -- per unit than buying: { itemId, name, buyCost, craftCost, makes }. A
--- candidate that shows is preferred over a hidden one with a bigger raw saving.
+-- candidate that shows is preferred over a hidden one; among those the
+-- bigger net (save minus lost sell-back) wins.
 --
 -- pick: the planner's pick table with steps[].needs
 -- skills: the skills db (skills.characters[guid].professions[prof].recipes)
@@ -274,13 +282,14 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn)
                         )
                         if cmp and (bestAlt == nil
                             or (cmp.show and not bestAlt.show)
-                            or (cmp.show == bestAlt.show and cmp.saveCopper > bestAlt.saveCopper)) then
+                            or (cmp.show == bestAlt.show and cmp.net > bestAlt.net)) then
                             bestAlt = {
                                 recipe = cand.name,
                                 spend = altSpend,
                                 back = altBack,
                                 savePct = cmp.savePct,
                                 saveCopper = cmp.saveCopper,
+                                net = cmp.net,
                                 show = cmp.show,
                             }
                             bestCand = cand
