@@ -172,4 +172,32 @@ return {
             eq(bar.log[1], "Show")
         end)
     end,
+
+    -- A zone change ends the session for good: the session opened in Durotar
+    -- is dropped by the ZONE_CHANGED_NEW_AREA event while the player is in
+    -- Orgrimmar, so coming back cannot revive it even though the idle window
+    -- never passed in between.
+    zone_change_event_ends_the_session = function(_, eq)
+        withClient(function()
+            local now = 1000
+            put("time", function() return now end)
+            put("GetRealZoneText", function() return "Durotar" end)
+            put("MehloFishingDB", {})
+            local fish = loadAll()
+            stubBar(fish)
+            fish.Core.OnEvent("PLAYER_LOGIN")
+            fish.Session.PoleOn("Durotar", 1000)
+            eq(fish.Session.Snapshot("Durotar", 1000) ~= nil, true, "session running")
+            -- Leaving for another zone fires the event while the new zone is
+            -- already in effect.
+            G.GetRealZoneText = function() return "Orgrimmar" end
+            now = 1100
+            fish.Core.OnEvent("ZONE_CHANGED_NEW_AREA")
+            -- Back in the old zone: the session stays dropped, because the
+            -- idle window never passed in between.
+            G.GetRealZoneText = function() return "Durotar" end
+            now = 1200
+            eq(fish.Session.Snapshot("Durotar", 1200), nil, "zone change ends the session for good")
+        end)
+    end,
 }

@@ -52,6 +52,7 @@ if type(_G.CreateFrame) == "function" then
         "LOOT_OPENED",
         "LOOT_CLOSED",
         "PLAYER_LEVEL_UP",
+        "ZONE_CHANGED_NEW_AREA",
     }
     for index = 1, #names do
         pcall(frame.RegisterEvent, frame, names[index])
@@ -226,6 +227,16 @@ function Core.OnEvent(event, ...)
     if event == "PLAYER_LEVEL_UP" then
         -- The saved level goes stale on the last hit of leveling; refresh it.
         Core.RememberCharacter()
+        return
+    end
+    if event == "ZONE_CHANGED_NEW_AREA" then
+        -- Leaving the zone ends the session for good, even if the window was closed.
+        if ns.Session ~= nil and type(_G.time) == "function" then
+            local zone = Core.CurrentZone()
+            if zone ~= nil then
+                ns.Session.Observe(zone, _G.time())
+            end
+        end
         return
     end
     if event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_INVENTORY_CHANGED" then
