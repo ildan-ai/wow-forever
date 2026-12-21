@@ -226,29 +226,6 @@ function Catches.Lifetime(db, guid, priceFn)
                     then
                         earliest = entry.first
                     end
-                    local unit = nil
-                    if type(priceFn) == "function" then
-                        local ok, result = pcall(priceFn, itemID)
-                        if ok and type(result) == "table"
-                            and type(result.unit) == "number" and result.unit > 0
-                        then
-                            unit = result.unit
-                            if type(result.seen) == "number"
-                                and (oldestSeen == nil or result.seen < oldestSeen)
-                            then
-                                oldestSeen = result.seen
-                            end
-                        end
-                    end
-                    agg.unit = unit
-                    if unit then
-                        agg.total = unit * agg.count
-                        worth = worth + agg.total
-                        hasWorth = true
-                    else
-                        agg.total = nil
-                        unpriced = unpriced + 1
-                    end
                 end
             end
             if zoneFish > 0 then
@@ -266,6 +243,32 @@ function Catches.Lifetime(db, guid, priceFn)
     local rows = {}
     for index = 1, #itemOrder do
         rows[#rows + 1] = items[itemOrder[index]]
+    end
+    -- Price once per item: each row is looked up a single time, so an item caught
+    -- in several zones contributes its summed total only once and every unpriced
+    -- row counts toward `unpriced` exactly one time.
+    if type(priceFn) == "function" then
+        for index = 1, #rows do
+            local row = rows[index]
+            local ok, result = pcall(priceFn, row.itemID)
+            if ok and type(result) == "table"
+                and type(result.unit) == "number" and result.unit > 0
+            then
+                row.unit = result.unit
+                row.total = result.unit * row.count
+                worth = worth + row.total
+                hasWorth = true
+                if type(result.seen) == "number"
+                    and (oldestSeen == nil or result.seen < oldestSeen)
+                then
+                    oldestSeen = result.seen
+                end
+            else
+                row.unit = nil
+                row.total = nil
+                unpriced = unpriced + 1
+            end
+        end
     end
     table.sort(rows, function(a, b)
         if a.count ~= b.count then
