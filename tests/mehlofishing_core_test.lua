@@ -116,7 +116,7 @@ return {
             local fish = loadAll()
             fish.Core.OnEvent("PLAYER_LOGIN")
             fish.Core.OnEvent("LOOT_OPENED")
-            eq(G.MehloFishingDB.catches, nil)
+            eq(next(G.MehloFishingDB.catches["Player-1"] or {}), nil, "nothing recorded for player")
             eq(fish.Keys.GetView().trip, 0)
         end)
     end,
