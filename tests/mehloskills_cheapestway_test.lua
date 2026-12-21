@@ -646,4 +646,57 @@ function tests.alternatives_without_held_prices_at_market(_, assert_eq)
     assert_eq(alt.saveCopper, 1000, "saveCopper")
 end
 
+-- PartCost: picks the cheapest learned recipe when multiple exist.
+
+local function cheapSmeltRecipes()
+    return {
+        { name = "Dear Smelt", learned = true, out = 2841, makes = 1,
+          r = { { id = 2840, qty = 4 } } },
+        { name = "Cheap Smelt", learned = true, out = 2841, makes = 1,
+          r = { { id = 2840, qty = 1 } } },
+    }
+end
+
+local function cheapSmeltPrices(id)
+    if id == 2841 then return { unit = 1000 } end
+    if id == 2840 then return { unit = 10 } end
+    return nil
+end
+
+function tests.part_cost_picks_cheapest_learned_recipe(_, assert_eq)
+    local result = CheapestWay.PartCost(2841, cheapSmeltRecipes(), cheapSmeltPrices)
+    assert_eq(result ~= nil, true, "expected a result")
+    assert_eq(result.craftName, "Cheap Smelt", "craftName is the cheapest recipe")
+    assert_eq(result.craftCost, 10, "craftCost uses the cheapest recipe's reagents")
+end
+
+-- Alternatives: a malformed step does not end the route loop.
+
+local function badStepSkills()
+    return { characters = { G1 = { professions = {
+        Blacksmithing = { skill = 100, max = 200, recipes = {
+            { name = "Alt", learned = true, diff = 0, out = 3000, makes = 1,
+              r = { { id = 2841, qty = 1 } } } } } } } } }
+end
+
+local function badStepPriceFn(id)
+    if id == 2841 then return { unit = 100 } end
+    if id == 2835 then return { unit = 20 } end
+    return nil
+end
+
+local function badStepSaleFn()
+    return 1
+end
+
+function tests.alternatives_malformed_step_does_not_end_the_loop(_, assert_eq)
+    local pick = { guid = "G1", profession = "Blacksmithing", steps = {
+        { from = "x", to = 110, recipe = "Bad", needs = {} },
+        { from = 110, to = 120, recipe = "R2", out = 2001, makes = 1,
+          needs = { { item = 2835, need = 100 } } } } }
+    local alts = CheapestWay.Alternatives(pick, badStepSkills(), badStepPriceFn, badStepSaleFn)
+    assert_eq(alts[110] ~= nil, true, "step after the malformed one still gets an alternative")
+    assert_eq(alts[110].spend, 1000, "spend for the later step is correct")
+end
+
 return tests
