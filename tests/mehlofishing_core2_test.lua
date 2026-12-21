@@ -1,0 +1,115 @@
+-- Core's read-only accessor and the right-click hook, tested against a fake
+-- client. Every global goes through put so it is restored.
+
+local G = _G
+local saved = {}
+local function put(name, value)
+    if saved[name] == nil then saved[name] = { has = G[name] ~= nil, old = G[name] } end
+    G[name] = value
+end
+
+local function newFrame(kind, name, template)
+    local f = { calls = {}, scripts = {}, attrs = {}, hooks = {}, kind = kind, name = name, template = template }
+    setmetatable(f, { __index = function(t, method)
+        return function(_, ...) t.calls[#t.calls + 1] = { method, ... }; return nil end
+    end })
+    function f:SetScript(scriptName, handler) self.scripts[scriptName] = handler; self.calls[#self.calls+1] = { "SetScript", scriptName, handler } end
+    function f:SetAttribute(attrName, v) self.attrs[attrName] = v; self.calls[#self.calls+1] = { "SetAttribute", attrName, v } end
+    function f:HookScript(scriptName, handler) self.hooks[scriptName] = handler; self.calls[#self.calls+1] = { "HookScript", scriptName, handler } end
+    return f
+end
+
+-- Trimmed to what these tests read: recorded frames plus override writes.
+local world = { created = {} }
+
+local function withClient(fn)
+    world.created, world.overrides, world.spells = {}, {}, {}
+    put("CreateFrame", function(kind, name, parent, template)
+        local f = newFrame(kind, name, template)
+        world.created[#world.created + 1] = f
+        return f
+    end)
+    put("UIParent", newFrame("Frame", "UIParent"))
+    put("WorldFrame", newFrame("Frame", "WorldFrame"))
+    put("InCombatLockdown", function() return false end)
+    put("GetCVar", function(n) return nil end)
+    put("SetCVar", function() end)
+    put("GetBindingKey", function(a) return nil end)
+    put("SetOverrideBinding", function(frame, prio, key, a) world.overrides[#world.overrides+1] = { frame, prio, key, a } end)
+    put("SetOverrideBindingSpell", function(frame, prio, key, s) world.spells[#world.spells+1] = { frame, prio, key, s } end)
+    put("ClearOverrideBindings", function(frame) end)
+    put("SetBinding", function() error("player binding touched") end)
+    put("C_Timer", { After = function(sec, fn) end })
+    put("time", function() return 1000 end)
+    local ok, err = pcall(fn)
+    for n, r in pairs(saved) do if r.has then G[n] = r.old else G[n] = nil end end
+    if not ok then error(err) end
+end
+
+local function loadAll()
+    local fish = {}
+    for _, m in ipairs{ "Data", "Catches", "Cvars", "Keys", "Env", "Core" } do
+        local c = assert(loadfile("MehloFishing/" .. m .. ".lua"), m)
+        c("MehloFishing", fish)
+    end
+    return fish
+end
+
+-- Logged-in as Player-1, no pole worn anywhere.
+local function login(stubs)
+    put("MehloFishingDB", {})
+    put("UnitGUID", function() return "Player-1" end)
+    put("UnitName", function() return "A","B" end)
+    put("UnitClass", function() return nil,"W" end)
+    put("UnitLevel", function() return 1 end)
+    put("GetInventoryItemID", function() return nil end)
+    for name, stub in pairs(stubs or {}) do put(name, stub) end
+    local fish = loadAll()
+    fish.Core.OnEvent("PLAYER_LOGIN")
+    return fish
+end
+
+return {
+    -- The accessor hands out a copy, never a live handle into the save.
+    accessor_returns_a_fresh_copy = function(_, eq)
+        withClient(function()
+            local fish = login()
+            fish.db.catches["Player-1"] = { Durotar = { [6291] = { count = 2, first = 1000, last = 1000 } } }
+            local got = G.MehloFishing_GetCatches("Player-1")
+            eq(got.Durotar[6291].count, 2); eq(got.Durotar[6291].first, 1000); eq(got.Durotar[6291].last, 1000)
+            got.Durotar[6291].count = 99
+            eq(G.MehloFishingDB.catches["Player-1"].Durotar[6291].count, 2, "save untouched")
+            eq(next(G.MehloFishing_GetCatches("Nobody")), nil, "unknown guid empty")
+            local mine = G.MehloFishing_GetCatches()
+            eq(mine.Durotar[6291].count, 2, "no argument is the logged-in character")
+            G.MehloFishing_GetCatches = nil
+        end)
+    end,
+
+    -- Before PLAYER_LOGIN there is no db yet: an empty table, not an error.
+    accessor_before_login_is_empty_not_an_error = function(_, eq)
+        withClient(function()
+            local fish = loadAll()
+            eq(next(G.MehloFishing_GetCatches("Player-1")), nil, "empty before login")
+            eq(fish.db, nil, "still no database")
+        end)
+    end,
+
+    -- A left button never reaches Keys, so nothing may be overridden.
+    click_hook_ignores_left_button = function(_, eq)
+        withClient(function()
+            login()
+            G.WorldFrame.hooks.OnMouseUp(nil, "LeftButton")
+            eq(#world.spells, 0, "no cast override"); eq(#world.overrides, 0, "no interact override")
+        end)
+    end,
+
+    -- Something under the mouse stops the double click from arming at all.
+    click_hook_right_button_over_a_unit_does_nothing = function(_, eq)
+        withClient(function()
+            login({ UnitExists = function() return true end })
+            G.WorldFrame.hooks.OnMouseUp(nil, "RightButton")
+            eq(#world.spells, 0, "no cast override"); eq(#world.overrides, 0, "no interact override")
+        end)
+    end,
+}
