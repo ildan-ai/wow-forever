@@ -36,30 +36,6 @@ local function displayName(name, surname)
     return name
 end
 
--- Find the first Cooking recipe entry whose reagent list contains itemID.
-local function findCookingEntry(itemID)
-    local paths = ns.Paths
-    if type(paths) ~= "table" then
-        return nil
-    end
-    local entries = paths.entries
-    if type(entries) ~= "table" then
-        return nil
-    end
-    for _, entry in ipairs(entries) do
-        if type(entry) == "table"
-            and entry.prof == "Cooking"
-            and type(entry.r) == "table" then
-            for _, reagent in ipairs(entry.r) do
-                if type(reagent) == "table" and reagent.id == itemID then
-                    return entry
-                end
-            end
-        end
-    end
-    return nil
-end
-
 -- Check whether a character's profession recipes table includes the given output with learned=true.
 local function recipeKnown(recipes, out)
     if type(recipes) ~= "table" or next(recipes) == nil then
@@ -111,69 +87,140 @@ local function aggregateCatches(catchData, itemID, now)
     return total, bestZone, bestLast
 end
 
-function Fish.Lines(itemID, ctx)
-    local ok, result = pcall(function()
-        local lines = {}
-        
-        -- 1. Cooks into line
-        local row = findCookingEntry(itemID)
-        if row then
-            lines[#lines + 1] = {
-                text = "Cooks into " .. row.recipe .. ", Cooking " .. row.from .. " to " .. row.to,
-                r = 1, g = 1, b = 1, wrap = true
-            }
+-- Find the first Cooking recipe entry whose reagent list contains itemID.
+-- Entry must have valid string recipe and finite from/to/out fields.
+local function findCookingEntry(itemID)
+    local paths = ns.Paths
+    if type(paths) ~= "table" then
+        return nil
+    end
+    local entries = paths.entries
+    if type(entries) ~= "table" then
+        return nil
+    end
+    for _, entry in ipairs(entries) do
+        if type(entry) == "table"
+            and entry.prof == "Cooking"
+            and type(entry.r) == "table"
+            and type(entry.recipe) == "string"
+            and finite(entry.from)
+            and finite(entry.to)
+            and finite(entry.out) then
+            for _, reagent in ipairs(entry.r) do
+                if type(reagent) == "table" and reagent.id == itemID then
+                    return entry
+                end
+            end
         end
+    end
+    return nil
+end
+
+-- Append cook line when row is valid.
+local function addCookLine(lines, ctx, itemID, row)
+    if not row then return end
+    lines[#lines + 1] = {
+        text = "Cooks into " .. row.recipe .. ", Cooking " .. row.from .. " to " .. row.to,
+        r = 1, g = 1, b = 1, wrap = true
+    }
+end
+
+-- Append character skill lines when row exists and data is valid.
+local function addCharacterLines(lines, ctx, itemID, row)
+    if not row then return end
+    
+    if type(ctx.skillsDB) == "table"
+        and ctx.skillsDB.version == 1
+        and type(ctx.skillsDB.characters) == "table" then
         
-        -- 2. Character skill lines
-        if row then
-        
-        if type(ctx.skillsDB) == "table"
-            and ctx.skillsDB.version == 1
-            and type(ctx.skillsDB.characters) == "table" then
-            
-            local chars = {}
-            for guid, charEntry in pairs(ctx.skillsDB.characters) do
-                if type(charEntry) == "table" then
-                    local professions = charEntry.professions
-                    if type(professions) == "table" then
-                        local cooking = professions.Cooking
-                        if type(cooking) == "table" and finite(cooking.skill) then
-                            local dispName = displayName(charEntry.name, charEntry.surname)
-                            if dispName then
-                                chars[#chars + 1] = {
-                                    guid = guid,
-                                    name = dispName,
-                                    entry = charEntry,
-                                    cooking = cooking
-                                }
-                            end
+        local chars = {}
+        for guid, charEntry in pairs(ctx.skillsDB.characters) do
+            if type(charEntry) == "table" then
+                local professions = charEntry.professions
+                if type(professions) == "table" then
+                    local cooking = professions.Cooking
+                    if type(cooking) == "table" and finite(cooking.skill) then
+                        local dispName = displayName(charEntry.name, charEntry.surname)
+                        if dispName then
+                            chars[#chars + 1] = {
+                                guid = guid,
+                                name = dispName,
+                                entry = charEntry,
+                                cooking = cooking
+                            }
                         end
                     end
                 end
             end
+        end
+        
+        -- Sort by display name, then GUID
+        table.sort(chars, function(a, b)
+            if a.name ~= b.name then
+                return a.name < b.name
+            end
+            return a.guid < b.guid
+        end)
+        
+        local now = ctx.now
+        
+        for _, c in ipairs(chars) do
+            local text = c.name .. ": Cooking " .. c.cooking.skill
             
-            -- Sort by display name, then GUID
-            table.sort(chars, function(a, b)
-                if a.name ~= b.name then
-                    return a.name < b.name
-                end
-                return a.guid < b.guid
-            end)
+            local savedAge = ageText(now, c.entry.lastSeen)
+            if savedAge then
+                text = text .. " (saved " .. savedAge .. ")"
+            end
             
-            local now = ctx.now
+            if recipeKnown(c.cooking.recipes, row.out) then
+                text = text .. ", recipe known"
+            elseif type(c.cooking.recipes) == "table" and next(c.cooking.recipes) ~= nil then
+                text = text .. ", recipe not learned"
+            end
             
-            for _, c in ipairs(chars) do
-                local text = c.name .. ": Cooking " .. c.cooking.skill
+            lines[#lines + 1] = {
+                text = text,
+                r = 1, g = 1, b = 1, wrap = true
+            }
+        end
+    end
+end
+
+-- Append bags line when row exists and data is valid.
+local function addBagsLine(lines, ctx, itemID, row)
+    if not row then return end
+    
+    if type(ctx.bagsDB) == "table"
+        and type(ctx.bagsDB.characters) == "table" then
+        local playerGUID = ctx.playerGUID
+        local charData = ctx.bagsDB.characters[playerGUID]
+        if type(charData) == "table" and type(charData.bags) == "table" then
+            local n = charData.bags[itemID]
+            if finite(n) and n >= 1 then
+                local nInt = math.floor(n)
                 
-                local savedAge = ageText(now, c.entry.lastSeen)
-                if savedAge then
-                    text = text .. " (saved " .. savedAge .. ")"
+                -- Rank is player's Cooking skill if available
+                local rank = nil
+                if type(ctx.skillsDB) == "table"
+                    and type(ctx.skillsDB.characters) == "table" then
+                    local pc = ctx.skillsDB.characters[playerGUID]
+                    if type(pc) == "table" and type(pc.professions) == "table" then
+                        local cp = pc.professions.Cooking
+                        if type(cp) == "table" and finite(cp.skill) then
+                            rank = cp.skill
+                        end
+                    end
                 end
                 
-                if recipeKnown(c.cooking.recipes, row.out) then
-                    text = text .. ", recipe known"
-                elseif c.cooking.recipes and next(c.cooking.recipes) ~= nil then
-                    text = text .. ", recipe not learned"
+                local text = "In your bags: " .. nInt
+                if type(row.r) == "table" and #row.r == 1 and finite(rank) then
+                    local reagent = row.r[1]
+                    if type(reagent) == "table" and finite(reagent.n) and reagent.n > 0 then
+                        local points = math.min(math.floor(nInt / Fish.CRAFTS_PER_POINT / reagent.n), row.to - rank)
+                        if points >= 1 then
+                            text = text .. ", about " .. points .. " Cooking points (estimate)"
+                        end
+                    end
                 end
                 
                 lines[#lines + 1] = {
@@ -182,75 +229,47 @@ function Fish.Lines(itemID, ctx)
                 }
             end
         end
-        
-        -- 3. Bags line
-        if type(ctx.bagsDB) == "table"
-            and type(ctx.bagsDB.characters) == "table" then
-            local playerGUID = ctx.playerGUID
-            local charData = ctx.bagsDB.characters[playerGUID]
-            if type(charData) == "table" and type(charData.bags) == "table" then
-                local n = charData.bags[itemID]
-                if finite(n) and n >= 1 then
-                    local nInt = math.floor(n)
-                    
-                    -- Rank is player's Cooking skill if available
-                    local rank = nil
-                    if type(ctx.skillsDB) == "table"
-                        and type(ctx.skillsDB.characters) == "table" then
-                        local pc = ctx.skillsDB.characters[playerGUID]
-                        if type(pc) == "table" and type(pc.professions) == "table" then
-                            local cp = pc.professions.Cooking
-                            if type(cp) == "table" and finite(cp.skill) then
-                                rank = cp.skill
-                            end
-                        end
-                    end
-                    
-                    local text = "In your bags: " .. nInt
-                    if row and type(row.r) == "table" and #row.r == 1 and finite(rank) then
-                        local reagent = row.r[1]
-                        if type(reagent) == "table" and finite(reagent.n) and reagent.n > 0 then
-                            local points = math.min(math.floor(nInt / Fish.CRAFTS_PER_POINT / reagent.n), row.to - rank)
-                            if points >= 1 then
-                                text = text .. ", about " .. points .. " Cooking points (estimate)"
-                            end
-                        end
-                    end
-                    
-                    lines[#lines + 1] = {
-                        text = text,
-                        r = 1, g = 1, b = 1, wrap = true
-                    }
+    end
+end
+
+-- Append catch line when data is available.
+local function addCatchLine(lines, ctx, itemID, row)
+    if type(ctx.getCatches) == "function" then
+        local okCatch, catches = pcall(ctx.getCatches, ctx.playerGUID)
+        if okCatch and type(catches) == "table" then
+            local total, zoneName, lastTime = aggregateCatches(catches, itemID, ctx.now)
+            if total and zoneName then
+                local text = "Caught by you: " .. total .. ", " .. zoneName
+                local age = ageText(ctx.now, lastTime)
+                if age then
+                    text = text .. ", " .. age
                 end
+                lines[#lines + 1] = {
+                    text = text,
+                    r = 1, g = 1, b = 1, wrap = true
+                }
             end
         end
-        end -- close if row gate
-        
-        -- 4. Catch line
-        if type(ctx.getCatches) == "function" then
-            local okCatch, catches = pcall(ctx.getCatches, ctx.playerGUID)
-            if okCatch and type(catches) == "table" then
-                local total, zoneName, lastTime = aggregateCatches(catches, itemID, ctx.now)
-                if total and zoneName then
-                    local text = "Caught by you: " .. total .. ", " .. zoneName
-                    local age = ageText(ctx.now, lastTime)
-                    if age then
-                        text = text .. ", " .. age
-                    end
-                    lines[#lines + 1] = {
-                        text = text,
-                        r = 1, g = 1, b = 1, wrap = true
-                    }
-                end
-            end
-        end
-        
-        return lines
-    end)
-    
-    if ok then
-        return result
-    else
+    end
+end
+
+-- Return table of text lines for the tooltip for itemID in context ctx.
+-- Guards against invalid ctx and isolates failures so one bad section doesn't prevent others.
+function Fish.Lines(itemID, ctx)
+    if type(ctx) ~= "table" then
         return {}
     end
+    
+    local lines = {}
+    local ok, row = pcall(findCookingEntry, itemID)
+    if not ok then
+        row = nil
+    end
+    
+    pcall(addCookLine, lines, ctx, itemID, row)
+    pcall(addCharacterLines, lines, ctx, itemID, row)
+    pcall(addBagsLine, lines, ctx, itemID, row)
+    pcall(addCatchLine, lines, ctx, itemID, row)
+    
+    return lines
 end
