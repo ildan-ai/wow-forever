@@ -72,6 +72,20 @@ function Core.PlayerGUID()
     return _G.UnitGUID("player")
 end
 
+-- The zone name of the player right now, or nil when the client has no
+-- GetRealZoneText, answers nothing, or answers an empty string. Every place
+-- that needs a zone goes through here, so one change covers all of them.
+function Core.CurrentZone()
+    if type(_G.GetRealZoneText) ~= "function" then
+        return nil
+    end
+    local text = _G.GetRealZoneText()
+    if type(text) == "string" and text ~= "" then
+        return text
+    end
+    return nil
+end
+
 -- Write who is playing right now into the saved database: name, surname, level
 -- and class, keyed by the GUID. Every client call is guarded with a type test,
 -- since any of these reads may be missing, and a record is only written when
@@ -132,13 +146,7 @@ function Core.RecordLoot()
     end
     Core.lootRecorded = true
 
-    local zone = nil
-    if type(_G.GetRealZoneText) == "function" then
-        local text = _G.GetRealZoneText()
-        if type(text) == "string" and text ~= "" then
-            zone = text
-        end
-    end
+    local zone = Core.CurrentZone()
     if zone == nil then
         return
     end
@@ -148,6 +156,13 @@ function Core.RecordLoot()
     for index = 1, #entries do
         local entry = entries[index]
         ns.Catches.Record(ns.db, guid, zone, entry.itemID, entry.count, now)
+        -- The memory session is counted once per zone per session: Add answers
+        -- true on the first catch of a session, which is when CountSession runs.
+        if ns.Session ~= nil then
+            if ns.Session.Add(zone, entry.itemID, entry.count, now) == true then
+                ns.Catches.CountSession(ns.db, guid, zone)
+            end
+        end
         ns.Keys.AddTrip(entry.count)
     end
 
@@ -165,6 +180,13 @@ function Core.OnEvent(event, ...)
     if event == "PLAYER_LOGIN" then
         _G.MehloFishingDB = ns.Data.EnsureDB(_G.MehloFishingDB)
         ns.db = _G.MehloFishingDB
+        -- The install stamp is written once: a save that already carries a
+        -- number keeps it, so the date stays the day the addon was installed.
+        if type(ns.db) == "table" and type(ns.db.installed) ~= "number" then
+            if type(_G.time) == "function" then
+                ns.db.installed = _G.time()
+            end
+        end
         Core.RememberCharacter()
         ns.Keys.Init(Core.env, ns.db)
         Core.InstallClickHook()

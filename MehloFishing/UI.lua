@@ -39,6 +39,18 @@ function UI.OnView(view)
         if type(ns.db) == "table" and type(ns.db.settings) == "table" and ns.db.settings.showBar ~= false then
             ns.Bar.Show()
         end
+        -- A session opens with the pole going on, whether or not the bar shows.
+        -- Only this transition counts: wasWorn nil is the first pass after login
+        -- or reload, where a pole already worn never opened a session.
+        if UI.wasWorn == false
+            and ns.Session ~= nil
+            and ns.Core ~= nil
+            and type(_G.time) == "function" then
+            local zone = ns.Core.CurrentZone()
+            if zone ~= nil then
+                ns.Session.PoleOn(zone, _G.time())
+            end
+        end
     elseif (not poleWorn) and UI.wasWorn == true then
         -- The pole just came off: close the bar, but only if it is actually open.
         if ns.Bar.IsShown() then
