@@ -165,4 +165,334 @@ function Bar.PlacementRecord(point, relPoint, x, y)
     return { point = point, relPoint = relPoint, x = x, y = y }
 end
 
+-- Run a template helper only when the client really has one, so the same code
+-- loads under plain Lua with fake frames where ButtonFrameTemplate_HidePortrait
+-- and friends are missing.
+local function optionalCall(fn, ...)
+    if type(fn) == "function" then
+        return fn(...)
+    end
+    return nil
+end
+
+-- One fixed row of the bar: a FontString parented to the frame at a set point,
+-- anchored from the TOPLEFT of the frame with offsets counted downward as the
+-- picture lays out the rows. Every label on the bar comes through here so no
+-- line repeats the parenting boilerplate.
+local function line(font, point, x, y, width, justify)
+    local text = _G.MehloFishingBar.frame:CreateFontString(nil, "OVERLAY", font)
+    text:SetPoint(point, _G.MehloFishingBar.frame, point, x, -y)
+    if width then
+        text:SetWidth(width)
+    end
+    text:SetJustifyH(justify)
+    return text
+end
+
+-- Build the bar window once, the first time it is asked to show. Nothing runs
+-- while this file loads; the caller decides when the window appears. A second
+-- call finds the frame already built and does nothing.
+function Bar.Build()
+    if Bar.frame ~= nil then
+        return
+    end
+    if type(_G.CreateFrame) ~= "function" or _G.UIParent == nil or type(_G.UISpecialFrames) ~= "table" then
+        return
+    end
+
+    local frame = _G.CreateFrame("Frame", "MehloFishingBar", _G.UIParent, "ButtonFrameTemplate")
+    optionalCall(_G.ButtonFrameTemplate_HidePortrait, frame)
+    if type(frame.SetTitle) == "function" then
+        frame:SetTitle("Mehlo Fishing")
+    end
+    frame:SetSize(330, 292)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:SetClampedToScreen(true)
+    frame:SetToplevel(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function()
+        frame:StartMoving()
+    end)
+    frame:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        local point, relativeTo, relPoint, x, y = frame:GetPoint(1)
+        if (relativeTo == nil or relativeTo == _G.UIParent) and type(ns.db) == "table" then
+            ns.db.windowPoint = Bar.PlacementRecord(point, relPoint, x, y)
+        end
+    end)
+
+    -- Open where the player left it, else dead center on the screen.
+    local saved = type(ns.db) == "table" and ns.db.windowPoint or nil
+    if type(saved) == "table" then
+        frame:SetPoint(saved.point, _G.UIParent, saved.relPoint, saved.x, saved.y)
+    else
+        frame:SetPoint("CENTER", _G.UIParent, "CENTER", 0, 0)
+    end
+
+    -- The name goes in UISpecialFrames so the Escape key closes the bar.
+    frame:Hide()
+    table.insert(_G.UISpecialFrames, "MehloFishingBar")
+
+    -- Reopening the bar always shows the newest state, not a stale one.
+    frame:SetScript("OnShow", function()
+        Bar.Refresh()
+    end)
+
+    -- Keep the frame handle reachable while the helpers below build widgets,
+    -- because the line() helper reads this module field instead of a local.
+    Bar.frame = frame
+
+    -- Widgets every refresh fills in. All of them are children of the frame.
+    local w = {}
+    Bar.w = w
+
+    -- Row 36: who is playing and what their Fishing skill is.
+    w.name = line("GameFontHighlight", "TOPLEFT", 16, 36, nil, "LEFT")
+    w.skill = line("GameFontHighlight", "TOPRIGHT", 314, 36, nil, "RIGHT")
+
+    -- Row 64: the icon for the next press, a gold-brown border behind it, and
+    -- the two lines of what the one key will do next.
+    local border = _G.CreateFrame("Frame", nil, frame)
+    border:SetSize(40, 40)
+    border:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -62)
+    border.bg = border:CreateTexture(nil, "BACKGROUND")
+    border.bg:SetAllPoints(border)
+    border.bg:SetColorTexture(0.54, 0.48, 0.31)
+    w.icon = _G.CreateFrame("Button", nil, frame)
+    w.icon:SetSize(36, 36)
+    w.icon:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -64)
+    w.iconTexture = w.icon:CreateTexture(nil, "ARTWORK")
+    w.iconTexture:SetAllPoints(w.icon)
+    w.next = line("GameFontNormal", "TOPLEFT", 62, 64, 252, "LEFT")
+    w.next:SetWordWrap(true)
+    w.next:SetHeight(36)
+
+    -- Rows 112 and 130: the fish key and its help hint.
+    w.keyLabel = line("GameFontNormal", "TOPLEFT", 16, 112, nil, "LEFT")
+    w.keyValue = line("GameFontHighlight", "TOPRIGHT", 314, 112, nil, "RIGHT")
+    w.keyHelp = line("GameFontHighlightSmall", "TOPLEFT", 32, 130, 282, "LEFT")
+    w.keyHelp:SetTextColor(0.6, 0.6, 0.6)
+    w.keyHelp:SetWordWrap(true)
+    w.keyHelp:SetHeight(30)
+
+    -- Rows 166 and 184: the pole in hand and a note about equipping it.
+    w.poleLabel = line("GameFontNormal", "TOPLEFT", 16, 166, nil, "LEFT")
+    w.poleValue = line("GameFontHighlight", "TOPRIGHT", 314, 166, nil, "RIGHT")
+    w.poleNote = line("GameFontHighlightSmall", "TOPLEFT", 32, 184, nil, "LEFT")
+    w.poleNote:SetTextColor(0.6, 0.6, 0.6)
+
+    -- Row 210: the lure state and the secure button that applies it. The
+    -- button stays hidden until Refresh decides a lure can be applied.
+    w.lureLabel = line("GameFontNormal", "TOPLEFT", 16, 210, nil, "LEFT")
+    w.lureValue = line("GameFontHighlight", "TOPRIGHT", 234, 210, nil, "RIGHT")
+    local lureButton = ns.Core and ns.Core.lureButton
+    if type(lureButton) == "table" then
+        if type(lureButton.SetParent) == "function" then
+            lureButton:SetParent(frame)
+        end
+        lureButton:SetSize(76, 18)
+        lureButton:SetPoint("TOPLEFT", frame, "TOPLEFT", 238, -208)
+        if not Bar.lureStyled then
+            -- Styled once: the dark red backing and the small label the
+            -- template-less button would otherwise draw without.
+            Bar.lureStyled = true
+            lureButton.bg = lureButton:CreateTexture(nil, "BACKGROUND")
+            lureButton.bg:SetAllPoints(lureButton)
+            lureButton.bg:SetColorTexture(0.48, 0.06, 0.06)
+            lureButton.text = lureButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            lureButton.text:SetPoint("CENTER", lureButton)
+            lureButton.text:SetText("Use lure")
+        end
+        lureButton:Hide()
+        w.lureButton = lureButton
+    end
+
+    -- Row 238: the splash setting, a check box and its own tooltip.
+    w.splash = _G.CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    w.splash:SetSize(22, 22)
+    w.splash:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -238)
+    w.splashText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    w.splashText:SetPoint("LEFT", w.splash, "RIGHT", 4, 0)
+    w.splashText:SetText("Louder splash while fishing")
+    w.splash:SetScript("OnClick", function(self)
+        if type(ns.db) == "table" then
+            ns.db.settings.splash = (self:GetChecked() == true)
+        end
+        if ns.Keys ~= nil then
+            ns.Keys.Evaluate()
+        end
+    end)
+    w.splash:SetScript("OnEnter", function(self)
+        if _G.GameTooltip ~= nil then
+            _G.GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            _G.GameTooltip:SetText("Sound effects up, music and ambient sound down. Your own levels come back when the pole comes off.")
+            _G.GameTooltip:Show()
+        end
+    end)
+    w.splash:SetScript("OnLeave", function()
+        if _G.GameTooltip ~= nil then
+            _G.GameTooltip:Hide()
+        end
+    end)
+
+    -- Row 264: how many fish this trip caught.
+    w.tripLabel = line("GameFontNormal", "TOPLEFT", 16, 264, nil, "LEFT")
+    w.tripValue = line("GameFontHighlight", "TOPRIGHT", 314, 264, nil, "RIGHT")
+
+    return frame
+end
+
+-- Fill every widget from the newest view. Nothing happens without a built,
+-- visible frame and a saved database, so the bar never writes before the
+-- player opened it. The lure button only moves out of combat, since a protected
+-- frame may not be reparented while lockdown holds it.
+function Bar.Refresh()
+    local frame = Bar.frame
+    if frame == nil or ns.db == nil then
+        return
+    end
+    if type(frame.IsShown) == "function" and frame:IsShown() ~= true then
+        return
+    end
+
+    local w = Bar.w
+    local view = (ns.Keys ~= nil and ns.Keys.GetView()) or {}
+    local env = ns.Core and ns.Core.env
+
+    -- Name painted in the class color, level dimmed after it.
+    local guid = (_G.UnitGUID ~= nil and _G.UnitGUID("player")) or nil
+    local record = type(guid) == "string" and type(ns.db.characters) == "table" and ns.db.characters[guid] or nil
+    local name = ns.Data.DisplayName(record)
+    local _, class, level = nil, nil, nil
+    if record ~= nil then
+        class = record.class
+        level = record.level
+    end
+    local classColor = (_G.C_ClassColor ~= nil and type(_G.C_ClassColor.GetClassColor) == "function") and _G.C_ClassColor.GetClassColor(class) or nil
+    if classColor ~= nil and type(classColor.WrapTextInColorCode) == "function" then
+        name = classColor:WrapTextInColorCode(name)
+    end
+    if type(level) == "number" then
+        name = name .. " |cff9a9a9a(" .. level .. ")|r"
+    end
+    w.name:SetText(name)
+
+    -- Skill rank straight from the client skill API.
+    local rank, maxRank = Bar.FishingSkill({ GetNumSkillLines = _G.GetNumSkillLines, GetSkillLineInfo = _G.GetSkillLineInfo })
+    w.skill:SetText(Bar.SkillText(rank, maxRank))
+
+    -- The real pole name when the item cache knows it, else nothing.
+    local poleName = nil
+    if env ~= nil and type(env.itemName) == "function" and view.poleID ~= nil then
+        poleName = env.itemName(view.poleID)
+    end
+
+    -- What the one key does next, plus the grey hint beneath it.
+    local text = Bar.NextPress(view, ns.db.settings.oneKey ~= false, poleName)
+    w.next:SetText("|cffffd100Next press:|r " .. text .. "\n|cff9a9a9a" .. Bar.NextHint() .. "|r")
+
+    -- The icon matching the next press: the pole's own icon, the fishing icon
+    -- for the cast step, the fish icon for loot, a question mark otherwise.
+    local path = "Interface\\Icons\\INV_Misc_QuestionMark"
+    if view.action == "equip" and view.poleID ~= nil then
+        path = nil
+        if _G.C_Item ~= nil and type(_G.C_Item.GetItemIconByID) == "function" then
+            path = _G.C_Item.GetItemIconByID(view.poleID)
+        elseif type(_G.GetItemIcon) == "function" then
+            path = _G.GetItemIcon(view.poleID)
+        end
+        if path == nil then
+            path = "Interface\\Icons\\Trade_Fishing"
+        end
+    elseif view.action == "cast" then
+        path = "Interface\\Icons\\Trade_Fishing"
+    elseif view.action == "loot" then
+        path = "Interface\\Icons\\INV_Misc_Fish_02"
+    end
+    w.iconTexture:SetTexture(path)
+
+    -- The fish key line: bound names joined, or "not set" flagged red with the
+    -- help text shown under it.
+    local names = {}
+    if env ~= nil and type(env.fishKeys) == "function" then
+        for _, key in ipairs(env.fishKeys()) do
+            if type(_G.GetBindingText) == "function" then
+                names[#names + 1] = _G.GetBindingText(key)
+            else
+                names[#names + 1] = key
+            end
+        end
+    end
+    local keyValue, isSet = Bar.KeyLine(names)
+    w.keyLabel:SetText("Fish key")
+    if isSet then
+        w.keyValue:SetText(keyValue)
+    else
+        w.keyValue:SetText("|cffff5a4f" .. keyValue .. "|r")
+    end
+    w.keyHelp:SetText(isSet and "" or Bar.KEY_HELP)
+
+    -- The pole line and its optional note.
+    local poleText, poleNote = Bar.PoleLine(view, poleName)
+    w.poleLabel:SetText("Pole")
+    w.poleValue:SetText(poleText)
+    w.poleNote:SetText(poleNote or "")
+
+    -- The lure line. The secure button only changes parents out of combat; in
+    -- combat it is left exactly as it is and the next refresh fixes it.
+    w.lureLabel:SetText("Lure")
+    local lureText, showButton = Bar.LureLine(view)
+    w.lureValue:SetText(lureText)
+    if w.lureButton ~= nil then
+        local inCombat = (_G.InCombatLockdown ~= nil and type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true)
+        if not inCombat then
+            if showButton then
+                w.lureButton:Show()
+            else
+                w.lureButton:Hide()
+            end
+        end
+    end
+
+    -- The splash check mirrors the setting, which defaults to on.
+    if type(w.splash.SetChecked) == "function" then
+        w.splash:SetChecked(ns.db.settings.splash ~= false)
+    end
+
+    -- This trip's catch count.
+    w.tripLabel:SetText("This trip")
+    w.tripValue:SetText(Bar.TripText(view.trip))
+end
+
+-- Open the bar: build it once, then show and fill it.
+function Bar.Show()
+    Bar.Build()
+    if Bar.frame ~= nil then
+        Bar.frame:Show()
+        Bar.Refresh()
+    end
+end
+
+-- Close the bar when it exists.
+function Bar.Hide()
+    if Bar.frame ~= nil then
+        Bar.frame:Hide()
+    end
+end
+
+-- Flip between shown and hidden.
+function Bar.Toggle()
+    if Bar.IsShown() then
+        Bar.Hide()
+    else
+        Bar.Show()
+    end
+end
+
+-- Whether the bar is built and open.
+function Bar.IsShown()
+    return Bar.frame ~= nil and Bar.frame:IsShown() == true
+end
+
 ns.Bar = Bar
