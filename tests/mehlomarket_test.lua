@@ -405,59 +405,35 @@ local function assertMaterials(outcomes, ids, message, assert_eq)
     assert_eq(#outcomes, #ids, message)
 end
 
-function tests.ArmorBandEdgesFollowClassicLevels(ns, assert_eq)
-    -- Level 20 armor: Strange Dust, Greater Magic, Small Glimmering;
-    -- level 21 steps up to Soul Dust, Lesser Astral, Large Glimmering.
+function tests.ArmorBandEdgesFollowForeverRows(ns, assert_eq)
+    -- Only confirmed rows answer: level 20 armor, then silence at 21
+    -- until the 26-30 band, silence at 31, the 41-50 band, and silence
+    -- at 51.
     assertMaterials(Disenchant.Outcomes(2, 20, false),
         { 10940, 10939, 10978 }, "level 20 armor band", assert_eq)
-    assertMaterials(Disenchant.Outcomes(2, 21, false),
-        { 11083, 10998, 11084 }, "level 21 armor band", assert_eq)
-    -- Level 50: Dream Dust, Greater Nether, Small Brilliant; level 51
-    -- steps up to Illusion Dust, Lesser Eternal, Large Brilliant.
+    assert_eq(#Disenchant.Outcomes(2, 21, false), 0,
+        "level 21 is unconfirmed and silent")
+    assertMaterials(Disenchant.Outcomes(2, 30, false),
+        { 11083, 11082, 11084 }, "level 30 armor band", assert_eq)
+    assert_eq(#Disenchant.Outcomes(2, 31, false), 0,
+        "level 31 is unconfirmed and silent")
     assertMaterials(Disenchant.Outcomes(2, 50, false),
-        { 11176, 11175, 14343 }, "level 50 armor band", assert_eq)
-    assertMaterials(Disenchant.Outcomes(2, 51, false),
-        { 16204, 16202, 14344 }, "level 51 armor band", assert_eq)
+        { 11176, 11175, 11178 }, "level 50 armor band", assert_eq)
+    assert_eq(#Disenchant.Outcomes(2, 51, false), 0,
+        "level 51 is unconfirmed and silent")
 end
 
 function tests.WeaponBandsSwapDustAndEssenceWeights(ns, assert_eq)
     local byID = {}
     local sum = 0
-    for _, outcome in ipairs(Disenchant.Outcomes(2, 25, true)) do
+    for _, outcome in ipairs(Disenchant.Outcomes(2, 30, true)) do
         byID[outcome.itemID] = outcome.chance
         sum = sum + outcome.chance
     end
     assert_eq(byID[11083], 0.20, "soul dust takes the small share on weapons")
-    assert_eq(byID[10998], 0.75, "lesser astral takes the large share on weapons")
+    assert_eq(byID[11082], 0.75, "greater astral takes the large share on weapons")
     assert_eq(byID[11084], 0.05, "large glimmering stays rare on weapons")
     assert_eq(math.abs(sum - 1) < 1e-9, true, "chances cover every outcome")
-end
-
-function tests.EveryBandSumsItsChancesToOne(ns, assert_eq)
-    -- One sample level per band, plus a level past the last band to
-    -- check the fallback answers too. A green band is always exactly
-    -- dust, essence and shard.
-    local samples = {
-        { quality = 2, isWeapon = false, levels = { 1, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70 } },
-        { quality = 2, isWeapon = true, levels = { 1, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60 } },
-        { quality = 3, isWeapon = false, levels = { 1, 20, 25, 30, 35, 40, 45, 50, 60 } },
-        { quality = 4, isWeapon = false, levels = { 1, 30, 50, 55, 60 } },
-    }
-    for _, sample in ipairs(samples) do
-        for _, level in ipairs(sample.levels) do
-            local outcomes = Disenchant.Outcomes(sample.quality, level, sample.isWeapon)
-            assert_eq(#outcomes > 0, true, "a band answers at level " .. level)
-            if sample.quality == 2 then
-                assert_eq(#outcomes, 3, "green band is dust, essence and shard")
-            end
-            local sum = 0
-            for _, outcome in ipairs(outcomes) do
-                sum = sum + outcome.chance
-            end
-            assert_eq(math.abs(sum - 1) < 1e-9, true,
-                "chances sum to 1 at level " .. level)
-        end
-    end
 end
 
 function tests.OutcomesEmptyForItemsThatCannotDisenchant(ns, assert_eq)
@@ -541,14 +517,14 @@ function tests.AgeTextBucketsTheTimeSince(ns, assert_eq)
 end
 
 -- A character with enchanting and prices for every material of a green
--- level 25 chest: the full four-line block, auction the best advice.
+-- level 30 chest: the full four-line block, auction the best advice.
 local function pricedDB(now)
     return {
         version = 1,
         prices = {
             [2589] = { unit = 200, seen = now - 7200, auctions = 3 },
             [11083] = { unit = 40, seen = now - 60, auctions = 2 },
-            [10998] = { unit = 150, seen = now - 60, auctions = 1 },
+            [11082] = { unit = 150, seen = now - 60, auctions = 1 },
             [11084] = { unit = 900, seen = now - 60, auctions = 1 },
         },
         enchanters = { ["guid-enchanter"] = 225 },
@@ -558,13 +534,13 @@ end
 
 function tests.MarketLinesDrawTheFullBlock(ns, assert_eq)
     local now = 100000
-    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+    local info = { vendor = 50, quality = 2, itemLevel = 30, equipLoc = "INVTYPE_CHEST" }
     local lines = Tooltip.MarketLines(pricedDB(now), 2589, info, now, "guid-enchanter")
     assert_eq(#lines, 4, "vendor, auction, disenchant and advice")
     assert_eq(lines[1].text, "Vendor: 50c", "vendor line with plain money text")
     assert_eq(lines[2].text, "Lowest buyout: 2s (2h ago)", "the lowest buyout carries the age")
-    -- 0.75*3*40 + 0.20*1.5*150 + 0.05*1*900 = 180.
-    assert_eq(lines[3].text, "Disenchant: ~1s 80c", "expected disenchant value under a tilde")
+    -- 0.75*1.5*40 + 0.20*1.5*150 + 0.05*1*900 = 135.
+    assert_eq(lines[3].text, "Disenchant: ~1s 35c", "expected disenchant value under a tilde")
     assert_eq(lines[4].text, "Mehlo: auction it", "auction beats vendor and disenchant here")
     assert_eq(lines[4].r, 1, "advice gold red")
     assert_eq(lines[4].g, 0.82, "advice gold green")
@@ -573,15 +549,15 @@ end
 
 function tests.DisenchantAdviceOnlyForTheCurrentCharacter(ns, assert_eq)
     local now = 100000
-    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+    local info = { vendor = 50, quality = 2, itemLevel = 30, equipLoc = "INVTYPE_CHEST" }
 
-    -- Auction at 1s keeps disenchant (~1s 80c) the best move for the
+    -- Auction at 1s keeps disenchant (~1s 35c) the best move for the
     -- character at the keyboard.
     local mine = pricedDB(now)
     mine.prices[2589] = { unit = 100, seen = now - 60, auctions = 3 }
     local lines = Tooltip.MarketLines(mine, 2589, info, now, "guid-enchanter")
     assert_eq(#lines, 4, "vendor, auction, disenchant and advice")
-    assert_eq(lines[3].text, "Disenchant: ~1s 80c", "own skill needs no tag")
+    assert_eq(lines[3].text, "Disenchant: ~1s 35c", "own skill needs no tag")
     assert_eq(lines[4].text, "Mehlo: disenchant it", "own enchanting advises disenchant")
 
     -- The same numbers, but the enchanter is another character: the
@@ -590,21 +566,21 @@ function tests.DisenchantAdviceOnlyForTheCurrentCharacter(ns, assert_eq)
     alt.prices[2589] = { unit = 100, seen = now - 60, auctions = 3 }
     lines = Tooltip.MarketLines(alt, 2589, info, now, "guid-me")
     assert_eq(#lines, 4, "the alt's estimate line remains")
-    assert_eq(lines[3].text, "Disenchant: ~1s 80c (alt)", "an alt's skill is tagged")
+    assert_eq(lines[3].text, "Disenchant: ~1s 35c (alt)", "an alt's skill is tagged")
     assert_eq(lines[4].text, "Mehlo: auction it", "advice stays between vendor and auction")
 end
 
 function tests.OutcomesEmptyForItemsMadeByEnchanting(ns, assert_eq)
     for _, id in ipairs({ 11287, 11288, 11289, 217287, 247789 }) do
-        assert_eq(#Disenchant.Outcomes(2, 25, true, id), 0,
+        assert_eq(#Disenchant.Outcomes(2, 30, true, id), 0,
             "enchanter-made id " .. tostring(id) .. " gives nothing")
     end
     assert_eq(Disenchant.IsEnchanterMade(11288), true, "Greater Magic Wand is pinned")
     assert_eq(Disenchant.IsEnchanterMade(2589), false, "an ordinary item is not")
     assert_eq(Disenchant.IsEnchanterMade(nil), false, "no id is not")
-    assert_eq(#Disenchant.Outcomes(2, 25, true, 2589) > 0, true,
+    assert_eq(#Disenchant.Outcomes(2, 30, true, 2589) > 0, true,
         "an ordinary green wand still disenchants")
-    assert_eq(#Disenchant.Outcomes(2, 25, true) > 0, true,
+    assert_eq(#Disenchant.Outcomes(2, 30, true) > 0, true,
         "the three argument form is unchanged")
 end
 
@@ -622,7 +598,7 @@ end
 
 function tests.NoDisenchantEstimateOrAdviceForEnchanterMadeWands(ns, assert_eq)
     local now = 100000
-    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_WEAPON" }
+    local info = { vendor = 50, quality = 2, itemLevel = 30, equipLoc = "INVTYPE_WEAPON" }
     for _, id in ipairs({ 11288, 11289, 217287, 247789 }) do
         local db = pricedDB(now)
         db.prices[id] = { unit = 100, seen = now - 60, auctions = 3 }
@@ -636,9 +612,9 @@ function tests.NoDisenchantEstimateOrAdviceForEnchanterMadeWands(ns, assert_eq)
     end
 
     -- Control: with these numbers disenchant is the best move -- the
-    -- weapon level 25 band at the db's prices values ~1s 80c against an
-    -- auction of 1s, so the ordinary wand still gets the disenchant
-    -- advice.
+    -- weapon level 30 band at the db's prices is worth more than the
+    -- net of an auction of 1s, so the ordinary wand still gets the
+    -- disenchant advice.
     local db = pricedDB(now)
     db.prices[2590] = { unit = 100, seen = now - 60, auctions = 3 }
     local lines = Tooltip.MarketLines(db, 2590, info, now, "guid-enchanter")
@@ -648,7 +624,7 @@ end
 
 function tests.NoDisenchantEstimateForEnchanterMadeItemOnAnAlt(ns, assert_eq)
     local now = 100000
-    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_WEAPON" }
+    local info = { vendor = 50, quality = 2, itemLevel = 30, equipLoc = "INVTYPE_WEAPON" }
     local db = pricedDB(now)
     db.prices[11288] = { unit = 100, seen = now - 60, auctions = 3 }
     local lines = Tooltip.MarketLines(db, 11288, info, now, "guid-me")
@@ -661,7 +637,7 @@ end
 
 function tests.MarketLinesShowNothingWithoutPrices(ns, assert_eq)
     local now = 100000
-    local info = { quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+    local info = { quality = 2, itemLevel = 30, equipLoc = "INVTYPE_CHEST" }
     assert_eq(#Tooltip.MarketLines(Market.EnsureDB(nil), 2589, info, now), 0,
         "no vendor and no auction price means no block")
 
@@ -676,7 +652,7 @@ function tests.MarketLinesShowNothingWithoutPrices(ns, assert_eq)
         settings = { vendor = true },
     }
     local lines = Tooltip.MarketLines(stale, 2589,
-        { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }, now)
+        { vendor = 50, quality = 2, itemLevel = 30, equipLoc = "INVTYPE_CHEST" }, now)
     assert_eq(#lines, 3, "vendor, the old listing and advice")
     assert_eq(lines[1].text, "Vendor: 50c", "vendor line kept")
     assert_eq(lines[2].text, "Lowest buyout: 2s (3d ago, old)", "an old listing says so")
@@ -686,12 +662,12 @@ end
 
 function tests.MarketLinesSkipDisenchantWithoutSkillOrPrices(ns, assert_eq)
     local now = 100000
-    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+    local info = { vendor = 50, quality = 2, itemLevel = 30, equipLoc = "INVTYPE_CHEST" }
 
     -- Prices for the item but none for its materials.
     local noMaterials = pricedDB(now)
     noMaterials.prices[11083] = nil
-    noMaterials.prices[10998] = nil
+    noMaterials.prices[11082] = nil
     noMaterials.prices[11084] = nil
     local lines = Tooltip.MarketLines(noMaterials, 2589, info, now)
     assert_eq(#lines, 3, "vendor, auction and advice only")
@@ -1342,7 +1318,7 @@ end
 
 function tests.MarketLinesNeverAdviseAuctionOnBoundOrUnknown(ns, assert_eq)
     local now = 100000
-    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+    local info = { vendor = 50, quality = 2, itemLevel = 30, equipLoc = "INVTYPE_CHEST" }
 
     -- Scan every line's text for the needle in plain mode.
     local function anyLine(lines, needle)
@@ -1359,7 +1335,7 @@ function tests.MarketLinesNeverAdviseAuctionOnBoundOrUnknown(ns, assert_eq)
     local unbound = Tooltip.MarketLines(pricedDB(now), 2589, info, now,
         "guid-me", nil, nil, { bind = "unbound" })
     assert_eq(anyLine(unbound, "Mehlo: auction it"), true, "an unbound item is still advised to auction")
-    assert_eq(anyLine(unbound, "Disenchant: ~1s 80c (alt)"), true,
+    assert_eq(anyLine(unbound, "Disenchant: ~1s 35c (alt)"), true,
         "an unbound item keeps the alt's tagged disenchant line")
 
     -- Bound: no auction advice and no alt disenchant; vendor is all
@@ -1381,7 +1357,7 @@ function tests.MarketLinesNeverAdviseAuctionOnBoundOrUnknown(ns, assert_eq)
     -- own-skill estimate stays, untagged, and no auction advice shows.
     local ownBound = Tooltip.MarketLines(pricedDB(now), 2589, info, now,
         "guid-enchanter", nil, nil, { bind = "bound" })
-    assert_eq(anyLine(ownBound, "Disenchant: ~1s 80c"), true, "the own skill keeps its estimate")
+    assert_eq(anyLine(ownBound, "Disenchant: ~1s 35c"), true, "the own skill keeps its estimate")
     assert_eq(anyLine(ownBound, "(alt)"), false, "the own estimate carries no alt tag")
     assert_eq(anyLine(ownBound, "auction it"), false, "still no auction advice")
 
@@ -1516,7 +1492,7 @@ function tests.ItemTooltipHandlerHonorsBindState(ns, assert_eq)
         }
         _G.C_Item = {
             GetItemInfo = function()
-                return nil, nil, 2, 25, nil, nil, nil, nil,
+                return nil, nil, 2, 30, nil, nil, nil, nil,
                     "INVTYPE_CHEST", nil, 50
             end,
         }
@@ -1661,7 +1637,7 @@ function tests.ItemTooltipHandlerAsksTheBagSlot(ns, assert_eq)
         }
         _G.C_Item = {
             GetItemInfo = function()
-                return nil, nil, 2, 25, nil, nil, nil, nil,
+                return nil, nil, 2, 30, nil, nil, nil, nil,
                     "INVTYPE_CHEST", nil, 50
             end,
             IsBound = function(location) return boundAnswer end,
@@ -1737,12 +1713,12 @@ end
 
 function tests.ZeroDisenchantEstimateAddsNoLine(ns, assert_eq)
     local now = 100000
-    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+    local info = { vendor = 50, quality = 2, itemLevel = 30, equipLoc = "INVTYPE_CHEST" }
 
     -- Every disenchant material priced at zero, so the estimate is 0.
     local db = pricedDB(now)
     db.prices[11083].unit = 0
-    db.prices[10998].unit = 0
+    db.prices[11082].unit = 0
     db.prices[11084].unit = 0
     local lines = Tooltip.MarketLines(db, 2589, info, now, "guid-enchanter")
     for _, line in ipairs(lines) do
@@ -1788,7 +1764,7 @@ function tests.ItemTooltipHandlerRendersMoneyWithGetMoneyString(ns, assert_eq)
         }
         _G.C_Item = {
             GetItemInfo = function()
-                return nil, nil, 2, 25, nil, nil, nil, nil,
+                return nil, nil, 2, 30, nil, nil, nil, nil,
                     "INVTYPE_CHEST", nil, 50
             end,
         }
@@ -1890,7 +1866,7 @@ end
 
 function tests.TooltipHasAtMostOneMehloPrefix(ns, assert_eq)
     local now = 100 * DAY
-    local info = { vendor = 50, quality = 2, itemLevel = 25, equipLoc = "INVTYPE_CHEST" }
+    local info = { vendor = 50, quality = 2, itemLevel = 30, equipLoc = "INVTYPE_CHEST" }
 
     local function mehloLines(lines)
         local found = {}
@@ -1911,7 +1887,7 @@ function tests.TooltipHasAtMostOneMehloPrefix(ns, assert_eq)
     db.prices[2589] = { unit = 100, seen = now - 7200, auctions = 3, history = {
         { day = 98, unit = 100 }, { day = 99, unit = 120 }, { day = 100, unit = 80 } } }
     db.prices[11083] = { unit = 40, seen = now - 60, auctions = 2 }
-    db.prices[10998] = { unit = 150, seen = now - 60, auctions = 1 }
+    db.prices[11082] = { unit = 150, seen = now - 60, auctions = 1 }
     db.prices[11084] = { unit = 900, seen = now - 60, auctions = 1 }
     db.enchanters = { ["guid-enchanter"] = 225 }
     local lines = Tooltip.MarketLines(db, 2589, info, now, "guid-enchanter")
