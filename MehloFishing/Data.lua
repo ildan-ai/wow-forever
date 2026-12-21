@@ -131,8 +131,9 @@ Data.DEFAULT_SETTINGS = { oneKey = true, doubleClick = true, splash = true, show
 -- Return the saved database guaranteed usable: tables where tables belong,
 -- version stamped, settings filled with defaults. Valid extra data survives:
 -- nothing here drops keys it does not know. Optional tables (restore,
--- windowPoint, windowSize, catchesPoint, catchesSize) are kept only when the
--- save already carried them as tables.
+-- windowPoint, windowSize, catchesPoint, catchesSize) and sessions are kept
+-- only when the save already carried them as tables; installed is kept only
+-- when it is a number.
 function Data.EnsureDB(raw)
     local db = type(raw) == "table" and raw or {}
     -- A save without a version is stamped now, so later migrations can tell
@@ -168,6 +169,12 @@ function Data.EnsureDB(raw)
     end
     if type(db.catchesSize) ~= "table" then
         db.catchesSize = nil
+    end
+    if type(db.sessions) ~= "table" then
+        db.sessions = {}
+    end
+    if type(db.installed) ~= "number" then
+        db.installed = nil
     end
     return db
 end

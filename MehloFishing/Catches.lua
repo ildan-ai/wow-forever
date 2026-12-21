@@ -147,6 +147,149 @@ function Catches.Zones(db, guid, priceFn, now)
     return zones
 end
 
+-- Count one session for the player in a zone. Returns false without change
+-- unless db is a table, db.sessions is a table, and both guid and zone are
+-- non-empty strings; otherwise db.sessions[guid][zone] (creating tables as
+-- needed) is raised by one and true is returned. Sessions are only counted
+-- going forward, so an old save simply shows no number.
+function Catches.CountSession(db, guid, zone)
+    if type(db) ~= "table" or type(db.sessions) ~= "table" then
+        return false
+    end
+    if type(guid) ~= "string" or guid == "" then
+        return false
+    end
+    if type(zone) ~= "string" or zone == "" then
+        return false
+    end
+    local byGuid = db.sessions[guid]
+    if type(byGuid) ~= "table" then
+        byGuid = {}
+        db.sessions[guid] = byGuid
+    end
+    local value = byGuid[zone]
+    if type(value) ~= "number" then
+        value = 0
+    end
+    byGuid[zone] = value + 1
+    return true
+end
+
+-- Fold one character's catches across zones into a lifetime view: rows are
+-- one per item id with counts summed over all zones, priced through priceFn
+-- exactly like Zones does. The result carries totals, the rows sorted by
+-- count desc then itemID asc, and the zone summaries sorted by fish desc then
+-- zone name asc, each with its session count when one was recorded. A bad
+-- shape gives back the empty summary instead.
+function Catches.Lifetime(db, guid, priceFn)
+    if type(db) ~= "table" or type(db.catches) ~= "table" then
+        return { fish = 0, unpriced = 0, rows = {}, zones = {} }
+    end
+    local byGuid = db.catches[guid]
+    if type(byGuid) ~= "table" then
+        return { fish = 0, unpriced = 0, rows = {}, zones = {} }
+    end
+    local items = {}
+    local itemOrder = {}
+    local fish = 0
+    local worth = 0
+    local hasWorth = false
+    local unpriced = 0
+    local oldestSeen = nil
+    local earliest = nil
+    local zones = {}
+    local sessionsByGuid = (type(db.sessions) == "table") and db.sessions[guid] or nil
+    for zoneName, byZone in pairs(byGuid) do
+        if type(byZone) == "table" then
+            local zoneFish = 0
+            for itemID, entry in pairs(byZone) do
+                -- Entries whose count is not a whole number >= 1 are corrupt
+                -- leftovers and are skipped, same rule as Zones.
+                if type(entry) == "table" and type(entry.count) == "number" and entry.count >= 1 then
+                    local agg = items[itemID]
+                    if type(agg) ~= "table" then
+                        agg = { itemID = itemID, count = 0, last = entry.last }
+                        items[itemID] = agg
+                        itemOrder[#itemOrder + 1] = itemID
+                    else
+                        agg.count = agg.count + entry.count
+                        if type(entry.last) == "number"
+                            and (type(agg.last) ~= "number" or entry.last > agg.last)
+                        then
+                            agg.last = entry.last
+                        end
+                    end
+                    zoneFish = zoneFish + entry.count
+                    fish = fish + entry.count
+                    if type(entry.first) == "number"
+                        and (earliest == nil or entry.first < earliest)
+                    then
+                        earliest = entry.first
+                    end
+                    local unit = nil
+                    if type(priceFn) == "function" then
+                        local ok, result = pcall(priceFn, itemID)
+                        if ok and type(result) == "table"
+                            and type(result.unit) == "number" and result.unit > 0
+                        then
+                            unit = result.unit
+                            if type(result.seen) == "number"
+                                and (oldestSeen == nil or result.seen < oldestSeen)
+                            then
+                                oldestSeen = result.seen
+                            end
+                        end
+                    end
+                    agg.unit = unit
+                    if unit then
+                        agg.total = unit * agg.count
+                        worth = worth + agg.total
+                        hasWorth = true
+                    else
+                        agg.total = nil
+                        unpriced = unpriced + 1
+                    end
+                end
+            end
+            if zoneFish > 0 then
+                local sessions = nil
+                if type(sessionsByGuid) == "table" then
+                    local value = sessionsByGuid[zoneName]
+                    if type(value) == "number" and value >= 1 then
+                        sessions = value
+                    end
+                end
+                zones[#zones + 1] = { zone = zoneName, fish = zoneFish, sessions = sessions }
+            end
+        end
+    end
+    local rows = {}
+    for index = 1, #itemOrder do
+        rows[#rows + 1] = items[itemOrder[index]]
+    end
+    table.sort(rows, function(a, b)
+        if a.count ~= b.count then
+            return a.count > b.count
+        end
+        return a.itemID < b.itemID
+    end)
+    table.sort(zones, function(a, b)
+        if a.fish ~= b.fish then
+            return a.fish > b.fish
+        end
+        return a.zone < b.zone
+    end)
+    return {
+        fish = fish,
+        worth = hasWorth and worth or nil,
+        unpriced = unpriced,
+        oldestSeen = oldestSeen,
+        earliest = earliest,
+        rows = rows,
+        zones = zones,
+    }
+end
+
 -- Hand out a fresh copy of one character's saved catches. Only count, first
 -- and last are copied because those are the fields the save defines; anything
 -- else would be data that does not belong to the record. Callers may change

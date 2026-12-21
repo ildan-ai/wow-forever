@@ -198,6 +198,48 @@ return {
         assert_eq(db.restore.SoftTargetInteract, "1")
     end,
 
+    -- EnsureDB keeps sessions only as a table and installed only as a number;
+    -- bad types are reset or dropped so a corrupt save cannot poison lookups.
+    ensuredb_keeps_sessions_and_installed = function(_, assert_eq)
+        local kept = Data.EnsureDB({ sessions = { G1 = { Durotar = 4 } }, installed = 7 })
+        assert_eq(type(kept.sessions), "table")
+        assert_eq(kept.sessions.G1.Durotar, 4)
+        assert_eq(kept.installed, 7)
+
+        local resetSessions = Data.EnsureDB({ sessions = "nope" })
+        assert_eq(type(resetSessions.sessions), "table")
+
+        local missingSessions = Data.EnsureDB(nil)
+        assert_eq(type(missingSessions.sessions), "table")
+
+        local droppedInstalled = Data.EnsureDB({ installed = "old" })
+        assert_eq(droppedInstalled.installed, nil)
+
+        local freshInstalled = Data.EnsureDB(nil)
+        assert_eq(freshInstalled.installed, nil)
+    end,
+
+    -- CountSession: raises the counter for guid+zone, rejects anything else
+    -- without touching the database.
+    count_session_raises_and_rejects = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        assert_eq(Catches.CountSession(db, "G1", "Durotar"), true)
+        assert_eq(db.sessions.G1.Durotar, 1)
+        assert_eq(Catches.CountSession(db, "G1", "Durotar"), true)
+        assert_eq(db.sessions.G1.Durotar, 2)
+        assert_eq(Catches.CountSession(db, "G2", "Durotar"), true)
+        assert_eq(db.sessions.G2.Durotar, 1)
+
+        -- Rejections leave the saved numbers alone.
+        assert_eq(Catches.CountSession(nil, "G1", "Durotar"), false)
+        assert_eq(Catches.CountSession({}, "G1", "Durotar"), false)
+        assert_eq(Catches.CountSession(db, "", "Durotar"), false)
+        assert_eq(Catches.CountSession(db, "G1", ""), false)
+        assert_eq(Catches.CountSession(db, 5, "Durotar"), false)
+        assert_eq(Catches.CountSession(db, "G1", 5), false)
+        assert_eq(db.sessions.G1.Durotar, 2)
+    end,
+
     -- EnsureDB keeps windowSize only when it is a table, same as windowPoint.
     ensure_db_window_size_must_be_a_table = function(_, assert_eq)
         local kept = Data.EnsureDB({ windowSize = { width = 400, height = 360 } })
@@ -404,6 +446,126 @@ return {
         local db = Data.EnsureDB(nil)
         local result = Catches.Zones(db, "nobody", nil, 1)
         assert_eq(#result, 0)
+    end,
+
+    -- Lifetime: catches of every zone fold into one row per item, counts and
+    -- last summed across zones, rows sorted by count desc then itemID asc.
+    lifetime_sums_items_across_zones = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.Record(db, "G1", "Orgrimmar", 6291, 3, 100)
+        Catches.Record(db, "G1", "Orgrimmar", 6303, 5, 200)
+        Catches.Record(db, "G1", "Durotar", 6291, 2, 300)
+
+        local life = Catches.Lifetime(db, "G1", nil)
+        assert_eq(life.fish, 10)
+        assert_eq(#life.rows, 2)
+        -- Counts summed: 6291 three plus two beats 6303 with five.
+        assert_eq(life.rows[1].itemID, 6291)
+        assert_eq(life.rows[1].count, 5)
+        assert_eq(life.rows[1].last, 300)
+        assert_eq(life.rows[2].itemID, 6303)
+        assert_eq(life.rows[2].count, 5)
+        assert_eq(life.rows[2].last, 200)
+        -- Zones fold too: Orgrimmar has more fish than Durotar.
+        assert_eq(#life.zones, 2)
+        assert_eq(life.zones[1].zone, "Orgrimmar")
+        assert_eq(life.zones[1].fish, 8)
+        assert_eq(life.zones[2].zone, "Durotar")
+        assert_eq(life.zones[2].fish, 2)
+        -- Corrupt entries are skipped like in Zones.
+        db.catches.G1.Orgrimmar[7] = { count = "x" }
+        assert_eq(Catches.Lifetime(db, "G1", nil).fish, 10)
+    end,
+
+    -- Lifetime prices through priceFn exactly like Zones does: worth sums only
+    -- priced rows, unpriced counts the rest, oldestSeen is the earliest seen
+    -- among priced rows. A broken price result never breaks the fold.
+    lifetime_prices_and_unpriced = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.Record(db, "G1", "Orgrimmar", 6291, 4, 100)
+        Catches.Record(db, "G1", "Orgrimmar", 6303, 2, 50)
+        Catches.Record(db, "G1", "Durotar", 6308, 3, 400)
+
+        local life = Catches.Lifetime(db, "G1", function(itemID)
+            if itemID == 6291 then
+                return { unit = 107, seen = 900 }
+            elseif itemID == 6303 then
+                error("boom")
+            end
+            return nil
+        end)
+
+        -- Only 6291 is priced: 4 * 107 = 428; the others have no price.
+        assert_eq(life.worth, 428)
+        assert_eq(life.unpriced, 2)
+        assert_eq(life.oldestSeen, 900)
+        -- Rows carry the same numbers.
+        assert_eq(life.rows[1].total, 428)
+        assert_eq(life.rows[2].unit, nil)
+        assert_eq(life.rows[2].total, nil)
+        assert_eq(life.rows[3].unit, nil)
+        assert_eq(life.rows[3].total, nil)
+
+        -- Nothing priced at all: worth stays nil and every row is unpriced.
+        local none = Catches.Lifetime(db, "G1", function() return nil end)
+        assert_eq(none.worth, nil)
+        assert_eq(none.unpriced, 3)
+        assert_eq(none.oldestSeen, nil)
+    end,
+
+    -- Lifetime reads sessions from db.sessions: a zone recorded there shows
+    -- its number, an old save without one shows nil rather than a made-up
+    -- count.
+    lifetime_zone_sessions_nil_for_old_data = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.Record(db, "G1", "Orgrimmar", 6291, 1, 100)
+        Catches.Record(db, "G1", "Durotar", 6291, 1, 100)
+
+        -- Old save: nothing was ever counted, both zones show nil.
+        local old = Catches.Lifetime(db, "G1", nil)
+        assert_eq(old.zones[1].sessions, nil)
+        assert_eq(old.zones[2].sessions, nil)
+
+        -- Counted going forward: recorded zones show the number.
+        assert_eq(Catches.CountSession(db, "G1", "Durotar"), true)
+        assert_eq(Catches.CountSession(db, "G1", "Durotar"), true)
+        local fresh = Catches.Lifetime(db, "G1", nil)
+        -- Durotar has the session record; Orgrimmar still has none.
+        local durotar, orgrimmar = fresh.zones[1], fresh.zones[2]
+        assert_eq(durotar.zone ~= "Durotar", false)
+        assert_eq(durotar.sessions, 2)
+        local other = durotar.zone == "Durotar" and orgrimmar or durotar
+        assert_eq(other.sessions, nil)
+
+        -- A corrupt entry under 1 never becomes a fake session count.
+        db.sessions.G1["Bad Zone"] = "nope"
+        Catches.Record(db, "G1", "Bad Zone", 6291, 1, 100)
+        local badZone = Catches.Lifetime(db, "G1", nil)
+        for _, zone in ipairs(badZone.zones) do
+            if zone.zone == "Bad Zone" then
+                assert_eq(zone.sessions, nil)
+            end
+        end
+    end,
+
+    -- Lifetime with no database, no catches or a broken shape returns the
+    -- empty summary instead of failing.
+    lifetime_empty_shapes = function(_, assert_eq)
+        local empty = Catches.Lifetime(nil, "G1", nil)
+        assert_eq(empty.fish, 0)
+        assert_eq(empty.unpriced, 0)
+        assert_eq(#empty.rows, 0)
+        assert_eq(#empty.zones, 0)
+
+        local unknown = Catches.Lifetime(Data.EnsureDB(nil), "nobody", nil)
+        assert_eq(unknown.fish, 0)
+        assert_eq(#unknown.rows, 0)
+        assert_eq(#unknown.zones, 0)
+
+        local broken = Catches.Lifetime({ catches = "not a table" }, "G1", nil)
+        assert_eq(broken.fish, 0)
+        assert_eq(#broken.rows, 0)
+        assert_eq(#broken.zones, 0)
     end,
 
     -- Copy: hand out a fresh table the caller may mutate freely.
