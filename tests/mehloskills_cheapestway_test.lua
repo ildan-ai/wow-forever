@@ -546,4 +546,104 @@ function tests.spend_on_stock_makes_when_item_has_no_price(_, assert_eq)
     assert_eq(preferMake.spend, 568, "prefer-make: one smelt costs 2*156 + 256")
 end
 
+-- Held-aware Alternatives: fifth argument `held` carries stock through
+-- route steps and prices each candidate on the stock as it stands.
+
+local function heldAltSkills()
+    return { characters = { G1 = { professions = {
+        Blacksmithing = { skill = 103, max = 300, recipes = {
+            { name = "Rough Bronze Leggings", learned = true, diff = 0, out = 2865, makes = 1,
+              r = { { id = 2841, qty = 6 } } },
+            { name = "Patterned Bronze Bracers", learned = true, diff = 0, out = 2868, makes = 1,
+              r = { { id = 2841, qty = 5 }, { id = 3478, qty = 2 } } },
+            { name = "Coarse Grinding Stone", learned = true, diff = 3, out = 3478, makes = 1,
+              r = { { id = 2836, qty = 2 } } } },
+        },
+        Mining = { skill = 100, max = 300, recipes = {
+            { name = "Smelt Bronze", learned = true, diff = 0, out = 2841, makes = 2,
+              r = { { id = 2840, qty = 2 }, { id = 3576, qty = 1 } } } } } } } } }
+end
+
+local function heldAltPriceFn(id)
+    local prices = {
+        [2838] = 370, [2841] = 230, [3478] = 335,
+        [2840] = 156, [3576] = 256, [2836] = 112,
+    }
+    local p = prices[id]
+    if p == nil then return nil end
+    return { unit = p }
+end
+
+local function heldAltSaleFn(id)
+    if id == 2868 then return 800 end
+    if id == 2865 then return 700 end
+    return nil
+end
+
+function tests.alternatives_blacksmithing_115_saves_1440_with_held_stock(_, assert_eq)
+    local skills = heldAltSkills()
+    local pick = { guid = "G1", profession = "Blacksmithing", steps = {
+        { from = 103, to = 115, recipe = "Heavy Grinding Stone", out = 3486, makes = 1,
+          needs = { { item = 2838, need = 36 } } },
+        { from = 115, to = 123, recipe = "Patterned Bronze Bracers", out = 2868, makes = 1,
+          needs = { { item = 2841, need = 40 }, { item = 3478, need = 16 } } } } }
+    local held = { [2841] = 15, [2836] = 6, [3478] = 2, [2840] = 81 }
+    local alts = CheapestWay.Alternatives(pick, skills, heldAltPriceFn, heldAltSaleFn, held)
+    assert_eq(type(alts), "table", "returns a table")
+    local alt = alts[115]
+    assert_eq(alt ~= nil, true, "found alternative for step 115")
+    assert_eq(alt.recipe, "Rough Bronze Leggings", "recipe name")
+    assert_eq(alt.spend, 4352, "spend")
+    assert_eq(alt.saveCopper, 1440, "saveCopper")
+    assert_eq(alt.show, true, "show")
+end
+
+local function heldCarrySkills()
+    return { characters = { G1 = { professions = {
+        Blacksmithing = { skill = 100, max = 200, recipes = {
+            { name = "Alt", learned = true, diff = 0, out = 3000, makes = 1,
+              r = { { id = 2841, qty = 1 } } } } } } } } }
+end
+
+local function heldCarryPick()
+    return { guid = "G1", profession = "Blacksmithing", steps = {
+        { from = 100, to = 110, recipe = "R1", out = 2000, makes = 1,
+          needs = { { item = 2841, need = 10 } } },
+        { from = 110, to = 120, recipe = "R2", out = 2001, makes = 1,
+          needs = { { item = 2835, need = 100 } } } } }
+end
+
+local function heldCarryPriceFn(id)
+    if id == 2841 then return { unit = 100 } end
+    if id == 2835 then return { unit = 20 } end
+    return nil
+end
+
+local function heldCarrySaleFn()
+    return 1
+end
+
+function tests.alternatives_carry_stock_through_route_steps(_, assert_eq)
+    local skills = heldCarrySkills()
+    local pick = heldCarryPick()
+    local held = { [2841] = 10 }
+    local alts = CheapestWay.Alternatives(pick, skills, heldCarryPriceFn, heldCarrySaleFn, held)
+    assert_eq(type(alts), "table", "returns a table")
+    local alt = alts[110]
+    assert_eq(alt ~= nil, true, "found alternative for step 110")
+    assert_eq(alt.spend, 1000, "spend after carrying stock")
+    assert_eq(alt.saveCopper, 1000, "saveCopper")
+end
+
+function tests.alternatives_without_held_prices_at_market(_, assert_eq)
+    local skills = heldCarrySkills()
+    local pick = heldCarryPick()
+    local alts = CheapestWay.Alternatives(pick, skills, heldCarryPriceFn, heldCarrySaleFn)
+    assert_eq(type(alts), "table", "returns a table")
+    local alt = alts[110]
+    assert_eq(alt ~= nil, true, "found alternative for step 110")
+    assert_eq(alt.spend, 1000, "spend")
+    assert_eq(alt.saveCopper, 1000, "saveCopper")
+end
+
 return tests
