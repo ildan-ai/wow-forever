@@ -395,50 +395,22 @@ function Bar.Build()
     w.name = line("GameFontHighlight", "TOPLEFT", 16, 36, nil, "LEFT")
     w.skill = line("GameFontHighlight", "TOPRIGHT", -16, 36, nil, "RIGHT")
 
-    -- Rows 54 and 72: the effective skill total and its parts line. Layout
-    -- gives each a width from the frame's current size; only these stay
-    -- fixed-height here (the breakdown folds, the total stays one line).
-    w.effective = line("GameFontHighlight", "TOPLEFT", 16, 54, nil, "LEFT")
+    -- Rows 54 and 72: the effective skill label and value, then its parts line.
+    -- Layout gives the parts line a width from the frame's current size; it
+    -- folds but the total stays one line.
+    w.effectiveLabel = line("GameFontNormal", "TOPLEFT", 16, 54, nil, "LEFT")
+    w.effectiveValue = line("GameFontHighlight", "TOPRIGHT", -16, 54, nil, "RIGHT")
     w.breakdown = line("GameFontHighlightSmall", "TOPLEFT", 16, 72, nil, "LEFT")
     w.breakdown:SetTextColor(0.6, 0.6, 0.6)
 
-    -- Row 104: the icon for the next press, a gold-brown border behind it, and
-    -- the two lines of what the one key will do next.
-    local border = _G.CreateFrame("Frame", nil, frame)
-    border:SetSize(40, 40)
-    border:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -102)
-    border.bg = border:CreateTexture(nil, "BACKGROUND")
-    border.bg:SetAllPoints(border)
-    border.bg:SetColorTexture(0.54, 0.48, 0.31)
-    w.icon = _G.CreateFrame("Button", nil, frame)
-    w.icon:SetSize(36, 36)
-    w.icon:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -104)
-    w.iconTexture = w.icon:CreateTexture(nil, "ARTWORK")
-    w.iconTexture:SetAllPoints(w.icon)
-    w.next = line("GameFontNormal", "TOPLEFT", 62, 104, nil, "LEFT")
-    -- Layout sets the wrapping width from the frame's current size; only the
-    -- fixed height stays here.
-    w.next:SetHeight(36)
+    -- Rows 104: the pole in hand and its value.
+    w.poleLabel = line("GameFontNormal", "TOPLEFT", 16, 104, nil, "LEFT")
+    w.poleValue = line("GameFontHighlight", "TOPRIGHT", -16, 104, nil, "RIGHT")
 
-    -- Rows 152 and 170: the fish key and its help hint.
-    w.keyLabel = line("GameFontNormal", "TOPLEFT", 16, 152, nil, "LEFT")
-    w.keyValue = line("GameFontHighlight", "TOPRIGHT", -16, 152, nil, "RIGHT")
-    w.keyHelp = line("GameFontHighlightSmall", "TOPLEFT", 32, 170, nil, "LEFT")
-    w.keyHelp:SetTextColor(0.6, 0.6, 0.6)
-    -- Layout sets the wrapping width from the frame's current size; only the
-    -- fixed height stays here.
-    w.keyHelp:SetHeight(30)
-
-    -- Rows 206 and 224: the pole in hand and a note about equipping it.
-    w.poleLabel = line("GameFontNormal", "TOPLEFT", 16, 206, nil, "LEFT")
-    w.poleValue = line("GameFontHighlight", "TOPRIGHT", -16, 206, nil, "RIGHT")
-    w.poleNote = line("GameFontHighlightSmall", "TOPLEFT", 32, 224, nil, "LEFT")
-    w.poleNote:SetTextColor(0.6, 0.6, 0.6)
-
-    -- Row 250: the lure state and the secure button that applies it. The
+    -- Row 124: the lure state and the secure button that applies it. The
     -- button stays hidden until Refresh decides a lure can be applied.
-    w.lureLabel = line("GameFontNormal", "TOPLEFT", 16, 250, nil, "LEFT")
-    w.lureValue = line("GameFontHighlight", "TOPRIGHT", -100, 250, nil, "RIGHT")
+    w.lureLabel = line("GameFontNormal", "TOPLEFT", 16, 124, nil, "LEFT")
+    w.lureValue = line("GameFontHighlight", "TOPRIGHT", -100, 124, nil, "RIGHT")
     local lureButton = ns.Core and ns.Core.lureButton
     if type(lureButton) == "table" then
         if type(lureButton.SetParent) == "function" then
@@ -447,7 +419,7 @@ function Bar.Build()
         lureButton:SetSize(76, 18)
         -- Anchored from the frame's right edge like the other value rows, so
         -- it stays inside the window when the bar is resized.
-        lureButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -248)
+        lureButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -122)
         if not Bar.lureStyled then
             -- Styled once: the dark red backing and the small label the
             -- template-less button would otherwise draw without.
@@ -463,39 +435,9 @@ function Bar.Build()
         w.lureButton = lureButton
     end
 
-    -- Row 278: the splash setting, a check box and its own tooltip.
-    w.splash = _G.CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-    w.splash:SetSize(22, 22)
-    w.splash:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -278)
-    w.splashText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    w.splashText:SetPoint("LEFT", w.splash, "RIGHT", 4, 0)
-    w.splashText:SetText("Louder splash while fishing")
-    w.splash:SetScript("OnClick", function(self)
-        if type(ns.db) == "table" then
-            ns.db.settings.splash = (self:GetChecked() == true)
-        end
-        if ns.Keys ~= nil then
-            ns.Keys.Evaluate()
-        end
-    end)
-    w.splash:SetScript("OnEnter", function(self)
-        if _G.GameTooltip ~= nil then
-            _G.GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            _G.GameTooltip:SetText("Sound effects up, music and ambient sound down. Your own levels come back when the pole comes off.")
-            _G.GameTooltip:Show()
-        end
-    end)
-    w.splash:SetScript("OnLeave", function()
-        if _G.GameTooltip ~= nil then
-            _G.GameTooltip:Hide()
-        end
-    end)
-
-    -- Row 304: how many fish this trip caught. This is the fixed layout's
-    -- lowest row; see Bar.WIDTH and Bar.HEIGHT at the top of the file for why
-    -- the frame is tall enough to carry it clear of the bottom border.
-    w.tripLabel = line("GameFontNormal", "TOPLEFT", 16, 304, nil, "LEFT")
-    w.tripValue = line("GameFontHighlight", "TOPRIGHT", -16, 304, nil, "RIGHT")
+    -- Red hint shown only when no fish key is bound.
+    w.keyHint = line("GameFontHighlightSmall", "TOPLEFT", 16, 146, nil, "LEFT")
+    w.keyHint:SetHeight(14)
 
     -- The drag grip in the corner. It drives StartSizing so the player can grab
     -- one small button instead of hunting the frame edge; on release the new
