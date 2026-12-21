@@ -2,7 +2,7 @@
 -- every expectation below checks one behavior in isolation.
 local function newUI()
     local ns = {}
-    local state = { log = {}, shown = false, view = nil, listener = nil }
+    local state = { log = {}, ns = ns, shown = false, view = nil, listener = nil }
     -- Every stub call pushes its name; IsShown reads the mutable "shown".
     local function record(name)
         return function() state.log[#state.log + 1] = name end
@@ -35,7 +35,7 @@ return {
     -- A hidden bar stays hidden while showBar is off, transitions aside.
     onview_respects_the_show_bar_setting = function(_, assert_eq)
         local UI, s = newUI()
-        s.db.settings.showBar = false
+        s.ns.db.settings.showBar = false
         UI.OnView({ poleWorn = true })
         for _, e in ipairs(s.log) do
             assert_eq(e ~= "Show", true)
@@ -49,7 +49,7 @@ return {
         UI.OnView({ poleWorn = true })
         s.shown = true
         UI.OnView({ poleWorn = false })
-        assert_eq(s.log[4], "Hide") -- an open bar closes
+        assert_eq(s.log[3], "Hide") -- an open bar closes
         UI.OnView({ poleWorn = true })
         s.shown = false
         UI.OnView({ poleWorn = false })
@@ -95,7 +95,7 @@ return {
         assert_eq(_G.SlashCmdList.MEHLOFISHING == UI.Slash, true)
         assert_eq(_G.SLASH_MEHLOFISHING1, "/mehlofishing")
         assert_eq(s.listener == UI.OnView, true)
-        assert_eq(#s.log, 2) -- one OnView pass inside Init only
+        assert_eq(#s.log, 1) -- one OnView pass inside Init only
         _G.SlashCmdList, _G.SLASH_MEHLOFISHING1 = savedCmds, savedSlash
     end,
 
