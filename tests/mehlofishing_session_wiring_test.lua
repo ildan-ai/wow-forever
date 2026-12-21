@@ -86,6 +86,7 @@ return {
             put("time", function() return now end)
             put("MehloFishingDB", {})
             local fish = loadAll()
+            stubBar(fish)
             fish.Core.OnEvent("PLAYER_LOGIN")
             eq(G.MehloFishingDB.installed, 1234, "stamped when missing")
             -- The second login keeps the existing number instead of restamping.
@@ -112,6 +113,7 @@ return {
             put("GetLootSlotInfo", function() return "i", "n", 1 end)
             put("MehloFishingDB", {})
             local fish = loadAll()
+            stubBar(fish)
             fish.Core.OnEvent("PLAYER_LOGIN")
             local db = fish.db
             local sessions = db.sessions["Player-1"]
@@ -144,9 +146,8 @@ return {
             put("GetRealZoneText", function() return "Durotar" end)
             put("MehloFishingDB", {})
             local fish = loadAll()
-            fish.db = { settings = { showBar = true } }
             local bar = stubBar(fish)
-            fish.Core.OnEvent("PLAYER_LOGIN")
+            fish.db = fish.Data.EnsureDB({})
             -- First pass: the pole is already worn (wasWorn nil), no session.
             fish.UI.OnView({ poleWorn = true })
             eq(fish.Session.Snapshot("Durotar", now), nil, "first pass opens no session")
