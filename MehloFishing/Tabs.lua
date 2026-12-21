@@ -160,6 +160,11 @@ function Tabs.LifetimeLines(model, capacity)
 
     -- The rows state: note + head + N rows + more + total + worthNote, then
     -- the zone block in whatever is left.
+    -- One row line per shown entry, skipping non-table entries.
+    if type(model.note) == "string" then
+        lines[#lines + 1] = { kind = "note", cols = { model.note } }
+    end
+
     local zones = type(model.zones) == "table" and model.zones or {}
     local zoneCount = #zones
     local notesSoFar = #lines
@@ -168,10 +173,6 @@ function Tabs.LifetimeLines(model, capacity)
         + (type(model.worthNote) == "string" and 1 or 0)
     local zoneReserve = zoneCount == 0 and 0 or math.min(zoneCount + 1, 4)
 
-    -- One row line per shown entry, skipping non-table entries.
-    if type(model.note) == "string" then
-        lines[#lines + 1] = { kind = "note", cols = { model.note } }
-    end
     lines[#lines + 1] = { kind = "head", cols = { "Fish", "Caught", "Worth now", "Last" } }
 
     local shown, more = Tabs.Fit(model.rows, capacity - fishFixed - zoneReserve, "fish")
