@@ -376,6 +376,24 @@ function Stock.Counts(index, itemID, viewerGuid)
     return out
 end
 
+-- Everything one character holds in bags and bank, as itemID -> count.
+-- Mail and other characters never count. Never nil: a missing index or
+-- guid gives an empty table.
+function Stock.Held(index, guid)
+    local held = {}
+    if type(index) ~= "table" or type(index.items) ~= "table" or guid == nil then
+        return held
+    end
+    for itemID, perItem in pairs(index.items) do
+        for _, holder in ipairs(perItem) do
+            if holder.guid == guid and (holder.place == "bags" or holder.place == "bank") then
+                held[itemID] = (held[itemID] or 0) + holder.count
+            end
+        end
+    end
+    return held
+end
+
 -- A per call memo over Counts: the first question for an item computes
 -- and remembers the answer, later questions return that same table.
 -- Each Memo call gets its own cache, so no state leaks between callers.

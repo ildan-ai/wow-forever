@@ -25,6 +25,16 @@ local function tip(name, ...)
     return nil
 end
 
+local function moneyText(copper)
+    if type(ns.ProfFormat) == "table" and type(ns.ProfFormat.Money) == "function" then
+        local text = ns.ProfFormat.Money(copper)
+        if type(text) == "string" then
+            return text
+        end
+    end
+    return tostring(math.floor(copper)) .. "c"
+end
+
 local function itemName(ctx, id)
     if type(ns.PlanModel) == "table" and type(ns.PlanModel.ItemName) == "function" then
         return ns.PlanModel.ItemName(ctx, id)
@@ -140,7 +150,7 @@ end
 
 -- One step row plus the notes that hang straight under it: contested
 -- items first met at this step, then the learned state of the recipe.
-local function stepRows(model, ctx, block, step, contestedHere)
+local function stepRows(model, ctx, block, step, contestedHere, pickIndex)
     local n = step.minCrafts
     local plural = "s"
     if n == 1 then
@@ -169,6 +179,22 @@ local function stepRows(model, ctx, block, step, contestedHere)
             left = "Not recorded yet whether it is learned. It is learned at skill "
                 .. step.startsAt .. ".",
         }
+    end
+    -- Cheaper alternative line for this step (item 3 in the build list)
+    if type(pickIndex) == "number" and type(model.alternatives) == "table" then
+        local alts = model.alternatives[pickIndex]
+        if type(alts) == "table" and step.from ~= nil then
+            local alt = alts[step.from]
+            if alt ~= nil and alt.show == true then
+                local grey = type(ns.ProfFormat.Grey) == "function" and ns.ProfFormat.Grey or function(s) return s end
+                block[#block + 1] = {
+                    indent = 40,
+                    left = grey("Cheaper: " .. alt.recipe .. ", orange now."),
+                    right = grey("Spends " .. moneyText(alt.saveCopper) .. " less."),
+                    tip = tip("CheaperWay", alt),
+                }
+            end
+        end
     end
 end
 
@@ -253,7 +279,7 @@ local function pickBlock(model, ctx, pick, pickIndex)
                     here[#here + 1] = c
                 end
             end
-            stepRows(model, ctx, block, entry.step, here)
+            stepRows(model, ctx, block, entry.step, here, pickIndex)
         else
             block[#block + 1] = gapRow(pick, entry.gap)
         end

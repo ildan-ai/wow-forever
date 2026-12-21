@@ -306,3 +306,38 @@ function PlanPicks.Ensure(settings, skills, loggedGuid, stepsFn)
     settings.planPicks = picks
     return true
 end
+
+-- The currently-used cheaper recipe for a guid/profession, or nil when
+-- the route is used. Returns recipe name or true (meaning 'any best').
+function PlanPicks.CheaperWay(settings, guid, profession)
+  if type(settings) ~= "table" or type(guid) ~= "string" or type(profession) ~= "string" then
+    return nil
+  end
+  if type(settings.cheaperWay) ~= "table" then
+    return nil
+  end
+  return settings.cheaperWay[guid .. "/" .. profession]
+end
+
+-- Store the active cheaper recipe for this profession.
+function PlanPicks.SetCheaperWay(settings, guid, profession, recipe)
+  if type(settings) ~= "table" or type(guid) ~= "string" or type(profession) ~= "string" then
+    return false
+  end
+  if settings.cheaperWay == nil then
+    settings.cheaperWay = {}
+  end
+  settings.cheaperWay[guid .. "/" .. profession] = recipe
+  return true
+end
+
+-- Clear the cheaper way, reverting to the route.
+function PlanPicks.ClearCheaperWay(settings, guid, profession)
+  if type(settings) ~= "table" or type(guid) ~= "string" or type(profession) ~= "string" then
+    return false
+  end
+  if type(settings.cheaperWay) == "table" then
+    settings.cheaperWay[guid .. "/" .. profession] = nil
+  end
+  return true
+end

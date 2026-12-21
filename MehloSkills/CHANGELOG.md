@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- A new cheapest-way feature shows a cheaper recipe under each step when a known orange recipe spends ten percent less without losing more on resale than it saves. Hover the line to see the route's and alternative's spend.
+- A new global function MehloSkills_DisenchantValueFor lets other addons read the expected disenchant value of an item when Market is installed.
+
 ## 0.8.0
 
 - New Plan tab, after Pets. Pick how many skill points to plan (5, 10, 20 or 50) and tick the professions to work on. It lists, for all your characters together, what to buy, what to send, what to craft first, what to send after crafting and what to learn, so each skill point comes from a real recipe. Everything you hold is used once: when two plans want the same item, the first one in the list gets it and the other says so.
