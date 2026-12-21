@@ -75,14 +75,19 @@ function UI.RefreshBar()
     ns.Bar.Refresh()
 end
 
--- A new catch landed: repaint the catch log.
+-- A new catch landed: the one window repaints its body from the same data.
 function UI.RefreshCatches()
-    ns.CatchesWindow.Refresh()
+    ns.Bar.Refresh()
 end
 
--- Compartment click and slash "catches": open or close the catch log.
+-- Compartment click and slash "catches": open the one window on the Lifetime
+-- tab, or close it when it already shows that tab.
 function UI.ToggleCatches()
-    ns.CatchesWindow.Toggle()
+    if ns.Bar.IsShown() and ns.Tabs ~= nil and ns.Tabs.selected == "Lifetime" then
+        ns.Bar.Hide()
+    else
+        ns.Bar.Show("Lifetime")
+    end
 end
 
 -- The slash command. One word selects the action: "catches" for the log,

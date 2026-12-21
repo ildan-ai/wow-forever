@@ -19,5 +19,4 @@ Env.lua
 Core.lua
 Settings.lua
 Bar.lua
-CatchesWindow.lua
 UI.lua
