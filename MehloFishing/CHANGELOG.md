@@ -8,7 +8,7 @@
 - A Use lure button on the bar applies a lure you already carry to the pole.
 - One window shows your Fishing skill with the pole and lure bonus, and two tabs: This session (fish since the pole went on, ending on a zone change or 30 minutes without a catch) and Lifetime (saved catches by zone). Fish are valued at the lowest buyout from the last Market scan when Mehlo Market is installed; a fish with no price shows "?". Open it with `/mehlofishing`, or on the Lifetime tab with `/mehlofishing catches`.
 - A louder splash setting turns the effects up and the music and ambience down while the pole is on.
-- The fish key fires on key down and key up, so it works with the game's "cast on key down" setting on.
+- The fish key and the Use lure button accept both key down and key up clicks, so they work when the game's "cast on key down" setting is on.
 - While the pole is on, the addon turns on the game's soft target interact setting for the bobber. Every setting it changes is saved first and put back when the pole comes off, and again at your next login if the game ended before that. Your own key bindings are never changed.
 - Nothing casts or loots without a key press from you, and nothing happens in combat.
 - A small read-only function, MehloFishing_GetCatches(guid), lets other addons read the saved catches of a character.
