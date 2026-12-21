@@ -608,7 +608,7 @@ end
 local function heldCarryPick()
     return { guid = "G1", profession = "Blacksmithing", steps = {
         { from = 100, to = 110, recipe = "R1", out = 2000, makes = 1,
-          needs = { { item = 2841, need = 10 } } },
+          needs = { { item = 2841, need = 4 } } },
         { from = 110, to = 120, recipe = "R2", out = 2001, makes = 1,
           needs = { { item = 2835, need = 100 } } } } }
 end
@@ -631,8 +631,8 @@ function tests.alternatives_carry_stock_through_route_steps(_, assert_eq)
     assert_eq(type(alts), "table", "returns a table")
     local alt = alts[110]
     assert_eq(alt ~= nil, true, "found alternative for step 110")
-    assert_eq(alt.spend, 1000, "spend after carrying stock")
-    assert_eq(alt.saveCopper, 1000, "saveCopper")
+    assert_eq(alt.spend, 400, "spend after carrying stock: 6 bars still held after step 1")
+    assert_eq(alt.saveCopper, 1600, "saveCopper: route spends 2000, alt spends 400")
 end
 
 function tests.alternatives_without_held_prices_at_market(_, assert_eq)
