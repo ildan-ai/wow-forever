@@ -246,9 +246,6 @@ end
 -- the window promises: gold zone headers with their column labels, normal item
 -- rows, and sums whose total is worth the eye drawn above the rest.
 local function drawLines(lines)
-    -- Pool lines may have been made at an older width, so measure every row
-    -- against the frame now that a draw starts.
-    Window.Layout()
     local y = 0
     local lastKind = nil
     for index = 1, #lines do
@@ -296,6 +293,9 @@ local function drawLines(lines)
         widgets.each:Hide()
         widgets.total:Hide()
     end
+    -- Pool lines may have been made at an older width, or during this very draw;
+    -- measure every row against the frame now that the loops are done.
+    Window.Layout()
     -- Some breathing room under the last line, so a scrolled list never ends
     -- flush against the bottom edge.
     Window.content:SetHeight(y + 8)
