@@ -462,16 +462,35 @@ return {
 
         ns.Session.Add("Barrens", 6291, 2, 1000)
 
-        local drawn = ns.Tabs.Refresh()
-        assert(drawn >= 2, "Refresh should draw at least head and one row")
+        local ok, err = pcall(function()
+            local drawn = ns.Tabs.Refresh()
+            assert(drawn >= 2, "Refresh should draw at least head and one row")
 
-        local headFrame = frames[3]
-        assert_eq(headFrame.cells[1].text, "Fish")
+            local headFound = false
+            local rowFound = false
+            local rowShown = false
 
-        local rowFrame = frames[4]
-        assert_eq(rowFrame.itemID, 6291)
+            for _, frame in ipairs(frames) do
+                if rawget(frame, "cells") then
+                    if frame.cells[1] and frame.cells[1].text == "Fish" then
+                        headFound = true
+                    end
+                end
+                if rawget(frame, "itemID") == 6291 then
+                    rowFound = true
+                    if rawget(frame, "shown") then
+                        rowShown = true
+                    end
+                end
+            end
+
+            assert(headFound, "No frame found with 'Fish' as first cell text")
+            assert(rowFound, "No frame found with itemID 6291")
+            assert(rowShown, "Frame with itemID 6291 is not shown")
+        end)
 
         restore()
+        if not ok then error(err, 0) end
     end,
 
     -- Lifetime tab with no saved catches draws counted-since header and note;
