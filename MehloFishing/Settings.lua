@@ -32,9 +32,9 @@ function Settings.Register()
     end
 
     -- "Double right-click" checkbox.
-    local doubleClickSetting = _G.Settings.RegisterAddOnSetting(category, "MEHLOFISHING_DOUBLE_CLICK", "doubleClick", ns.db.settings, "boolean", "Double right-click to cast while the pole is on", true)
+    local doubleClickSetting = _G.Settings.RegisterAddOnSetting(category, "MEHLOFISHING_DOUBLE_CLICK", "doubleClick", ns.db.settings, "boolean", "Double right-click does what the fish key does (pole on only)", true)
     if doubleClickSetting then
-        _G.Settings.CreateCheckbox(category, doubleClickSetting, "A single right-click is never touched. Only a second click on open ground, right after the first, casts.")
+        _G.Settings.CreateCheckbox(category, doubleClickSetting, "A single right-click is never touched. Only a second click on open ground, right after the first, acts: it casts, or loots the bobber. It never puts the pole on. There is no automatic recast: after a catch, the next fish key press or double right-click casts.")
         doubleClickSetting:SetValueChangedCallback(function()
             ns.Keys.Evaluate()
         end)

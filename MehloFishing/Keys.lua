@@ -55,6 +55,24 @@ local function notifyListeners(view)
     end
 end
 
+-- Apply one action to a key override. The fish key's loot press and the double
+-- right-click share this one function so the two cannot diverge on what an
+-- action means: "loot" overrides the fish key buttons with Interact With
+-- Target and reports true, "cast" overrides the given button to cast Fishing
+-- and reports true, any other action ("equip", "wait", "none") returns false
+-- and changes nothing.
+local function overrideForAction(env, action, keys)
+    if action == "loot" then
+        env.overrideInteract(keys)
+        return true
+    end
+    if action == "cast" then
+        env.overrideCast(keys[1])
+        return true
+    end
+    return false
+end
+
 -- One pass over the whole fishing state. This is the single place the one key
 -- is allowed to change anything: it reads counts, gear and channeling, asks
 -- Data.NextAction for the decision, writes the key button and the lure button,
@@ -131,9 +149,11 @@ function Keys.Evaluate()
     elseif action == "loot" then
         -- The catch is opened by interacting with the bobber: the one key is
         -- cleared and the fish keys become Interact With Target until the
-        -- next evaluation puts them back.
+        -- next evaluation puts them back. Routed through overrideForAction so
+        -- the loot press of the fish key and the double right-click mean the
+        -- same thing.
         env.setKeyButton(nil)
-        env.overrideInteract(env.fishKeys())
+        overrideForAction(env, "loot", env.fishKeys())
     else
         -- "wait" and "none" both leave the key doing nothing of its own.
         env.setKeyButton(nil)
@@ -203,13 +223,14 @@ end
 
 -- The first release of a right-click pair. This is the only path that sets an
 -- override during a click, so it is guarded hard: it does nothing unless the
--- double click setting is on, the pole is worn and not channeling, the player
--- is out of combat, nothing is under the mouse, and a click is not already
--- waiting. The override is set only after the first click is released, so a
--- single right-click is never changed; only a second click inside the short
--- window casts. A token marks this arm so a later click cannot clear the
--- wrong one, and the timer re-evaluates once the window passes, which is what
--- takes the override back off.
+-- double click setting is on, the pole is worn, the player is out of combat,
+-- nothing is under the mouse, and a click is not already waiting. The second
+-- click takes whatever the fish key's action is at this moment: cast when the
+-- key casts, loot the bobber when the key loots; "equip", "wait" and "none"
+-- arm nothing. A single right-click is never touched. The override is set only
+-- after the first click is released. A token marks this arm so a later click
+-- cannot clear the wrong one, and the timer re-evaluates once the window
+-- passes, which is what takes the override back off.
 function Keys.OnRightClickUp(mouseoverExists)
     if Keys.db == nil or Keys.env == nil then
         return
@@ -218,9 +239,6 @@ function Keys.OnRightClickUp(mouseoverExists)
         return
     end
     if Keys.view.poleWorn ~= true then
-        return
-    end
-    if Keys.view.channeling == true then
         return
     end
     if Keys.env.inCombat() == true then
@@ -234,7 +252,11 @@ function Keys.OnRightClickUp(mouseoverExists)
     end
 
     local env = Keys.env
-    env.overrideCast("BUTTON2")
+    -- The second click does what the fish key does right now: cast, or loot
+    -- the bobber. "equip", "wait" and "none" leave no override, so return here.
+    if not overrideForAction(env, Keys.view.action, { "BUTTON2" }) then
+        return
+    end
     Keys.armed = true
     Keys.armToken = Keys.armToken + 1
     local token = Keys.armToken
