@@ -334,4 +334,33 @@ return {
         local lines = fresh.Tabs.SessionLines(model, 3)
         assert_eq(#lines <= 3, true)
     end,
+
+    -- SessionLines cuts from the end and keeps the first capacity lines: with
+    -- header + worthNote + 3 rows and capacity 3 the kept kinds are note, head,
+    -- then the first row line; the first line's first column is still the header.
+    session_lines_cut_keeps_first_lines = function(_, assert_eq)
+        local fresh = freshTabs()
+        local model = {
+            state = "rows",
+            header = "header text",
+            note = nil,
+            worthNote = "worth note",
+            rows = {
+                { itemID = 1, name = "A", count = 1, worth = "1g" },
+                { itemID = 2, name = "B", count = 1, worth = "2g" },
+                { itemID = 3, name = "C", count = 1, worth = "3g" },
+            },
+            total = { count = 3, worth = "6g" },
+        }
+        local lines = fresh.Tabs.SessionLines(model, 3)
+        -- 7 raw lines (note, head, row, row, row, total, note) cut to 3 keeps
+        -- the first three: header note, column head, and the first row line.
+        assert_eq(#lines, 3)
+        assert_eq(lines[1].kind, "note")
+        assert_eq(lines[1].cols[1], "header text")
+        assert_eq(lines[2].kind, "head")
+        assert_eq(lines[2].cols[1], "Fish")
+        assert_eq(lines[3].kind, "row")
+        assert_eq(lines[3].cols[1], "A")
+    end,
 }

@@ -47,6 +47,19 @@ function Tabs.Fit(items, room, noun)
     return out, "+" .. (#items - shown) .. " more " .. tostring(noun) .. ". Make the window taller."
 end
 
+-- Keep only the first `capacity` lines when the list is too long, dropping
+-- from the end so the header and column head survive.
+local function cut(lines, capacity)
+    if #lines <= capacity then
+        return lines
+    end
+    local out = {}
+    for i = 1, capacity do
+        out[#out + 1] = lines[i]
+    end
+    return out
+end
+
 -- The lines of the "This session" tab from a Body.SessionModel result, cut to
 -- capacity. Each line is { kind, cols = { strings }, itemID = number or nil }.
 -- Bad input never throws; anything that is not the right shape gives {}.
@@ -69,15 +82,7 @@ function Tabs.SessionLines(model, capacity)
         if type(model.note) == "string" then
             lines[#lines + 1] = { kind = "note", cols = { model.note } }
         end
-        -- Cut to capacity from the end.
-        if #lines > capacity then
-            local out = {}
-            for i = #lines - capacity + 1, #lines do
-                out[#out + 1] = lines[i]
-            end
-            return out
-        end
-        return lines
+        return cut(lines, capacity)
     end
 
     -- The rows state: header note + head + N rows + more + total + worthNote.
@@ -122,15 +127,8 @@ function Tabs.SessionLines(model, capacity)
         lines[#lines + 1] = { kind = "note", cols = { model.worthNote } }
     end
 
-    -- Cut to capacity from the end (remove extra lines past capacity).
-    if #lines > capacity then
-        local out = {}
-        for i = #lines - capacity + 1, #lines do
-            out[#out + 1] = lines[i]
-        end
-        return out
-    end
-    return lines
+    -- Keep the first lines, dropping from the end.
+    return cut(lines, capacity)
 end
 
 -- The margin every column stays inside on each side of the window.
