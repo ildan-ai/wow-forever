@@ -12,6 +12,7 @@ Data.lua
 Catches.lua
 Session.lua
 Body.lua
+Tabs.lua
 Cvars.lua
 Keys.lua
 Env.lua
