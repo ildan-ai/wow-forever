@@ -353,14 +353,13 @@ return {
             total = { count = 3, worth = "6g" },
         }
         local lines = fresh.Tabs.SessionLines(model, 3)
-        -- 7 raw lines (note, head, row, row, row, total, note) cut to 3 keeps
-        -- the first three: header note, column head, and the first row line.
+        -- raw lines are note, head, more, total, note; cut to 3 keeps the header note, the column head and the more line
         assert_eq(#lines, 3)
         assert_eq(lines[1].kind, "note")
         assert_eq(lines[1].cols[1], "header text")
         assert_eq(lines[2].kind, "head")
         assert_eq(lines[2].cols[1], "Fish")
-        assert_eq(lines[3].kind, "row")
-        assert_eq(lines[3].cols[1], "A")
+        assert_eq(lines[3].kind, "more")
+        assert_eq(lines[3].cols[1], "+3 more fish. Make the window taller.")
     end,
 }
