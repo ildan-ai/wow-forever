@@ -117,23 +117,26 @@ return {
             fish.CatchesWindow = { Refresh = function() end }
             fish.Core.OnEvent("PLAYER_LOGIN")
             local db = fish.db
-            local sessions = db.sessions["Player-1"]
+            local function counted(zone)
+                local byGuid = db.sessions["Player-1"]
+                return byGuid and byGuid[zone]
+            end
             -- First loot window in Durotar: one session for the zone.
             fish.Core.OnEvent("LOOT_OPENED"); fish.Core.OnEvent("LOOT_CLOSED")
-            eq(sessions["Durotar"], 1, "one session per session")
+            eq(counted("Durotar"), 1, "one session per session")
             -- Second loot window in the same zone, same session: still one.
             fish.Core.OnEvent("LOOT_OPENED"); fish.Core.OnEvent("LOOT_CLOSED")
-            eq(sessions["Durotar"], 1, "same session counts once")
+            eq(counted("Durotar"), 1, "same session counts once")
             -- Another zone: its first session.
             G.GetRealZoneText = function() return "The Barrens" end
             now = now + 60
             fish.Core.OnEvent("LOOT_OPENED"); fish.Core.OnEvent("LOOT_CLOSED")
-            eq(sessions["The Barrens"], 1, "new zone gets its session")
+            eq(counted("The Barrens"), 1, "new zone gets its session")
             -- Past the idle window back in Durotar: a fresh session there.
             G.GetRealZoneText = function() return "Durotar" end
             now = now + idle + 1
             fish.Core.OnEvent("LOOT_OPENED"); fish.Core.OnEvent("LOOT_CLOSED")
-            eq(sessions["Durotar"], 2, "idle ends the session, next loot counts again")
+            eq(counted("Durotar"), 2, "idle ends the session, next loot counts again")
         end)
     end,
 
