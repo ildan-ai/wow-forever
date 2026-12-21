@@ -2,17 +2,22 @@
 -- every expectation below checks one behavior in isolation.
 local function newUI()
     local ns = {}
-    local state = { log = {}, ns = ns, shown = false, view = nil, listener = nil }
+    local state = { log = {}, ns = ns, shown = false, view = nil, listener = nil, args = {} }
     -- Every stub call pushes its name; IsShown reads the mutable "shown".
     local function record(name)
-        return function() state.log[#state.log + 1] = name end
+        return function(...)
+            state.log[#state.log + 1] = name
+            if not state.args[name] then state.args[name] = {} end
+            local args = state.args[name]
+            args[#args + 1] = { ... }
+        end
     end
     ns.Bar = {
         Show = record("Show"), Hide = record("Hide"),
         Refresh = record("Refresh"), Toggle = record("Toggle"),
         IsShown = function() return state.shown end,
     }
-    ns.CatchesWindow = { Toggle = record("CatchesToggle"), Refresh = record("CatchesRefresh") }
+    ns.Tabs = { selected = "This session" }
     ns.Settings = { Open = function() state.log[#state.log + 1] = "open" end }
     ns.Keys = { GetView = function() return state.view end, OnChange = function(fn) state.listener = fn end }
     ns.db = { settings = { showBar = true } }
@@ -73,7 +78,7 @@ return {
         UI.Slash("")
         assert_eq(s.log[1], "Toggle")
         UI.Slash("catches")
-        assert_eq(s.log[2], "CatchesToggle")
+        assert_eq(s.log[2], "Show")
         UI.Slash("Settings")
         assert_eq(s.log[3], "open")
         UI.Slash("options")
@@ -82,6 +87,24 @@ return {
         assert_eq(#lines, 1)
         assert_eq(lines[1]:find("/mehlofishing catches", 1, true) ~= nil, true)
         _G.SlashCmdList, _G.print = savedCmds, savedPrint
+    end,
+
+    -- ToggleCatches opens the bar on the Lifetime tab when it is not shown.
+    toggle_catches_opens_on_lifetime = function(_, assert_eq)
+        local UI, s = newUI()
+        UI.ToggleCatches()
+        assert_eq(s.log[#s.log], "Show")
+        local showArgs = s.args["Show"]
+        assert_eq(showArgs[#showArgs][1], "Lifetime")
+    end,
+
+    -- ToggleCatches hides the bar when it is already shown on Lifetime.
+    toggle_catches_closes_when_already_on_lifetime = function(_, assert_eq)
+        local UI, s = newUI()
+        s.shown = true
+        s.ns.Tabs.selected = "Lifetime"
+        UI.ToggleCatches()
+        assert_eq(s.log[#s.log], "Hide")
     end,
 
     -- Init registers the slash command and listener once, at both ends.

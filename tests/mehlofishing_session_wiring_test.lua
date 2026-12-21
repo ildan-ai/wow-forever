@@ -114,7 +114,6 @@ return {
             put("MehloFishingDB", {})
             local fish = loadAll()
             stubBar(fish)
-            fish.CatchesWindow = { Refresh = function() end }
             fish.Core.OnEvent("PLAYER_LOGIN")
             local db = fish.db
             local function counted(zone)
