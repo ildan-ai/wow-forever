@@ -281,6 +281,27 @@ function Env.Build(frames)
         env.after(0, step)
     end
 
+    -- Whether anything sits under the mouse pointer right now: a unit exists at
+    -- "mouseover" or the game tooltip is shown, which also covers objects like
+    -- mailboxes and nodes that show a tooltip without any unit existing. Used
+    -- to decide whether the right-click belongs to the world rather than to the
+    -- double-click machine; false when neither answer can be read.
+    env.mouseOver = function()
+        if type(_G.UnitExists) == "function" then
+            local ok, exists = pcall(_G.UnitExists, "mouseover")
+            if ok and exists == true then
+                return true
+            end
+        end
+        if type(_G.GameTooltip) == "table" and type(_G.GameTooltip.IsShown) == "function" then
+            local ok, shown = pcall(_G.GameTooltip.IsShown, _G.GameTooltip)
+            if ok and shown == true then
+                return true
+            end
+        end
+        return false
+    end
+
     -- Stop a mouselook that got stuck. Changing the BUTTON2 binding under a
     -- held press makes the release go elsewhere and the client can stay in
     -- mouselook with the camera spinning; the stop call unwedges it once the
@@ -294,6 +315,10 @@ function Env.Build(frames)
             return
         end
         if env.rightDown() then
+            return
+        end
+        -- An ordinary left-button camera drag is not the addon's to stop.
+        if type(_G.IsMouseButtonDown) == "function" and _G.IsMouseButtonDown("LeftButton") == true then
             return
         end
         pcall(_G.MouselookStop)
@@ -387,7 +412,12 @@ function Env.Build(frames)
             if env.rightDown() then
                 return false
             end
-            pcall(_G.SetOverrideBindingSpell, frames.owner, false, key, "Fishing")
+            -- A throwing set must not leave the token or the flag claiming an
+            -- override that never landed.
+            local ok = pcall(_G.SetOverrideBindingSpell, frames.owner, false, key, "Fishing")
+            if not ok then
+                return false
+            end
             frames.button2 = true
             frames.button2Token = (frames.button2Token or 0) + 1
             return true

@@ -79,6 +79,9 @@ local function newWorld(opts)
         flags = {
             mouseoverExists = opts.mouseoverExists or false,
         },
+        -- Flipped by the tests between click and release: what env.mouseOver
+        -- currently reports as under the pointer.
+        mouseoverNow = false,
     }
 
     local env = {}
@@ -191,6 +194,12 @@ local function newWorld(opts)
     function env.after(seconds, fn)
         world.timers[#world.timers + 1] = fn
         return #world.timers
+    end
+
+    -- What the environment sees under the mouse; the tests flip it between the
+    -- click and the release to play "the pointer moved onto something".
+    function env.mouseOver()
+        return world.mouseoverNow == true
     end
 
     -- The queued window expirations, run in order. This is how a test plays
@@ -839,6 +848,31 @@ return {
         assert_eq(world.cast, nil)
         assert_eq(Keys.armed, false)
 
+        world.release()
+        assert_eq(world.cast, "BUTTON2")
+        assert_eq(Keys.armed, true)
+    end,
+
+    -- The mouseover guard is re-checked after the release, not at the click:
+    -- the pointer may have moved onto a unit or object while waiting, and then
+    -- the next right-click belongs to the game. With the pointer clear again a
+    -- second round arms as usual.
+    arm_rechecks_the_mouseover_after_the_release = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        Keys.Evaluate()
+
+        Keys.OnRightClickUp(false)
+        -- The pointer slid onto something during the wait for the release.
+        world.mouseoverNow = true
+        world.release()
+        -- No BUTTON2 override was recorded and nothing armed.
+        assert_eq(world.cast, nil)
+        assert_eq(Keys.armed ~= true, true)
+
+        -- Positive control: with the pointer clear the same round arms.
+        world.mouseoverNow = false
+        Keys.OnRightClickUp(false)
         world.release()
         assert_eq(world.cast, "BUTTON2")
         assert_eq(Keys.armed, true)

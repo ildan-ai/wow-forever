@@ -53,6 +53,7 @@ local function withClient(fn)
         "UnitName", "GetInventoryItemID", "GetWeaponEnchantInfo", "GetItemInfo",
         "C_Item", "UnitIsDeadOrGhost",
         "IsMouseButtonDown", "IsMouselooking", "MouselookStop",
+        "GameTooltip",
     }
     for _, name in ipairs(fields) do
         saved[name] = _G[name]

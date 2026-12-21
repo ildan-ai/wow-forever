@@ -291,6 +291,11 @@ function Keys.OnRightClickUp(mouseoverExists)
         if Keys.view.action ~= "cast" then
             return
         end
+        -- The pointer may have moved onto a unit or object while waiting for the
+        -- release; then the next right-click is the game's own.
+        if type(env.mouseOver) == "function" and env.mouseOver() == true then
+            return
+        end
         if env.overrideCast("BUTTON2") == false then
             return
         end
