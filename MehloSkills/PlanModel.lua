@@ -250,7 +250,7 @@ function PlanModel.Build(ctx)
                 shown[guid] = false
               end
               lists[guid][#lists[guid] + 1] = { pick = entry.pick, alts = model.alternatives[i] }
-              for _, alt in ipairs(model.alternatives[i]) do
+              for _, alt in pairs(model.alternatives[i]) do
                 if type(alt) == "table" and alt.show == true then
                   shown[guid] = true
                 end
