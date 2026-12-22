@@ -133,6 +133,18 @@ local function ensureRecord(db, guid)
     return record
 end
 
+-- Fresh reads can answer without an item level (the data is still
+-- loading), but the saved one stays valid as long as it is the same
+-- item: carry it over before the fresh entry overwrites the saved one.
+local function keepItemLevel(saved, entry)
+    if type(entry) == "table" and type(saved) == "table"
+        and entry.itemLevel == nil
+        and entry.link ~= nil and saved.link == entry.link then
+        entry.itemLevel = saved.itemLevel
+    end
+    return entry
+end
+
 local function currentGuid(api)
     if type(api.UnitGUID) ~= "function" then
         return nil
@@ -297,8 +309,17 @@ function Scan.UpdateSpec(db, api, clearOnFailure)
     return record
 end
 
+-- Set when a stat call answered a hidden (secret) value. Secret values
+-- report type "number" but any comparison on them raises, even against
+-- themselves, so the secret test must run before any comparison and the
+-- partial read must not be saved as if it were complete.
+local hiddenRead = false
+
 -- One number from a client call, or nil: the call may be missing, may
 -- raise, may answer a non-number or a secret value, or NaN or infinity.
+-- The secret test runs before any comparison on the value, because even
+-- v == v raises on a hidden value; a hidden answer gives nil for that
+-- return and flags the whole read as incomplete.
 local function numbers(api, name, ...)
     if type(api[name]) ~= "function" then
         return nil
@@ -310,9 +331,16 @@ local function numbers(api, name, ...)
     local out = {}
     for i = 2, 5 do
         local v = results[i]
-        local good = type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
-            and not (type(api.issecretvalue) == "function" and api.issecretvalue(v))
-        out[i - 1] = good and v or nil
+        -- Any comparison raises on a hidden value, so test it first and
+        -- without comparing; only then are the number checks safe.
+        if type(api.issecretvalue) == "function" and api.issecretvalue(v) then
+            hiddenRead = true
+            out[i - 1] = nil
+        else
+            local good = type(v) == "number" and v == v
+                and v ~= math.huge and v ~= -math.huge
+            out[i - 1] = good and v or nil
+        end
     end
     return out[1], out[2], out[3], out[4]
 end
@@ -329,6 +357,9 @@ end
 -- buffs. A permanent aura reports no expiry (expirationTime 0);
 -- anything else may change the rates, so it counts as a buff.
 function Scan.HasTemporaryBuff(api)
+    -- The secret test must be resolved before any comparison: hidden
+    -- values raise on every comparison, even equality against nil.
+    local secret = type(api.issecretvalue) == "function" and api.issecretvalue or nil
     if type(api.GetAuraDataByIndex) ~= "function" then
         return true
     end
@@ -337,12 +368,25 @@ function Scan.HasTemporaryBuff(api)
         if not ok then
             return true
         end
+        -- A hidden aura cannot be compared, but it might expire, so it
+        -- counts as temporary before the nil check can run.
+        if secret and secret(aura) then
+            return true
+        end
         if aura == nil then
             break
         end
-        if type(aura) ~= "table"
-            or type(aura.expirationTime) ~= "number"
-            or aura.expirationTime ~= 0 then
+        if type(aura) == "table" then
+            local expires = aura.expirationTime
+            -- The expiry is compared only after the secret test, since
+            -- comparing a hidden number raises.
+            if secret and secret(expires) then
+                return true
+            end
+            if type(expires) ~= "number" or expires ~= 0 then
+                return true
+            end
+        else
             return true
         end
     end
@@ -397,6 +441,9 @@ function Scan.ReadStats(api)
             return { status = "unavailable", rows = {}, buffs = false }
         end
     end
+    -- A hidden value anywhere means the read is incomplete; a partial
+    -- snapshot must not be saved as if it were the whole character.
+    hiddenRead = false
     local rows = {}
     local function put(key, r)
         if r ~= nil then
@@ -496,6 +543,9 @@ function Scan.ReadStats(api)
                 (resBonus and resBonus > 0) and resBonus or nil, nil))
         end
     end
+    if hiddenRead then
+        return { status = "unavailable", rows = {}, buffs = false }
+    end
     if next(rows) == nil then
         return { status = "unavailable", rows = {}, buffs = false }
     end
@@ -570,7 +620,7 @@ function Scan.UpdateCharacter(db, api, parts)
         local slots, filled = Scan.ReadSlots(api)
         if filled > 0 then
             for slot, entry in pairs(slots) do
-                record.slots[slot] = entry
+                record.slots[slot] = keepItemLevel(record.slots[slot], entry)
             end
         end
     end
@@ -599,8 +649,32 @@ function Scan.UpdateSlot(db, api, slot)
     if not record then
         return nil
     end
-    record.slots[slot] = Scan.ReadSlot(api, slot)
+    record.slots[slot] = keepItemLevel(record.slots[slot], Scan.ReadSlot(api, slot))
     return record
+end
+
+-- Finds slots that still have a saved entry but answer nothing now: they
+-- were emptied while the addon was off. The merge in UpdateCharacter
+-- keeps saved entries for slots that answer nothing, because at login
+-- the client can be half loaded, so clearing needs a separate step.
+-- Returns a set { [slot] = true }. When the client is still loading
+-- (filled == 0) nothing can be trusted yet, so nothing is reported.
+function Scan.EmptySavedSlots(db, api)
+    local record = ensureRecord(db, currentGuid(api))
+    if not record then
+        return {}
+    end
+    local slots, filled = Scan.ReadSlots(api)
+    local empty = {}
+    if filled == 0 then
+        return empty
+    end
+    for slot in pairs(record.slots) do
+        if slots[slot] == nil then
+            empty[slot] = true
+        end
+    end
+    return empty
 end
 
 -- Raises the saved level after a level up. The event payload (the new
@@ -765,6 +839,11 @@ end
 -- full slot read wait a second when the timer API exists, and run at
 -- once when it does not.
 local function readSoon()
+    -- A slot that answers nothing at the first read may just be the
+    -- client still loading, so the empty result is confirmed with a
+    -- second read after EMPTY_CONFIRM_DELAY seconds before a saved
+    -- entry is cleared.
+    local EMPTY_CONFIRM_DELAY = 5
     local function run()
         local db = currentDB()
         local api = buildApi()
@@ -773,6 +852,35 @@ local function readSoon()
         Scan.UpdateSpec(db, api)
         scheduleStats(2)
         requestStash()
+        local empty = Scan.EmptySavedSlots(db, api)
+        if next(empty) ~= nil then
+            local timer = _G.C_Timer
+            if timer and timer.After then
+                timer.After(EMPTY_CONFIRM_DELAY, function()
+                    local db2 = currentDB()
+                    local api2 = buildApi()
+                    local still = Scan.EmptySavedSlots(db2, api2)
+                    local record = db2.characters[currentGuid(api2)]
+                    if type(record) ~= "table" or type(record.slots) ~= "table" then
+                        return
+                    end
+                    local cleared = false
+                    for slot in pairs(empty) do
+                        if still[slot] then
+                            record.slots[slot] = nil
+                            cleared = true
+                        end
+                    end
+                    if cleared then
+                        requestStash()
+                        if ns.UI and ns.UI.Refresh then
+                            ns.UI.Refresh()
+                        end
+                    end
+                end)
+            end
+            -- Without a timer there is no way to wait, so nothing is cleared.
+        end
     end
     local timer = _G.C_Timer
     if timer and timer.After then

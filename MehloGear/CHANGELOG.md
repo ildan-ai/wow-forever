@@ -3,6 +3,10 @@
 ## 0.7.1
 
 - Fixed an error at login. When the game answered a request for item data at once, the gear scan could start itself over and over until the game stopped it, and some worn items could stay saved without their item level.
+- Fixed an error when the game hides your stats or buff times. Mehlo Gear now keeps the last saved stats in that case.
+- A gear slot you emptied while the addon was off no longer stays saved as worn.
+- A saved item level is no longer lost when the game has not loaded the item yet.
+- The Gear window no longer redraws over and over while the game loads item data.
 
 ## 0.7.0
 

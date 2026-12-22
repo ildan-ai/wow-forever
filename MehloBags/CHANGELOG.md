@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 - Long tooltip lines in Mehlo Bags now wrap, so a long item name, zone name or help text no longer stretches the tooltip across the screen.
+- At a vendor, bank, mailbox or auction house, Shift-click on a bag bar button now shows the default bags on the first click.
+- The money lines in Mehlo Bags no longer switch to the gold of the character you are playing, and clicking them no longer opens the pick up money box.
+- Opening a mailbox no longer saves the mail before the game has loaded it.
 
 ## 0.5.0
 

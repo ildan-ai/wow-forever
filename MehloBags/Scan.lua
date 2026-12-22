@@ -239,7 +239,9 @@ local EVENT_PARTS = {
     BAG_UPDATE_DELAYED = { bags = true },
     PLAYER_MONEY = { money = true },
     PLAYER_EQUIPMENT_CHANGED = { equipped = true },
-    MAIL_SHOW = { mail = true },
+    -- MAIL_SHOW is deliberately absent: the inbox is not loaded yet when
+    -- it fires, so saving there would record nothing (or wipe real data).
+    -- MAIL_INBOX_UPDATE reads the inbox once it is readable.
     MAIL_INBOX_UPDATE = { mail = true },
     -- Identity only: an empty parts table means no bag, bank or mail read.
     ZONE_CHANGED_NEW_AREA = {},
@@ -254,7 +256,6 @@ local REGISTERED_EVENTS = {
     "PLAYER_EQUIPMENT_CHANGED",
     "BANKFRAME_OPENED",
     "BANKFRAME_CLOSED",
-    "MAIL_SHOW",
     "MAIL_INBOX_UPDATE",
     "ZONE_CHANGED_NEW_AREA",
 }
