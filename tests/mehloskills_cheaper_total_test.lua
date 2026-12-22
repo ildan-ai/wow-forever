@@ -251,4 +251,13 @@ function tests.no_shown_alternative_means_no_total(_, assert_eq)
     _ = ns2
 end
 
+-- 9. A damaged plan can hold a pick with no character; the build must not raise.
+function tests.a_planned_pick_without_a_character_does_not_break_the_build(_, assert_eq)
+    local skills = skillsFor({ { "G1", "P" } })
+    local picks = { pick(nil, "P", step(80, 180, need(2, 10))) }
+    local model, note = run(picks, skills, { [1] = 170, [2] = 1000 }, {})
+    assert_eq(note, nil, "no note row")
+    assert_eq(model.cheaperTotal, nil, "cheaperTotal is nil")
+end
+
 return tests
