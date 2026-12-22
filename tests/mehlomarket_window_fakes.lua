@@ -48,6 +48,12 @@ local function fakeRegion(methods, kind)
                 self.width = args[1]
             elseif name == "SetHeight" then
                 self.height = args[1]
+            elseif name == "SetChecked" then
+                self.checked = args[1] == true
+            elseif name == "GetChecked" then
+                return self.checked == true
+            elseif name == "SetHitRectInsets" then
+                self.hitInsets = { args[1], args[2], args[3], args[4] }
             end
         end
     end

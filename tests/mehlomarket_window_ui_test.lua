@@ -1,27 +1,9 @@
 local ns = ...
 
--- UI-level Window.lua tests: build the real window against the fake client
--- world and read what the fakes recorded. The fake CheckButtons do not store
--- checked state, so trackCheckbuttons() wraps CreateFrame to give them real
--- GetChecked/SetChecked behaviour (mirroring the client, where the click
--- flips the check before OnClick runs) and records SetHitRectInsets.
+-- UI-level Window.lua tests: build the window against the fake client world
+-- and read what the fakes recorded; the client flips a check before OnClick
+-- runs, so tests SetChecked first.
 local H = assert(loadfile("tests/mehlomarket_window_fakes.lua"))()
-
-local function trackCheckbuttons()
-    local real = _G.CreateFrame
-    _G.CreateFrame = function(kind, name, parent, template)
-        local frame = real(kind, name, parent, template)
-        if template == "UICheckButtonTemplate" then
-            local checked = false
-            frame.SetChecked = function(self, value) checked = value == true end
-            frame.GetChecked = function(self) return checked end
-        end
-        frame.SetHitRectInsets = function(self, left, right, top, bottom)
-            frame.hitInsets = { left, right, top, bottom }
-        end
-        return frame
-    end
-end
 
 -- The client flips the check first: SetChecked, then the click handler sees
 -- the new state through GetChecked.
@@ -83,7 +65,6 @@ function tests.NoSecureTemplatesAndTogglesInCombat(ns, assert_eq)
 end
 
 function tests.WidgetsLabelsAndCheckedState(ns, assert_eq)
-    trackCheckbuttons()
     H.withWorld(function(world)
         local mns = world.load()
         mns.Window.Toggle()
@@ -117,7 +98,6 @@ function tests.WidgetsLabelsAndCheckedState(ns, assert_eq)
 end
 
 function tests.BoxClickWritesAllSixKeys(ns, assert_eq)
-    trackCheckbuttons()
     H.withWorld(function(world)
         local mns = world.load()
         mns.Window.Toggle()
@@ -136,7 +116,6 @@ function tests.BoxClickWritesAllSixKeys(ns, assert_eq)
 end
 
 function tests.BoxClickCallsSettingsSetValue(ns, assert_eq)
-    trackCheckbuttons()
     H.withWorld(function(world)
         local mns = world.load()
 
@@ -178,7 +157,6 @@ function tests.BoxClickCallsSettingsSetValue(ns, assert_eq)
 end
 
 function tests.SettingChangedDirectlyShowsOnReopen(ns, assert_eq)
-    trackCheckbuttons()
     H.withWorld(function(world)
         local mns = world.load()
         mns.Window.Toggle()
