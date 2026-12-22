@@ -198,4 +198,50 @@ function FishPlanWindow.Close(host)
     end
 end
 
+-- Build the plan and return a concise stop suggestion for the tab.
+-- Returns nil when the build fails, the hero is missing, or the hero has
+-- no actionable stop or rank.
+function FishPlanWindow.Stop(env)
+    local ok, model = pcall(ns.FishPlan.Build, FishPlanWindow.Ctx(env))
+    if not ok or type(model) ~= "table" or model.status ~= "ok" then
+        return nil
+    end
+    if type(model.hero) ~= "table" then
+        return nil
+    end
+    
+    local hero = model.hero
+    if hero.mode == "fish" and type(hero.stop) == "table" then
+        local detail = (hero.verified and "Verified by your catches." or "Guide fit, not verified by a catch.") .. " Spot unknown."
+        return {
+            zone = hero.stop.zone,
+            text = "Plan stop: " .. hero.stop.name,
+            detail = detail,
+        }
+    elseif hero.mode == "learn" and type(hero.rank) == "table" then
+        return {
+            zone = nil,
+            text = "Plan: learn " .. hero.rank.learn,
+            detail = "Fishing is at its cap.",
+        }
+    end
+    
+    return nil
+end
+
+-- Global reader: resolves the player guid from _G and delegates to Stop.
+_G.MehloSkills_FishPlanStop = function()
+    local guid = type(_G.UnitGUID) == "function" and _G.UnitGUID("player") or nil
+    if not guid then
+        return nil
+    end
+    return FishPlanWindow.Stop({
+        skills = ns.db,
+        bags = _G.MehloBagsDB,
+        loggedGuid = guid,
+        selectedGuid = guid,
+        now = type(_G.time) == "function" and _G.time() or nil,
+    })
+end
+
 return FishPlanWindow
