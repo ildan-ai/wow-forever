@@ -150,7 +150,7 @@ end
 
 -- One step row plus the notes that hang straight under it: contested
 -- items first met at this step, then the learned state of the recipe.
-local function stepRows(model, ctx, block, step, contestedHere, pickIndex)
+local function stepRows(model, ctx, block, step, contestedHere, at)
     local n = step.minCrafts
     local plural = "s"
     if n == 1 then
@@ -181,8 +181,8 @@ local function stepRows(model, ctx, block, step, contestedHere, pickIndex)
         }
     end
     -- Cheaper alternative line for this step (item 3 in the build list)
-    if type(pickIndex) == "number" and type(model.alternatives) == "table" then
-        local alts = model.alternatives[pickIndex]
+    if type(at) == "number" and type(model.alternatives) == "table" then
+        local alts = model.alternatives[at]
         if type(alts) == "table" and step.from ~= nil then
             local alt = alts[step.from]
             if alt ~= nil and alt.show == true then
@@ -217,7 +217,7 @@ end
 -- order; contested items land under the first step that needs them, or
 -- under the last step when none does, and are dropped when the pick has
 -- no steps at all.
-local function pickBlock(model, ctx, pick, pickIndex)
+local function pickBlock(model, ctx, pick, pickIndex, at)
     local block = {}
     block[#block + 1] = {
         left = pick.profession,
@@ -279,7 +279,7 @@ local function pickBlock(model, ctx, pick, pickIndex)
                     here[#here + 1] = c
                 end
             end
-            stepRows(model, ctx, block, entry.step, here, pickIndex)
+            stepRows(model, ctx, block, entry.step, here, at)
         else
             block[#block + 1] = gapRow(pick, entry.gap)
         end
@@ -389,15 +389,16 @@ local function notInPlan(ctx, characters, inOrder)
 end
 
 -- The pick pairs of one model, in order: entries when the model carries
--- them, else the planner result picks with their position. Damaged
--- entries are skipped, never drawn.
+-- them, else the planner result picks with their position. index is the
+-- planner's position, at is the position that keys the alternatives.
+-- Damaged entries are skipped, never drawn.
 local function pickPairs(model)
     local out = {}
     if type(model.entries) == "table" then
-        for _, entry in ipairs(model.entries) do
+        for at, entry in ipairs(model.entries) do
             local pick = type(entry) == "table" and entry.pick or nil
             if type(pick) == "table" and pick.ok == true then
-                out[#out + 1] = { index = entry.index, pick = pick }
+                out[#out + 1] = { index = entry.index, at = at, pick = pick }
             end
         end
         return out
@@ -406,7 +407,7 @@ local function pickPairs(model)
     if type(result) == "table" and type(result.picks) == "table" then
         for i, pick in ipairs(result.picks) do
             if type(pick) == "table" and pick.ok == true then
-                out[#out + 1] = { index = i, pick = pick }
+                out[#out + 1] = { index = i, at = i, pick = pick }
             end
         end
     end
@@ -497,7 +498,7 @@ local function buildRows(model, ctx)
         local picked = {}
         for _, entry in ipairs(byGuid[guid] or {}) do
             picked[entry.pick.profession] = true
-            for _, row in ipairs(pickBlock(model, ctx, entry.pick, entry.index)) do
+            for _, row in ipairs(pickBlock(model, ctx, entry.pick, entry.index, entry.at)) do
                 rows[#rows + 1] = row
             end
         end

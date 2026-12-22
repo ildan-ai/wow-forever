@@ -388,8 +388,9 @@ local function buildRows(model, ctx)
     end
 
     -- the total is priced once per build, with every shown alternative taken together.
+    -- a total that cannot be priced shows no line, because nobody has checked that it saves anything.
     local total = model.cheaperTotal
-    if total == false or (type(total) == "number" and total >= 1) then
+    if type(total) == "number" and total >= 1 then
       local saved = type(total) == "number" and moneyText(total) or nil
       rows[#rows + 1] = {
         style = "note",
