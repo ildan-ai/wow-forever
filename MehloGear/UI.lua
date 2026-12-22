@@ -1658,6 +1658,51 @@ local function buildModel(sheet)
     modelFrame = model
 end
 
+-- The shown character's slots change only when the item is actually one
+-- they wear, so unrelated item-info events never need a redraw.
+local function wearsItem(itemID)
+    if not (selectedEntry and selectedEntry.record and selectedEntry.record.slots) then
+        return false
+    end
+    for _, slotEntry in ipairs(selectedEntry.record.slots) do
+        if type(slotEntry) == "table" and slotEntry.itemID == itemID then
+            return true
+        end
+    end
+    return false
+end
+
+local itemRefreshQueued = false
+
+-- GET_ITEM_INFO_RECEIVED arrives for every item in the game, often in
+-- bursts, so fold a burst into one redraw instead of one per event.
+local function scheduleItemRefresh()
+    if itemRefreshQueued then
+        return
+    end
+    itemRefreshQueued = true
+    if not (_G.C_Timer and _G.C_Timer.After) then
+        itemRefreshQueued = false
+        UI.Refresh()
+        return
+    end
+    _G.C_Timer.After(0, function()
+        itemRefreshQueued = false
+        UI.Refresh()
+    end)
+end
+
+local function onItemInfoReceived(itemID, success)
+    if success ~= true then
+        return
+    end
+    if wearsItem(itemID) then
+        UI.Refresh()
+        return
+    end
+    scheduleItemRefresh()
+end
+
 local function buildFrame()
     if not CreateFrame or not _G.UISpecialFrames then
         return
@@ -1710,11 +1755,18 @@ local function buildFrame()
         scrollToSelected()
     end)
     -- Quality borders arrive once the client has the item, and the model
-    -- re-dresses when the player's equipment changes; redraw then.
-    frame:SetScript("OnEvent", function(self, event)
-        if (event == "GET_ITEM_INFO_RECEIVED"
-                or event == "PLAYER_EQUIPMENT_CHANGED") and self:IsShown() then
+    -- re-dresses when the player's equipment changes; redraw then. Item
+    -- events arrive for every item in the game, so only successful loads
+    -- of items the shown character actually wears redraw directly and the
+    -- rest are folded into one refresh per burst.
+    frame:SetScript("OnEvent", function(self, event, ...)
+        if not self:IsShown() then
+            return
+        end
+        if event == "PLAYER_EQUIPMENT_CHANGED" then
             UI.Refresh()
+        elseif event == "GET_ITEM_INFO_RECEIVED" then
+            onItemInfoReceived(...)
         end
     end)
     frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
