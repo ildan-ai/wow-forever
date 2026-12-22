@@ -41,7 +41,10 @@ local function newFakeWidget()
     function w:SetWordWrap(v) self.wordWrap = v end
     function w:SetResizable(v) self.resizable = v end
     function w:SetResizeBounds(a, b, c, d) self.bounds = { a, b, c, d } end
-    function w:SetScript(scriptName, handler) self.scripts = self.scripts or {}; self.scripts[scriptName] = handler end
+    function w:SetScript(scriptName, handler)
+        if type(rawget(self, "scripts")) ~= "table" then rawset(self, "scripts", {}) end
+        self.scripts[scriptName] = handler
+    end
     function w:StartSizing(point) self.sizing = point end
     function w:StopMovingOrSizing() self.stopped = true end
     function w:SetMovable(v) self.movable = v end
