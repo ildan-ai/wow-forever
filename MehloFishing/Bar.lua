@@ -2,14 +2,14 @@ local _, ns = ...
 
 local Bar = {}
 
--- Window size and its resize limits. The header rows end near y 160, and the
--- two tab bodies below need room for a table, so the default height leaves
+-- Window size and its resize limits. The header rows now end near y 196, and
+-- the two tab bodies below need room for a table, so the default height leaves
 -- space under the headers while keeping the minimum small enough not to crowd.
 Bar.WIDTH = 360
-Bar.HEIGHT = 460
+Bar.HEIGHT = 496
 Bar.MIN_WIDTH = 340
 Bar.MAX_WIDTH = 640
-Bar.MIN_HEIGHT = 400
+Bar.MIN_HEIGHT = 436
 Bar.MAX_HEIGHT = 760
 
 -- The list of keys bound to the fish key action, joined for display. keyTexts
@@ -275,6 +275,17 @@ function Bar.SaveSize()
     end
 end
 
+-- Place the key hint under the lure row, further down while the lure list is
+-- open (Tabs.extra is the list height). Does nothing before Build.
+function Bar.PlaceKeyHint()
+    if Bar.frame == nil or Bar.w == nil or Bar.w.keyHint == nil then
+        return
+    end
+    local extra = ns.Tabs ~= nil and type(ns.Tabs.extra) == "number" and ns.Tabs.extra or 0
+    Bar.w.keyHint:ClearAllPoints()
+    Bar.w.keyHint:SetPoint(Bar.Anchor(Bar.frame, "TOPLEFT", 16, 182 + extra))
+end
+
 -- Build the bar window once, the first time it is asked to show. Nothing runs
 -- while this file loads; the caller decides when the window appears. A second
 -- call finds the frame already built and does nothing.
@@ -376,41 +387,19 @@ function Bar.Build()
     w.breakdown = line("GameFontHighlightSmall", "TOPLEFT", 16, 72, nil, "LEFT")
     w.breakdown:SetTextColor(0.6, 0.6, 0.6)
 
-    -- Rows 104: the pole in hand and its value.
-    w.poleLabel = line("GameFontNormal", "TOPLEFT", 16, 104, nil, "LEFT")
-    w.poleValue = line("GameFontHighlight", "TOPRIGHT", -16, 104, nil, "RIGHT")
-
-    -- Row 124: the lure state and the secure button that applies it. The
-    -- button stays hidden until Refresh decides a lure can be applied.
-    w.lureLabel = line("GameFontNormal", "TOPLEFT", 16, 124, nil, "LEFT")
-    w.lureValue = line("GameFontHighlight", "TOPRIGHT", -100, 124, nil, "RIGHT")
-    local lureButton = ns.Core and ns.Core.lureButton
-    if type(lureButton) == "table" then
-        if type(lureButton.SetParent) == "function" then
-            lureButton:SetParent(frame)
-        end
-        lureButton:SetSize(76, 18)
-        -- Anchored from the frame's right edge like the other value rows, so
-        -- it stays inside the window when the bar is resized.
-        lureButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -122)
-        if not Bar.lureStyled then
-            -- Styled once: the dark red backing and the small label the
-            -- template-less button would otherwise draw without.
-            Bar.lureStyled = true
-            lureButton.bg = lureButton:CreateTexture(nil, "BACKGROUND")
-            lureButton.bg:SetAllPoints(lureButton)
-            lureButton.bg:SetColorTexture(0.48, 0.06, 0.06)
-            lureButton.text = lureButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            lureButton.text:SetPoint("CENTER", lureButton)
-            lureButton.text:SetText("Use lure")
-        end
-        lureButton:Hide()
-        w.lureButton = lureButton
+    -- Rows 104 to 176: the pole and lure icon rows and their secure buttons
+    -- live in the Rows module, which paints them from the Pick model.
+    if ns.Rows ~= nil and type(ns.Rows.Build) == "function" then
+        ns.Rows.Build(frame)
+        -- The open lure list pushes the key hint down, so Rows asks the bar to
+        -- place it again whenever the list opens or closes.
+        ns.Rows.onHeightChange = Bar.PlaceKeyHint
     end
 
     -- Red hint shown only when no fish key is bound.
-    w.keyHint = line("GameFontHighlightSmall", "TOPLEFT", 16, 146, nil, "LEFT")
+    w.keyHint = line("GameFontHighlightSmall", "TOPLEFT", 16, 182, nil, "LEFT")
     w.keyHint:SetHeight(14)
+    Bar.PlaceKeyHint()
 
     -- The drag grip in the corner. It drives StartSizing so the player can grab
     -- one small button instead of hunting the frame edge; on release the new
@@ -531,6 +520,15 @@ function Bar.Refresh()
     end
     local keyValue, isSet = Bar.KeyLine(names)
     w.keyHint:SetText(isSet and "" or ("|cffff5a4f" .. keyValue .. ". " .. Bar.KEY_HELP .. "|r"))
+
+    -- The pole and lure rows: one pure model, then one paint. Combat greys
+    -- them and leaves the secure buttons where they are.
+    local inCombat = type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true
+    if ns.Rows ~= nil and type(ns.Rows.Model) == "function" and type(ns.Rows.Paint) == "function" then
+        local model = ns.Rows.Model(view, env, Bar.MinutesLeft(ms), inCombat)
+        ns.Rows.Paint(model, inCombat, view.carried)
+        Bar.PlaceKeyHint()
+    end
 
     -- The body follows the same refresh as the rows above it.
     if ns.Tabs ~= nil and type(ns.Tabs.Refresh) == "function" then
