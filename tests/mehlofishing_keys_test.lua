@@ -1012,4 +1012,72 @@ return {
         assert_eq(Keys.SetPick(6532), false)
         assert_eq(world.lureButton, lureButtonBefore)
     end,
+
+    -- 30. When the picked stack runs out the pick is dropped, and the button
+    -- falls to the strongest lure left. With both stacks back the stale pick
+    -- stays dropped, so the strongest is the default again.
+    a_used_up_stack_moves_the_pick_on = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        assert_eq(Keys.SetPick(6532), true)
+        assert_eq(world.lureButton, "/use [nocombat] item:6532\n/use [nocombat] 16")
+
+        -- The Bright Baubles stack is used up: the gone lure leaves the list,
+        -- Choose falls to the strongest left, and the button follows.
+        world.bags = { [6533] = 3 }
+        Keys.Evaluate()
+        assert_eq(world.lureButton, "/use [nocombat] item:6533\n/use [nocombat] 16")
+
+        -- Both stacks are back. The stale pick was dropped, so the strongest
+        -- is the default again.
+        world.bags = { [6533] = 3, [6532] = 4 }
+        Keys.Evaluate()
+        assert_eq(world.lureButton, "/use [nocombat] item:6533\n/use [nocombat] 16")
+    end,
+
+    -- 31. The Equip button appears while a pole sits in the bags and none is
+    -- worn, and disappears once the pole is worn or the player is dead.
+    equip_button_macro_follows_the_pole = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = nil
+        world.bags = { [6256] = 1 }
+        Keys.Evaluate()
+        assert_eq(world.equipButton, "/equip [nocombat] item:6256")
+
+        -- Pole worn: there is nothing left to equip.
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(world.equipButton, nil)
+
+        -- Dead with the pole back in the bags: no equipping while dead.
+        world.equipped = nil
+        world.dead = true
+        Keys.Evaluate()
+        assert_eq(world.equipButton, nil)
+    end,
+
+    -- 32. A lure already on the pole clears the lure button, yet the carried
+    -- pick stays the pick: the enchant is what blocks the button, not the
+    -- choice.
+    a_lure_on_the_pole_keeps_the_pick_but_clears_the_macro = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        Keys.SetPick(6532)
+        world.enchanted = true
+        Keys.Evaluate()
+        assert_eq(world.lureButton, nil)
+        assert_eq(Keys.GetView().picked.id, 6532)
+    end,
 }

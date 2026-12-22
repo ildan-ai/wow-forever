@@ -28,6 +28,7 @@ function Keys.Init(env, db)
     Keys.armToken = 0
     Keys.trip = 0
     Keys.wasWorn = nil
+    Keys.pickedLure = nil
     Keys.listeners = {}
 end
 
