@@ -7,10 +7,20 @@ ns.Scan = Scan
 
 local ADDON_NAME = "MehloGear"
 
--- Items whose data was not cached when last read; when their
--- ITEM_DATA_LOAD_RESULT arrives, the entry is read again with the full
--- item data present.
+-- Items whose data was not cached when last read: true while a load
+-- request is out, false once its ITEM_DATA_LOAD_RESULT arrived. The
+-- result can arrive inside the request and the item can still read as not
+-- cached, so the re-read must not ask for an answered item again.
 local pending = {}
+
+-- A fresh read may ask again for items whose last load did not help.
+local function forgetAnswered()
+    for itemID, waiting in pairs(pending) do
+        if not waiting then
+            pending[itemID] = nil
+        end
+    end
+end
 
 -- The spec is the tree with the most points spent, read the way the
 -- client exposes trait groups. Tree names are never used.
@@ -51,7 +61,7 @@ local function requestIfUncached(item, itemID)
         return
     end
     local ok, cached = pcall(item.IsItemDataCachedByID, itemID)
-    if ok and cached == false then
+    if ok and cached == false and pending[itemID] ~= false then
         pending[itemID] = true
         pcall(item.RequestLoadItemDataByID, itemID)
     end
@@ -758,6 +768,7 @@ local function readSoon()
     local function run()
         local db = currentDB()
         local api = buildApi()
+        forgetAnswered()
         Scan.UpdateCharacter(db, api, { identity = true, slots = true })
         Scan.UpdateSpec(db, api)
         scheduleStats(2)
@@ -766,6 +777,29 @@ local function readSoon()
     local timer = _G.C_Timer
     if timer and timer.After then
         timer.After(1, run)
+    else
+        run()
+    end
+end
+
+local rereadPending = false
+
+-- One full slot read covers every load result that arrives together. It
+-- waits for the running read to finish, because that read would otherwise
+-- save its older, half loaded entries over the complete ones.
+local function rereadSlotsSoon()
+    if rereadPending then
+        return
+    end
+    rereadPending = true
+    local function run()
+        rereadPending = false
+        Scan.UpdateCharacter(currentDB(), buildApi(), { slots = true })
+        requestStash()
+    end
+    local timer = _G.C_Timer
+    if timer and timer.After then
+        timer.After(0, run)
     else
         run()
     end
@@ -795,6 +829,7 @@ local function handleEvent(_, event, arg1)
         return
     end
     if event == "PLAYER_EQUIPMENT_CHANGED" then
+        forgetAnswered()
         Scan.UpdateSlot(currentDB(), buildApi(), arg1)
         scheduleStats(1)
         requestStash()
@@ -802,9 +837,8 @@ local function handleEvent(_, event, arg1)
     end
     if event == "ITEM_DATA_LOAD_RESULT" then
         if pending[arg1] then
-            pending[arg1] = nil
-            Scan.UpdateCharacter(currentDB(), buildApi(), { slots = true })
-            requestStash()
+            pending[arg1] = false
+            rereadSlotsSoon()
         end
         return
     end
