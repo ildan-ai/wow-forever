@@ -30,10 +30,6 @@ function FishPlanView.MoneyText(copper)
     return table.concat(parts, " ")
 end
 
--- Stub for the expanded more-section; a later task fills this.
-local function appendMore(model, lines)
-end
-
 -- Build a line table for the view.
 local function add(lines, kind, text)
     lines[#lines + 1] = { text = text, kind = kind }
@@ -41,7 +37,47 @@ end
 
 -- Return a fish display name without the leading "Raw ".
 local function plain(fishKey)
-    return data().FISH[fishKey].name:gsub("^Raw ", "")
+    return (data().FISH[fishKey].name:gsub("^Raw ", ""))
+end
+
+-- Append the expanded more-section lines.
+local function appendMore(model, lines)
+    local more = model.more
+    if type(more) ~= "table" then return end
+    add(lines, "head", "Stops")
+    if type(more.stops) == "table" then
+        for _, row in ipairs(more.stops) do
+            local dropsText = "unknown"
+            if type(row.shares) == "table" then
+                local parts = {}
+                for _, entry in ipairs(row.shares) do
+                    parts[#parts + 1] = plain(entry.fish) .. " " .. string.format("%.1f", entry.pct) .. "%"
+                end
+                if #parts > 0 then dropsText = table.concat(parts, ", ") end
+            end
+            local needsPart = row.needs and ("; bring " .. row.needs) or ""
+            local candidatePart = row.candidate and "; skill to fish unknown; Albacore drop in Forever unknown" or ""
+            add(lines, "text", row.name .. ": " .. row.zone .. ", level " .. (row.zoneLevel and (row.zoneLevel .. " (Classic ref)") or "unknown") .. "; drops " .. dropsText .. " (" .. row.sharesTag .. ")" .. "; " .. row.status .. needsPart .. candidatePart .. ".")
+        end
+    end
+    add(lines, "note", "Once the catch log holds " .. data().MIN_SAMPLE .. " catches in a zone, your own share replaces the Classic one (tagged your data). The log keys by zone only.")
+    if type(more.after) == "table" then
+        for _, s in ipairs(more.after) do
+            add(lines, "text", s)
+        end
+    end
+    if type(more.cost) == "table" then
+        local cost = more.cost
+        local t = "Cooking " .. cost.from .. " to " .. cost.to .. " is about " .. cost.crafts .. " " .. data().FISH[cost.fish].name
+        if type(cost.unit) == "number" then
+            t = t .. " at " .. FishPlanView.MoneyText(cost.unit) .. " = " .. FishPlanView.MoneyText(cost.total)
+        else
+            t = t .. ", no price known"
+        end
+        t = t .. " (estimate at " .. data().RATE .. " crafts per point). Fishing is for Fishing skill; Cooking rides along."
+        add(lines, "text", t)
+    end
+    add(lines, "text", "Other cooks are not planned in this version.")
 end
 
 -- Render a plan model as an array of line tables.
