@@ -199,12 +199,12 @@ function tests.ReadStatsErrorOmitsThatRow(_, assert_eq)
     assert_eq(r.rows.PARRY.value, 4.5, "the neighboring parry row still reads")
 end
 
-function tests.ReadStatsSecretValuesAreOmitted(_, assert_eq)
+function tests.ReadStatsWithASecretValueIsUnavailable(_, assert_eq)
     local api = fakeStatsApi()
     api.issecretvalue = function(value) return value == 3.5 end
     local r = Scan.ReadStats(api)
-    assert_eq(r.rows.DODGE, nil, "a protected (secret) dodge value is omitted")
-    assert_eq(r.rows.PARRY.value, 4.5, "the readable parry value still reads")
+    assert_eq(r.status, "unavailable", "any secret value makes the whole read unavailable")
+    assert_eq(next(r.rows), nil, "no rows are returned so a partial read cannot overwrite the snapshot")
 end
 
 function tests.ReadStatsNonNumbersAreOmitted(_, assert_eq)
