@@ -27,17 +27,25 @@ end
 -- the slash command must not be closed or reopened by every refresh, so the
 -- Show/Hide runs only when the worn state actually changes. Remembering
 -- wasWorn here is what tells the two states apart. A transition inside combat
--- is fine: Bar.Build refuses to build then, and the next pass outside combat
--- picks the state up again.
+-- is fine: the window can be built and shown in a fight, and a Show that does
+-- not take is retried, so
+-- openPending stays true until IsShown confirms the window; a window the
+-- player closes by hand does not reopen, because that Show took and cleared
+-- the pending flag.
 function UI.OnView(view)
     if view == nil or type(view) ~= "table" then
         return
     end
     local poleWorn = (view.poleWorn == true)
-    if poleWorn and UI.wasWorn ~= true then
-        -- The pole just went on: show the bar, but only while the setting is on.
-        if type(ns.db) == "table" and type(ns.db.settings) == "table" and ns.db.settings.showBar ~= false then
-            ns.Bar.Show()
+    if poleWorn then
+        -- A pole already worn opens the bar on the first pass too, so a Show
+        -- refused by a refused build is retried while openPending stays true.
+        if UI.wasWorn ~= true or UI.openPending then
+            -- Show only while the setting is on.
+            if type(ns.db) == "table" and type(ns.db.settings) == "table" and ns.db.settings.showBar ~= false then
+                ns.Bar.Show()
+                UI.openPending = (ns.Bar.IsShown() ~= true)
+            end
         end
         -- A session opens with the pole going on, whether or not the bar shows.
         -- Only this transition counts: wasWorn nil is the first pass after login
@@ -56,6 +64,9 @@ function UI.OnView(view)
         if ns.Bar.IsShown() then
             ns.Bar.Hide()
         end
+    end
+    if not poleWorn then
+        UI.openPending = false
     end
     UI.wasWorn = poleWorn
     ns.Bar.Refresh()

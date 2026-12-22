@@ -1,13 +1,18 @@
 local ns = ...
 
 -- The Keys state machine and the Cvars it syncs, loaded into one fresh
--- namespace the way the addon loads them in play: Data first (Cvars and Keys
--- both read its tables), then Cvars, then Keys.
+-- namespace the way the addon loads them in play: Data first (Pick, Cvars and
+-- Keys all read its tables), then Pick, then Cvars, then Keys.
 local fish = {}
 local dataChunk = loadfile("MehloFishing/Data.lua")
 assert(dataChunk, "cannot load MehloFishing/Data.lua")
 dataChunk("MehloFishing", fish)
 assert(type(fish.Data) == "table", "Data.lua did not define ns.Data")
+
+local pickChunk = loadfile("MehloFishing/Pick.lua")
+assert(pickChunk, "cannot load MehloFishing/Pick.lua")
+pickChunk("MehloFishing", fish)
+assert(type(fish.Pick) == "table", "Pick.lua did not define ns.Pick")
 
 local cvarsChunk = loadfile("MehloFishing/Cvars.lua")
 assert(cvarsChunk, "cannot load MehloFishing/Cvars.lua")
@@ -60,6 +65,7 @@ local function newWorld(opts)
         names = {},
         keyButton = "unset",
         lureButton = "unset",
+        equipButton = "unset",
         clears = 0,
         interact = nil,
         cast = nil,
@@ -124,6 +130,10 @@ local function newWorld(opts)
         return world.names[id]
     end
 
+    function env.itemIcon(id)
+        return world.icons and world.icons[id]
+    end
+
     function env.getCVar(name)
         return world.cvars[name]
     end
@@ -142,6 +152,7 @@ local function newWorld(opts)
         world.clears = world.clears + 1
         world.keyButton = "unset"
         world.lureButton = "unset"
+        world.equipButton = "unset"
         world.interact = nil
         world.cast = nil
     end
@@ -154,6 +165,11 @@ local function newWorld(opts)
     function env.setLureButton(button)
         world.log[#world.log + 1] = "lure"
         world.lureButton = button
+    end
+
+    function env.setEquipButton(text)
+        world.log[#world.log + 1] = "equip"
+        world.equipButton = text
     end
 
     function env.overrideInteract(buttons)
@@ -823,11 +839,12 @@ return {
             -- was "cast"; the re-evaluation after the window may re-apply the
             -- fish key's interact override, so "interact" is allowed. Any
             -- cvar-related entries ("setCVar") are also allowed since the
-            -- re-evaluation syncs CVars.
+            -- re-evaluation syncs CVars, and the re-evaluation writes the
+            -- equip button too, so "equip" is allowed.
             for index = logBefore + 1, #world.log do
                 local entry = world.log[index]
                 local ok = entry == "clear" or entry == "key" or entry == "lure"
-                    or entry == "interact" or entry == "setCVar"
+                    or entry == "equip" or entry == "interact" or entry == "setCVar"
                     or (entry == "cast" and action == "cast")
                 if not ok then
                     error(case.name .. ": unexpected log entry " .. tostring(entry))
@@ -943,5 +960,124 @@ return {
         local ok = pcall(Cvars.Sync, nil, fakeEnv, { A = "2" })
         assert_eq(ok, true)
         assert_eq(store.A, "1")
+    end,
+
+    -- No pick made yet, so the Apply button falls to the strongest lure:
+    -- 6533 (bonus 100) before 6532 (bonus 75) because Data.LURES is the
+    -- preference order.
+    pick_defaults_to_the_strongest_lure = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        assert_eq(world.lureButton, "/use [nocombat] item:6533\n/use [nocombat] 16")
+        assert_eq(Keys.GetView().picked.id, 6533)
+        assert_eq(#Keys.GetView().carried, 2)
+    end,
+
+    -- An explicit pick replaces the strongest lure on the Apply button, and
+    -- the new pick goes straight through Evaluate so the window sees it.
+    set_pick_changes_the_apply_macro = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        assert_eq(Keys.SetPick(6532), true)
+        assert_eq(world.lureButton, "/use [nocombat] item:6532\n/use [nocombat] 16")
+        assert_eq(Keys.GetView().picked.id, 6532)
+    end,
+
+    -- A pick made inside combat is refused: a secure button's macro cannot
+    -- change in combat, so the lure button stays exactly as the last
+    -- evaluation left it.
+    set_pick_in_combat_is_ignored = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        local lureButtonBefore = world.lureButton
+        world.combat = true
+        assert_eq(Keys.SetPick(6532), false)
+        assert_eq(world.lureButton, lureButtonBefore)
+    end,
+
+    -- 30. When the picked stack runs out the pick is dropped, and the button
+    -- falls to the strongest lure left. With both stacks back the stale pick
+    -- stays dropped, so the strongest is the default again.
+    a_used_up_stack_moves_the_pick_on = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        assert_eq(Keys.SetPick(6532), true)
+        assert_eq(world.lureButton, "/use [nocombat] item:6532\n/use [nocombat] 16")
+
+        -- The Bright Baubles stack is used up: the gone lure leaves the list,
+        -- Choose falls to the strongest left, and the button follows.
+        world.bags = { [6533] = 3 }
+        Keys.Evaluate()
+        assert_eq(world.lureButton, "/use [nocombat] item:6533\n/use [nocombat] 16")
+
+        -- Both stacks are back. The stale pick was dropped, so the strongest
+        -- is the default again.
+        world.bags = { [6533] = 3, [6532] = 4 }
+        Keys.Evaluate()
+        assert_eq(world.lureButton, "/use [nocombat] item:6533\n/use [nocombat] 16")
+    end,
+
+    -- 31. The Equip button appears while a pole sits in the bags and none is
+    -- worn, and disappears once the pole is worn or the player is dead.
+    equip_button_macro_follows_the_pole = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = nil
+        world.bags = { [6256] = 1 }
+        Keys.Evaluate()
+        assert_eq(world.equipButton, "/equip [nocombat] item:6256")
+
+        -- Pole worn: there is nothing left to equip.
+        world.equipped = 6256
+        Keys.Evaluate()
+        assert_eq(world.equipButton, nil)
+
+        -- Dead with the pole back in the bags: no equipping while dead.
+        world.equipped = nil
+        world.dead = true
+        Keys.Evaluate()
+        assert_eq(world.equipButton, nil)
+    end,
+
+    -- 32. A lure already on the pole clears the lure button, yet the carried
+    -- pick stays the pick: the enchant is what blocks the button, not the
+    -- choice.
+    a_lure_on_the_pole_keeps_the_pick_but_clears_the_macro = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        Keys.SetPick(6532)
+        world.enchanted = true
+        Keys.Evaluate()
+        assert_eq(world.lureButton, nil)
+        assert_eq(Keys.GetView().picked.id, 6532)
     end,
 }

@@ -2,15 +2,25 @@ local _, ns = ...
 
 local Bar = {}
 
--- Window size and its resize limits. The header rows end near y 160, and the
--- two tab bodies below need room for a table, so the default height leaves
--- space under the headers while keeping the minimum small enough not to crowd.
+-- Window size and its resize limits. The header ends near y 182, or lower
+-- while the lure list is open or the plan stop rows show, and the minimum
+-- height keeps at least five fish rows on the Lifetime tab with the plan
+-- stop rows and the key hint shown.
 Bar.WIDTH = 360
-Bar.HEIGHT = 460
+Bar.HEIGHT = 572
 Bar.MIN_WIDTH = 340
 Bar.MAX_WIDTH = 640
-Bar.MIN_HEIGHT = 400
+Bar.MIN_HEIGHT = 556
 Bar.MAX_HEIGHT = 760
+Bar.TICK_SECONDS = 15
+
+-- Vertical stack under the lure row. PLAN_TOP is where the key hint hangs
+-- with the lure list closed, and where the plan stop block starts when no
+-- hint shows. A shown hint moves the block down HINT_HEIGHT; the tabs and
+-- body move down by the hint height plus PLAN_HEIGHT for whichever of the two shows.
+Bar.PLAN_TOP = 182
+Bar.HINT_HEIGHT = 18
+Bar.PLAN_HEIGHT = 42
 
 -- The list of keys bound to the fish key action, joined for display. keyTexts
 -- is a list of strings from the binding query. When the list is empty or is
@@ -28,42 +38,6 @@ end
 -- place in the game UI. Kept as a constant on the module so both the bar and
 -- any tooltip or help panel can read the same string.
 Bar.KEY_HELP = "Set it in Key Bindings under Mehlo Fishing. Pick a key you use for nothing else."
-
--- Two lines about the fishing pole: what is worn (or in bags) and an optional
--- note. poleName is the display name from the item cache, or nil when the
--- client has not resolved the tooltip yet. Returns the main text and a note
--- or nil.
-function Bar.PoleLine(view, poleName)
-    if view == nil or type(view) ~= "table" then
-        return "none in bags", nil
-    end
-    local label = poleName or "Fishing Pole"
-    if view.poleWorn == true then
-        return label .. " (on)", nil
-    end
-    if view.poleID ~= nil then
-        return label .. " (in bags)", "The fish key equips it first."
-    end
-    return "none in bags", nil
-end
-
--- Two lines about the lure: where it is and whether the apply button should
--- show. Returns the main text and a boolean saying whether the button appears.
--- The button only shows when a lure is carried and the pole is worn, since a
--- lure can only be applied to a pole already in hand.
-function Bar.LureLine(view)
-    if view == nil or type(view) ~= "table" then
-        return "none in bags", false
-    end
-    if view.lureOn == true then
-        return "on the pole", false
-    end
-    if view.lureID ~= nil then
-        local count = view.lureCount or 1
-        return (view.lureName or "Lure") .. " x" .. count, view.poleWorn == true
-    end
-    return "none in bags", false
-end
 
 -- The Fishing skill rank, max and bonus points. The C_SkillInfo table API wins
 -- when present; GetSkillLineInfo(i) there returns one table with name, isHeader,
@@ -136,11 +110,11 @@ function Bar.MinutesLeft(ms)
 end
 
 -- One line breaking the effective skill into its parts: the base rank, the pole
--- bonus, and the lure bonus with its name and remaining minutes when known. The
--- line itself is grey; only a bonus above zero is colored green. Without a
--- numeric rank, pole or lure there is no honest breakdown, so the line stays
--- empty.
-function Bar.BreakdownText(rank, pole, lure, lureName, minutes)
+-- bonus, and the lure bonus. The line itself is grey; only a bonus above zero
+-- is colored green. Without a numeric rank, pole or lure there is no honest
+-- breakdown, so the line stays empty. The lure name and minutes live in the
+-- lure row, not here.
+function Bar.BreakdownText(rank, pole, lure)
     if type(rank) ~= "number" or type(pole) ~= "number" or type(lure) ~= "number" then
         return ""
     end
@@ -155,16 +129,6 @@ function Bar.BreakdownText(rank, pole, lure, lureName, minutes)
         return text .. ", no lure"
     end
     text = text .. ", lure " .. bonus(lure)
-    local note = ""
-    if type(lureName) == "string" and lureName ~= "" then
-        note = lureName
-    end
-    if type(minutes) == "number" then
-        note = (note ~= "" and note .. ", " or "") .. minutes .. " min left"
-    end
-    if note ~= "" then
-        text = text .. " (" .. note .. ")"
-    end
     return text
 end
 
@@ -275,6 +239,32 @@ local function line(font, point, x, y, width, justify)
     return text
 end
 
+-- Size the three plan rows for a frame width. The label row takes a fixed 66
+-- pixels beside the name, or everything up to the button strip (122 pixels
+-- from the right edge) when the whole text shows with no split name; the name
+-- row gets what is left between the label and the button, and the detail line
+-- wraps under them all. Called from Layout on every resize and from Refresh
+-- once PlanStop.Apply has answered whether the text splits. Does nothing
+-- before Build made a frame and its widgets.
+function Bar.SizePlan(width)
+    if Bar.w == nil or Bar.w.planStop == nil or Bar.w.planName == nil then
+        return
+    end
+    if type(width) ~= "number" then
+        width = Bar.WIDTH
+    end
+    if Bar.planWhole == true then
+        Bar.w.planStop:SetWidth(math.max(40, width - 122))
+    else
+        Bar.w.planStop:SetWidth(66)
+    end
+    Bar.w.planName:SetWidth(math.max(40, width - 190))
+    Bar.w.planDetail:SetWidth(Bar.WrapWidth(width, 32))
+    Bar.w.planStop:SetWordWrap(false)
+    Bar.w.planName:SetWordWrap(false)
+    Bar.w.planDetail:SetWordWrap(false)
+end
+
 -- Re-measure every row against the frame's current width. Called whenever the
 -- frame changes size (the OnSizeChanged script) so wrapped rows grow with the
 -- window instead of leaving text clipped at the old width. Does nothing until
@@ -298,18 +288,16 @@ function Bar.Layout()
     w.breakdown:SetWidth(Bar.WrapWidth(width, 16))
     w.breakdown:SetWordWrap(true)
     w.breakdown:SetHeight(28)
+    -- The text sits at the top of its box, clear of the divider under the header.
+    w.breakdown:SetJustifyV("TOP")
     -- The player name keeps its room beside the skill line, but is floored so a
     -- narrow window still shows part of a name; it stays one line.
     w.name:SetWidth(math.max(40, width - 130))
     w.name:SetWordWrap(false)
     w.keyHint:SetWidth(Bar.WrapWidth(width, 16))
     w.keyHint:SetWordWrap(true)
-    if w.planStop ~= nil then
-        w.planStop:SetWidth(Bar.WrapWidth(width, 90))
-        w.planStop:SetWordWrap(false)
-        w.planDetail:SetWidth(Bar.WrapWidth(width, 16))
-        w.planDetail:SetWordWrap(false)
-    end
+    Bar.SizePlan(width)
+    if ns.Rows ~= nil and type(ns.Rows.Fit) == "function" then ns.Rows.Fit() end
     -- A resized window changes how many body lines fit.
     if ns.Tabs ~= nil and type(ns.Tabs.Refresh) == "function" and Bar.frame:IsShown() == true then
         ns.Tabs.Refresh()
@@ -327,16 +315,85 @@ function Bar.SaveSize()
     end
 end
 
+-- Place the key hint under the lure row, further down while the lure list is
+-- open (Tabs.extra is the list height). Does nothing before Build.
+function Bar.PlaceKeyHint()
+    if Bar.frame == nil or Bar.w == nil or Bar.w.keyHint == nil then
+        return
+    end
+    local extra = ns.Tabs ~= nil and type(ns.Tabs.extra) == "number" and ns.Tabs.extra or 0
+    Bar.w.keyHint:ClearAllPoints()
+    Bar.w.keyHint:SetPoint(Bar.Anchor(Bar.frame, "TOPLEFT", 16, Bar.PLAN_TOP + extra))
+end
+
+-- Place the plan stop block under everything that reads above it: the icon
+-- rows, the key hint when one shows, and the open lure list (Tabs.extra). The
+-- label hangs from the left column at the same top y, the name right-aligned
+-- beside the button off the right edge, and the detail line indented below.
+-- Then the tab strip and body follow the block's height through
+-- Tabs.SetPlanOffset, so the tabs move down only while the hint or the rows show. Does
+-- nothing before Build made the frame and its widgets; never touches a secure
+-- button.
+function Bar.PlacePlan()
+    if Bar.frame == nil or Bar.w == nil or Bar.w.planStop == nil then
+        return
+    end
+    local extra = ns.Tabs ~= nil and type(ns.Tabs.extra) == "number" and ns.Tabs.extra or 0
+    local top = Bar.PLAN_TOP + extra + ((Bar.hintShown == true) and Bar.HINT_HEIGHT or 0)
+    Bar.w.planButton:ClearAllPoints()
+    Bar.w.planButton:SetPoint("TOPRIGHT", Bar.frame, "TOPRIGHT", -16, -top)
+    Bar.w.planStop:ClearAllPoints()
+    Bar.w.planStop:SetPoint(Bar.Anchor(Bar.frame, "TOPLEFT", 16, top + 5))
+    Bar.w.planName:ClearAllPoints()
+    Bar.w.planName:SetPoint(Bar.Anchor(Bar.frame, "TOPRIGHT", -106, top + 5))
+    Bar.w.planDetail:ClearAllPoints()
+    Bar.w.planDetail:SetPoint(Bar.Anchor(Bar.frame, "TOPLEFT", 32, top + 26))
+    if ns.Tabs ~= nil and type(ns.Tabs.SetPlanOffset) == "function" then
+        local below = ((Bar.hintShown == true) and Bar.HINT_HEIGHT or 0) + ((Bar.planShown == true) and Bar.PLAN_HEIGHT or 0)
+        ns.Tabs.SetPlanOffset(below)
+    end
+end
+
+-- The minutes text in the lure row goes stale as the enchant runs down, so a
+-- ticker repaints the window every TICK_SECONDS, but only while it is open and
+-- a lure is on. No per-frame OnUpdate.
+function Bar.StartTicker()
+    if Bar.ticker ~= nil then
+        return
+    end
+    local timer = _G.C_Timer
+    if type(timer) ~= "table" or type(timer.NewTicker) ~= "function" then
+        return
+    end
+    Bar.ticker = timer.NewTicker(Bar.TICK_SECONDS, function()
+        Bar.Refresh()
+    end)
+end
+
+function Bar.StopTicker()
+    local ticker = Bar.ticker
+    Bar.ticker = nil
+    if type(ticker) == "table" and type(ticker.Cancel) == "function" then
+        ticker:Cancel()
+    end
+end
+
+-- The lure list changed height: the key hint and the body rows both hang from
+-- the tabs offset, so move the hint and redraw the body now rather than at the
+-- next unrelated refresh.
+function Bar.OnRowsHeightChange()
+    Bar.PlaceKeyHint()
+    Bar.PlacePlan()
+    if ns.Tabs ~= nil and type(ns.Tabs.Refresh) == "function" then
+        ns.Tabs.Refresh()
+    end
+end
+
 -- Build the bar window once, the first time it is asked to show. Nothing runs
 -- while this file loads; the caller decides when the window appears. A second
 -- call finds the frame already built and does nothing.
 function Bar.Build()
     if Bar.frame ~= nil then
-        return
-    end
-    -- Reparenting the protected lure button is refused while lockdown holds, so
-    -- build nothing in combat; the caller asks again once out of it.
-    if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true then
         return
     end
     if type(_G.CreateFrame) ~= "function" or _G.UIParent == nil or type(_G.UISpecialFrames) ~= "table" then
@@ -345,6 +402,12 @@ function Bar.Build()
 
     local frame = _G.CreateFrame("Frame", "MehloFishingBar", _G.UIParent, "ButtonFrameTemplate")
     optionalCall(_G.ButtonFrameTemplate_HidePortrait, frame)
+    -- The client template's inner panel starts 60 below the top, which splits
+    -- the header rows across two backgrounds; 26 is the offset the client's
+    -- own inset template uses. Only the top-left point moves.
+    if type(frame.Inset) == "table" and type(frame.Inset.SetPoint) == "function" then
+        frame.Inset:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -26)
+    end
     if type(frame.SetTitle) == "function" then
         frame:SetTitle("Mehlo Fishing")
     end
@@ -406,6 +469,15 @@ function Bar.Build()
         Bar.Refresh()
     end)
 
+    -- A hidden window must not keep a timer or an open list, and the tabs
+    -- offset must return to 0 so the body does not stay pushed down.
+    frame:SetScript("OnHide", function()
+        Bar.StopTicker()
+        if ns.Rows ~= nil and type(ns.Rows.CloseList) == "function" then
+            ns.Rows.CloseList()
+        end
+    end)
+
     -- Keep the frame handle reachable while the helpers below build widgets,
     -- because the line() helper reads this module field instead of a local.
     Bar.frame = frame
@@ -413,6 +485,13 @@ function Bar.Build()
     -- Widgets every refresh fills in. All of them are children of the frame.
     local w = {}
     Bar.w = w
+
+    -- What the rows currently show, so PlacePlan can stack under the key hint
+    -- and the tabs can follow the plan block. Refresh keeps both up to date,
+    -- and whether the guide text shows whole rather than split.
+    Bar.hintShown = false
+    Bar.planShown = false
+    Bar.planWhole = false
 
     -- Row 36: who is playing and what their Fishing skill is. The value hangs
     -- from the frame's right edge, so it follows a wider window instead of
@@ -428,66 +507,46 @@ function Bar.Build()
     w.breakdown = line("GameFontHighlightSmall", "TOPLEFT", 16, 72, nil, "LEFT")
     w.breakdown:SetTextColor(0.6, 0.6, 0.6)
 
-    -- Rows 104: the pole in hand and its value.
-    w.poleLabel = line("GameFontNormal", "TOPLEFT", 16, 104, nil, "LEFT")
-    w.poleValue = line("GameFontHighlight", "TOPRIGHT", -16, 104, nil, "RIGHT")
-
-    -- Row 124: the lure state and the secure button that applies it. The
-    -- button stays hidden until Refresh decides a lure can be applied.
-    w.lureLabel = line("GameFontNormal", "TOPLEFT", 16, 124, nil, "LEFT")
-    w.lureValue = line("GameFontHighlight", "TOPRIGHT", -100, 124, nil, "RIGHT")
-    local lureButton = ns.Core and ns.Core.lureButton
-    if type(lureButton) == "table" then
-        if type(lureButton.SetParent) == "function" then
-            lureButton:SetParent(frame)
-        end
-        lureButton:SetSize(76, 18)
-        -- Anchored from the frame's right edge like the other value rows, so
-        -- it stays inside the window when the bar is resized.
-        lureButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -122)
-        if not Bar.lureStyled then
-            -- Styled once: the dark red backing and the small label the
-            -- template-less button would otherwise draw without.
-            Bar.lureStyled = true
-            lureButton.bg = lureButton:CreateTexture(nil, "BACKGROUND")
-            lureButton.bg:SetAllPoints(lureButton)
-            lureButton.bg:SetColorTexture(0.48, 0.06, 0.06)
-            lureButton.text = lureButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            lureButton.text:SetPoint("CENTER", lureButton)
-            lureButton.text:SetText("Use lure")
-        end
-        lureButton:Hide()
-        w.lureButton = lureButton
+    -- Rows 90 to 176: the divider, the pole and lure icon rows and their secure buttons
+    -- live in the Rows module, which paints them from the Pick model.
+    if ns.Rows ~= nil and type(ns.Rows.Build) == "function" then
+        ns.Rows.Build(frame)
+        -- The open lure list pushes the key hint down, so Rows asks the bar to
+        -- place it again whenever the list opens or closes.
+        ns.Rows.onHeightChange = Bar.OnRowsHeightChange
     end
 
     -- Red hint shown only when no fish key is bound.
-    w.keyHint = line("GameFontHighlightSmall", "TOPLEFT", 16, 146, nil, "LEFT")
+    w.keyHint = line("GameFontHighlightSmall", "TOPLEFT", 16, Bar.PLAN_TOP, nil, "LEFT")
     w.keyHint:SetHeight(14)
+    Bar.PlaceKeyHint()
 
     -- Plan stop rows from the Skills fish plan, with a link into it. The
-    -- rows stay empty (hidden) when Skills is not loaded.
-    w.planStop = line("GameFontNormalSmall", "TOPLEFT", 16, 164, nil, "LEFT")
+    -- rows start empty (hidden) below the icon block; PlacePlan hangs them at
+    -- their current spot. One row: the label left, the name right-aligned
+    -- beside the button, and the detail indented under both.
+    w.planStop = line("GameFontNormal", "TOPLEFT", 16, Bar.PLAN_TOP + 5, nil, "LEFT")
     w.planStop:SetHeight(14)
-    w.planDetail = line("GameFontHighlightSmall", "TOPLEFT", 16, 178, nil, "LEFT")
+    w.planName = line("GameFontHighlight", "TOPRIGHT", -106, Bar.PLAN_TOP + 5, nil, "RIGHT")
+    w.planName:SetHeight(14)
+    w.planDetail = line("GameFontHighlightSmall", "TOPLEFT", 32, Bar.PLAN_TOP + 26, nil, "LEFT")
     w.planDetail:SetHeight(14)
-    w.planButton = _G.CreateFrame("Button", nil, frame)
-    w.planButton:SetSize(70, 16)
-    w.planButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -162)
-    w.planButton.text = w.planButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    w.planButton.text:SetPoint("CENTER", w.planButton)
-    w.planButton.text:SetText("Open plan")
+    w.planDetail:SetTextColor(0.6, 0.6, 0.6)
+    w.planButton = _G.CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    w.planButton:SetSize(84, 22)
+    w.planButton:SetText("Open plan")
     w.planButton:SetScript("OnClick", function()
         if ns.PlanStop ~= nil then
             ns.PlanStop.Open()
         end
     end)
     w.planButton:Hide()
+    Bar.PlacePlan()
 
     -- The drag grip in the corner. It drives StartSizing so the player can grab
     -- one small button instead of hunting the frame edge; on release the new
-    -- size is saved. While lockdown holds, sizing would move the protected lure
-    -- button anchored to this frame, which the client forbids, so the grip
-    -- stays dead until combat ends.
+    -- size is saved. Sizing works in a fight now, since the window itself is
+    -- never protected.
     local grip = _G.CreateFrame("Button", "MehloFishingBarGrip", frame)
     grip:SetSize(16, 16)
     grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
@@ -495,9 +554,6 @@ function Bar.Build()
     grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
     grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
     grip:SetScript("OnMouseDown", function()
-        if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true then
-            return
-        end
         frame:StartSizing("BOTTOMRIGHT", true)
     end)
     grip:SetScript("OnMouseUp", function()
@@ -516,22 +572,40 @@ function Bar.Build()
     return frame
 end
 
+-- In a fight Keys does not re-evaluate, so the worn pole in the view is stale after a weapon swap.
+function Bar.CombatView(view, env)
+    if env == nil or type(env.equippedID) ~= "function" then return view end
+    local copy = {}
+    for key, value in pairs(view) do copy[key] = value end
+    local equipped = env.equippedID()
+    local worn = equipped ~= nil and ns.Data.POLES[equipped] == true
+    copy.poleWorn = worn
+    if worn then copy.poleID = equipped
+    else copy.poleID = type(env.bagCounts) == "function" and ns.Data.FindPole(env.bagCounts() or {}) or nil end
+    return copy
+end
+
 -- Fill every widget from the newest view. Nothing happens without a built,
 -- visible frame and a saved database, so the bar never writes before the
--- player opened it. The lure button only moves out of combat, since a protected
--- frame may not be reparented while lockdown holds it.
-function Bar.Refresh()
+-- player opened it.
+function Bar.Refresh(fighting)
     local frame = Bar.frame
     if frame == nil or ns.db == nil then
         return
     end
     if type(frame.IsShown) == "function" and frame:IsShown() ~= true then
+        -- A hidden window must not keep the minutes ticker running.
+        Bar.StopTicker()
         return
     end
 
     local w = Bar.w
     local view = (ns.Keys ~= nil and ns.Keys.GetView()) or {}
     local env = ns.Core and ns.Core.env
+
+    -- The event that starts a fight arrives before lockdown, so the caller says so.
+    local inCombat = fighting == true or (type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true)
+    if inCombat then view = Bar.CombatView(view, env) end
 
     -- Name painted in the class color, level dimmed after it.
     local guid = (_G.UnitGUID ~= nil and _G.UnitGUID("player")) or nil
@@ -573,32 +647,35 @@ function Bar.Refresh()
     local wornPole = view.poleWorn == true and view.poleID or nil
     local lureID = nil
     local ms = nil
+    local lureOn = false
     if env ~= nil and type(env.lureInfo) == "function" then
         local enchantID, timeLeft = env.lureInfo()
         ms = timeLeft
+        lureOn = enchantID ~= nil
         if enchantID ~= nil then
             local mapped = ns.Data.LURE_BY_ENCHANT[enchantID]
             lureID = type(mapped) == "number" and mapped or -1
         end
     end
+    -- The minutes text only goes stale while a lure is on, so the ticker runs
+    -- only then; without a lure there is nothing to count down.
+    if lureOn then
+        Bar.StartTicker()
+    else
+        Bar.StopTicker()
+    end
     local total, pole, lure = ns.Data.EffectiveSkill(rank, modifier, wornPole, lureID)
     w.effectiveLabel:SetText("Effective")
     w.effectiveValue:SetText(Bar.EffectiveText(total))
+    -- With no pole worn there are no parts to add, so the line says so when
+    -- the total is the bare rank.
     local breakdownText = ""
     if pole ~= nil then
-        local lureName = nil
-        if lure > 0 and env ~= nil and type(env.itemName) == "function" then
-            lureName = env.itemName(lureID)
-        end
-        breakdownText = Bar.BreakdownText(rank, pole, lure, lureName, Bar.MinutesLeft(ms))
+        breakdownText = Bar.BreakdownText(rank, pole, lure)
+    elseif view.poleWorn == false and total ~= nil and total == rank then
+        breakdownText = "Skill " .. rank .. ", no pole, no lure"
     end
     w.breakdown:SetText(breakdownText)
-
-    -- The real pole name when the item cache knows it, else nothing.
-    local poleName = nil
-    if env ~= nil and type(env.itemName) == "function" and view.poleID ~= nil then
-        poleName = env.itemName(view.poleID)
-    end
 
     local names = {}
     if env ~= nil and type(env.fishKeys) == "function" then
@@ -612,29 +689,23 @@ function Bar.Refresh()
     end
     local keyValue, isSet = Bar.KeyLine(names)
     w.keyHint:SetText(isSet and "" or ("|cffff5a4f" .. keyValue .. ". " .. Bar.KEY_HELP .. "|r"))
+    Bar.hintShown = not isSet
     if ns.PlanStop ~= nil and w.planStop ~= nil then
-        ns.PlanStop.Apply(w)
+        local shown, whole = ns.PlanStop.Apply(w)
+        Bar.planShown = (shown == true)
+        Bar.planWhole = (whole == true)
+        Bar.SizePlan(Bar.frame:GetWidth())
     end
 
-    local poleText = Bar.PoleLine(view, poleName)
-    w.poleLabel:SetText("Pole")
-    w.poleValue:SetText(poleText)
-
-    -- The lure line. The secure button only changes parents out of combat; in
-    -- combat it is left exactly as it is and the next refresh fixes it.
-    w.lureLabel:SetText("Lure")
-    local lureText, showButton = Bar.LureLine(view)
-    w.lureValue:SetText(lureText)
-    if w.lureButton ~= nil then
-        local inCombat = (_G.InCombatLockdown ~= nil and type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true)
-        if not inCombat then
-            if showButton then
-                w.lureButton:Show()
-            else
-                w.lureButton:Hide()
-            end
-        end
+    -- The pole and lure rows: one pure model, then one paint.
+    if ns.Rows ~= nil and type(ns.Rows.Model) == "function" and type(ns.Rows.Paint) == "function" then
+        local model = ns.Rows.Model(view, env, Bar.MinutesLeft(ms), inCombat)
+        ns.Rows.Paint(model, inCombat, view.carried)
+        Bar.PlaceKeyHint()
     end
+    -- The plan block follows whatever it stacks under, and the tabs move with
+    -- it; both run on every refresh, not only when the rows painted above.
+    Bar.PlacePlan()
 
     -- The body follows the same refresh as the rows above it.
     if ns.Tabs ~= nil and type(ns.Tabs.Refresh) == "function" then

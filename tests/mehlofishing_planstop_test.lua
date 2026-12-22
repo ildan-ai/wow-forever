@@ -223,15 +223,17 @@ return {
 
             -- Build a fake w with planStop, planDetail, planButton fields.
             local planStop = newFakeWidget()
+            local planName = newFakeWidget()
             local planDetail = newFakeWidget()
             local planButton = newFakeWidget()
             local w = {
                 planStop = planStop,
+                planName = planName,
                 planDetail = planDetail,
                 planButton = planButton,
             }
 
-            -- With data and opener, all three shown, correct text.
+            -- With data and opener, all four shown, correct text.
             put("MehloSkills_FishPlanStop", function()
                 return {
                     text = "Plan stop: Durotar coast",
@@ -240,18 +242,22 @@ return {
             end)
             put("MehloSkills_OpenFishPlan", function() end)
             PlanStop.Apply(w)
-            eq(planStop.text, "Plan stop: Durotar coast")
+            eq(planStop.text, "Plan stop")
+            eq(planName.text, "Durotar coast")
             eq(planDetail.text, "Detail text.")
             eq(planStop.shown, true)
+            eq(planName.shown, true)
             eq(planDetail.shown, true)
             eq(planButton.shown, true)
 
             -- Without the opener, button is hidden.
             put("MehloSkills_OpenFishPlan", nil)
             PlanStop.Apply(w)
-            eq(planStop.text, "Plan stop: Durotar coast")
+            eq(planStop.text, "Plan stop")
+            eq(planName.text, "Durotar coast")
             eq(planDetail.text, "Detail text.")
             eq(planStop.shown, true)
+            eq(planName.shown, true)
             eq(planDetail.shown, true)
             eq(planButton.shown, false)
 
@@ -272,26 +278,85 @@ return {
             local PlanStop = fish.PlanStop
 
             local planStop = newFakeWidget()
+            local planName = newFakeWidget()
             local planDetail = newFakeWidget()
             local planButton = newFakeWidget()
-            -- Start all three shown.
+            -- Start all four shown.
             planStop.shown = true
+            planName.shown = true
             planDetail.shown = true
             planButton.shown = true
             local w = {
                 planStop = planStop,
+                planName = planName,
                 planDetail = planDetail,
                 planButton = planButton,
             }
 
-            -- No global: texts cleared to "" and all three hidden.
+            -- No global: texts cleared to "" and all four hidden.
             put("MehloSkills_FishPlanStop", nil)
             PlanStop.Apply(w)
             eq(planStop.text, "")
+            eq(planName.text, "")
             eq(planDetail.text, "")
             eq(planStop.shown, false)
+            eq(planName.shown, false)
             eq(planDetail.shown, false)
             eq(planButton.shown, false)
+        end)
+        restore()
+        if not ok then error(err) end
+    end,
+
+    -- Apply answers shown and whole: with the "Plan stop: " prefix the rows
+    -- show split between planStop and planName (shown true, whole false); a
+    -- text without the prefix shows whole in planStop (shown true, whole
+    -- true). The return values are what Bar.Refresh stacks the tab strip on.
+    ApplyWholeText = function(_, eq)
+        local ok, err = pcall(function()
+            local fish = {}
+            chunk("MehloFishing/PlanStop.lua", fish)
+            local PlanStop = fish.PlanStop
+
+            local planStop = newFakeWidget()
+            local planName = newFakeWidget()
+            local planDetail = newFakeWidget()
+            local planButton = newFakeWidget()
+            local w = {
+                planStop = planStop,
+                planName = planName,
+                planDetail = planDetail,
+                planButton = planButton,
+            }
+
+            -- Text without the prefix: the whole string shows in planStop,
+            -- planName stays empty, and both returns are true.
+            put("MehloSkills_FishPlanStop", function()
+                return {
+                    text = "Plan: learn Journeyman Fishing",
+                    detail = "Detail text.",
+                }
+            end)
+            put("MehloSkills_OpenFishPlan", function() end)
+            local shown, whole = PlanStop.Apply(w)
+            eq(shown, true)
+            eq(whole, true)
+            eq(planStop.text, "Plan: learn Journeyman Fishing")
+            eq(planName.text, "")
+
+            -- The prefixed text splits the label from the name: shown true,
+            -- whole false.
+            put("MehloSkills_FishPlanStop", function()
+                return {
+                    text = "Plan stop: Durotar coast",
+                    detail = "Detail text.",
+                }
+            end)
+            shown, whole = PlanStop.Apply(w)
+            eq(shown, true)
+            eq(whole, false)
+            eq(planStop.text, "Plan stop")
+            eq(planName.text, "Durotar coast")
         end)
         restore()
         if not ok then error(err) end
@@ -335,8 +400,8 @@ return {
             eq(type(Bar.w.planButton), "table")
 
             -- planStop's point list has an entry whose y matches the y that
-            -- Bar.Anchor(Bar.frame, "TOPLEFT", 16, 164) returns as its 5th value.
-            local _, _, _, _, expectedYStop = Bar.Anchor(Bar.frame, "TOPLEFT", 16, 164)
+            -- Bar.Anchor(Bar.frame, "TOPLEFT", 16, 187) returns as its 5th value.
+            local _, _, _, _, expectedYStop = Bar.Anchor(Bar.frame, "TOPLEFT", 16, 187)
             local foundStop = false
             for _, p in ipairs(Bar.w.planStop.points) do
                 if p.y == expectedYStop then
@@ -347,8 +412,8 @@ return {
             eq(foundStop, true)
 
             -- planDetail's point list has an entry whose y matches the y that
-            -- Bar.Anchor(Bar.frame, "TOPLEFT", 16, 178) returns as its 5th value.
-            local _, _, _, _, expectedYDetail = Bar.Anchor(Bar.frame, "TOPLEFT", 16, 178)
+            -- Bar.Anchor(Bar.frame, "TOPLEFT", 16, 208) returns as its 5th value.
+            local _, _, _, _, expectedYDetail = Bar.Anchor(Bar.frame, "TOPLEFT", 16, 208)
             local foundDetail = false
             for _, p in ipairs(Bar.w.planDetail.points) do
                 if p.y == expectedYDetail then
@@ -377,7 +442,10 @@ return {
 
             Bar.Refresh()
 
-            eq(Bar.w.planStop.text, "Plan stop: Durotar coast")
+            -- The prefix splits into the fixed label and the name: planStop
+            -- shows "Plan stop" and planName shows the rest.
+            eq(Bar.w.planStop.text, "Plan stop")
+            eq(Bar.w.planName.text, "Durotar coast")
         end)
         restore()
         if not ok then error(err) end

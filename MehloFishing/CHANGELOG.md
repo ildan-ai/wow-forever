@@ -3,6 +3,22 @@
 ## 0.2.0
 
 - The bar shows the plan stop from Mehlo Skills when it is installed: the stop name, a line saying whether your own catches back it, and an Open plan button. With Mehlo Skills missing the rows stay empty.
+- The window now shows a Pole row and a Lure row with item icons. The pole row shows the icon, name, the +N bonus (green only when above zero) and a note: Worn, or In your bags with an Equip button when a weapon is worn instead.
+- The lure row shows the lure on the pole with its icon, name, +N and about how many minutes are left. The minutes refresh every 15 seconds, only while the window is open and a lure is on.
+- With no lure on and lures in your bags, a picker button shows the lure Apply will use (the strongest by default, moving to the next kind when a stack runs out). When you carry two or more kinds, click it to open a list under the row and choose another. The list does not filter by Fishing skill, because the game gives no requirement to filter on.
+- Apply is greyed with "Equip the pole first." while the pole is only in your bags. In a fight Equip, Apply and the picker are greyed and return after it.
+- The window can now be opened, closed, moved and resized during a fight, and Escape closes it.
+- Fixed: the fish key could keep its loot binding when a fight started.
+- Fixed: errors from hidden names and other units during a fight.
+- Equip and Apply use the same button style as Open plan.
+- The character name, Effective and breakdown lines now sit together on the dark panel.
+- Double right-click now casts with "One key" turned off.
+- The breakdown line no longer names the lure: "Skill 135, pole +0, lure +75".
+- The window is taller to fit the new rows.
+- The window now retries opening itself after a reload when the first attempt did not take.
+- Replaces the old "Use lure" button with Apply.
+- The plan stop sits under the Pole and Lure rows: a "Plan stop" label, the stop name, an Open plan button and a detail line. The tabs move down to make room while it shows.
+- Fixed: a fish could stay listed as "item 6289" instead of its name. The open window now redraws when the game delivers the name. This was also in 0.1.0.
 
 ## 0.1.0
 

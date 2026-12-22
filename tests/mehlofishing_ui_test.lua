@@ -13,7 +13,15 @@ local function newUI()
         end
     end
     ns.Bar = {
-        Show = record("Show"), Hide = record("Hide"),
+        Show = function(...)
+            -- A real window is shown by Show, unless a test refuses the build
+            -- with state.refuseShow; that models a Show that never took.
+            record("Show")(...)
+            if not state.refuseShow then
+                state.shown = true
+            end
+        end,
+        Hide = record("Hide"),
         Refresh = record("Refresh"), Toggle = record("Toggle"),
         IsShown = function() return state.shown end,
     }
@@ -48,17 +56,63 @@ return {
         assert_eq(s.log[1], "Refresh")
     end,
 
-    -- The pole coming off hides only a bar that is actually open.
+    -- A Show that did not take (the build was refused) is retried on the next
+    -- pass; a Show that took is never repeated. Count Show entries rather than
+    -- fixed indexes because each OnView pass ends with a Refresh, so the second
+    -- Show lands at log[3], not log[2].
+    onview_retries_a_show_that_did_not_take = function(_, assert_eq)
+        local UI, s = newUI()
+        local function countShows()
+            local n = 0
+            for _, e in ipairs(s.log) do
+                if e == "Show" then n = n + 1 end
+            end
+            return n
+        end
+        s.refuseShow = true
+        UI.OnView({ poleWorn = true })
+        assert_eq(countShows(), 1) -- first pass calls Show once
+        s.refuseShow = false
+        UI.OnView({ poleWorn = true })
+        assert_eq(countShows(), 2) -- the refused Show is retried
+        UI.OnView({ poleWorn = true })
+        assert_eq(countShows(), 2) -- a Show that took is never repeated
+    end,
+
+    -- A window the player closes by hand stays closed.
+    onview_does_not_reopen_a_window_closed_by_hand = function(_, assert_eq)
+        local UI, s = newUI()
+        UI.OnView({ poleWorn = true }) -- Show runs and takes
+        s.shown = false -- the player closed it by hand
+        UI.OnView({ poleWorn = true })
+        local shows = 0
+        for _, e in ipairs(s.log) do
+            if e == "Show" then shows = shows + 1 end
+        end
+        assert_eq(shows, 1) -- no second Show for a hand-closed window
+    end,
+
+    -- The pole coming off hides only a bar that is actually open. Count Hide
+    -- entries rather than using fixed indexes because each OnView pass ends
+    -- with a Refresh, so an index-based check could match the wrong entry.
     onview_hides_only_an_open_bar_when_the_pole_comes_off = function(_, assert_eq)
         local UI, s = newUI()
-        UI.OnView({ poleWorn = true })
-        s.shown = true
+        local function countHides()
+            local n = 0
+            for _, e in ipairs(s.log) do
+                if e == "Hide" then n = n + 1 end
+            end
+            return n
+        end
+        -- The pole comes off while the bar is open, so the bar closes once.
+        UI.OnView({ poleWorn = true }) -- the stub Show sets state.shown
         UI.OnView({ poleWorn = false })
-        assert_eq(s.log[3], "Hide") -- an open bar closes
+        assert_eq(countHides(), 1) -- an open bar closes
+        -- A closed bar gets no extra Hide.
         UI.OnView({ poleWorn = true })
         s.shown = false
         UI.OnView({ poleWorn = false })
-        assert_eq(s.log[7], "Refresh") -- closed bar: no extra Hide
+        assert_eq(countHides(), 1) -- a closed bar stays closed
     end,
 
     -- Anything not a table (nil here) never reaches the bar.

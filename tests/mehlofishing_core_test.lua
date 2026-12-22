@@ -48,7 +48,7 @@ end
 
 local function loadAll()
     local fish = {}
-    for _, m in ipairs{ "Data", "Catches", "Cvars", "Keys", "Env", "Core" } do
+    for _, m in ipairs{ "Data", "Pick", "Catches", "Cvars", "Keys", "Env", "Core" } do
         local c = assert(loadfile("MehloFishing/" .. m .. ".lua"), m)
         c("MehloFishing", fish)
     end
@@ -124,6 +124,50 @@ return {
             fish.Core.OnEvent("LOOT_OPENED")
             eq(next(G.MehloFishingDB.catches["Player-1"] or {}), nil, "nothing recorded for player")
             eq(fish.Keys.GetView().trip, 0)
+        end)
+    end,
+
+    core_combat_start_repaints_the_window = function(_, eq)
+        withClient(function()
+            put("MehloFishingDB", {})
+            put("UnitGUID", function() return "Player-1" end)
+            put("UnitName", function() return "A","B" end)
+            put("UnitClass", function() return nil,"W" end)
+            put("UnitLevel", function() return 1 end)
+            put("IsFishingLoot", function() return true end)
+            put("GetNumLootItems", function() return 1 end)
+            put("LootSlotHasItem", function() return true end)
+            put("GetLootSlotLink", function() return "item:6291" end)
+            put("GetLootSlotInfo", function() return "i","n",2 end)
+            put("GetRealZoneText", function() return "Durotar" end)
+            local fish = loadAll()
+            fish.Core.OnEvent("PLAYER_LOGIN")
+            local calls = 0
+            fish.Bar = { Refresh = function() calls = calls + 1 end }
+            fish.Core.OnEvent("PLAYER_REGEN_DISABLED")
+            eq(calls, 1, "Bar.Refresh called once on combat start")
+        end)
+    end,
+
+    core_combat_end_repaints_the_window = function(_, eq)
+        withClient(function()
+            put("MehloFishingDB", {})
+            put("UnitGUID", function() return "Player-1" end)
+            put("UnitName", function() return "A","B" end)
+            put("UnitClass", function() return nil,"W" end)
+            put("UnitLevel", function() return 1 end)
+            put("IsFishingLoot", function() return true end)
+            put("GetNumLootItems", function() return 1 end)
+            put("LootSlotHasItem", function() return true end)
+            put("GetLootSlotLink", function() return "item:6291" end)
+            put("GetLootSlotInfo", function() return "i","n",2 end)
+            put("GetRealZoneText", function() return "Durotar" end)
+            local fish = loadAll()
+            fish.Core.OnEvent("PLAYER_LOGIN")
+            local calls = 0
+            fish.Bar = { Refresh = function() calls = calls + 1 end }
+            fish.Core.OnEvent("PLAYER_REGEN_ENABLED")
+            eq(calls >= 1, true, "Bar.Refresh called at least once on combat end")
         end)
     end,
 }

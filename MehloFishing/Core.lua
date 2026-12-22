@@ -2,6 +2,10 @@ local _, ns = ...
 
 local Core = {}
 
+Core.REDRAW_DELAY = 0.2
+-- Many item names can arrive together, so they share one redraw.
+Core.redrawQueued = false
+
 -- Wiring between the game and the machine in Keys.lua: one event frame that
 -- feeds every state change into Keys.Evaluate, the loot window turned into a
 -- trip of catches, and the read-only accessor other Mehlo addons use to peek at
@@ -17,12 +21,13 @@ _G.BINDING_HEADER_MEHLOFISHING = "Mehlo Fishing"
 _G["BINDING_NAME_CLICK MehloFishingKey:LeftButton"] = "Fish key: equip the pole, cast, loot the bobber"
 
 -- The frames the one key works through: the key button that carries the macro
--- for one press, the lure button that applies the enchant and casts (UI
--- reparents it once it builds), and the owner frame that holds the override
--- bindings.
+-- for one press, the lure button that applies the enchant and casts and the
+-- equip button that wears the pole (UI reparents both once it builds), and the
+-- owner frame that holds the override bindings.
 Core.frames = ns.Env.CreateFrames()
 Core.env = ns.Env.Build(Core.frames)
 Core.lureButton = Core.frames.lureButton
+Core.equipButton = Core.frames.equipButton
 
 if type(_G.CreateFrame) == "function" then
     local frame = _G.CreateFrame("Frame")
@@ -54,8 +59,20 @@ if type(_G.CreateFrame) == "function" then
         "PLAYER_LEVEL_UP",
         "ZONE_CHANGED_NEW_AREA",
     }
+    -- The unit-scoped events are registered for the player only: another
+    -- unit's event can carry a hidden token, and comparing it errors.
+    local unitScoped = {
+        UNIT_SPELLCAST_CHANNEL_START = true,
+        UNIT_SPELLCAST_CHANNEL_STOP = true,
+        UNIT_INVENTORY_CHANGED = true,
+    }
     for index = 1, #names do
-        pcall(frame.RegisterEvent, frame, names[index])
+        local name = names[index]
+        if unitScoped[name] then
+            pcall(frame.RegisterUnitEvent, frame, name, "player")
+        else
+            pcall(frame.RegisterEvent, frame, name)
+        end
     end
 
     frame:SetScript("OnEvent", function(_, event, ...)
@@ -172,6 +189,31 @@ function Core.RecordLoot()
     end
 end
 
+-- One redraw of the window for any number of item names that arrive within REDRAW_DELAY. Without a client timer it redraws at once.
+function Core.QueueRedraw()
+    local function redraw()
+        Core.redrawQueued = false
+        -- One queued pass serves a whole burst of item data, so the decision
+        -- is re-run before the bar is repainted.
+        if type(ns.Keys) == "table" and type(ns.Keys.Evaluate) == "function" then
+            ns.Keys.Evaluate()
+        end
+        if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+            ns.Bar.Refresh()
+        end
+    end
+    if Core.redrawQueued then
+        return
+    end
+    local timer = _G.C_Timer
+    if type(timer) == "table" and type(timer.After) == "function" then
+        Core.redrawQueued = true
+        timer.After(Core.REDRAW_DELAY, redraw)
+    else
+        redraw()
+    end
+end
+
 -- Feed one game event into the machine. Every branch except PLAYER_LOGIN does
 -- nothing before the database exists, since there is nothing to compare a new
 -- state against until the save was loaded. PLAYER_LOGIN also restores CVars:
@@ -217,11 +259,30 @@ function Core.OnEvent(event, ...)
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
+        -- Detach before lockdown, so the rows cannot touch protected frames.
+        if ns.Rows ~= nil and type(ns.Rows.Detach) == "function" then
+            ns.Rows.Detach()
+        end
         ns.Keys.OnCombatStart()
+        -- The window greys its equip, apply and picker buttons in combat, so
+        -- it must repaint on both edges of a fight.
+        if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+            ns.Bar.Refresh(true)
+        end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" then
+        -- Reattach happens outside lockdown, then the owed refresh runs and
+        -- the window repaints to ungrey its buttons.
+        if ns.Rows ~= nil and type(ns.Rows.Attach) == "function" then
+            ns.Rows.Attach()
+        end
         ns.Keys.OnCombatEnd()
+        -- The window greys its equip, apply and picker buttons in combat, so
+        -- it must repaint on both edges of a fight.
+        if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+            ns.Bar.Refresh()
+        end
         return
     end
     if event == "PLAYER_LEVEL_UP" then
@@ -244,19 +305,35 @@ function Core.OnEvent(event, ...)
         return
     end
     if event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_INVENTORY_CHANGED" then
-        -- Only the player's own channel or gear matters here; another unit's
-        -- change must never move the decision.
-        if select(1, ...) == "player" then
-            ns.Keys.Evaluate()
+        -- Registration is limited to the player, so the unit is never compared
+        -- here: another unit's event can carry a hidden token that errors.
+        ns.Keys.Evaluate()
+        return
+    end
+
+    -- A failed item-name load must not ask again without end; a burst of
+    -- loads shares one queued evaluate and redraw.
+    if event == "GET_ITEM_INFO_RECEIVED" then
+        if select(2, ...) == false then
+            return
         end
+        Core.QueueRedraw()
         return
     end
 
     -- Everything else ("PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED",
     -- "PLAYER_EQUIPMENT_CHANGED", "PLAYER_SOFT_INTERACT_CHANGED",
-    -- "UPDATE_BINDINGS", "GET_ITEM_INFO_RECEIVED") only means some input the
-    -- decision reads moved, so evaluate again.
+    -- "UPDATE_BINDINGS") only means some input the decision reads moved, so
+    -- evaluate again.
     ns.Keys.Evaluate()
+
+    -- A weapon swap mid-fight must repaint the window even though Evaluate
+    -- does nothing in combat.
+    if (event == "PLAYER_EQUIPMENT_CHANGED" or event == "BAG_UPDATE_DELAYED")
+        and type(_G.InCombatLockdown) == "function"
+        and _G.InCombatLockdown() == true then
+        Core.QueueRedraw()
+    end
 end
 
 -- Listen for the release of a right-click after the game already handled it.

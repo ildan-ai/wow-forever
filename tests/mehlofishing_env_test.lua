@@ -51,7 +51,7 @@ local function withClient(fn)
         "SetBinding", "C_Timer", "UnitChannelInfo", "UseContainerItem",
         "PickupContainerItem", "NUM_BAG_SLOTS", "C_Container", "UnitExists",
         "UnitName", "GetInventoryItemID", "GetWeaponEnchantInfo", "GetItemInfo",
-        "C_Item", "UnitIsDeadOrGhost",
+        "C_Item", "UnitIsDeadOrGhost", "GetItemIcon",
         "IsMouseButtonDown", "IsMouselooking", "MouselookStop",
         "GameTooltip",
     }
@@ -69,6 +69,23 @@ local function withClient(fn)
     end
 end
 
+-- put and restore set one global and put it back afterwards, in the style of
+-- tests/mehlofishing_resize_test.lua. Saved once per name so a second put of
+-- the same name keeps the first saved value.
+local savedG = {}
+local function put(name, value)
+    if savedG[name] == nil then
+        savedG[name] = { has = _G[name] ~= nil, old = _G[name] }
+    end
+    _G[name] = value
+end
+local function restoreAll()
+    for name, r in pairs(savedG) do
+        if r.has then _G[name] = r.old else _G[name] = nil end
+    end
+    savedG = {}
+end
+
 -- Load all addon files into a fresh namespace. Must be called inside withClient
 -- so that loading does not trip over missing globals (Env reads none at load
 -- time, but safety first).
@@ -82,7 +99,7 @@ local function loadAll(fish)
 end
 
 return {
-    -- 1. Frames are built correctly: two secure buttons and one state-driven
+    -- 1. Frames are built correctly: three secure buttons and one state-driven
     --    owner frame, with the right attributes and state driver registered.
     env_create_frames_builds_the_secure_frames = function(_, assert_eq)
         withClient(function()
@@ -106,29 +123,34 @@ return {
             local frames = fish.Env.CreateFrames()
             assert_eq(type(frames.keyButton), "table")
             assert_eq(type(frames.lureButton), "table")
+            assert_eq(type(frames.equipButton), "table")
             assert_eq(type(frames.owner), "table")
 
-            -- Three frames created: key button, lure button, owner.
-            assert_eq(#created, 3)
+            -- Four frames created: key button, lure button, equip button, owner.
+            assert_eq(#created, 4)
 
-            -- First two are Button/MehloFishingKey and Button/MehloFishingLure
-            -- with SecureActionButtonTemplate.
+            -- First three are Button/MehloFishingKey, Button/MehloFishingLure
+            -- and Button/MehloFishingEquip; the lure and equip buttons use the
+            -- secure panel button template.
             assert_eq(created[1].kind, "Button")
             assert_eq(created[1].name, "MehloFishingKey")
             assert_eq(created[1].template, "SecureActionButtonTemplate")
             assert_eq(created[2].kind, "Button")
             assert_eq(created[2].name, "MehloFishingLure")
-            assert_eq(created[2].template, "SecureActionButtonTemplate")
+            assert_eq(created[2].template, "UIPanelButtonTemplate,SecureActionButtonTemplate")
+            assert_eq(created[3].kind, "Button")
+            assert_eq(created[3].name, "MehloFishingEquip")
+            assert_eq(created[3].template, "UIPanelButtonTemplate,SecureActionButtonTemplate")
 
-            -- Third is Frame/MehloFishingOwner with SecureHandlerStateTemplate.
-            assert_eq(created[3].kind, "Frame")
-            assert_eq(created[3].name, "MehloFishingOwner")
-            assert_eq(created[3].template, "SecureHandlerStateTemplate")
+            -- Fourth is Frame/MehloFishingOwner with SecureHandlerStateTemplate.
+            assert_eq(created[4].kind, "Frame")
+            assert_eq(created[4].name, "MehloFishingOwner")
+            assert_eq(created[4].template, "SecureHandlerStateTemplate")
 
             -- Owner has the _onstate-combat attribute.
             assert_eq(
                 frames.owner.attrs["_onstate-combat"],
-                'if newstate == \"1\" then self:ClearBindings() end'
+                'if newstate == 1 then self:ClearBindings() end'
             )
 
             -- RegisterStateDriver was called once with (owner, combat, rule).
@@ -592,6 +614,83 @@ return {
         end)
     end,
 
+    -- 7b. setEquipButton sets macro type and text on the equip button; setting
+    -- nil clears both, same shape as the key button writer.
+    env_set_equip_button_macro = function(_, assert_eq)
+        withClient(function()
+            local keyButton = fakeFrame()
+            local lureButton = fakeFrame()
+            local equipButton = fakeFrame()
+            local owner = fakeFrame()
+
+            local fish = {}
+            loadAll(fish)
+
+            local frames = {
+                keyButton = keyButton,
+                lureButton = lureButton,
+                equipButton = equipButton,
+                owner = owner,
+            }
+            local env = fish.Env.Build(frames)
+
+            -- Set a macro.
+            env.setEquipButton("/equip [nocombat] item:6256")
+            assert_eq(equipButton.attrs["type"], "macro")
+            assert_eq(equipButton.attrs["macrotext"], "/equip [nocombat] item:6256")
+
+            -- Clear it.
+            env.setEquipButton(nil)
+            assert_eq(equipButton.attrs["type"], nil)
+            assert_eq(equipButton.attrs["macrotext"], nil)
+        end)
+    end,
+
+    -- 7c. The item icon reader: C_Item.GetItemIconByID is preferred when the
+    -- table and the function exist, the older global GetItemIcon is the
+    -- fallback, and anything that is not a number or a non-empty string is
+    -- nil, so unknown items never point the window at a missing texture.
+    env_item_icon = function(_, assert_eq)
+        withClient(function()
+            local fish = {}
+            loadAll(fish)
+
+            local frames = {
+                keyButton = fakeFrame(),
+                lureButton = fakeFrame(),
+                equipButton = fakeFrame(),
+                owner = fakeFrame(),
+            }
+            local env = fish.Env.Build(frames)
+
+            -- (a) The cached lookup is preferred when both exist.
+            put("C_Item", { GetItemIconByID = function(id) return "icon_" .. id end })
+            put("GetItemIcon", function(id) return "fallback_" .. id end)
+            assert_eq(env.itemIcon(6256), "icon_6256")
+
+            -- (b) Without the cached lookup the older global answers.
+            put("C_Item", nil)
+            put("GetItemIcon", function(id) return "fallback_" .. id end)
+            assert_eq(env.itemIcon(6530), "fallback_6530")
+
+            -- (c) A result that is not a number or a non-empty string is nil.
+            put("GetItemIcon", function() return nil end)
+            assert_eq(env.itemIcon(1), nil)
+            put("GetItemIcon", function() return true end)
+            assert_eq(env.itemIcon(1), nil)
+            put("GetItemIcon", function() return "" end)
+            assert_eq(env.itemIcon(1), nil)
+            put("GetItemIcon", function() return 134 end)
+            assert_eq(env.itemIcon(1), 134)
+
+            -- (d) With neither global at all the answer is nil, never an error.
+            put("GetItemIcon", nil)
+            put("C_Item", nil)
+            assert_eq(env.itemIcon(6256), nil)
+        end)
+        restoreAll()
+    end,
+
     -- 6. isDead reads the player's death or ghost state through the built env:
     --    UnitIsDeadOrGhost reporting true gives true, false gives false, a
     --    throwing stub gives false (pcall catches it), and a client with no
@@ -801,11 +900,12 @@ return {
         end)
     end,
 
-    -- 1b. Both secure buttons register for both click edges (AnyUp and AnyDown):
-    -- with ActionButtonUseKeyDown on, the secure handler acts on key down, so a
-    -- button registered for "AnyUp" alone never fires from a key binding. The
-    -- template picks the edge the setting asks for; mouse clicks still act on
-    -- release. Exactly one RegisterForClicks call per button carries them.
+    -- 1b. All three secure buttons register for both click edges (AnyUp and
+    -- AnyDown): with ActionButtonUseKeyDown on, the secure handler acts on key
+    -- down, so a button registered for "AnyUp" alone never fires from a key
+    -- binding. The template picks the edge the setting asks for; mouse clicks
+    -- still act on release. Exactly one RegisterForClicks call per button
+    -- carries them.
     env_secure_buttons_register_for_both_click_edges = function(_, assert_eq)
         withClient(function()
             local created = {}
@@ -848,6 +948,12 @@ return {
             assert_eq(type(lureCall), "table")
             assert_eq(lureCall[1], "AnyUp")
             assert_eq(lureCall[2], "AnyDown")
+
+            local equipCount, equipCall = findRegistration(frames.equipButton)
+            assert_eq(equipCount, 1)
+            assert_eq(type(equipCall), "table")
+            assert_eq(equipCall[1], "AnyUp")
+            assert_eq(equipCall[2], "AnyDown")
         end)
     end,
 

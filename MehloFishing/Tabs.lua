@@ -12,17 +12,28 @@ local Tabs = {}
 -- keeps clear of the window bottom for the grip.
 Tabs.NAMES = { "This session", "Lifetime" }
 Tabs.ROW_HEIGHT = 16
-Tabs.BODY_TOP = 206
+Tabs.BODY_TOP = 224
 Tabs.BODY_BOTTOM = 30
 
+-- Extra pixels the open lure list pushes the tab strip and body down: the
+-- picker list opens inside the header, so the tabs must follow it instead of
+-- sliding under the list. SetOffset updates it, and the layout below adds it
+-- to the base offsets.
+Tabs.extra = 0
+
+-- Pixels the key hint and plan stop rows push the tab strip and body down while they show.
+Tabs.planExtra = 0
+
 -- How many rows fit between the header band and the grip strip: whole rows
--- only, never negative. A frame height that is not a number gives 0, so a
--- half built window simply shows nothing instead of breaking the draw.
+-- only, never negative. The band moves with Tabs.extra so an open picker
+-- list shrinks the rows the same way it moves the body down. A frame height
+-- that is not a number gives 0, so a half built window simply shows nothing
+-- instead of breaking the draw.
 function Tabs.Capacity(frameHeight)
     if type(frameHeight) ~= "number" then
         return 0
     end
-    return math.max(0, math.floor((frameHeight - Tabs.BODY_TOP - Tabs.BODY_BOTTOM) / Tabs.ROW_HEIGHT))
+    return math.max(0, math.floor((frameHeight - Tabs.BODY_TOP - Tabs.extra - Tabs.planExtra - Tabs.BODY_BOTTOM) / Tabs.ROW_HEIGHT))
 end
 
 -- Truncate a list to what fits in room lines: hand back the same table when
@@ -285,8 +296,39 @@ function Tabs.Columns(width, kind)
     return out
 end
 
--- The offset of the tab row below the window top.
-Tabs.TAB_TOP = 164
+-- The offset of the tab row below the window top. It sits right under the
+-- lure row; the key hint and plan stop rows push it down through planExtra.
+Tabs.TAB_TOP = 182
+
+-- Re-anchor the first tab at the current offsets; the second tab hangs from
+-- the first, so it follows. A no-op until BuildTabs has built a first tab.
+local function anchorFirstTab()
+    local first = Tabs.tabs[Tabs.NAMES[1]]
+    if first ~= nil then
+        first:ClearAllPoints()
+        first:SetPoint("TOPLEFT", Tabs.parent, "TOPLEFT", 12, -(Tabs.TAB_TOP + Tabs.extra + Tabs.planExtra))
+    end
+end
+
+-- The offset of the open lure list pushes the tabs down. The list opens in
+-- the header, so the tab strip and body must follow it to stay visible.
+function Tabs.SetOffset(px)
+    if type(px) ~= "number" then
+        return
+    end
+    Tabs.extra = math.max(0, px)
+    anchorFirstTab()
+end
+
+-- The pixels the key hint and plan stop rows push the tabs and body down while they show.
+-- Bar.PlacePlan feeds it their combined height, or zero when neither shows.
+function Tabs.SetPlanOffset(px)
+    if type(px) ~= "number" then
+        return
+    end
+    Tabs.planExtra = math.max(0, px)
+    anchorFirstTab()
+end
 
 -- State fields for the two tabs: which one is selected and the built buttons.
 Tabs.selected = "This session"
@@ -373,7 +415,7 @@ function Tabs.BuildTabs(parent)
 
         -- Anchor: first tab at TOPLEFT of parent, others LEFT of previous.
         if i == 1 then
-            tab:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -Tabs.TAB_TOP)
+            tab:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -(Tabs.TAB_TOP + Tabs.extra + Tabs.planExtra))
         else
             tab:SetPoint("LEFT", previousTab, "RIGHT", 5, 0)
         end
@@ -460,7 +502,7 @@ function Tabs.Draw(lines, width, kind)
         if frame ~= nil then
             frame.itemID = rec.itemID
             frame:ClearAllPoints()
-            frame:SetPoint("TOPLEFT", Tabs.parent, "TOPLEFT", 0, -(Tabs.BODY_TOP + (i - 1) * Tabs.ROW_HEIGHT))
+            frame:SetPoint("TOPLEFT", Tabs.parent, "TOPLEFT", 0, -(Tabs.BODY_TOP + Tabs.extra + Tabs.planExtra + (i - 1) * Tabs.ROW_HEIGHT))
             frame:SetWidth(width)
             frame:Show()
 
@@ -571,10 +613,21 @@ function Tabs.Context()
     end
 
     -- Item names from the market cache or the old tooltip; neither exists on
-    -- a stripped client, so the function returns nil.
+    -- a stripped client, so the function returns nil. When GetItemNameByID
+    -- has no name yet, ask the client to load the item (this request is what
+    -- makes GET_ITEM_INFO_RECEIVED fire for this item) and pass back its
+    -- first return value.
     if _G.C_Item ~= nil and type(_G.C_Item.GetItemNameByID) == "function" then
         ctx.nameOf = function(itemID)
-            return _G.C_Item.GetItemNameByID(itemID)
+            local name = _G.C_Item.GetItemNameByID(itemID)
+            if name ~= nil then
+                return name
+            end
+            local ask = (type(_G.C_Item.GetItemInfo) == "function" and _G.C_Item.GetItemInfo) or _G.GetItemInfo
+            if type(ask) == "function" then
+                return (ask(itemID))
+            end
+            return nil
         end
     elseif type(_G.GetItemInfo) == "function" then
         ctx.nameOf = function(itemID)
