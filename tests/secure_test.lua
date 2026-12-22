@@ -84,7 +84,7 @@ function tests.ButtonKindSecureOnlyForTheCurrentCharactersLiveViews(ns, assert_e
         view = "all",
         bankOpen = false,
         searching = false,
-    }), "view", "the all view is a view")
+    }), "secure", "the all view of the current character is live")
 
     assert_eq(ns.Secure.ButtonKind({
         isCurrent = true,

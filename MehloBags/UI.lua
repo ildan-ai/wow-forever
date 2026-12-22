@@ -1165,8 +1165,8 @@ local secureNote = ""
 local secureNoteLine
 -- Whether a deferred plan must run again once combat ends.
 local pendingAfterCombat = false
--- The view the host's buttons are laid out for; nil when nothing was
--- placed through this window yet.
+-- The view and layout the host's buttons are laid out for; nil when
+-- nothing was placed through this window yet.
 local securePlacedView
 
 local selectedGuid
@@ -1658,11 +1658,64 @@ local function sectionUsage(section, record)
     return nil, nil
 end
 
-local function showAllSections(record)
+-- A bag group the client reports now takes the live buttons; any other
+-- keeps its saved section. The All view's saved Bags sections swap for
+-- the live groups in the same display order, and the Bank section goes
+-- live while the bank is open.
+local function mergeLiveSections(saved, liveGroups)
+    local merged = {}
+    local liveByName = {}
+    for _, group in ipairs(liveGroups) do
+        liveByName[group.group] = group
+    end
+    local bagsCount = 0
+    for _, name in ipairs(BAGS_GROUPS) do
+        local live = liveByName[name]
+        if live then
+            merged[#merged + 1] = {
+                view = "Bags", group = name, label = BAGS_LABELS[name], live = live,
+            }
+            bagsCount = bagsCount + 1
+        else
+            for _, section in ipairs(saved) do
+                if section.view == "Bags" and section.group == name then
+                    merged[#merged + 1] = section
+                    bagsCount = bagsCount + 1
+                end
+            end
+        end
+    end
+    if bagsCount == 0 then
+        for _, section in ipairs(saved) do
+            if section.view == "Bags" and section.group == nil then
+                merged[#merged + 1] = section
+                bagsCount = bagsCount + 1
+            end
+        end
+    end
+    for _, section in ipairs(saved) do
+        if section.view ~= "Bags" then
+            if section.view == "Bank" then
+                section.live = liveByName.bank
+            end
+            merged[#merged + 1] = section
+        end
+    end
+    return merged
+end
+
+local function showAllSections(record, liveGroups)
     local counts = {}
     local items = {}
     local emptyCounts = {}
     local sections = UI.AllSections(record)
+    if liveGroups then
+        sections = mergeLiveSections(sections, liveGroups)
+    end
+    -- Blank every pooled title and empty line first: the bank section can
+    -- appear or disappear between draws, so a title for a section that is
+    -- no longer drawn must not linger.
+    clearSections()
     for index, section in ipairs(sections) do
         items[index] = collectViewItems(record, section.view, section.group)
         counts[index] = #items[index]
@@ -1724,21 +1777,29 @@ local function showAllSections(record)
         end
     end
     for index = 1, #emptyCounts do
-        -- A section with no items draws no empty slots: its placeholder
-        -- line owns the section's single row. Only an unrecorded section
-        -- loses them this way; a recorded empty one keeps its slots, since
-        -- counts then includes them and the grid draws.
-        if counts[index] == 0
-            and UI.SectionState(sections[index].view, record, 0) ~= "empty" then
+        if sections[index].live then
+            -- Live counts come straight from the client: no saved empty
+            -- slots and no "not recorded" state can apply.
+            counts[index] = sections[index].live.total
             emptyCounts[index] = 0
+        else
+            -- A section with no items draws no empty slots: its placeholder
+            -- line owns the section's single row. Only an unrecorded section
+            -- loses them this way; a recorded empty one keeps its slots, since
+            -- counts then includes them and the grid draws.
+            if counts[index] == 0
+                and UI.SectionState(sections[index].view, record, 0) ~= "empty" then
+                emptyCounts[index] = 0
+            end
+            -- Include empty buttons in the section's item count so the grid
+            -- layout has room for them.
+            counts[index] = counts[index] + emptyCounts[index]
         end
-        -- Include empty buttons in the section's item count so the grid
-        -- layout has room for them.
-        counts[index] = counts[index] + emptyCounts[index]
     end
     local columns, stride = gridColumns()
     local layout, totalHeight = UI.SectionLayout(counts, columns, CELL_SIZE, TITLE_HEIGHT, SECTION_GAP)
     local nextIndex = 0
+    local positions = {}
     for index, section in ipairs(sections) do
         local place = layout[index]
         local title = sectionTitles[index]
@@ -1752,7 +1813,16 @@ local function showAllSections(record)
         local line = sectionEmptyLines[index]
         line:ClearAllPoints()
         line:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, place.gridY)
-        if counts[index] > 0 then
+        if section.live then
+            -- The host's live buttons own this section's slots: the pool
+            -- draws nothing here, but the host's cells sit at the same
+            -- grid positions a view-only section would use.
+            line:SetText("")
+            for slot = 1, section.live.total do
+                local x, y = UI.GridPosition(slot, columns, BUTTON_SIZE, stride, CELL_SIZE)
+                positions[#positions + 1] = { x = x, y = y + place.gridY }
+            end
+        elseif counts[index] > 0 then
             line:SetText("")
             -- Back to plain: a line may have been grey while the section
             -- was unrecorded on the previous draw.
@@ -1771,6 +1841,7 @@ local function showAllSections(record)
     end
     hideItemButtonsFrom(nextIndex + 1)
     grid:SetSize(columns * stride, totalHeight)
+    return positions
 end
 
 -- Search results: titled sections, one per place that holds matches,
@@ -2033,6 +2104,34 @@ local function keyringShown()
     return shouldShow ~= nil and shouldShow() == true
 end
 
+-- The live groups for the selected view. The All view draws the Bags
+-- view's groups, plus the bank's while the bank is open.
+local function liveGroupsForView()
+    if selectedView ~= "all" then
+        return UI.LiveGroups(selectedView, liveSlots, keyringShown())
+    end
+    local groups = UI.LiveGroups("Bags", liveSlots, keyringShown())
+    if ns.Scan and ns.Scan.IsBankOpen and ns.Scan.IsBankOpen() then
+        for _, group in ipairs(UI.LiveGroups("Bank", liveSlots, false)) do
+            groups[#groups + 1] = group
+        end
+    end
+    return groups
+end
+
+-- A key naming the layout the secure host is placed in: the All view
+-- gains a bank section while the bank is open, so its layout differs.
+local function layoutKey(groups)
+    if selectedView == "all" then
+        for _, group in ipairs(groups) do
+            if group.group == "bank" then
+                return "all+bank"
+            end
+        end
+    end
+    return selectedView
+end
+
 -- The plan for the current refresh without drawing anything: what the
 -- secure layer may do, the note explaining a held back action, and the
 -- live bag groups a secure pass would draw.
@@ -2053,19 +2152,19 @@ local function currentPlan()
     })
     local groups = {}
     if kind == "secure" then
-        groups = UI.LiveGroups(selectedView, liveSlots, keyringShown())
+        groups = liveGroupsForView()
         if #groups == 0 then
             -- Nothing live to draw yet, so a secure pass has no work.
             kind = "view"
         end
     end
     -- Fill never repositions buttons, so a live view switch over a shown
-    -- host laid out for another view would keep the old layout on screen;
-    -- deferring the plan holds the switch until combat can re-place. A nil
-    -- placed view means nothing was placed through this window, so it
-    -- never blocks.
+    -- host laid out for another view (or layout) would keep the old
+    -- layout on screen; deferring the plan holds the switch until combat
+    -- can re-place. A nil placed view means nothing was placed through
+    -- this window, so it never blocks.
     if kind == "secure" and inCombat() and ns.Secure.HostShown()
-        and securePlacedView ~= nil and securePlacedView ~= selectedView then
+        and securePlacedView ~= nil and securePlacedView ~= layoutKey(groups) then
         kind = "view"
     end
     local action, note = ns.Secure.Plan(kind, inCombat(), ns.Secure.HostShown())
@@ -2361,6 +2460,14 @@ local function showSecureGrid(action, groups)
                 return x, y + layout[section].gridY
             end
             grid:SetSize(columns * stride, totalHeight)
+        elseif selectedView == "all" then
+            -- The All view: live bag sections over the host, saved
+            -- sections (bank closed, mail) on the pool underneath, all
+            -- sharing the Bags view's one layout.
+            local positions = showAllSections(selectedEntry and selectedEntry.record, groups)
+            positionFn = function(index)
+                return positions[index].x, positions[index].y
+            end
         else
             -- The Bank view gets one section title for the whole bank,
             -- like the Bags sections; the tabs get none of their own.
@@ -2381,7 +2488,7 @@ local function showSecureGrid(action, groups)
         ns.Secure.Place(cells, grid, positionFn)
         -- The host now carries this view's layout, so a later combat
         -- plan can tell when a switch would need a re-place.
-        securePlacedView = selectedView
+        securePlacedView = layoutKey(groups)
         ns.Secure.Fill(secureOverlay)
     else
         -- Fill only: overlays and layout catch up after combat.
