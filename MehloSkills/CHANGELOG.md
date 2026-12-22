@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1
+
+- The "spends less overall" total now counts materials you already hold only once, so it no longer promises more than taking every cheaper way would save.
+- Each step in the plan now shows its own cheaper way, also when another profession has already reached its goal.
+
 ## 0.10.0
 
 - New Fish plan tab, after Plan. For the character selected at the left it names the next fishing stop for its Fishing skill, what to cook from the fish you carry, what to learn at the next rank, and what the cooking run will cost. Every zone, skill range, recipe and fish share comes from the guide data in the addon or from your own saved catches. Anything the guide does not say is shown as unknown.

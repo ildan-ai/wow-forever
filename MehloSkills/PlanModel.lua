@@ -220,6 +220,7 @@ function PlanModel.Build(ctx)
         end
       end
       if altSale ~= nil and type(ctx.skills) == "table" then
+        local helds = {}
         for i, entry in ipairs(model.entries) do
           if type(entry) == "table" and type(entry.pick) == "table" and entry.pick.ok == true then
             if model.alternatives == nil then
@@ -231,7 +232,40 @@ function PlanModel.Build(ctx)
                 and type(ns.Stock.Held) == "function" and entry.pick.guid ~= nil then
               held = ns.Stock.Held(ctx.stock, entry.pick.guid)
             end
+            if entry.pick.guid ~= nil and helds[entry.pick.guid] == nil then
+              helds[entry.pick.guid] = held
+            end
             model.alternatives[i] = ns.CheapestWay.Alternatives(entry.pick, ctx.skills, ctx.price, altSale, held)
+          end
+        end
+        -- held stock is per character, so only picks of one character share it.
+        if type(ns.CheapestWay.TotalSaving) == "function" then
+          local guids, lists, shown = {}, {}, {}
+          for i, entry in ipairs(model.entries) do
+            local guid = type(entry) == "table" and type(entry.pick) == "table" and entry.pick.guid or nil
+            if guid ~= nil and model.alternatives ~= nil and model.alternatives[i] ~= nil then
+              if lists[guid] == nil then
+                guids[#guids + 1] = guid
+                lists[guid] = {}
+                shown[guid] = false
+              end
+              lists[guid][#lists[guid] + 1] = { pick = entry.pick, alts = model.alternatives[i] }
+              for _, alt in pairs(model.alternatives[i]) do
+                if type(alt) == "table" and alt.show == true then
+                  shown[guid] = true
+                end
+              end
+            end
+          end
+          for _, guid in ipairs(guids) do
+            if shown[guid] then
+              local saving = ns.CheapestWay.TotalSaving(lists[guid], ctx.skills, ctx.price, helds[guid])
+              if saving == false then
+                model.cheaperTotal = false
+              elseif model.cheaperTotal ~= false then
+                model.cheaperTotal = (model.cheaperTotal or 0) + saving
+              end
+            end
           end
         end
       end
