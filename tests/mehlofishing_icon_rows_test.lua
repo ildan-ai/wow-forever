@@ -421,15 +421,14 @@ return {
             fish.Tabs.extra = px
         end
 
+        put("CreateFrame", createFrameStub)
+        put("InCombatLockdown", function() return false end)
         local ok, err = pcall(fish.Rows.OnPickerClick)
-        if not ok then
-            fish.Tabs.Refresh = origRefresh
-            fish.Tabs.SetOffset = origSetOffset
-            error(err)
-        end
+        restore()
 
         fish.Tabs.Refresh = origRefresh
         fish.Tabs.SetOffset = origSetOffset
+        if not ok then error(err) end
 
         eq(refreshCount >= 1, true)
 
