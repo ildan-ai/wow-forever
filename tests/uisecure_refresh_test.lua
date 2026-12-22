@@ -178,10 +178,11 @@ end
 -- Searching is always view-only: it would be driven through the context
 -- path, which the fixture's fake cannot reach, so it is not tested here.
 
--- The All view draws pooled view-only buttons, so the logged-in
--- character's bag entry must ask for its own slot's cooldown.
+-- With no host in combat the All view falls back to pooled view-only
+-- buttons, so the logged-in character's bag entry must ask for its own
+-- slot's cooldown.
 function tests.AllViewShowsTheCooldownOfABagItem(ns, assert_eq)
-    withFixture(ns, false, false, function()
+    withFixture(ns, true, false, function()
         local entry = ns.db.characters["guid-rogue"].bagItems[1]
         entry.bag, entry.slot = 0, 3
         local shown = {}

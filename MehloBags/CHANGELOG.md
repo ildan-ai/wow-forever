@@ -2,6 +2,7 @@
 
 ## 0.5.1
 
+- On the character you are playing, items on the All tab now work like they do on the Bags tab: click to use, drag to move. Bank items do too while the bank is open.
 - Long tooltip lines in Mehlo Bags now wrap, so a long item name, zone name or help text no longer stretches the tooltip across the screen.
 - At a vendor, bank, mailbox or auction house, Shift-click on a bag bar button now shows the default bags on the first click.
 - The money lines in Mehlo Bags no longer switch to the gold of the character you are playing, and clicking them no longer opens the pick up money box.

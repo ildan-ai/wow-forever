@@ -69,7 +69,9 @@ function Secure.BagIDs(group)
 end
 
 -- Pure: decide what a button does. Secure handling only for the live
--- views of the current character. Strict == true checks because saved
+-- views of the current character: the Bags view, the All view (its bag
+-- sections are the Bags view's own groups), and the Bank view while the
+-- bank is open. Strict == true checks because saved
 -- or client values may be any type, so a truthy string or number must
 -- not pass for the boolean it is not.
 function Secure.ButtonKind(ctx)
@@ -83,6 +85,9 @@ function Secure.ButtonKind(ctx)
         return "view"
     end
     if ctx.view == "Bags" then
+        return "secure"
+    end
+    if ctx.view == "all" then
         return "secure"
     end
     if ctx.view == "Bank" and ctx.bankOpen == true then
