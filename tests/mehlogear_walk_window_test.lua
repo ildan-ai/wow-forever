@@ -100,13 +100,13 @@ function tests.ABurstOfItemInfoEventsFoldsIntoOneQueuedRedraw(_, assert_eq)
     for _ = 1, 5 do
         frame.scripts.OnEvent(frame, "GET_ITEM_INFO_RECEIVED", 7000, true)
     end
-    cleanup()
     assert_eq(#queue, 1, "five events queue exactly one callback")
     assert_eq(queue[1].delay, 0, "the callback runs on the next tick")
     assert_eq(redrawCount(), 0, "no redraw happens before the timer runs")
     queue[1].fn()
     assert_eq(redrawCount(), 1, "the queued callback redraws exactly once")
     frame.scripts.OnEvent(frame, "GET_ITEM_INFO_RECEIVED", 7000, true)
+    cleanup()
     assert_eq(#queue, 2, "an event after the timer queues a fresh callback, so the fold resets")
 end
 
