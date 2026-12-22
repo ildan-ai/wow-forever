@@ -110,7 +110,7 @@ return {
         assert_eq(allFrames[2].tabText, "Lifetime")
     end,
 
-    -- First tab anchored at 12, -164; second anchored to the first.
+    -- First tab anchored at 12, -208; second anchored to the first.
     tabs_first_anchored_at_offset_second_anchored_to_first = function(_, assert_eq)
         local fresh = freshTabs()
         
@@ -131,7 +131,7 @@ return {
         assert_eq(first.points[1].rel, fakeParent)
         assert_eq(first.points[1].relPoint, "TOPLEFT")
         assert_eq(first.points[1].x, 12)
-        assert_eq(first.points[1].y, -164)
+        assert_eq(first.points[1].y, -208)
         
         -- Second tab.
         local second = allFrames[2]
@@ -344,7 +344,102 @@ return {
     -- TAB_TOP constant.
     tabs_tab_top_constant = function(_, assert_eq)
         local fresh = freshTabs()
-        assert_eq(fresh.Tabs.TAB_TOP, 164)
+        assert_eq(fresh.Tabs.TAB_TOP, 208)
+    end,
+
+    -- A number sets Tabs.extra and re-anchors the first tab: ClearAllPoints
+    -- then SetPoint with y == -(TAB_TOP + extra).
+    tabs_set_offset_reanchors_first_tab = function(_, assert_eq)
+        local fresh = freshTabs()
+
+        local allFrames = {}
+        _G.CreateFrame = function(kind, name, parent, template)
+            local f = newFakeWidget(kind, name)
+            allFrames[#allFrames + 1] = f
+            return f
+        end
+
+        local fakeParent = { kind = "Window", name = "TestWindow" }
+        fresh.Tabs.BuildTabs(fakeParent)
+
+        local first = allFrames[1]
+        first.cleared = 0
+        function first:ClearAllPoints()
+            self.cleared = self.cleared + 1
+            self.points = {}
+        end
+
+        fresh.Tabs.SetOffset(44)
+
+        assert_eq(fresh.Tabs.extra, 44)
+        -- ClearAllPoints emptied the recorded points, then one new anchor.
+        assert_eq(first.cleared, 1)
+        assert_eq(#first.points, 1)
+        assert_eq(first.points[1].point, "TOPLEFT")
+        assert_eq(first.points[1].rel, fakeParent)
+        assert_eq(first.points[1].relPoint, "TOPLEFT")
+        assert_eq(first.points[1].x, 12)
+        assert_eq(first.points[1].y, -(208 + 44))
+
+        fresh.Tabs.extra = 0
+    end,
+
+    -- SetOffset ignores anything that is not a number: extra and the anchor
+    -- stay as they were.
+    tabs_set_offset_ignores_non_number = function(_, assert_eq)
+        local fresh = freshTabs()
+
+        local allFrames = {}
+        _G.CreateFrame = function(kind, name, parent, template)
+            local f = newFakeWidget(kind, name)
+            allFrames[#allFrames + 1] = f
+            return f
+        end
+
+        local fakeParent = { kind = "Window", name = "TestWindow" }
+        fresh.Tabs.BuildTabs(fakeParent)
+
+        fresh.Tabs.SetOffset("wide")
+        assert_eq(fresh.Tabs.extra, 0)
+        assert_eq(#allFrames[1].points, 1)
+
+        fresh.Tabs.SetOffset(nil)
+        assert_eq(fresh.Tabs.extra, 0)
+        assert_eq(#allFrames[1].points, 1)
+
+        fresh.Tabs.SetOffset({})
+        assert_eq(fresh.Tabs.extra, 0)
+        assert_eq(#allFrames[1].points, 1)
+    end,
+
+    -- SetOffset clamps a negative offset to zero.
+    tabs_set_offset_clamps_negative_to_zero = function(_, assert_eq)
+        local fresh = freshTabs()
+
+        local allFrames = {}
+        _G.CreateFrame = function(kind, name, parent, template)
+            local f = newFakeWidget(kind, name)
+            allFrames[#allFrames + 1] = f
+            return f
+        end
+
+        local fakeParent = { kind = "Window", name = "TestWindow" }
+        fresh.Tabs.BuildTabs(fakeParent)
+
+        fresh.Tabs.SetOffset(-44)
+        assert_eq(fresh.Tabs.extra, 0)
+        assert_eq(#allFrames[1].points, 1)
+        assert_eq(allFrames[1].points[1].y, -208)
+    end,
+
+    -- Before BuildTabs there is no first tab to move, but the field still
+    -- records the offset so a later build anchors with it.
+    tabs_set_offset_before_build_sets_field_only = function(_, assert_eq)
+        local fresh = freshTabs()
+        fresh.Tabs.SetOffset(44)
+        assert_eq(fresh.Tabs.extra, 44)
+
+        fresh.Tabs.extra = 0
     end,
 
     -- Initial state constants.

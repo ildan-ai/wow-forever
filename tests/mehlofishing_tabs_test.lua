@@ -22,24 +22,40 @@ return {
         assert_eq(fresh.Tabs.NAMES[1], "This session")
         assert_eq(fresh.Tabs.NAMES[2], "Lifetime")
         assert_eq(fresh.Tabs.ROW_HEIGHT, 16)
-        assert_eq(fresh.Tabs.BODY_TOP, 206)
+        assert_eq(fresh.Tabs.BODY_TOP, 250)
         assert_eq(fresh.Tabs.BODY_BOTTOM, 30)
+    end,
+
+    -- The extra offset starts at zero: the tabs sit at their base position
+    -- until an open picker list pushes them down.
+    tabs_extra_starts_at_zero = function(_, assert_eq)
+        local fresh = freshTabs()
+        assert_eq(fresh.Tabs.extra, 0)
     end,
 
     -- Capacity counts whole rows between the bands, never negative. A frame
     -- tall enough gives rows down to the pixel; one too short gives none.
     tabs_capacity_rows_and_short_frames = function(_, assert_eq)
         local fresh = freshTabs()
-        -- 206 + 30 leaves 176 of body room, which is 11 full rows.
-        assert_eq(fresh.Tabs.Capacity(236), 0)
-        assert_eq(fresh.Tabs.Capacity(412), 11)
+        -- 250 + 30 leaves 224 of body room, which is 14 full rows.
+        assert_eq(fresh.Tabs.Capacity(280), 0)
+        assert_eq(fresh.Tabs.Capacity(504), 14)
         -- Half a row fits nowhere: the floor drops it.
-        assert_eq(fresh.Tabs.Capacity(419), 11)
-        assert_eq(fresh.Tabs.Capacity(428), 12)
+        assert_eq(fresh.Tabs.Capacity(503), 13)
         -- Below the bands the body has nothing left, but capacity stays 0
         -- rather than a negative number.
-        assert_eq(fresh.Tabs.Capacity(206), 0)
+        assert_eq(fresh.Tabs.Capacity(250), 0)
         assert_eq(fresh.Tabs.Capacity(100), 0)
+    end,
+
+    -- Capacity shrinks by whole rows when the open list pushes the band down:
+    -- the extra pixels leave the body room before the grip strip is measured.
+    tabs_capacity_shrinks_with_extra = function(_, assert_eq)
+        local fresh = freshTabs()
+        assert_eq(fresh.Tabs.Capacity(504), 14)
+        fresh.Tabs.extra = 44
+        assert_eq(fresh.Tabs.Capacity(504), 11)
+        fresh.Tabs.extra = 0
     end,
 
     -- Capacity on bad input answers 0 instead of throwing, because a half

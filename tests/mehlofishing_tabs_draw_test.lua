@@ -265,7 +265,7 @@ return {
     end,
 
     -- Draw places rows down the body: lines at width 360 kind "session" return
-    -- 3; frame 3's first point y equals -(206 + 2*16); frames shown.
+    -- 3; frame 3's first point y equals -(250 + 2*16); frames shown.
     draw_places_rows_down_the_body = function(_, assert_eq)
         local fresh, fakeParent, frames = buildWithTabs()
 
@@ -281,8 +281,29 @@ return {
         -- Three line frames created (frames[3..5] after the two tab buttons).
         assert_eq(#frames, 5)
         local frame3 = frames[5]
-        assert_eq(frame3.points[1].y, -(206 + 2 * 16))
+        assert_eq(frame3.points[1].y, -(250 + 2 * 16))
         assert_eq(rawget(frame3, "shown"), true)
+    end,
+
+    -- Draw shifts every line down when the open list pushes the body: line 1
+    -- sits at -(250 + extra) instead of -250.
+    draw_line_one_at_body_top_plus_extra = function(_, assert_eq)
+        local fresh, fakeParent, frames = buildWithTabs()
+
+        fresh.Tabs.extra = 44
+
+        local lines = {
+            { kind = "note", cols = { "Some note" } },
+            { kind = "row", cols = { "Fish", "1", "5s" } },
+        }
+
+        local drawn = fresh.Tabs.Draw(lines, 360, "session")
+
+        assert_eq(drawn, 2)
+        assert_eq(frames[3].points[1].y, -(250 + 44))
+        assert_eq(frames[4].points[1].y, -(250 + 44 + 16))
+
+        fresh.Tabs.extra = 0
     end,
 
     -- Draw head and note colors and text: head cell 1 text "Fish" color
