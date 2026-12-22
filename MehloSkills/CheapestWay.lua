@@ -337,6 +337,10 @@ local function walkRoute(steps, stock, priceFn, recipes)
                     end
                 end
             end
+            local full = {}
+            for _, r in ipairs(needs) do
+                full[#full + 1] = { id = r.id, n = r.n }
+            end
             local res = CheapestWay.SpendOnStock(stock, needs, 1, priceFn, recipes, "prefer-make")
             local spend = nil
             if res ~= nil then
@@ -363,7 +367,7 @@ local function walkRoute(steps, stock, priceFn, recipes)
                 after[out] = (after[out] or 0) + count
             end
             route[#route + 1] = {
-                step = step, from = from, span = span, needs = needs, spend = spend,
+                step = step, from = from, span = span, needs = needs, full = full, spend = spend,
                 before = stock, used = res.stock, after = after,
                 out = out, count = count,
             }
@@ -454,6 +458,29 @@ local function replaceCost(route, i, altStock, priceFn, recipes)
     return math.max(0, extra)
 end
 
+-- Every learned recipe the crafter knows, any profession, in a stable
+-- order: parts are made from these.
+local function recipesOf(record)
+    local allRecipes = {}
+    if type(record) ~= "table" or type(record.professions) ~= "table" then
+        return allRecipes
+    end
+    local profNames = {}
+    for name in pairs(record.professions) do
+        profNames[#profNames + 1] = tostring(name)
+    end
+    table.sort(profNames)
+    for _, name in ipairs(profNames) do
+        local p = record.professions[name]
+        if type(p) == "table" and type(p.recipes) == "table" then
+            for _, rec in ipairs(p.recipes) do
+                allRecipes[#allRecipes + 1] = rec
+            end
+        end
+    end
+    return allRecipes
+end
+
 -- For each step in a pick, find the best cheaper alternative among the
 -- character's learned orange recipes. Held stock counts as free: the crafter's
 -- held items are carried through the route steps in order and each candidate
@@ -522,22 +549,7 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn, held)
         return {}
     end
 
-    -- Every learned recipe the crafter knows, any profession, in a stable
-    -- order: parts are made from these.
-    local allRecipes = {}
-    local profNames = {}
-    for name in pairs(record.professions) do
-        profNames[#profNames + 1] = tostring(name)
-    end
-    table.sort(profNames)
-    for _, name in ipairs(profNames) do
-        local p = record.professions[name]
-        if type(p) == "table" and type(p.recipes) == "table" then
-            for _, rec in ipairs(p.recipes) do
-                allRecipes[#allRecipes + 1] = rec
-            end
-        end
-    end
+    local allRecipes = recipesOf(record)
     -- The carried stock: a copy, so the caller's table is never changed.
     local stock = {}
     if type(held) == "table" then
@@ -596,6 +608,9 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn, held)
                                 saveCopper = cmp.saveCopper,
                                 net = cmp.net,
                                 show = cmp.show,
+                                r = cand.r,
+                                out = cand.out,
+                                makes = cand.makes,
                             }
                             bestCand = cand
                         end
@@ -629,6 +644,107 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn, held)
     end
 
     return result
+end
+
+-- Each alternative in a plan is priced on its own against the route, so two
+-- steps that draw on the same held units both count them as free; taking
+-- every shown alternative together, the plan's total is priced instead on one
+-- stock, walked in step order, and the difference against the unchanged plan
+-- is the saving. Returns false when any part cannot be priced.
+-- picks: list of { pick = <planner pick with guid and steps>,
+-- alts = <the table Alternatives returned for that pick> }, one character,
+-- in plan order. held: table itemID -> count, or nil; never modified.
+function CheapestWay.TotalSaving(picks, skills, priceFn, held)
+    if type(picks) ~= "table" or type(priceFn) ~= "function" then
+        return false
+    end
+    if #picks == 0 then
+        return 0
+    end
+    local record = nil
+    if type(skills) == "table" and type(skills.characters) == "table" then
+        record = skills.characters[picks[1].pick.guid]
+    end
+    if type(record) ~= "table" or type(record.professions) ~= "table" then
+        return false
+    end
+    local recipes = recipesOf(record)
+
+    -- All steps of all picks, in order, with their shown alternative.
+    local steps = {}
+    local altFor = {}
+    for _, entry in ipairs(picks) do
+        local pick = entry.pick
+        local alts = entry.alts
+        local pickSteps = type(pick) == "table" and type(pick.steps) == "table" and pick.steps or {}
+        for _, step in ipairs(pickSteps) do
+            steps[#steps + 1] = step
+            if step.from ~= nil
+                and type(alts) == "table" and type(alts[step.from]) == "table"
+                and alts[step.from].show == true then
+                altFor[step] = alts[step.from]
+            end
+        end
+    end
+
+    -- The plan as it stands, on one stock.
+    local planStock = {}
+    if type(held) == "table" then
+        for id, n in pairs(held) do
+            planStock[id] = n
+        end
+    end
+    local route = walkRoute(steps, planStock, priceFn, recipes)
+
+    local stock = {}
+    if type(held) == "table" then
+        for id, n in pairs(held) do
+            stock[id] = n
+        end
+    end
+    local saving = 0
+    for _, entry in ipairs(route) do
+        local alt = altFor[entry.step]
+        if alt ~= nil then
+            if entry.spend == nil then
+                return false
+            end
+            local res = CheapestWay.SpendOnStock(stock, alt.r, entry.span, priceFn, recipes, "cheapest")
+            if res == nil then
+                return false
+            end
+            saving = saving + entry.spend - res.spend
+            stock = res.stock
+            stock[alt.out] = (stock[alt.out] or 0) + entry.span * alt.makes
+        else
+            local res = CheapestWay.SpendOnStock(stock, entry.needs, 1, priceFn, recipes, "prefer-make")
+            if res == nil then
+                return false
+            end
+            saving = saving + (entry.spend or 0) - res.spend
+            stock = res.stock
+            if entry.spend == nil then
+                -- No price: the step also uses up its other materials that
+                -- are now in stock, held or made.
+                local totals = {}
+                for _, r in ipairs(entry.full) do
+                    totals[r.id] = (totals[r.id] or 0) + r.n
+                end
+                for _, r in ipairs(entry.needs) do
+                    totals[r.id] = (totals[r.id] or 0) - r.n
+                end
+                for id, extra in pairs(totals) do
+                    if extra > 0 then
+                        stock[id] = (stock[id] or 0) - math.min(extra, stock[id] or 0)
+                    end
+                end
+            end
+            if entry.out ~= nil then
+                stock[entry.out] = (stock[entry.out] or 0) + entry.count
+            end
+        end
+    end
+    return saving
 end
 
 return CheapestWay
