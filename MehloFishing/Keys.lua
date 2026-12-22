@@ -261,10 +261,14 @@ function Keys.AddTrip(n)
     notifyListeners(Keys.view)
 end
 
--- Combat began. The secure frame clears the override bindings on its own; this
--- only notes that a refresh is owed and drops any half-finished double click,
--- because a click released inside combat must never lead a cast.
+-- Combat began. The overrides are dropped now, before lockdown: after this
+-- event bindings can no longer be written, so this is the last safe moment.
+-- This also notes that a refresh is owed and drops any half-finished double
+-- click, because a click released inside combat must never lead a cast.
 function Keys.OnCombatStart()
+    if Keys.env ~= nil and type(Keys.env.clearOverrides) == "function" then
+        Keys.env.clearOverrides()
+    end
     Keys.pending = true
     Keys.armed = false
 end
@@ -275,15 +279,15 @@ function Keys.OnCombatEnd()
     Keys.Evaluate()
 end
 
--- The first release of a right-click pair. The arm happens only for the
--- "cast" action: in the loot state BUTTON2 is never overridden, so the game's
--- own right-click keeps working on the bobber. It is also never done inside
--- the click event itself: the arm steps are deferred until the right button
--- is physically up (env.afterRelease). Setting the binding while the press is
+-- The first release of a right-click pair. The arm happens only while no
+-- bobber is out: with a bobber out BUTTON2 is never overridden, so the game's
+-- own right-click keeps working on it. It is also never done inside the click
+-- event itself: the arm steps are deferred until the right button is
+-- physically up (env.afterRelease). Setting the binding while the press is
 -- still held would send the release somewhere else and can leave the game
 -- stuck in mouselook. Guards: the double click setting is on, the pole is
 -- worn, the player is out of combat, nothing is under the mouse, a click is
--- not already waiting, and the action is "cast". A token marks this arm so a
+-- not already waiting, and no bobber is out. A token marks this arm so a
 -- later click cannot clear the wrong one, and the timer re-evaluates once the
 -- window passes, which is what takes the override back off.
 function Keys.OnRightClickUp(mouseoverExists)
@@ -305,9 +309,10 @@ function Keys.OnRightClickUp(mouseoverExists)
     if Keys.armed == true then
         return
     end
-    -- Only the cast action arms anything: in the loot state the game's own
-    -- right-click must keep working on the bobber, so BUTTON2 stays free.
-    if Keys.view.action ~= "cast" then
+    -- While a bobber is out BUTTON2 must stay free: with "One key" off the
+    -- action is "none" although double right-click is its own setting, so the
+    -- action value cannot be the gate here.
+    if Keys.view.channeling == true then
         return
     end
 
@@ -332,7 +337,9 @@ function Keys.OnRightClickUp(mouseoverExists)
         if Keys.armed == true then
             return
         end
-        if Keys.view.action ~= "cast" then
+        -- While a bobber is out the game's own right-click on it must stay
+        -- free, so the override is never set then.
+        if Keys.view.channeling == true then
             return
         end
         -- The pointer may have moved onto a unit or object while waiting for the

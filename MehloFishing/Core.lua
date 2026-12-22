@@ -59,8 +59,20 @@ if type(_G.CreateFrame) == "function" then
         "PLAYER_LEVEL_UP",
         "ZONE_CHANGED_NEW_AREA",
     }
+    -- The unit-scoped events are registered for the player only: another
+    -- unit's event can carry a hidden token, and comparing it errors.
+    local unitScoped = {
+        UNIT_SPELLCAST_CHANNEL_START = true,
+        UNIT_SPELLCAST_CHANNEL_STOP = true,
+        UNIT_INVENTORY_CHANGED = true,
+    }
     for index = 1, #names do
-        pcall(frame.RegisterEvent, frame, names[index])
+        local name = names[index]
+        if unitScoped[name] then
+            pcall(frame.RegisterUnitEvent, frame, name, "player")
+        else
+            pcall(frame.RegisterEvent, frame, name)
+        end
     end
 
     frame:SetScript("OnEvent", function(_, event, ...)
@@ -181,6 +193,11 @@ end
 function Core.QueueRedraw()
     local function redraw()
         Core.redrawQueued = false
+        -- One queued pass serves a whole burst of item data, so the decision
+        -- is re-run before the bar is repainted.
+        if type(ns.Keys) == "table" and type(ns.Keys.Evaluate) == "function" then
+            ns.Keys.Evaluate()
+        end
         if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
             ns.Bar.Refresh()
         end
@@ -242,15 +259,24 @@ function Core.OnEvent(event, ...)
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
+        -- Detach before lockdown, so the rows cannot touch protected frames.
+        if ns.Rows ~= nil and type(ns.Rows.Detach) == "function" then
+            ns.Rows.Detach()
+        end
         ns.Keys.OnCombatStart()
         -- The window greys its equip, apply and picker buttons in combat, so
         -- it must repaint on both edges of a fight.
         if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
-            ns.Bar.Refresh()
+            ns.Bar.Refresh(true)
         end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" then
+        -- Reattach happens outside lockdown, then the owed refresh runs and
+        -- the window repaints to ungrey its buttons.
+        if ns.Rows ~= nil and type(ns.Rows.Attach) == "function" then
+            ns.Rows.Attach()
+        end
         ns.Keys.OnCombatEnd()
         -- The window greys its equip, apply and picker buttons in combat, so
         -- it must repaint on both edges of a fight.
@@ -279,25 +305,33 @@ function Core.OnEvent(event, ...)
         return
     end
     if event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_INVENTORY_CHANGED" then
-        -- Only the player's own channel or gear matters here; another unit's
-        -- change must never move the decision.
-        if select(1, ...) == "player" then
-            ns.Keys.Evaluate()
-        end
+        -- Registration is limited to the player, so the unit is never compared
+        -- here: another unit's event can carry a hidden token that errors.
+        ns.Keys.Evaluate()
         return
     end
 
     -- Everything else ("PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED",
     -- "PLAYER_EQUIPMENT_CHANGED", "PLAYER_SOFT_INTERACT_CHANGED",
-    -- "UPDATE_BINDINGS", "GET_ITEM_INFO_RECEIVED") only means some input the
-    -- decision reads moved, so evaluate again.
+    -- "UPDATE_BINDINGS") only means some input the decision reads moved, so
+    -- evaluate again.
     ns.Keys.Evaluate()
 
-    -- The client just delivered an item name the window did not have: repaint
-    -- once the names arrive so the row shows the name, not "item 6289". A
-    -- failed load must not queue a redraw, or the redraw would ask for the
-    -- same item again without end.
-    if event == "GET_ITEM_INFO_RECEIVED" and select(2, ...) ~= false then
+    -- A failed item-name load must not ask again without end; only a real
+    -- load queues a repaint so the row shows the name, not "item 6289".
+    if event == "GET_ITEM_INFO_RECEIVED" then
+        if select(2, ...) == false then
+            return
+        end
+        Core.QueueRedraw()
+        return
+    end
+
+    -- A weapon swap mid-fight must repaint the window even though Evaluate
+    -- does nothing in combat.
+    if (event == "PLAYER_EQUIPMENT_CHANGED" or event == "BAG_UPDATE_DELAYED")
+        and type(_G.InCombatLockdown) == "function"
+        and _G.InCombatLockdown() == true then
         Core.QueueRedraw()
     end
 end

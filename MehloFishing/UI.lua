@@ -27,8 +27,8 @@ end
 -- the slash command must not be closed or reopened by every refresh, so the
 -- Show/Hide runs only when the worn state actually changes. Remembering
 -- wasWorn here is what tells the two states apart. A transition inside combat
--- is fine: Bar.Build refuses to build then, and the next pass outside combat
--- picks the state up again. A Show that does not take must be retried, so
+-- is fine: the window can be built and shown in a fight, and a Show that does
+-- not take is retried, so
 -- openPending stays true until IsShown confirms the window; a window the
 -- player closes by hand does not reopen, because that Show took and cleared
 -- the pending flag.
