@@ -11,6 +11,7 @@ Bar.MIN_WIDTH = 340
 Bar.MAX_WIDTH = 640
 Bar.MIN_HEIGHT = 436
 Bar.MAX_HEIGHT = 760
+Bar.TICK_SECONDS = 15
 
 -- The list of keys bound to the fish key action, joined for display. keyTexts
 -- is a list of strings from the binding query. When the list is empty or is
@@ -286,6 +287,30 @@ function Bar.PlaceKeyHint()
     Bar.w.keyHint:SetPoint(Bar.Anchor(Bar.frame, "TOPLEFT", 16, 182 + extra))
 end
 
+-- The minutes text in the lure row goes stale as the enchant runs down, so a
+-- ticker repaints the window every TICK_SECONDS, but only while it is open and
+-- a lure is on. No per-frame OnUpdate.
+function Bar.StartTicker()
+    if Bar.ticker ~= nil then
+        return
+    end
+    local timer = _G.C_Timer
+    if type(timer) ~= "table" or type(timer.NewTicker) ~= "function" then
+        return
+    end
+    Bar.ticker = timer.NewTicker(Bar.TICK_SECONDS, function()
+        Bar.Refresh()
+    end)
+end
+
+function Bar.StopTicker()
+    local ticker = Bar.ticker
+    Bar.ticker = nil
+    if type(ticker) == "table" and type(ticker.Cancel) == "function" then
+        ticker:Cancel()
+    end
+end
+
 -- Build the bar window once, the first time it is asked to show. Nothing runs
 -- while this file loads; the caller decides when the window appears. A second
 -- call finds the frame already built and does nothing.
@@ -363,6 +388,15 @@ function Bar.Build()
     -- Reopening the bar always shows the newest state, not a stale one.
     frame:SetScript("OnShow", function()
         Bar.Refresh()
+    end)
+
+    -- A hidden window must not keep a timer or an open list, and the tabs
+    -- offset must return to 0 so the body does not stay pushed down.
+    frame:SetScript("OnHide", function()
+        Bar.StopTicker()
+        if ns.Rows ~= nil and type(ns.Rows.CloseList) == "function" then
+            ns.Rows.CloseList()
+        end
     end)
 
     -- Keep the frame handle reachable while the helpers below build widgets,
@@ -444,6 +478,8 @@ function Bar.Refresh()
         return
     end
     if type(frame.IsShown) == "function" and frame:IsShown() ~= true then
+        -- A hidden window must not keep the minutes ticker running.
+        Bar.StopTicker()
         return
     end
 
@@ -491,13 +527,22 @@ function Bar.Refresh()
     local wornPole = view.poleWorn == true and view.poleID or nil
     local lureID = nil
     local ms = nil
+    local lureOn = false
     if env ~= nil and type(env.lureInfo) == "function" then
         local enchantID, timeLeft = env.lureInfo()
         ms = timeLeft
+        lureOn = enchantID ~= nil
         if enchantID ~= nil then
             local mapped = ns.Data.LURE_BY_ENCHANT[enchantID]
             lureID = type(mapped) == "number" and mapped or -1
         end
+    end
+    -- The minutes text only goes stale while a lure is on, so the ticker runs
+    -- only then; without a lure there is nothing to count down.
+    if lureOn then
+        Bar.StartTicker()
+    else
+        Bar.StopTicker()
     end
     local total, pole, lure = ns.Data.EffectiveSkill(rank, modifier, wornPole, lureID)
     w.effectiveLabel:SetText("Effective")

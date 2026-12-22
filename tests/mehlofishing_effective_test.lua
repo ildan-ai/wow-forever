@@ -130,6 +130,28 @@ local function refresh(view, envStub, modifier, skillLineOverride)
     return Bar.w.effectiveValue, Bar.w.breakdown
 end
 
+-- A lure-on scenario for the ticker tests: build, wire a lure into env, install
+-- the client globals Refresh reads, then run Refresh with C_Timer stubbed so the
+-- ticker is recorded rather than scheduled. The caller keeps control of the
+-- stub between calls, so this helper does not restore globals; the test does.
+-- Returns the frame so the test can fire its OnHide script.
+local function buildLureFrame()
+    local frame = build()
+    rawset(frame, "shown", true)
+    fish.Keys = { GetView = function() return { poleWorn = true, poleID = 6256 } end }
+    fish.Core = { env = {
+        lureInfo = function() return 263, 540000 end,
+        itemName = function(id) return "item" .. tostring(id) end,
+        fishKeys = function() return {} end,
+    } }
+    put("UnitGUID", function() return "Player-1" end)
+    put("GetNumSkillLines", function() return 1 end)
+    put("GetSkillLineInfo", function() return "Fishing", false, true, 34, 0, 25, 75 end)
+    put("InCombatLockdown", function() return false end)
+    put("GetBindingText", function(key) return key end)
+    return frame
+end
+
 return {
     effective_no_lure = function(_, eq)
         local view = { poleWorn = true, poleID = 6256, action = "cast", trip = 0 }
@@ -208,5 +230,124 @@ return {
         local eff, brk = refresh(view, envStub, 0)
         eq(rawget(eff, "text"), "|cff1eff00" .. "34" .. "|r")
         eq(rawget(brk, "text"), "")
+    end,
+
+    -- The lure-row minutes ticker: a 15-second C_Timer ticker repaints the
+    -- window only while a lure is on, and stops when the lure goes away.
+    ticker_starts_only_while_a_lure_is_on = function(_, eq)
+        Bar.ticker = nil
+        local savedTimer = _G.C_Timer
+        local sec, fn, cancelled = nil, nil, false
+        _G.C_Timer = {
+            NewTicker = function(s, f)
+                sec = s
+                fn = f
+                return { Cancel = function() cancelled = true end }
+            end,
+        }
+        local ok, err = pcall(function()
+            buildLureFrame()
+            -- A lure is on, so Refresh starts exactly one ticker at 15 seconds.
+            Bar.Refresh()
+            eq(sec, 15)
+            eq(type(fn), "function")
+            eq(Bar.ticker ~= nil, true)
+            -- A second Refresh must not create a second ticker.
+            local before = Bar.ticker
+            Bar.Refresh()
+            eq(Bar.ticker, before)
+
+            -- No lure on: the ticker is cancelled and forgotten.
+            fish.Core.env.lureInfo = function() return nil end
+            Bar.Refresh()
+            eq(cancelled, true)
+            eq(Bar.ticker, nil)
+        end)
+        _G.C_Timer = savedTimer
+        Bar.ticker = nil
+        restore()
+        if not ok then error(err) end
+    end,
+
+    -- The recorded ticker callback repaints the window: calling it runs
+    -- Bar.Refresh, which writes the effective row again.
+    ticker_callback_refreshes = function(_, eq)
+        Bar.ticker = nil
+        local savedTimer = _G.C_Timer
+        local fn = nil
+        _G.C_Timer = {
+            NewTicker = function(s, f)
+                fn = f
+                return { Cancel = function() end }
+            end,
+        }
+        local ok, err = pcall(function()
+            buildLureFrame()
+            Bar.Refresh()
+            eq(type(fn), "function")
+            -- Count SetText calls on the effective row: the callback must
+            -- repaint it through Bar.Refresh.
+            local eff = Bar.w.effectiveValue
+            local before = rawget(eff, "text")
+            local calls = 0
+            local realSetText = eff.SetText
+            eff.SetText = function(self, t)
+                calls = calls + 1
+                realSetText(self, t)
+            end
+            fn()
+            eq(calls > 0, true)
+            eq(rawget(eff, "text"), before)
+        end)
+        _G.C_Timer = savedTimer
+        Bar.ticker = nil
+        restore()
+        if not ok then error(err) end
+    end,
+
+    -- Hiding the window stops the ticker and closes the open lure list, so a
+    -- hidden frame keeps neither a timer nor a pushed-down tab offset.
+    hiding_the_window_stops_the_ticker_and_closes_the_list = function(_, eq)
+        Bar.ticker = nil
+        local savedTimer = _G.C_Timer
+        local cancelled, closed = false, false
+        _G.C_Timer = {
+            NewTicker = function(s, f)
+                return { Cancel = function() cancelled = true end }
+            end,
+        }
+        local ok, err = pcall(function()
+            local frame = buildLureFrame()
+            Bar.Refresh()
+            eq(Bar.ticker ~= nil, true)
+            -- Wire a Rows stub whose CloseList records the call.
+            fish.Rows = { CloseList = function() closed = true end }
+            -- Fire the frame's OnHide script.
+            frame.scripts.OnHide(frame)
+            eq(cancelled, true)
+            eq(Bar.ticker, nil)
+            eq(closed, true)
+            fish.Rows = nil
+        end)
+        _G.C_Timer = savedTimer
+        Bar.ticker = nil
+        restore()
+        if not ok then error(err) end
+    end,
+
+    -- Without C_Timer the ticker code must not error and must leave no ticker.
+    no_ticker_without_C_Timer = function(_, eq)
+        Bar.ticker = nil
+        local savedTimer = _G.C_Timer
+        _G.C_Timer = nil
+        local ok, err = pcall(function()
+            buildLureFrame()
+            Bar.Refresh()
+            eq(Bar.ticker, nil)
+        end)
+        _G.C_Timer = savedTimer
+        Bar.ticker = nil
+        restore()
+        if not ok then error(err) end
     end,
 }
