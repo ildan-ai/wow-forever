@@ -75,4 +75,175 @@ function Rows.Model(view, env, minutes, inCombat)
     return ns.Pick.Rows(Rows.Input(view, env, minutes, inCombat))
 end
 
+-- The widget table Build fills in. nil until Build has run once, so a second
+-- call can tell a built bar from a fresh one.
+Rows.w = nil
+
+-- The picker click hook. Build points the picker's OnClick script here so the
+-- wiring exists from the start; the step that opens the picker replaces this
+-- function with the real list handler. Empty until then.
+function Rows.OnPickerClick()
+end
+
+-- Place one widget of the pole and lure rows: a texture or font string parented
+-- to the frame and anchored from the given point at the pixel offsets measured
+-- down from the frame top. The y offset is positive in the call and becomes
+-- negative here: TOPLEFT rows hang from (x, -y), TOPRIGHT rows from (x, -y)
+-- with x negative for the right edge. The widget anchors itself, the relative
+-- anchor form the API allows. Returns the new widget.
+local function anchor(frame, kind, font, point, x, y)
+    local widget
+    if kind == "Texture" then
+        widget = frame:CreateTexture(nil, "ARTWORK")
+    else
+        widget = frame:CreateFontString(nil, "OVERLAY", font)
+    end
+    widget:SetPoint(point, frame, point, widget, x, -y)
+    return widget
+end
+
+-- Build the pole and lure rows of the bar: the two icon slots, their name and
+-- bonus lines, the notes, the two secure buttons the reparent into this frame,
+-- and the hidden picker button. Every widget is created once; a second call
+-- returns the same table and creates nothing new.
+function Rows.Build(frame)
+    if Rows.w ~= nil then
+        return Rows.w
+    end
+    if type(frame) ~= "table" then
+        return nil
+    end
+
+    local w = {}
+
+    -- The pole row: icon slot, name, right-hand bonus and the note under the
+    -- name. Both name and note stay one line and are cut when too long.
+    w.poleIcon = anchor(frame, "Texture", nil, "TOPLEFT", 16, 104)
+    w.poleIcon:SetSize(30, 30)
+
+    w.poleName = anchor(frame, "Font", "GameFontNormal", "TOPLEFT", 54, 106)
+    w.poleName:SetWidth(200)
+    w.poleName:SetWordWrap(false)
+    w.poleName:SetJustifyH("LEFT")
+
+    w.poleBonus = anchor(frame, "Font", "GameFontHighlight", "TOPRIGHT", -16, 106)
+    w.poleBonus:SetJustifyH("RIGHT")
+
+    w.poleNote = anchor(frame, "Font", "GameFontHighlightSmall", "TOPLEFT", 54, 122)
+    w.poleNote:SetWidth(200)
+    w.poleNote:SetWordWrap(false)
+    w.poleNote:SetTextColor(0.6, 0.6, 0.6)
+
+    -- The lure row: the dark socket the icon draws over, the icon itself, the
+    -- name and right-hand bonus, then the wider note under the name. The
+    -- socket sits at ARTWORK, the icon at OVERLAY, so the icon always covers
+    -- the socket colour.
+    w.lureSocket = anchor(frame, "Texture", nil, "TOPLEFT", 16, 140)
+    w.lureSocket:SetSize(30, 30)
+    w.lureSocket:SetColorTexture(0.08, 0.08, 0.08, 1)
+
+    -- The icon needs its own OVERLAY texture, so it is created here instead of
+    -- going through the helper, then anchored like the socket: the widget
+    -- anchors itself and the offsets match the socket's.
+    w.lureIcon = frame:CreateTexture(nil, "OVERLAY")
+    w.lureIcon:SetPoint("TOPLEFT", frame, "TOPLEFT", w.lureIcon, 16, -140)
+    w.lureIcon:SetSize(30, 30)
+
+    w.lureName = anchor(frame, "Font", "GameFontNormal", "TOPLEFT", 54, 142)
+    w.lureName:SetWidth(200)
+    w.lureName:SetWordWrap(false)
+
+    w.lureBonus = anchor(frame, "Font", "GameFontHighlight", "TOPRIGHT", -16, 142)
+    w.lureBonus:SetJustifyH("RIGHT")
+
+    w.lureNote = anchor(frame, "Font", "GameFontHighlightSmall", "TOPLEFT", 54, 158)
+    w.lureNote:SetWidth(280)
+    w.lureNote:SetWordWrap(false)
+    w.lureNote:SetTextColor(0.6, 0.6, 0.6)
+
+    -- The two secure buttons: reparented into this frame so they move and hide
+    -- with it, resized, anchored off the right edge, styled with the dark red
+    -- backing and the small label, then hidden until Refresh decides to show
+    -- one. Styled only once per button, so a later build keeps the look the
+    -- first build gave it.
+    local equipButton = ns.Core ~= nil and ns.Core.equipButton or nil
+    if type(equipButton) == "table" then
+        if type(equipButton.SetParent) == "function" then
+            equipButton:SetParent(frame)
+        end
+        equipButton:SetSize(60, 18)
+        equipButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -120)
+        if equipButton.bg == nil then
+            equipButton.bg = equipButton:CreateTexture(nil, "BACKGROUND")
+            equipButton.bg:SetAllPoints(equipButton)
+            equipButton.bg:SetColorTexture(0.48, 0.06, 0.06)
+            equipButton.text = equipButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            equipButton.text:SetPoint("CENTER", equipButton)
+            equipButton.text:SetText("Equip")
+        end
+        equipButton:Hide()
+        w.equipButton = equipButton
+    end
+
+    local lureButton = ns.Core ~= nil and ns.Core.lureButton or nil
+    if type(lureButton) == "table" then
+        if type(lureButton.SetParent) == "function" then
+            lureButton:SetParent(frame)
+        end
+        lureButton:SetSize(60, 20)
+        lureButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -146)
+        if lureButton.bg == nil then
+            lureButton.bg = lureButton:CreateTexture(nil, "BACKGROUND")
+            lureButton.bg:SetAllPoints(lureButton)
+            lureButton.bg:SetColorTexture(0.48, 0.06, 0.06)
+            lureButton.text = lureButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            lureButton.text:SetPoint("CENTER", lureButton)
+            lureButton.text:SetText("Apply")
+        end
+        lureButton:Hide()
+        w.applyButton = lureButton
+    end
+
+    -- The picker: a plain button that opens the lure list. It is hidden until
+    -- the pick state shows it. Its children carry the offered lure's icon,
+    -- name, bonus and the arrow that says more than one kind waits. The name
+    -- is fixed width with no wrap, so a long name is cut with an ellipsis.
+    if type(_G.CreateFrame) == "function" then
+        local picker = _G.CreateFrame("Button", nil, frame)
+        picker:SetSize(180, 18)
+        picker:SetPoint("TOPLEFT", frame, "TOPLEFT", 54, -140)
+        picker:Hide()
+
+        picker.icon = picker:CreateTexture(nil, "ARTWORK")
+        picker.icon:SetSize(16, 16)
+        picker.icon:SetPoint("LEFT", picker, "LEFT", 2, 0)
+
+        picker.name = picker:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        picker.name:SetPoint("LEFT", picker, "LEFT", 22, 0)
+        picker.name:SetWidth(150)
+        picker.name:SetWordWrap(false)
+
+        picker.bonus = picker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        picker.bonus:SetPoint("LEFT", picker.name, "RIGHT", 4, 0)
+        picker.bonus:SetTextColor(0.6, 0.6, 0.6)
+
+        picker.arrow = picker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        picker.arrow:SetPoint("RIGHT", picker, "RIGHT", -4, 0)
+        picker.arrow:SetText("v")
+
+        if type(picker.RegisterForClicks) == "function" then
+            picker:RegisterForClicks("LeftUp")
+        end
+        if type(picker.SetScript) == "function" then
+            picker:SetScript("OnClick", function()
+                Rows.OnPickerClick()
+            end)
+        end
+        w.picker = picker
+    end
+
+    Rows.w = w
+    return w
+end
+
 ns.Rows = Rows
