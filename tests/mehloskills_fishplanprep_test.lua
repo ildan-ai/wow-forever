@@ -75,6 +75,15 @@ function tests.CookStep(_, assert_eq)
         "second step is the expert rank")
 end
 
+function tests.CookStepStopsAtTheBandEnd(_, assert_eq)
+    local ns2, FishPlan = loadPrep()
+    local model = FishPlan.Build(ctxFor(34, 75, 99, 150))
+    local prep = model.prep
+    assert_eq(prep.steps[1],
+        "Cook 2 Raw Longjaw Mud Snapper from the bags: about 1 points, Cooking about 100 (estimate, not promised).",
+        "cook step stops at the end of the 50-100 Longjaw band")
+end
+
 function tests.JourneymanStep(_, assert_eq)
     local ns2, FishPlan = loadPrep()
     local model = FishPlan.Build(ctxFor(34, 75, 53, 75))
