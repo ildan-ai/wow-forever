@@ -3,7 +3,7 @@
 ## Notes: What every character knows: spells, trainer lists and professions, the mellow way.
 ## Author: Mehl
 ## SavedVariables: MehloSkillsDB
-## Version: 0.9.0
+## Version: 0.10.0
 ## AddonCompartmentFunc: MehloSkills_OnCompartmentClick
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 
@@ -28,6 +28,13 @@ PlanRight.lua
 PlanView.lua
 PlanFrame.lua
 PlanWindow.lua
+FishPlanData.lua
+FishPlanPrep.lua
+FishPlan.lua
+FishPlanView.lua
+FishPlanLayout.lua
+FishPlanDraw.lua
+FishPlanWindow.lua
 Rotations.lua
 UI.lua
 Settings.lua

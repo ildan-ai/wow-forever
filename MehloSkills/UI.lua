@@ -66,7 +66,7 @@ local HEADER_SEPARATOR = " · "
 -- Between the parts of a group title or a summary.
 local PART_SEPARATOR = "  ·  "
 
-local VIEWS = { "Spells", "Trainer", "Professions", "Pets", "Plan" }
+local VIEWS = { "Spells", "Trainer", "Professions", "Pets", "Plan", "Fish plan" }
 local NOT_RECORDED = "Not recorded yet."
 local SPELLS_HOW = "Log in on %s."
 local TRAINER_HOW = "Talk to your class trainer on %s."
@@ -2839,7 +2839,7 @@ end
 local function refreshControls()
     local record = selectedEntry and selectedEntry.record or nil
     local lines = selectedView == "Spells" and Skills.SpellLines(record) or {}
-    sortButton:SetShown(selectedView ~= "Professions" and selectedView ~= "Plan")
+    sortButton:SetShown(selectedView ~= "Professions" and selectedView ~= "Plan" and selectedView ~= "Fish plan")
     groupButton:SetText(UI.GroupLabel(settings().group))
     -- Grouping needs spell book tabs to group by; when it hides, Sort
     -- moves into its place so the row keeps no gap.
@@ -3329,6 +3329,7 @@ function UI.OnItemInfo(itemID)
     if not frame:IsShown() then
         return
     end
+    if selectedView == "Fish plan" then return end
     if selectedView == "Plan" then if type(UI.planHost) == "table" and type(ns.PlanWindow) == "table" then ns.PlanWindow.OnItemInfo(UI.planHost) end return end
     if type(selectedKey) ~= "string" then
         return
@@ -3637,6 +3638,61 @@ local function refreshPlan()
     return true
 end
 
+-- The Fish plan tab draws through ns.FishPlanWindow into its own frames.
+-- While it shows, the wells, search box, header and summary step aside.
+-- It never shows the wells itself: refreshPlan does that for every other
+-- view. Answers true when the Fish plan tab is the one showing.
+local function refreshFishPlan()
+    local fish = ns.FishPlanWindow
+    local host = UI.fishPlanHost
+    if selectedView == "Fish plan" and type(fish) == "table" and not host then
+        host = fish.Create(frame.Inset, function()
+            return {
+                skills = ns.db,
+                bags = _G.MehloBagsDB,
+                settings = settings(),
+                loggedGuid = currentGuid(),
+                selectedGuid = selectedGuid,
+                now = type(_G.time) == "function" and _G.time() or nil,
+            }
+        end)
+        UI.fishPlanHost = host
+    end
+    local onFish = selectedView == "Fish plan" and type(fish) == "table" and type(host) == "table"
+    if not onFish then
+        if type(host) == "table" and type(fish) == "table" and UI.fishPlanOpen == true then
+            fish.Close(host)
+        end
+        UI.fishPlanOpen = false
+        return false
+    end
+    listWell:Hide()
+    -- Leaving the Plan tab for this one: close its host, which refreshPlan
+    -- would have done but is skipped while this tab shows.
+    if type(UI.planHost) == "table" and type(ns.PlanWindow) == "table" and UI.planOpen == true then
+        ns.PlanWindow.Close(UI.planHost)
+    end
+    UI.planOpen = false
+    detailWell:Hide()
+    if profView.search then
+        profView.search:Hide()
+    end
+    headerText:SetText("")
+    summaryText:SetText("")
+    local status
+    if UI.fishPlanOpen == true then
+        status = fish.Refresh(host)
+    else
+        UI.fishPlanOpen = true
+        status = fish.Open(host)
+    end
+    -- Combat forbids touching frames; the wait flag retries after combat.
+    if status == "combat" then
+        refreshWaiting = true
+    end
+    return true
+end
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
@@ -3644,7 +3700,7 @@ function UI.Refresh()
     refreshCharacters()
     refreshHeader()
     refreshControls()
-    if not refreshPlan() then
+    if not refreshFishPlan() and not refreshPlan() then
         refreshList()
         refreshDetail()
         refreshSummary()
@@ -3881,7 +3937,7 @@ local function buildFrame()
             frame:SetPropagateKeyboardInput(true)
             return
         end
-        if selectedView == "Plan" then frame:SetPropagateKeyboardInput(true) return end
+        if selectedView == "Plan" or selectedView == "Fish plan" then frame:SetPropagateKeyboardInput(true) return end
         if key == "UP" then
             UI.MoveSelection(-1)
             frame:SetPropagateKeyboardInput(false)
@@ -4248,8 +4304,25 @@ function UI.Toggle()
     end
 end
 
+-- Opens the window on the Fish plan tab; the Fishing bar link calls it.
+function UI.OpenFishPlan()
+    if not frame then
+        currentDB()
+        buildFrame()
+    end
+    if not frame then
+        return
+    end
+    currentDB()
+    if not frame:IsShown() then
+        frame:Show()
+    end
+    UI.SelectView("Fish plan")
+end
+
 -- Slash command and the addon compartment entry.
 SLASH_MEHLOSKILLS1 = "/mskills"
 SlashCmdList.MEHLOSKILLS = UI.Toggle
 MehloSkills_Toggle = UI.Toggle
 MehloSkills_OnCompartmentClick = MehloSkills_Toggle
+_G.MehloSkills_OpenFishPlan = UI.OpenFishPlan
