@@ -36,14 +36,17 @@ function Env.CreateFrames()
         frames.keyButton:RegisterForClicks("AnyUp", "AnyDown")
     end
 
-    frames.lureButton = _G.CreateFrame("Button", "MehloFishingLure", _G.UIParent, "SecureActionButtonTemplate")
+    -- The lure and equip buttons carry the panel template too, so they look
+    -- and click like the key button; the key button stays on the plain secure
+    -- template.
+    frames.lureButton = _G.CreateFrame("Button", "MehloFishingLure", _G.UIParent, "UIPanelButtonTemplate,SecureActionButtonTemplate")
     if type(frames.lureButton.RegisterForClicks) == "function" then
         frames.lureButton:RegisterForClicks("AnyUp", "AnyDown")
     end
 
     -- The equip button gets the same click registration as the other two so a
     -- key binding fires in both ActionButtonUseKeyDown settings.
-    frames.equipButton = _G.CreateFrame("Button", "MehloFishingEquip", _G.UIParent, "SecureActionButtonTemplate")
+    frames.equipButton = _G.CreateFrame("Button", "MehloFishingEquip", _G.UIParent, "UIPanelButtonTemplate,SecureActionButtonTemplate")
     if type(frames.equipButton.RegisterForClicks) == "function" then
         frames.equipButton:RegisterForClicks("AnyUp", "AnyDown")
     end
@@ -55,7 +58,9 @@ function Env.CreateFrames()
     -- combat when it evaluates again.
     frames.owner = _G.CreateFrame("Frame", "MehloFishingOwner", _G.UIParent, "SecureHandlerStateTemplate")
     pcall(function()
-        frames.owner:SetAttribute("_onstate-combat", "if newstate == \"1\" then self:ClearBindings() end")
+        -- The driver delivers the state as a number, so the check compares
+        -- against the number, not the string.
+        frames.owner:SetAttribute("_onstate-combat", "if newstate == 1 then self:ClearBindings() end")
     end)
     if type(_G.RegisterStateDriver) == "function" then
         pcall(_G.RegisterStateDriver, frames.owner, "combat", "[combat] 1; 0")
@@ -214,42 +219,59 @@ function Env.Build(frames)
             return nil
         end
         local name = _G.UnitName("softinteract")
+        -- Secret values cannot be compared or shown, and a name that cannot be
+        -- read must not block looting, so they answer nil before any check.
+        if type(_G.issecretvalue) == "function" and _G.issecretvalue(name) then
+            return nil
+        end
         if type(name) == "string" then
             return name
         end
         return nil
     end
 
-    -- Whether a temporary enchant sits on the weapon. Only the first return of
-    -- the enchant read is judged; the call runs inside a pcall and any failure
-    -- answers false, so the lure is offered rather than wrongly skipped.
-    env.mainHandEnchanted = function()
+    -- Read the temporary enchant on the main hand once, in the shape the newer
+    -- client API offers. The newer read is preferred when it exists; the older
+    -- multi-return call is the fallback. A throwing or unreadable answer gives
+    -- false, so an unknown state never reads as enchanted.
+    local function mainHandEnchant()
+        if type(_G.C_PaperDollInfo) == "table" and type(_G.C_PaperDollInfo.GetTemporaryEnchantmentInfo) == "function" then
+            local ok, info = pcall(_G.C_PaperDollInfo.GetTemporaryEnchantmentInfo, 16)
+            if not ok or type(info) ~= "table" then
+                return false
+            end
+            return true, info.enchantID, info.remainingTimeMs
+        end
         if type(_G.GetWeaponEnchantInfo) ~= "function" then
             return false
-        end
-        local ok, enchanted = pcall(_G.GetWeaponEnchantInfo)
-        if not ok then
-            return false
-        end
-        return enchanted == true
-    end
-
-    -- The lure enchant on the main hand: the second return of the client call is
-    -- the time left in milliseconds and the fourth is the enchant id. Returns
-    -- both only when the main hand really carries one and both are numbers;
-    -- every other answer (missing API, throwing call, no enchant) gives nil.
-    env.lureInfo = function()
-        if type(_G.GetWeaponEnchantInfo) ~= "function" then
-            return nil
         end
         local ok, hasMain, expirationMs, _, enchantID = pcall(_G.GetWeaponEnchantInfo)
         if not ok or hasMain ~= true then
+            return false
+        end
+        return true, enchantID, expirationMs
+    end
+
+    -- Whether a temporary enchant sits on the weapon. Only the single verdict
+    -- from the shared enchant read is judged, so the lure is offered rather
+    -- than wrongly skipped on any failure.
+    env.mainHandEnchanted = function()
+        return mainHandEnchant() == true
+    end
+
+    -- The lure enchant on the main hand: the shared enchant read gives the
+    -- enchant id and the time left in milliseconds. Returns both only when the
+    -- main hand really carries one and both are numbers; every other answer
+    -- (missing API, throwing call, no enchant) gives nil.
+    env.lureInfo = function()
+        local enchanted, enchantID, timeLeftMs = mainHandEnchant()
+        if enchanted ~= true then
             return nil
         end
-        if type(enchantID) ~= "number" or type(expirationMs) ~= "number" then
+        if type(enchantID) ~= "number" or type(timeLeftMs) ~= "number" then
             return nil
         end
-        return enchantID, expirationMs
+        return enchantID, timeLeftMs
     end
 
     -- The name behind an item id. The cached lookup is preferred when present,
@@ -404,7 +426,13 @@ function Env.Build(frames)
                 -- The token check drops a stale deferral: if another set or
                 -- clear already replaced this deferral, this one must not fire.
                 if frames.button2 == true and frames.button2Token == token then
-                    pcall(_G.SetOverrideBinding, frames.owner, false, "BUTTON2", nil)
+                    -- Combat lockdown may have begun while the release was
+                    -- waited for; the combat state handler has already cleared
+                    -- the binding then, and writing an override now is not
+                    -- allowed. The flag and the mouselook cleanup still apply.
+                    if not env.inCombat() then
+                        pcall(_G.SetOverrideBinding, frames.owner, false, "BUTTON2", nil)
+                    end
                     frames.button2 = false
                     -- With the binding finally gone the release lands where the
                     -- press started, but the client may still sit in mouselook,
