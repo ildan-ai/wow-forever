@@ -382,6 +382,60 @@ function tests.ScanRequestsUncachedItemAndFillsOnLoad(ns, assert_eq)
     end)
 end
 
+function tests.ScanSurvivesLoadResultsThatArriveInsideTheRequest(ns, assert_eq)
+    -- The client can answer a load request before the request returns, and
+    -- the item can still read as not cached at that moment.
+    local equipped = {
+        [1] = { itemID = 7000, link = "[Old Helm]", level = 10 },
+        [7] = { itemID = 7500, link = "[Bright Legs]", level = 15 },
+    }
+    local uncached = { [7000] = true, [7500] = true }
+    local asked = {}
+    local queued = {}
+    local globals = fakeGlobals(equipped, uncached)
+    globals.C_Timer = { After = function(_, callback) queued[#queued + 1] = callback end }
+    globals.C_Item.RequestLoadItemDataByID = function(itemID)
+        asked[itemID] = (asked[itemID] or 0) + 1
+        assert(asked[itemID] < 5, "the scan keeps asking for the same item")
+        gearCalls.scripts.OnEvent(nil, "ITEM_DATA_LOAD_RESULT", itemID)
+    end
+    local function runQueued()
+        local due = queued
+        queued = {}
+        for _, callback in ipairs(due) do
+            callback()
+        end
+    end
+    withGlobals(globals, function()
+        gearNs.db = { version = 1, characters = { ["guid-rogue"] = savedRecord() } }
+        gearCalls.scripts.OnEvent(nil, "PLAYER_ENTERING_WORLD")
+        runQueued()
+        assert_eq(asked[7000], 1, "the helm was asked for once")
+        assert_eq(asked[7500], 1, "the legs were asked for once")
+
+        -- The data is there by the time the queued re-read runs.
+        uncached[7000], uncached[7500] = nil, nil
+        runQueued()
+        local record = gearNs.db.characters["guid-rogue"]
+        assert_eq(record.slots[1].itemLevel, 10, "the re-read filled in the helm")
+        assert_eq(record.slots[7].itemLevel, 15, "the re-read filled in the legs")
+    end)
+end
+
+function tests.ScanAsksAgainAfterAFailedLoadOnlyOnAFreshRead(ns, assert_eq)
+    local equipped = { [7] = { itemID = 7500, link = "[Bright Legs]", level = 15 } }
+    local requests = {}
+    withGlobals(fakeGlobals(equipped, { [7500] = true }, requests), function()
+        gearNs.db = { version = 1, characters = { ["guid-rogue"] = savedRecord() } }
+        gearCalls.scripts.OnEvent(nil, "PLAYER_EQUIPMENT_CHANGED", 7)
+        gearCalls.scripts.OnEvent(nil, "ITEM_DATA_LOAD_RESULT", 7500)
+        assert_eq(#requests, 1, "the re-read does not ask for the item just answered")
+
+        gearCalls.scripts.OnEvent(nil, "PLAYER_EQUIPMENT_CHANGED", 7)
+        assert_eq(#requests, 2, "a fresh equipment read asks again")
+    end)
+end
+
 function tests.ScanRecordsEquipLoc(ns, assert_eq)
     local equipped = {
         [1] = { itemID = 7000, link = "[Old Helm]", level = 10 },

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Fixed an error at login. When the game answered a request for item data at once, the gear scan could start itself over and over until the game stopped it, and some worn items could stay saved without their item level.
+
 ## 0.7.0
 
 - Weapons now get an upgrade verdict. The addon looked for the wrong word next to a weapon's speed, so it stayed silent on every weapon, and Mehlo Market could then say "sell to vendor" about a weapon that was an upgrade.
