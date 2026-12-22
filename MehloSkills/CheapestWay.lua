@@ -320,10 +320,9 @@ end
 
 -- Price the route once, in order. What a step makes is stock for the later
 -- steps. `used` is the stock after a step takes its materials, `after` also
--- holds its output, `made` names the items the route itself has added.
+-- holds its output.
 local function walkRoute(steps, stock, priceFn, recipes)
     local route = {}
-    local made = {}
     for _, step in ipairs(steps) do
         local from = type(step.from) == "number" and step.from or nil
         local to = type(step.to) == "number" and step.to or nil
@@ -343,12 +342,12 @@ local function walkRoute(steps, stock, priceFn, recipes)
             if res ~= nil then
                 spend = res.spend
             else
-                -- Unpriced step: bought materials are left as they were, but
-                -- units the route made are still used up here.
+                -- Unpriced step: it still uses up what is in stock, held or
+                -- made. Only that part of its needs is kept.
                 local mine = {}
                 local left = copyStock(stock)
                 for _, r in ipairs(needs) do
-                    local n = made[r.id] and math.min(r.n, left[r.id] or 0) or 0
+                    local n = math.min(r.n, left[r.id] or 0)
                     if n > 0 then
                         left[r.id] = left[r.id] - n
                         mine[#mine + 1] = { id = r.id, n = n }
@@ -357,23 +356,16 @@ local function walkRoute(steps, stock, priceFn, recipes)
                 needs = mine
                 res = CheapestWay.SpendOnStock(stock, needs, 1, priceFn, recipes, "prefer-make")
             end
-            -- Spare units from made parts are route units too.
-            for id, n in pairs(res.stock) do
-                if n > (stock[id] or 0) then
-                    made[id] = true
-                end
-            end
             local after = copyStock(res.stock)
             local out = type(step.out) == "number" and step.out or nil
             local count = span * (type(step.makes) == "number" and step.makes or 1)
             if out ~= nil then
                 after[out] = (after[out] or 0) + count
-                made[out] = true
             end
             route[#route + 1] = {
                 step = step, from = from, span = span, needs = needs, spend = spend,
                 before = stock, used = res.stock, after = after,
-                made = copyStock(made), out = out, count = count,
+                out = out, count = count,
             }
             stock = after
         end
@@ -414,17 +406,18 @@ local function stockRead(needs, recipes)
     return read
 end
 
--- What the later steps cost extra when an alternative at step i leaves fewer
--- route-made units than the route does. Unused units earn no credit. Returns
--- nil when a replacement cannot be priced. Only the steps that read a missing
--- item are priced again, so the plan stays quick to build.
+-- What the later steps cost extra when an alternative at step i leaves less
+-- in stock, held or made, than the route does. Leaving more earns no credit.
+-- Returns nil when a replacement cannot be priced, because an unknown cost is
+-- not free. Only the steps that read a missing item are priced again, so the
+-- plan stays quick to build.
 local function replaceCost(route, i, altStock, priceFn, recipes)
     local entry = route[i]
     local missing = {}
-    for id in pairs(entry.made) do
-        local gap = (entry.after[id] or 0) - (altStock[id] or 0)
+    for id, n in pairs(entry.after) do
+        local gap = n - (altStock[id] or 0)
         if gap > 0 then
-            missing[id] = math.min(gap, entry.after[id])
+            missing[id] = gap
         end
     end
     local extra = 0
@@ -467,8 +460,8 @@ end
 -- is priced on the stock as it stands before that step. held is a table
 -- itemID -> count (nil means nothing held). What a route step makes is stock
 -- for the later steps and is not counted as sold when they use it. An
--- alternative that leaves a later step short of such units is charged for
--- replacing them. Parts a learned recipe of any of
+-- alternative that leaves a later step short of stock, held or made, is
+-- charged for replacing it. Parts a learned recipe of any of
 -- the crafter's professions can make are made or bought, whichever is cheaper
 -- per unit for a candidate and always made for the route.
 -- Returns table keyed by step.from -> { recipe, spend, back, savePct,

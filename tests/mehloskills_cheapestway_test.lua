@@ -829,4 +829,71 @@ function tests.alternatives_unpriced_step_listing_an_item_twice(_, assert_eq)
     assert_eq(alts[70].spend, 6180, "the ten made bolts are charged once each")
 end
 
+-- Alternatives: held materials a later step needs are not free twice.
+
+local function vest(item)
+    return { name = "Cloth Vest", learned = true, diff = 0, out = 12345, makes = 1,
+        r = { { id = item, qty = 1 } } }
+end
+
+local function needStep(from, out, ...)
+    return { from = from, to = from + 10, recipe = "Step " .. from, out = out, makes = 1,
+        needs = { ... } }
+end
+
+local function heldPick(item, second)
+    return woolPick(needStep(80, 5000, { item = LEATHER, need = 10 }),
+        second or needStep(90, 5001, { item = item, need = 10 }))
+end
+
+function tests.alternatives_held_units_a_later_step_needs_are_charged(_, assert_eq)
+    local alts = CheapestWay.Alternatives(heldPick(CLOTH), woolSkills(vest(CLOTH)),
+        woolPrice, woolNoSale, { [CLOTH] = 10 })
+    assert_eq(alts[80].spend, 1700, "the later step buys the ten cloth")
+    assert_eq(alts[80].saveCopper, 8300, "saveCopper")
+end
+
+function tests.alternatives_enough_held_for_both_is_not_charged(_, assert_eq)
+    local alts = CheapestWay.Alternatives(heldPick(CLOTH), woolSkills(vest(CLOTH)),
+        woolPrice, woolNoSale, { [CLOTH] = 20 })
+    assert_eq(alts[80].spend, 0, "both are covered by held cloth")
+    assert_eq(alts[80].saveCopper, 10000, "saveCopper")
+end
+
+function tests.alternatives_unpriced_later_step_still_uses_held_units(_, assert_eq)
+    local second = needStep(90, 5001, { item = CLOTH, need = 10 }, { item = 9999, need = 1 })
+    local alts = CheapestWay.Alternatives(heldPick(CLOTH, second), woolSkills(vest(CLOTH)),
+        woolPrice, woolNoSale, { [CLOTH] = 10 })
+    assert_eq(alts[80].spend, 1700, "the unpriced step needs the held cloth too")
+end
+
+function tests.alternatives_unpriced_later_step_keeps_an_untouched_alternative(_, assert_eq)
+    local second = needStep(90, 5001, { item = CLOTH, need = 10 }, { item = 9999, need = 1 })
+    local alts = CheapestWay.Alternatives(heldPick(CLOTH, second), woolSkills(vest(CLOTH)),
+        woolPrice, woolNoSale, { [CLOTH] = 20 })
+    assert_eq(alts[80].spend, 0, "enough cloth for both")
+end
+
+function tests.alternatives_held_units_without_a_price_drop_the_alternative(_, assert_eq)
+    local alts = CheapestWay.Alternatives(heldPick(8888), woolSkills(vest(8888)),
+        woolPrice, woolNoSale, { [8888] = 10 })
+    assert_eq(alts[80], nil, "the replacement cost is unknown")
+end
+
+function tests.alternatives_held_units_used_by_an_unpriced_step_are_gone(_, assert_eq)
+    local first = needStep(80, 5000, { item = CLOTH, need = 10 }, { item = 9999, need = 1 })
+    local alts = CheapestWay.Alternatives(
+        woolPick(first, needStep(90, 5001, { item = CLOTH, need = 10 })),
+        woolSkills(vest(CLOTH)), woolPrice, woolNoSale, { [CLOTH] = 10 })
+    assert_eq(alts[90].saveCopper, 0, "the later step has to buy its cloth")
+end
+
+function tests.alternatives_no_credit_for_held_units_left_over(_, assert_eq)
+    local first = needStep(80, 5000, { item = CLOTH, need = 10 }, { item = LEATHER, need = 1 })
+    local alts = CheapestWay.Alternatives(
+        woolPick(first, needStep(90, 5001, { item = CLOTH, need = 10 })),
+        woolSkills(), woolPrice, woolNoSale, { [CLOTH] = 10 })
+    assert_eq(alts[80].spend, 1080, "thread only, nothing taken off for the unused cloth")
+end
+
 return tests
