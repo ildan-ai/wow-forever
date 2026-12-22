@@ -6,6 +6,8 @@
 - The first stop is shown with how many points it gives, about how many catches that takes, and whether your level fits the zone. Your own catches replace the Classic fish shares once a zone has 30 of them. "More" opens the other stops, a Barrens candidate that is not yet verified, the ranks after this one and the cost.
 - The skill read for the character you are playing comes from the game, so the plan follows your skill as it rises.
 - A new global function MehloSkills_FishPlanStop returns the current plan stop for the character you are playing. Mehlo Fishing shows it on its bar. MehloSkills_OpenFishPlan opens the window on the Fish plan tab.
+- The Fish plan tab is drawn as a layout: a line with the character and both skills, a boxed fishing stop with a gold border when the guide band includes your skill, small coloured tags that name each source (guide, your data, Classic ref, unknown), numbered cooking steps, and under "More" a table of stops and the ranks after this one. It follows the window width.
+- The character is named as in the list at the left, and the Nightcrawler line now says how many to use and how many to keep.
 
 ## 0.9.0
 

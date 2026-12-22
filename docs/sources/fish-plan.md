@@ -11,7 +11,9 @@ The data lives in `MehloSkills/FishPlanData.lua`. Each stop, rank and recipe is 
 
 ## What each block uses
 
-STOPS zone and skill ranges: WP-FC and WP-F. Zone level ranges and fish shares: WH-C item pages for ids 6361, 6303, 6289, 6291, 6308; these are Classic community numbers, zone wide, and Forever may differ, so the plan tags them "Classic share". The Barrens band is a candidate only: only the Classic share supports it. Fishing ranks (Journeyman needs Fishing 50 and level 10; Expert needs level 20 and Fishing 125; Artisan needs level 35 and Fishing 225 plus a quest): WP-F. Cooking bands (smallfish or slitherskin 1 to 50, longjaw 50 to 100, catfish 100 to 150), Journeyman Cooking needs Cooking 50 and skill stops at 75 without it: WP-C. Recipe sellers: WP-FC and WP-C. Cooked item ids for smallfish, longjaw and catfish: `MehloMarket/Paths.lua` (see docs/sources/professions.md).
+STOPS zone and skill ranges: WP-FC and WP-F. Zone level ranges and fish shares: WH-C item pages for ids 6361, 6303, 6289, 6291, 6308; these are Classic community numbers, zone wide, and Forever may differ, so the plan tags them "Classic ref". The Barrens band is a candidate only: only the Classic share supports it. Fishing ranks (Journeyman needs Fishing 50 and level 10; Expert needs level 20 and Fishing 125; Artisan needs level 35 and Fishing 225 plus a quest): WP-F. Cooking bands (smallfish or slitherskin 1 to 50, longjaw 50 to 100, catfish 100 to 150), Journeyman Cooking needs Cooking 50 and skill stops at 75 without it: WP-C. Recipe sellers: WP-FC and WP-C. Cooked item ids for smallfish, longjaw and catfish: `MehloMarket/Paths.lua` (see docs/sources/professions.md).
+
+Nightcrawlers at Sun Rock Retreat: WP-FC says to buy 7 from Kulwia, that 2 are needed until Fishing 150, and to keep the other 5 for later. The plan line says the same three things.
 
 ## Estimates
 

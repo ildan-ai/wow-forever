@@ -59,7 +59,7 @@ FishPlanData.STOPS = {
         from      = 130,
         to        = 205,
         spot      = "the small pond in Sun Rock Retreat",
-        needs     = "7 Nightcrawlers from Kulwia (2 are needed until Fishing 150)",
+        needs     = "7 Nightcrawlers from Kulwia: use 2 up to Fishing 150, keep the other 5 for later",
     },
     {
         id          = "ashenvale",

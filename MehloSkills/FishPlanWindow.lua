@@ -70,7 +70,7 @@ function FishPlanWindow.Create(parent, envFn)
     if type(_G.CreateFrame) ~= "function" or type(parent) ~= "table" then
         return nil
     end
-    local host = { state = { expanded = false }, envFn = envFn, rows = {} }
+    local host = { state = { expanded = false }, envFn = envFn }
     host.frame = _G.CreateFrame("Frame", nil, parent)
     host.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -30)
     host.frame:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -8, 8)
@@ -81,51 +81,32 @@ function FishPlanWindow.Create(parent, envFn)
     host.child = _G.CreateFrame("Frame", nil, host.scroll)
     host.child:SetSize(520, 10)
     host.scroll:SetScrollChild(host.child)
+    -- The pane reports its width late on first show and again on every resize.
+    host.scroll:SetScript("OnSizeChanged", function()
+        if not host.frame:IsShown() then return end
+        local measured = host.scroll:GetWidth()
+        if type(measured) == "number" and measured > 40 and measured - 8 ~= host.width then
+            FishPlanWindow.Refresh(host)
+        end
+    end)
     return host
 end
 
--- Font object per line kind; the link row also gets a blue tint so the
--- More/Hide more row reads as a control.
-local FONTS = {
-    head = "GameFontNormal",
-    hero = "GameFontNormalLarge",
-    note = "GameFontDisableSmall",
-    unknown = "GameFontDisable",
-    link = "GameFontNormal",
-    step = "GameFontHighlight",
-    text = "GameFontHighlight",
-}
-
-local function styleRow(row, kind)
-    row.kind = kind
-    row.label:SetFontObject(FONTS[kind] or "GameFontHighlight")
-    if kind == "link" then
-        row.label:SetTextColor(0.4, 0.8, 1)
+local function measureWith(host)
+    return function(text, font)
+        local fs = host.measureText
+        if not fs then
+            fs = host.child:CreateFontString(nil, "OVERLAY")
+            fs:Hide()
+            host.measureText = fs
+        end
+        local object = font == "small" and "GameFontHighlightSmall" or (font == "normal" and "GameFontNormal" or "GameFontHighlight")
+        fs:SetFontObject(object)
+        fs:SetText(text)
+        local w = fs:GetStringWidth()
+        if type(w) == "number" and w > 0 then return w end
+        return 6 * #text
     end
-end
-
--- Only link rows react: flip the expansion flag, then redraw everything.
-local function onRowClick(host, row)
-    if row.kind == "link" then
-        host.state.expanded = not host.state.expanded
-        FishPlanWindow.Refresh(host)
-    end
-end
-
--- Grow the row pool on demand; each row is a button with one label.
-local function rowAt(host, i)
-    local row = host.rows[i]
-    if row then
-        return row
-    end
-    row = _G.CreateFrame("Button", nil, host.child)
-    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    row.label:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
-    row.label:SetJustifyH("LEFT")
-    row:RegisterForClicks("LeftButtonUp")
-    row:SetScript("OnClick", function() onRowClick(host, row) end)
-    host.rows[i] = row
-    return row
 end
 
 -- Rebuild the rows from the current env. Returns "combat" while the client
@@ -145,43 +126,25 @@ function FishPlanWindow.Refresh(host)
     end
 
     local model = ns.FishPlan.Build(FishPlanWindow.Ctx(env))
-    local lines = ns.FishPlanView.Lines(model, host.state.expanded == true)
+    local blocks = ns.FishPlanView.Blocks(model, host.state.expanded == true)
 
     -- Follow the pane width only when the client reports a usable number.
     local measured = host.scroll:GetWidth()
     local width = 520
     if type(measured) == "number" and measured > 40 then
-        width = measured
-    end
-    width = width - 32
-
-    local y = 0
-    for i = 1, #lines do
-        local line = lines[i]
-        local row = rowAt(host, i)
-        styleRow(row, line.kind)
-        row.label:SetWidth(width)
-        row.label:SetText(line.text)
-        local h = row.label:GetStringHeight()
-        if type(h) ~= "number" then
-            h = 14
-        end
-        -- Extra breathing room before hero lines after the first.
-        if line.kind == "hero" and i > 1 then
-            y = y + 6
-        end
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", host.child, "TOPLEFT", 4, -y)
-        row:SetSize(width, h)
-        row:Show()
-        y = y + h + 6
+        width = measured - 8
     end
 
-    -- Pool rows past the current line count stay hidden.
-    for i = #lines + 1, #host.rows do
-        host.rows[i]:Hide()
-    end
-    host.child:SetHeight(math.max(y, 10))
+    host.measure = host.measure or measureWith(host)
+    local result = ns.FishPlanLayout.Layout(blocks, width, host.measure)
+    ns.FishPlanDraw.Draw(host, result.items, function()
+        host.state.expanded = not host.state.expanded
+        host.scroll:SetVerticalScroll(0)
+        FishPlanWindow.Refresh(host)
+    end)
+    host.child:SetSize(width, math.max(result.height, 10))
+    host.width = width
+    host.layout = result
     return "ok"
 end
 

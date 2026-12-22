@@ -1,7 +1,8 @@
 local ns = ...
 
--- FishPlanWindow is the UI layer over FishPlan/FishPlanView. It does not
--- exist yet, so every test fails until MehloSkills/FishPlanWindow.lua lands.
+-- FishPlanWindow is the UI layer over FishPlan/FishPlanView. The host has no
+-- rows any more: Refresh lays out positioned items with FishPlanLayout and
+-- FishPlanDraw paints them onto pooled frames.
 
 -- A recording fake frame: every method a real client frame has, storing what
 -- it was told. Mirrors the helper in mehloskills_planwindow_test.lua, plus the
@@ -35,6 +36,10 @@ local function newFrame(kind)
     function f:Enable() f.enabled = true end
     function f:Disable() f.enabled = false end
     function f:GetWidth() return f.width end
+    function f:IsShown() return f.shown == true end
+    function f:SetTexture(t) f.texture = t end
+    function f:SetVertexColor(r, g, b) f.vertex = { r, g, b } end
+    function f:SetDrawLayer(layer, sub) f.layer = layer end
     function f:SetVerticalScroll(v)
         f.vscroll = v
         f.scrollCalls = (f.scrollCalls or 0) + 1
@@ -84,6 +89,8 @@ local function loadAll()
         "MehloSkills/FishPlanPrep.lua",
         "MehloSkills/FishPlanView.lua",
         "MehloSkills/FishPlan.lua",
+        "MehloSkills/FishPlanLayout.lua",
+        "MehloSkills/FishPlanDraw.lua",
         "MehloSkills/FishPlanWindow.lua",
     }
     for _, name in ipairs(names) do
@@ -114,6 +121,45 @@ local function world()
 end
 
 local tests = {}
+
+-- Every shown text of a host, in pool order.
+local function shownTexts(host)
+    local out = {}
+    for _, fs in ipairs(host.texts or {}) do
+        if fs.shown == true then
+            out[#out + 1] = fs.text
+        end
+    end
+    return out
+end
+
+-- Does the joined text list contain one entry?
+local function hasShownText(list, want)
+    for _, text in ipairs(list) do
+        if text == want then
+            return true
+        end
+    end
+    return false
+end
+
+-- A world for a named character: the header shows "Name Surname (level)"
+-- with live skill numbers taken from the saved record.
+local function liveWorld()
+    local db = {}
+    local rec = F.char(db, "G1", "Mehl", "Oc")
+    rec.class = "SHAMAN"
+    rec.level = 20
+    rec.zone = "Thunder Bluff"
+    rec.faction = "Horde"
+    F.prof(db, "G1", "Fishing", 139, 225, nil)
+    F.prof(db, "G1", "Cooking", 134, 150, {
+        F.recipe(1, "Longjaw", true, 4592, { { 6289, 1 } }, { trivial = 130 }),
+    })
+    local bags = F.bagsDB()
+    F.hold(bags, "G1", "bags", 6289, 21)
+    return db, bags
+end
 
 -- 1. CtxRecord: a context for a non-logged selected character has no live data.
 function tests.CtxRecord(_, assert_eq)
@@ -226,8 +272,8 @@ function tests.CtxCatches(_, assert_eq)
     end)
 end
 
--- 6. OpenRows: Open draws the expected rows from FishPlanView.Lines.
-function tests.OpenRows(_, assert_eq)
+-- 6. OpenDraws: Open draws the positioned layout items onto pooled frames.
+function tests.OpenDraws(_, assert_eq)
     withGlobals(function()
         local ns2 = loadAll()
         local db, bags = world()
@@ -236,19 +282,31 @@ function tests.OpenRows(_, assert_eq)
         end
         local host = ns2.FishPlanWindow.Create({}, envFn)
         ns2.FishPlanWindow.Open(host)
-        local expected = ns2.FishPlanView.Lines(
-            ns2.FishPlan.Build(ns2.FishPlanWindow.Ctx(envFn())), false)
-        for i = 1, #expected do
-            assert_eq(host.rows[i].label.text, expected[i].text,
-                "row " .. i .. " text matches the expected line")
-            assert_eq(host.rows[i].shown, true, "row " .. i .. " is shown")
-        end
-        -- Rows beyond #expected in the pool are hidden.
-        if #host.rows > #expected then
-            for i = #expected + 1, #host.rows do
-                assert_eq(host.rows[i].shown, false, "row " .. i .. " beyond expected is hidden")
+        assert(type(host.layout) == "table" and type(host.layout.items) == "table",
+            "host.layout.items exists")
+        -- The text pool shows every text item in order, and only those.
+        local expectedTexts = {}
+        for _, item in ipairs(host.layout.items) do
+            if item.type == "text" then
+                expectedTexts[#expectedTexts + 1] = item.text
             end
         end
+        local shown = shownTexts(host)
+        assert_eq(#shown, #expectedTexts, "the number of shown texts equals the number of text items")
+        for i = 1, #expectedTexts do
+            assert_eq(shown[i], expectedTexts[i], "shown text " .. i .. " matches the layout text in order")
+        end
+        assert_eq(host.link.shown, true, "the More link is shown")
+        local label = host.link.label.text or ""
+        assert(label:sub(1, 5) == "More:", "the link label starts with More:")
+        -- The scroll reports no width on the fake client, so the layout
+        -- keeps its default 520.
+        assert_eq(host.child.w, 520, "the child spans the default layout width")
+        assert_eq(host.child.h, math.max(host.layout.height, 10), "the child height follows the layout height")
+        -- At least one icon drawn from the hero block.
+        assert(host.icons[1] ~= nil, "an icon was drawn")
+        assert_eq(host.icons[1].texture, "Interface\\Icons\\Trade_Fishing",
+            "the first icon is the hero fishing icon")
     end)
 end
 
@@ -262,38 +320,19 @@ function tests.ToggleMore(_, assert_eq)
         end
         local host = ns2.FishPlanWindow.Create({}, envFn)
         ns2.FishPlanWindow.Open(host)
-        assert_eq(host.state.expanded, false, "host.state.expanded starts as false")
-        -- Find the row whose text starts with "More:".
-        local moreIdx = nil
-        for i = 1, #host.rows do
-            local text = host.rows[i].label.text
-            if type(text) == "string" and text:sub(1, 5) == "More:" then
-                moreIdx = i
-                break
-            end
-        end
-        assert_eq(type(moreIdx), "number", "a row starting with More: exists")
-        host.rows[moreIdx].scripts.OnClick(host.rows[moreIdx])
+        local firstCount = #shownTexts(host)
+        host.link.scripts.OnClick()
         assert_eq(host.state.expanded, true, "clicking More expands the view")
-        assert_eq(host.rows[13].label.text, "Hide more", "row 13 now says Hide more after expanding")
-        -- The expanded view has 26 lines; all 26 should be shown.
-        local expectedExpanded = ns2.FishPlanView.Lines(
-            ns2.FishPlan.Build(ns2.FishPlanWindow.Ctx(envFn())), true)
-        assert_eq(#expectedExpanded, 26, "the expanded view has 26 lines")
-        for i = 1, #expectedExpanded do
-            assert_eq(host.rows[i].shown, true, "expanded row " .. i .. " is shown")
-        end
+        assert_eq(host.link.label.text, "Hide more", "the link now says Hide more after expanding")
+        local expandedList = shownTexts(host)
+        assert(#expandedList > firstCount, "the expanded view shows more texts than before")
+        assert(hasShownText(expandedList, "Stop"), "Stop is among the shown texts when expanded")
         -- Click again to collapse.
-        for i = 1, #host.rows do
-            local text = host.rows[i].label.text
-            if type(text) == "string" and text:sub(1, 9) == "Hide more" then
-                moreIdx = i
-                break
-            end
-        end
-        host.rows[moreIdx].scripts.OnClick(host.rows[moreIdx])
+        host.link.scripts.OnClick()
         assert_eq(host.state.expanded, false, "clicking Hide more collapses the view")
-        assert_eq(host.rows[14].shown, false, "row 14 is not shown after collapsing")
+        local collapsedList = shownTexts(host)
+        assert_eq(#collapsedList, firstCount, "the shown text count is back to the first count")
+        assert(not hasShownText(collapsedList, "Stop"), "Stop is not among the shown texts after collapsing")
     end)
 end
 
@@ -315,7 +354,7 @@ function tests.CloseHides(_, assert_eq)
     end)
 end
 
--- 9. NoCharacter: an env with no characters shows the pick-a-character row.
+-- 9. NoCharacter: an env with no characters shows the pick-a-character text.
 function tests.NoCharacter(_, assert_eq)
     withGlobals(function()
         local ns2 = loadAll()
@@ -324,16 +363,62 @@ function tests.NoCharacter(_, assert_eq)
         end
         local host = ns2.FishPlanWindow.Create({}, envFn)
         ns2.FishPlanWindow.Open(host)
-        local shownCount = 0
-        for i = 1, #host.rows do
-            if host.rows[i].shown then
-                shownCount = shownCount + 1
+        local shown = shownTexts(host)
+        assert_eq(table.concat(shown, " "),
+            "Pick a character at the left to see a fish plan.",
+            "the only shown text is the no-character message")
+        assert_eq(host.link, nil, "no link exists when no character is selected")
+    end)
+end
+
+-- 9b. Reflow: OnSizeChanged follows the pane width while the frame shows,
+-- and ignores resizes while hidden.
+function tests.Reflow(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local db, bags = world()
+        local envFn = function()
+            return { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
+        end
+        local host = ns2.FishPlanWindow.Create({}, envFn)
+        ns2.FishPlanWindow.Open(host)
+        -- A narrower pane reflows the layout to the measured width.
+        host.scroll.width = 408
+        host.scroll.scripts.OnSizeChanged()
+        assert_eq(host.width, 400, "the host width follows the narrower pane")
+        assert_eq(host.child.w, 400, "the child follows the narrowed width")
+        for _, item in ipairs(host.layout.items) do
+            if item.type == "text" then
+                assert(item.x + item.w <= 400,
+                    "shown text stays inside the new width: " .. tostring(item.text))
             end
         end
-        assert_eq(shownCount, 1, "exactly one row is shown when no character is selected")
-        assert_eq(host.rows[1].label.text,
-            "Pick a character at the left to see a fish plan.",
-            "the single row has the expected no-character text")
+        -- A wider pane reflows as well.
+        host.scroll.width = 1108
+        host.scroll.scripts.OnSizeChanged()
+        assert_eq(host.width, 1100, "the host width follows the wider pane")
+        -- While hidden the pane reports nothing: the width stays put.
+        host.frame:Hide()
+        host.scroll.width = 608
+        host.scroll.scripts.OnSizeChanged()
+        assert_eq(host.width, 1100, "a hidden window keeps its last width")
+    end)
+end
+
+-- 9c. LiveFixture: the header carries the full name and both skill numbers.
+function tests.LiveFixture(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local db, bags = liveWorld()
+        local envFn = function()
+            return { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
+        end
+        local host = ns2.FishPlanWindow.Create({}, envFn)
+        ns2.FishPlanWindow.Open(host)
+        local joined = table.concat(shownTexts(host), " ")
+        assert(joined:find("Mehl Oc", 1, true) ~= nil, "the header shows the full character name")
+        assert(joined:find("139", 1, true) ~= nil, "the header shows the Fishing skill")
+        assert(joined:find("134", 1, true) ~= nil, "the header shows the Cooking skill")
     end)
 end
 

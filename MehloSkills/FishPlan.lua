@@ -244,13 +244,19 @@ function FishPlan.Build(ctx)
 
     local record = ctx.record
 
+    local displayName = record.name
+    if type(record.surname) == "string" and record.surname ~= "" then
+        displayName = displayName .. " " .. record.surname
+    end
+
     if record.faction ~= "Horde" then
-        return { status = "not-horde", name = record.name }
+        return { status = "not-horde", name = displayName, class = record.class }
     end
 
     local model = {
         status = "ok",
-        name = record.name,
+        name = displayName,
+        class = record.class,
         level = record.level,
         zone = record.zone,
     }

@@ -148,12 +148,13 @@ function FishPlanPrep.Build(ctx, model)
     local D = ns.FishPlanData
     local cooking = model.cooking
     local prep = nil
-    local more = { stops = stopRows(ctx), after = {} }
+    local more = { stops = stopRows(ctx), after = {}, afterRich = {} }
 
     -- Build prep only when cooking data exists.
     if cooking ~= nil then
         prep = {
             steps = {},
+            rich = {},
             whereCooks = "Where " .. model.name .. " cooks (a fire or an inn) is not stated by any source here: unknown"
         }
 
@@ -162,28 +163,66 @@ function FishPlanPrep.Build(ctx, model)
             local rank = rankFor(D.COOK_RANKS, cooking.max)
             if rank then
                 prep.steps[1] = "Cooking is at its cap of " .. cooking.max .. ": learn " .. rank.learn .. " (needs " .. rank.needs .. ")."
+                prep.rich[1] = {
+                    text = "Cooking is at its cap of " .. cooking.max .. ": learn " .. rank.learn .. ".",
+                    tags = {
+                        { text = "cap " .. cooking.max, kind = "yours" },
+                        { text = "needs " .. rank.needs, kind = "guide" },
+                    }
+                }
             else
                 prep.steps[1] = "Cooking is at its cap of " .. cooking.max .. ": the next rank is unknown."
+                prep.rich[1] = {
+                    text = "Cooking is at its cap of " .. cooking.max .. ": the next rank is",
+                    tags = {
+                        { text = "unknown", kind = "unknown" },
+                    }
+                }
             end
         else
             -- Find the cooking band for current skill.
             local band = bandFor(cooking.skill)
             if not band then
                 prep.steps[1] = "No cooking route in the guide data for Cooking " .. cooking.skill .. ": unknown."
+                prep.rich[1] = {
+                    text = "No cooking route in the guide data for Cooking " .. cooking.skill .. ":",
+                    tags = {
+                        { text = "unknown", kind = "unknown" },
+                    }
+                }
             else
                 local fish = D.FISH[band.fish]
                 -- Check if recipe needs to be bought.
                 local recipe = D.RECIPES[band.fish]
                 if recipe and not recipeLearned(ctx, fish) then
                     prep.steps[#prep.steps + 1] = "Buy the " .. plainName(fish) .. " recipe from " .. recipe.sellers .. "."
+                    prep.rich[#prep.rich + 1] = {
+                        text = "Buy the " .. plainName(fish) .. " recipe from " .. recipe.sellers .. ".",
+                        tags = {
+                            { text = "recipe not learned", kind = "yours" },
+                            { text = "seller", kind = "guide" },
+                        }
+                    }
                 end
                 -- Check fish counts in bags.
                 if type(ctx.counts) ~= "function" then
                     prep.steps[#prep.steps + 1] = "Bags are not recorded for this character, so the fish on hand are unknown."
+                    prep.rich[#prep.rich + 1] = {
+                        text = "Bags are not recorded for this character, so the fish on hand are",
+                        tags = {
+                            { text = "unknown", kind = "unknown" },
+                        }
+                    }
                 else
                     local have = tonumber(ctx.counts(fish.raw)) or 0
                     if have <= 0 then
                         prep.steps[#prep.steps + 1] = "No " .. fish.name .. " in the bags: fish first."
+                        prep.rich[#prep.rich + 1] = {
+                            text = "No " .. fish.name .. " in the bags: fish first.",
+                            tags = {
+                                { text = "your data", kind = "yours" },
+                            }
+                        }
                     else
                         -- Cook only as many fish as the remaining points need.
                         local cap = math.min(band.to, cooking.max) - cooking.skill
@@ -191,12 +230,25 @@ function FishPlanPrep.Build(ctx, model)
                         local cookCount = math.min(have, need)
                         local points = math.min(cap, math.floor(cookCount / D.RATE))
                         prep.steps[#prep.steps + 1] = "Cook " .. cookCount .. " " .. fish.name .. " from the bags: about " .. points .. " points, Cooking about " .. (cooking.skill + points) .. " (estimate, not promised)."
+                        prep.rich[#prep.rich + 1] = {
+                            text = "Cook " .. cookCount .. " " .. fish.name .. " from the bags: about " .. points .. " points, Cooking about " .. (cooking.skill + points) .. " (estimate, not promised).",
+                            tags = {
+                                { text = "55 crafts for 50 points", kind = "guide" },
+                            }
+                        }
                     end
                 end
                 -- Show next rank to learn before hitting cap.
                 local rank = rankFor(D.COOK_RANKS, cooking.max)
                 if rank then
                     prep.steps[#prep.steps + 1] = "Learn " .. rank.learn .. " before Cooking reaches " .. cooking.max .. " (needs " .. rank.needs .. ")."
+                    prep.rich[#prep.rich + 1] = {
+                        text = "Learn " .. rank.learn .. " before Cooking reaches " .. cooking.max .. ".",
+                        tags = {
+                            { text = "cap " .. cooking.max, kind = "yours" },
+                            { text = "needs " .. rank.needs, kind = "guide" },
+                        }
+                    }
                 end
             end
         end
@@ -207,6 +259,12 @@ function FishPlanPrep.Build(ctx, model)
         for _, entry in ipairs(D.RANKS) do
             if entry.max >= model.fishing.max then
                 more.after[#more.after + 1] = "After Fishing " .. entry.max .. ": learn " .. entry.learn .. " (needs " .. entry.needs .. ")."
+                more.afterRich[#more.afterRich + 1] = {
+                    text = "After Fishing " .. entry.max .. ": learn " .. entry.learn .. ".",
+                    tags = {
+                        { text = "needs " .. entry.needs, kind = "guide" },
+                    }
+                }
             end
         end
     end
