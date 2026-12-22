@@ -32,6 +32,7 @@ FishPlanData.lua
 FishPlanPrep.lua
 FishPlan.lua
 FishPlanView.lua
+FishPlanWindow.lua
 Rotations.lua
 UI.lua
 Settings.lua
