@@ -2545,6 +2545,24 @@ local function endSizing()
     UI.ApplyWindowSize()
 end
 
+-- SmallMoneyFrameTemplate makes the money lines live player-money frames:
+-- the template registers PLAYER_MONEY/TRIAL_STATUS_UPDATE, its OnShow
+-- repaints with the current character's gold, and its coin buttons open
+-- the pick-up-money popup. These lines only display saved per-character
+-- money, so the template behaviour is shed right after each CreateFrame.
+-- MoneyFrame_Update calls stay untouched, so zero silver and copper
+-- still render as today.
+local function makeMoneyPassive(money)
+    money:UnregisterAllEvents()
+    money:SetScript("OnShow", nil)
+    for _, coinName in ipairs({ "GoldButton", "SilverButton", "CopperButton" }) do
+        local coin = money[coinName]
+        if coin then
+            coin:EnableMouse(false)
+        end
+    end
+end
+
 local function buildFrame()
     if not CreateFrame or not _G.UISpecialFrames then
         return
@@ -2861,9 +2879,11 @@ local function buildFrame()
     -- the bag bar and the sort button.
     local footer = UI.FooterLayout(width)
     moneyFrame = CreateFrame("Frame", FRAME_NAME .. "Money", frame, "SmallMoneyFrameTemplate")
+    makeMoneyPassive(moneyFrame)
     moneyFrame:ClearAllPoints()
     moneyFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", footer.money.left, footer.money.bottom)
     accountMoneyFrame = CreateFrame("Frame", FRAME_NAME .. "AccountMoney", frame, "SmallMoneyFrameTemplate")
+    makeMoneyPassive(accountMoneyFrame)
     accountMoneyFrame:ClearAllPoints()
     accountMoneyFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT",
         -(width - footer.accountMoney.right), footer.accountMoney.bottom)

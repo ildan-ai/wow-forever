@@ -401,7 +401,11 @@ end
 -- listing several quests can carry it just once.
 function Quests.TooltipLines(info, objectiveText, objectiveFinished)
     local lines = {}
-    lines[1] = { text = "Quest: " .. tostring(info.title), r = 1, g = 0.82, b = 0 }
+    -- A quest name still loading is nil: show "(loading)" rather than
+    -- the string "nil".
+    local title = type(info.title) == "string" and info.title ~= "" and info.title
+        or "(loading)"
+    lines[1] = { text = "Quest: " .. title, r = 1, g = 0.82, b = 0 }
     if not info.inLog then
         lines[2] = { text = "Not in your quest log", r = 0.6, g = 0.6, b = 0.6 }
         return lines
