@@ -3667,6 +3667,12 @@ local function refreshFishPlan()
         return false
     end
     listWell:Hide()
+    -- Leaving the Plan tab for this one: close its host, which refreshPlan
+    -- would have done but is skipped while this tab shows.
+    if type(UI.planHost) == "table" and type(ns.PlanWindow) == "table" and UI.planOpen == true then
+        ns.PlanWindow.Close(UI.planHost)
+    end
+    UI.planOpen = false
     detailWell:Hide()
     if profView.search then
         profView.search:Hide()

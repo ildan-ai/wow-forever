@@ -3204,7 +3204,7 @@ function tests.UIFishPlanAndPlanAreSeparate(ns, assert_eq)
         assert_eq(table.concat(calls, ","), "fcreate,fopen,fclose,create,open",
             "the fish host closes, then the plan host opens")
         SkillsUI.SelectView("Fish plan")
-        assert_eq(table.concat(calls, ","), "fcreate,fopen,fclose,create,open,fclose,fopen",
+        assert_eq(table.concat(calls, ","), "fcreate,fopen,fclose,create,open,close,fopen",
             "the plan host closes, the fish host reopens without a second create")
         assert_eq(countWord(calls, "fcreate"), 1, "fcreate is not repeated")
     end)
