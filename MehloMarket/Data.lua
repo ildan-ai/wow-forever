@@ -18,7 +18,8 @@ ns.Market = Market
 --     enchanters = { [characterKey] = enchanting skill, 0 without },
 --     replicateRequested = epoch seconds of the last ReplicateItems call,
 --     replicateDelivered = epoch seconds of the last snapshot that counted as delivered,
---     replicateCancelled = epoch seconds of the last scan the player cancelled or closed the window on }
+--     replicateCancelled = epoch seconds of the last scan the player cancelled or closed the window on },
+--     windowPoint = { point, relPoint, x, y } where the player left the window }
 -- Prices are read only: this addon never buys, bids, posts or cancels.
 
 -- A price older than this no longer advises anything; the market moves
@@ -170,6 +171,36 @@ local function sanitizeReplicateTime(value)
     return nil
 end
 
+-- Window placement is kept only when both anchors are one of the nine
+-- anchor names and the offsets are finite numbers; anything else (a bad
+-- save) is repaired to nil.
+local ANCHOR_POINTS = {
+    "TOPLEFT", "TOP", "TOPRIGHT",
+    "LEFT", "CENTER", "RIGHT",
+    "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT",
+}
+
+local function sanitizeWindowPoint(source)
+    if type(source) ~= "table" then
+        return nil
+    end
+    local isAnchor = {}
+    for _, name in ipairs(ANCHOR_POINTS) do
+        isAnchor[name] = true
+    end
+    if not isAnchor[source.point] or not isAnchor[source.relPoint] then
+        return nil
+    end
+    for _, key in ipairs({ "x", "y" }) do
+        local value = source[key]
+        if type(value) ~= "number" or value ~= value
+            or value == math.huge or value == -math.huge then
+            return nil
+        end
+    end
+    return source
+end
+
 function Market.EnsureDB(db)
     if type(db) ~= "table" then
         db = {}
@@ -180,6 +211,7 @@ function Market.EnsureDB(db)
     db.replicateRequested = sanitizeReplicateTime(db.replicateRequested)
     db.replicateDelivered = sanitizeReplicateTime(db.replicateDelivered)
     db.replicateCancelled = sanitizeReplicateTime(db.replicateCancelled)
+    db.windowPoint = sanitizeWindowPoint(db.windowPoint)
     if type(db.version) ~= "number" then
         db.version = 1
     end
