@@ -53,12 +53,102 @@ local function ceilEps(x)
     return math.ceil(x - 1e-9)
 end
 
+-- Sum the numeric count of each catch entry in a zone so the player's own
+-- total decides whether their data is large enough to replace the guide's.
+local function sumCatches(catches, zone)
+    if type(catches) ~= "table" or type(catches[zone]) ~= "table" then
+        return 0
+    end
+    local total = 0
+    for _, entry in pairs(catches[zone]) do
+        if type(entry) == "table" and type(entry.count) == "number" then
+            total = total + entry.count
+        end
+    end
+    return total
+end
+
+-- Turn a zone's raw catches into share percentages, mapping each item id
+-- back to its fish key and skipping ids with no known fish so they stay
+-- in the total but add no share row.
+local function ownShares(zoneCatches, total)
+    local result = {}
+    if type(zoneCatches) ~= "table" then
+        return result
+    end
+    local D = ns.FishPlanData
+    for itemID, entry in pairs(zoneCatches) do
+        if type(entry) == "table" and type(entry.count) == "number" then
+            local key = nil
+            for k, fish in pairs(D.FISH) do
+                if fish.raw == itemID then
+                    key = k
+                    break
+                end
+            end
+            if key then
+                result[#result + 1] = { fish = key, pct = entry.count / total * 100 }
+            end
+        end
+    end
+    -- Largest share first; equal shares ordered by fish key so the result
+    -- is deterministic.
+    table.sort(result, function(a, b)
+        if a.pct ~= b.pct then
+            return a.pct > b.pct
+        end
+        return a.fish < b.fish
+    end)
+    return result
+end
+
+-- Build one row per guide stop, labelling each with a verification status
+-- and choosing between the player's own shares and the guide's share data.
+local function stopRows(ctx)
+    local D = ns.FishPlanData
+    local rows = {}
+    for _, stop in ipairs(D.STOPS) do
+        local row = {
+            id = stop.id,
+            name = stop.name,
+            zone = stop.zone,
+            zoneLevel = stop.zoneLevel,
+            spot = stop.spot,
+            needs = stop.needs,
+            candidate = stop.candidate,
+            alternateOf = stop.alternateOf,
+        }
+        local total = sumCatches(ctx.catches, stop.zone)
+        if total > 0 then
+            row.status = "verified by your catches"
+        elseif stop.candidate then
+            row.status = "candidate, not verified"
+        elseif stop.alternateOf then
+            row.status = "alternate stop"
+        else
+            row.status = "guide stop"
+        end
+        if total >= D.MIN_SAMPLE then
+            row.shares = ownShares(ctx.catches[stop.zone], total)
+            row.sharesTag = D.TAGS.yours
+        elseif stop.shares then
+            row.shares = stop.shares
+            row.sharesTag = D.TAGS.share
+        else
+            row.shares = nil
+            row.sharesTag = D.TAGS.unknown
+        end
+        rows[#rows + 1] = row
+    end
+    return rows
+end
+
 -- Build cooking preparation steps and additional model fields.
 function FishPlanPrep.Build(ctx, model)
     local D = ns.FishPlanData
     local cooking = model.cooking
     local prep = nil
-    local more = { stops = {}, after = {} }
+    local more = { stops = stopRows(ctx), after = {} }
 
     -- Build prep only when cooking data exists.
     if cooking ~= nil then
