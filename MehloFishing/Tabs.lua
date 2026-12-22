@@ -12,17 +12,25 @@ local Tabs = {}
 -- keeps clear of the window bottom for the grip.
 Tabs.NAMES = { "This session", "Lifetime" }
 Tabs.ROW_HEIGHT = 16
-Tabs.BODY_TOP = 206
+Tabs.BODY_TOP = 250
 Tabs.BODY_BOTTOM = 30
 
+-- Extra pixels the open lure list pushes the tab strip and body down: the
+-- picker list opens inside the header, so the tabs must follow it instead of
+-- sliding under the list. SetOffset updates it, and the layout below adds it
+-- to the base offsets.
+Tabs.extra = 0
+
 -- How many rows fit between the header band and the grip strip: whole rows
--- only, never negative. A frame height that is not a number gives 0, so a
--- half built window simply shows nothing instead of breaking the draw.
+-- only, never negative. The band moves with Tabs.extra so an open picker
+-- list shrinks the rows the same way it moves the body down. A frame height
+-- that is not a number gives 0, so a half built window simply shows nothing
+-- instead of breaking the draw.
 function Tabs.Capacity(frameHeight)
     if type(frameHeight) ~= "number" then
         return 0
     end
-    return math.max(0, math.floor((frameHeight - Tabs.BODY_TOP - Tabs.BODY_BOTTOM) / Tabs.ROW_HEIGHT))
+    return math.max(0, math.floor((frameHeight - Tabs.BODY_TOP - Tabs.extra - Tabs.BODY_BOTTOM) / Tabs.ROW_HEIGHT))
 end
 
 -- Truncate a list to what fits in room lines: hand back the same table when
@@ -285,8 +293,26 @@ function Tabs.Columns(width, kind)
     return out
 end
 
--- The offset of the tab row below the window top.
-Tabs.TAB_TOP = 164
+-- The offset of the tab row below the window top. The header holds two taller
+-- icon rows, so the strip sits further down than the body start.
+Tabs.TAB_TOP = 208
+
+-- The offset of the open lure list pushes the tabs down. The list opens in
+-- the header, so the tab strip and body must follow it to stay visible.
+function Tabs.SetOffset(px)
+    if type(px) ~= "number" then
+        return
+    end
+    Tabs.extra = math.max(0, px)
+
+    -- Re-anchor the first tab so the strip moves; the second tab hangs from
+    -- the first, so it follows.
+    local first = Tabs.tabs[Tabs.NAMES[1]]
+    if first ~= nil then
+        first:ClearAllPoints()
+        first:SetPoint("TOPLEFT", Tabs.parent, "TOPLEFT", 12, -(Tabs.TAB_TOP + Tabs.extra))
+    end
+end
 
 -- State fields for the two tabs: which one is selected and the built buttons.
 Tabs.selected = "This session"
@@ -373,7 +399,7 @@ function Tabs.BuildTabs(parent)
 
         -- Anchor: first tab at TOPLEFT of parent, others LEFT of previous.
         if i == 1 then
-            tab:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -Tabs.TAB_TOP)
+            tab:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -(Tabs.TAB_TOP + Tabs.extra))
         else
             tab:SetPoint("LEFT", previousTab, "RIGHT", 5, 0)
         end
@@ -460,7 +486,7 @@ function Tabs.Draw(lines, width, kind)
         if frame ~= nil then
             frame.itemID = rec.itemID
             frame:ClearAllPoints()
-            frame:SetPoint("TOPLEFT", Tabs.parent, "TOPLEFT", 0, -(Tabs.BODY_TOP + (i - 1) * Tabs.ROW_HEIGHT))
+            frame:SetPoint("TOPLEFT", Tabs.parent, "TOPLEFT", 0, -(Tabs.BODY_TOP + Tabs.extra + (i - 1) * Tabs.ROW_HEIGHT))
             frame:SetWidth(width)
             frame:Show()
 

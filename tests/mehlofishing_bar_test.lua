@@ -445,12 +445,12 @@ return {
         assert_eq(record, nil)
     end,
 
-    -- The tab body starts at y 206 and needs about 30 pixels at the bottom plus
-    -- room for at least eight 16-pixel lines, so the bar must be at least 394
+    -- The tab body starts at y 250 and needs about 30 pixels at the bottom plus
+    -- room for at least eight 16-pixel lines, so the bar must be at least 408
     -- tall; the width stays at 360.
     frame_is_tall_enough_for_the_lowest_row = function(_, assert_eq)
-        assert(Bar.HEIGHT >= 206 + 30 + 8 * 16,
-            "Bar.HEIGHT must leave room for the body at y 206, ~30px at the bottom and eight 16px lines")
+        assert(Bar.HEIGHT >= 250 + 30 + 8 * 16,
+            "Bar.HEIGHT must leave room for the body at y 250, ~30px at the bottom and eight 16px lines")
         assert_eq(Bar.WIDTH, 360)
     end,
 }
