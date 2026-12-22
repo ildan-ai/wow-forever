@@ -398,4 +398,45 @@ return {
         eq(last[4], 16)
         eq(last[5], -226)
     end,
+
+    -- 7. Opening the picker list triggers the height change hook wired in
+    -- Rows.Build, which repositions the key hint under the two row list and
+    -- redraws the body through Tabs.Refresh.
+    list_height_change_moves_the_hint_and_redraws_the_body = function(_, eq)
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        local view = { poleWorn = true, poleID = 6256 }
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        env.lureInfo = function() return nil, nil end
+
+        run(view, false)
+
+        local refreshCount = 0
+        local origRefresh = fish.Tabs.Refresh
+        fish.Tabs.Refresh = function()
+            refreshCount = refreshCount + 1
+        end
+        local origSetOffset = fish.Tabs.SetOffset
+        fish.Tabs.SetOffset = function(px)
+            fish.Tabs.extra = px
+        end
+
+        local ok, err = pcall(fish.Rows.OnPickerClick)
+        if not ok then
+            fish.Tabs.Refresh = origRefresh
+            fish.Tabs.SetOffset = origSetOffset
+            error(err)
+        end
+
+        fish.Tabs.Refresh = origRefresh
+        fish.Tabs.SetOffset = origSetOffset
+
+        eq(refreshCount >= 1, true)
+
+        local keyHint = widget(Bar.w, "keyHint")
+        local pts = rawget(keyHint, "points")
+        local last = pts[#pts]
+        local expectedY = -(182 + 2 * fish.Rows.LIST_ROW)
+        eq(last[5], expectedY)
+    end,
 }
