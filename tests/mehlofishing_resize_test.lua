@@ -163,14 +163,14 @@ end
 return {
     bar_opens_at_the_saved_size = function(_, eq)
         -- Saved size wins when usable.
-        local frame = build(makeDB({ windowSize = { width = 420, height = 400 } }))
-        eq(frame.width, 420); eq(frame.height, 400)
-        -- No save: shipped size 360 x 460.
+        local frame = build(makeDB({ windowSize = { width = 420, height = 600 } }))
+        eq(frame.width, 420); eq(frame.height, 600)
+        -- No save: shipped size 360 x 572.
         frame = build(makeDB())
-        eq(frame.width, 360); eq(frame.height, 460)
-        -- A corrupt save clamps into the limits: 5000 -> 640, 1 -> 400.
+        eq(frame.width, 360); eq(frame.height, 572)
+        -- A corrupt save clamps into the limits: 5000 -> 640, 1 -> 556.
         frame = build(makeDB({ windowSize = { width = 5000, height = 1 } }))
-        eq(frame.width, 640); eq(frame.height, 400)
+        eq(frame.width, 640); eq(frame.height, 556)
     end,
 
     bar_resize_bounds_are_set = function(_, eq)
@@ -178,7 +178,7 @@ return {
         eq(rawget(frame, "resizable"), true)
         local b = rawget(frame, "bounds")
         eq(#b, 4)
-        eq(b[1], 340); eq(b[2], 400); eq(b[3], 640); eq(b[4], 760)
+        eq(b[1], 340); eq(b[2], 556); eq(b[3], 640); eq(b[4], 760)
     end,
 
     bar_resize_bounds_fall_back_to_min_max_setters = function(_, eq)
@@ -199,7 +199,7 @@ return {
         local xr = rawget(frame, "maxResize")
         assert(mr ~= nil and xr ~= nil, "legacy setters were never called")
         eq(#mr, 2); eq(#xr, 2)
-        eq(mr[1], 340); eq(mr[2], 400)
+        eq(mr[1], 340); eq(mr[2], 556)
         eq(xr[1], 640); eq(xr[2], 760)
     end,
 
@@ -218,9 +218,9 @@ return {
                 end
             end
         end
-        -- Guard against passing empty: the layout carries four right rows
-        -- (skill, effectiveValue, poleValue, lureValue).
-        assert(count >= 4, "expected at least 4 TOPRIGHT rows, saw " .. count)
+        -- Guard against passing empty: the layout carries two TOPRIGHT rows in
+        -- Bar itself (skill, effectiveValue).
+        assert(count >= 2, "expected at least 2 TOPRIGHT rows, saw " .. count)
     end,
 
     wrapping_rows_have_a_width_and_single_line_rows_do_not_wrap = function(_, eq)
@@ -235,8 +235,6 @@ return {
         -- Everything else stays one line.
         local single = {
             w.name, w.skill, w.effectiveLabel, w.effectiveValue,
-            w.poleLabel, w.poleValue,
-            w.lureLabel, w.lureValue,
         }
         for i, row in ipairs(single) do
             eq(rawget(row, "wordWrap"), false, "row #" .. i .. " must not wrap")
@@ -256,17 +254,16 @@ return {
 
     -- The effective rows hang under the name and skill row (y 36) before the
     -- icon block: one single-line total at y -54, one folding breakdown at
-    -- y -72, both spanning to the right margin; the first wrapped row after
-    -- them (the Next line's icon) starts at y -104.
+    -- y -72, both spanning to the right margin. The pole and lure rows come
+    -- from the Rows module, which the Bar tests do not load.
     effective_rows_sit_under_the_skill_row_and_wrap = function(_, eq)
         build(makeDB())
-        local totalRow, breakRow, nextRow
+        local totalRow, breakRow
         for _, widget in ipairs(all) do
             for _, p in ipairs(widget.points) do
                 if p.rel == Bar.frame and p.point == "TOPLEFT" then
                     if p.y == -54 then totalRow = widget end
                     if p.y == -72 then breakRow = widget end
-                    if p.y == -104 then nextRow = widget end
                 end
             end
         end
@@ -276,10 +273,6 @@ return {
         eq(rawget(breakRow, "wordWrap"), true)
         assert(type(rawget(breakRow, "width")) == "number",
             "the breakdown row needs a numeric wrapping width")
-        -- The Next line follows the icon row, so its first point sits lower.
-        assert(nextRow ~= nil, "no TOPLEFT row at y -104 was built")
-        local firstPoint = rawget(nextRow, "points")[1]
-        eq(firstPoint.y, -104)
     end,
 
     grip_saves_the_size_and_is_dead_in_combat = function(_, eq)
@@ -309,11 +302,11 @@ return {
             eq(rawget(frame, "sizing"), "BOTTOMRIGHT")
 
             -- Release saves the current size (clamped by SaveSize into db).
-            frame.width, frame.height = 450, 420
+            frame.width, frame.height = 450, 600
             grip.scripts.OnMouseUp(grip)
             eq(frame.stopped, true)
             local size = fish.db.windowSize
-            eq(size.width, 450); eq(size.height, 420)
+            eq(size.width, 450); eq(size.height, 600)
 
             -- In combat: pressing does nothing, so sizing stays unset.
             frame.sizing = nil

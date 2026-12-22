@@ -1,6 +1,7 @@
 local _, ns = ...
 
 local Data = ns.Data
+local Pick = ns.Pick
 local Cvars = ns.Cvars
 local Keys = {}
 
@@ -27,6 +28,7 @@ function Keys.Init(env, db)
     Keys.armToken = 0
     Keys.trip = 0
     Keys.wasWorn = nil
+    Keys.pickedLure = nil
     Keys.listeners = {}
 end
 
@@ -171,36 +173,78 @@ function Keys.Evaluate()
     -- pole is worn, and put the originals back once it is off again.
     Cvars.Sync(Keys.db, env, Data.DesiredCVars(Keys.db.settings, poleWorn))
 
-    -- The lure is only worth a button when a pole is worn, a lure is carried
-    -- and no enchant sits on the pole yet. Its macro uses the lure item first,
-    -- which puts the temporary enchant on the main hand, then casts Fishing:
-    -- the two lines are one press that both applies the bonus and starts the
-    -- channel.
-    local lureID, lureCount, lureName = Data.FindLure(counts, env.itemName)
+    -- Which lure the Apply button uses: every lure carried, strongest first,
+    -- with the player's explicit pick on top of it. The explicit choice is
+    -- kept only while it is still carried: once the last of a stack is used
+    -- up the lure leaves the list, Choose falls to the strongest left, and
+    -- dropping the stale pick here is how a used-up stack moves the pick on.
+    local carried = Pick.Carried(counts, env.itemName, env.itemIcon)
+    local picked = Pick.Choose(carried, Keys.pickedLure)
+    if Keys.pickedLure ~= nil and (picked == nil or picked.id ~= Keys.pickedLure) then
+        Keys.pickedLure = nil
+    end
+
+    -- The lure is only worth a button when a pole is worn, a lure is picked
+    -- and no enchant sits on the pole yet. Its macro uses the picked lure
+    -- item first, which puts the temporary enchant on the main hand, then
+    -- casts Fishing: the two lines are one press that both applies the bonus
+    -- and starts the channel.
     local lureOn = env.mainHandEnchanted() == true
-    if poleWorn and lureID and not lureOn then
-        env.setLureButton("/use [nocombat] item:" .. lureID .. "\n/use [nocombat] 16")
+    if poleWorn and picked and not lureOn then
+        env.setLureButton("/use [nocombat] item:" .. picked.id .. "\n/use [nocombat] 16")
     else
         env.setLureButton(nil)
+    end
+
+    -- The Equip button of the window: one secure press that wears the pole,
+    -- for the state where a pole sits in the bags and none is worn. It is
+    -- only written here, outside combat: the combat pass above returns before
+    -- this line, and a secure button's macro cannot change in combat anyway.
+    if not poleWorn and bagPoleID ~= nil and not dead then
+        env.setEquipButton("/equip [nocombat] item:" .. bagPoleID)
+    else
+        env.setEquipButton(nil)
     end
 
     -- Publish what was seen and decided. hasKey answers whether any key is
     -- bound to the fish key action at all. The poleID names the pole that is
     -- actually being worn, which is what labels the bar; without a worn pole it
-    -- falls back to the best pole carried in the bags.
+    -- falls back to the best pole carried in the bags. The carried list and
+    -- the picked entry feed the lure picker, and lureID, lureCount and
+    -- lureName keep working for the window code that still reads them.
     Keys.view = {
         action = action,
         poleWorn = poleWorn,
         poleID = poleWorn and equipped or bagPoleID,
         channeling = channeling,
-        lureID = lureID,
-        lureCount = lureCount,
-        lureName = lureName,
+        carried = carried,
+        picked = picked,
+        lureID = picked and picked.id,
+        lureCount = picked and picked.count,
+        lureName = picked and picked.name,
         lureOn = lureOn,
         hasKey = (#env.fishKeys() > 0),
         trip = Keys.trip,
     }
     notifyListeners(Keys.view)
+end
+
+-- Set the lure the player picked for the Apply button. The picker only
+-- changes which lure the button uses, so this is all the pick memory the
+-- machine keeps, and the new pick goes straight through Evaluate for the
+-- window to see. The call does nothing and answers false in combat or without
+-- a machine: a secure button's macro cannot change in combat, so a pick made
+-- there could never reach the button.
+function Keys.SetPick(id)
+    if Keys.db == nil or Keys.env == nil then
+        return false
+    end
+    if Keys.env.inCombat() == true then
+        return false
+    end
+    Keys.pickedLure = id
+    Keys.Evaluate()
+    return true
 end
 
 -- Add one more catch to the trip counter. Only a real amount adds: anything

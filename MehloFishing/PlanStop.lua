@@ -25,18 +25,28 @@ function PlanStop.Read()
     }
 end
 
--- Paint the rows from the guide stop. A missing global clears all three rows
--- and hides them; a present global fills and shows them. The button only shows
--- when the Skills addon can open the plan.
+-- Paint the rows from the guide stop and answer shown and whole. The Skills
+-- addon text carries the prefix "Plan stop: ": that text is split, with the
+-- label in planStop and the name in planName (whole false); any other text,
+-- such as "Plan: learn ...", shows whole in planStop (whole true). A missing
+-- table or a missing global clears planStop, planName and planDetail to ""
+-- and hides them, hides the button and answers false, false; a nil w answers
+-- false, false too. The caller stacks the tab strip on those answers. The
+-- button logic is unchanged: it only shows when the Skills addon can open
+-- the plan.
 function PlanStop.Apply(w)
     if w == nil then
-        return
+        return false, false
     end
     local data = PlanStop.Read()
     if data == nil then
         if w.planStop ~= nil then
             w.planStop:SetText("")
             w.planStop:Hide()
+        end
+        if w.planName ~= nil then
+            w.planName:SetText("")
+            w.planName:Hide()
         end
         if w.planDetail ~= nil then
             w.planDetail:SetText("")
@@ -45,11 +55,29 @@ function PlanStop.Apply(w)
         if w.planButton ~= nil then
             w.planButton:Hide()
         end
-        return
+        return false, false
+    end
+    local name = data.text:match("^Plan stop: (.+)$")
+    if name then
+        if w.planStop ~= nil then
+            w.planStop:SetText("Plan stop")
+        end
+        if w.planName ~= nil then
+            w.planName:SetText(name)
+        end
+    else
+        if w.planStop ~= nil then
+            w.planStop:SetText(data.text)
+        end
+        if w.planName ~= nil then
+            w.planName:SetText("")
+        end
     end
     if w.planStop ~= nil then
-        w.planStop:SetText(data.text)
         w.planStop:Show()
+    end
+    if w.planName ~= nil then
+        w.planName:Show()
     end
     if w.planDetail ~= nil then
         w.planDetail:SetText(data.detail)
@@ -62,6 +90,7 @@ function PlanStop.Apply(w)
             w.planButton:Hide()
         end
     end
+    return true, (name == nil)
 end
 
 -- Ask the Skills addon to open its fish plan. Returns true when the opener

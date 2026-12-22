@@ -2,6 +2,10 @@ local _, ns = ...
 
 local Core = {}
 
+Core.REDRAW_DELAY = 0.2
+-- Many item names can arrive together, so they share one redraw.
+Core.redrawQueued = false
+
 -- Wiring between the game and the machine in Keys.lua: one event frame that
 -- feeds every state change into Keys.Evaluate, the loot window turned into a
 -- trip of catches, and the read-only accessor other Mehlo addons use to peek at
@@ -17,12 +21,13 @@ _G.BINDING_HEADER_MEHLOFISHING = "Mehlo Fishing"
 _G["BINDING_NAME_CLICK MehloFishingKey:LeftButton"] = "Fish key: equip the pole, cast, loot the bobber"
 
 -- The frames the one key works through: the key button that carries the macro
--- for one press, the lure button that applies the enchant and casts (UI
--- reparents it once it builds), and the owner frame that holds the override
--- bindings.
+-- for one press, the lure button that applies the enchant and casts and the
+-- equip button that wears the pole (UI reparents both once it builds), and the
+-- owner frame that holds the override bindings.
 Core.frames = ns.Env.CreateFrames()
 Core.env = ns.Env.Build(Core.frames)
 Core.lureButton = Core.frames.lureButton
+Core.equipButton = Core.frames.equipButton
 
 if type(_G.CreateFrame) == "function" then
     local frame = _G.CreateFrame("Frame")
@@ -172,6 +177,26 @@ function Core.RecordLoot()
     end
 end
 
+-- One redraw of the window for any number of item names that arrive within REDRAW_DELAY. Without a client timer it redraws at once.
+function Core.QueueRedraw()
+    local function redraw()
+        Core.redrawQueued = false
+        if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+            ns.Bar.Refresh()
+        end
+    end
+    if Core.redrawQueued then
+        return
+    end
+    local timer = _G.C_Timer
+    if type(timer) == "table" and type(timer.After) == "function" then
+        Core.redrawQueued = true
+        timer.After(Core.REDRAW_DELAY, redraw)
+    else
+        redraw()
+    end
+end
+
 -- Feed one game event into the machine. Every branch except PLAYER_LOGIN does
 -- nothing before the database exists, since there is nothing to compare a new
 -- state against until the save was loaded. PLAYER_LOGIN also restores CVars:
@@ -218,10 +243,20 @@ function Core.OnEvent(event, ...)
     end
     if event == "PLAYER_REGEN_DISABLED" then
         ns.Keys.OnCombatStart()
+        -- The window greys its equip, apply and picker buttons in combat, so
+        -- it must repaint on both edges of a fight.
+        if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+            ns.Bar.Refresh()
+        end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" then
         ns.Keys.OnCombatEnd()
+        -- The window greys its equip, apply and picker buttons in combat, so
+        -- it must repaint on both edges of a fight.
+        if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+            ns.Bar.Refresh()
+        end
         return
     end
     if event == "PLAYER_LEVEL_UP" then
@@ -257,6 +292,14 @@ function Core.OnEvent(event, ...)
     -- "UPDATE_BINDINGS", "GET_ITEM_INFO_RECEIVED") only means some input the
     -- decision reads moved, so evaluate again.
     ns.Keys.Evaluate()
+
+    -- The client just delivered an item name the window did not have: repaint
+    -- once the names arrive so the row shows the name, not "item 6289". A
+    -- failed load must not queue a redraw, or the redraw would ask for the
+    -- same item again without end.
+    if event == "GET_ITEM_INFO_RECEIVED" and select(2, ...) ~= false then
+        Core.QueueRedraw()
+    end
 end
 
 -- Listen for the release of a right-click after the game already handled it.

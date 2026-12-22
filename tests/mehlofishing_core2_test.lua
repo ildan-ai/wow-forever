@@ -56,7 +56,7 @@ end
 
 local function loadAll()
     local fish = {}
-    for _, m in ipairs{ "Data", "Catches", "Cvars", "Keys", "Env", "Core" } do
+    for _, m in ipairs{ "Data", "Pick", "Catches", "Cvars", "Keys", "Env", "Core" } do
         local c = assert(loadfile("MehloFishing/" .. m .. ".lua"), m)
         c("MehloFishing", fish)
     end
