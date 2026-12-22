@@ -55,7 +55,9 @@ local function newWidget(kind)
     }
     setmetatable(w, {
         __index = function(_, key)
-            return function() end
+            if type(key) == "string" and key:match("^%u") then
+                return function() end
+            end
         end,
     })
     function w:SetPoint(point, rel, relPoint, x, y)
