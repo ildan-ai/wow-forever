@@ -311,6 +311,16 @@ function Bar.StopTicker()
     end
 end
 
+-- The lure list changed height: the key hint and the body rows both hang from
+-- the tabs offset, so move the hint and redraw the body now rather than at the
+-- next unrelated refresh.
+function Bar.OnRowsHeightChange()
+    Bar.PlaceKeyHint()
+    if ns.Tabs ~= nil and type(ns.Tabs.Refresh) == "function" then
+        ns.Tabs.Refresh()
+    end
+end
+
 -- Build the bar window once, the first time it is asked to show. Nothing runs
 -- while this file loads; the caller decides when the window appears. A second
 -- call finds the frame already built and does nothing.
@@ -427,7 +437,7 @@ function Bar.Build()
         ns.Rows.Build(frame)
         -- The open lure list pushes the key hint down, so Rows asks the bar to
         -- place it again whenever the list opens or closes.
-        ns.Rows.onHeightChange = Bar.PlaceKeyHint
+        ns.Rows.onHeightChange = Bar.OnRowsHeightChange
     end
 
     -- Red hint shown only when no fish key is bound.
