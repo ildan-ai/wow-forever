@@ -396,17 +396,18 @@ function Bar.Build()
     if Bar.frame ~= nil then
         return
     end
-    -- Reparenting the protected lure button is refused while lockdown holds, so
-    -- build nothing in combat; the caller asks again once out of it.
-    if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true then
-        return
-    end
     if type(_G.CreateFrame) ~= "function" or _G.UIParent == nil or type(_G.UISpecialFrames) ~= "table" then
         return
     end
 
     local frame = _G.CreateFrame("Frame", "MehloFishingBar", _G.UIParent, "ButtonFrameTemplate")
     optionalCall(_G.ButtonFrameTemplate_HidePortrait, frame)
+    -- The client template's inner panel starts 60 below the top, which splits
+    -- the header rows across two backgrounds; 26 is the offset the client's
+    -- own inset template uses. Only the top-left point moves.
+    if type(frame.Inset) == "table" and type(frame.Inset.SetPoint) == "function" then
+        frame.Inset:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -26)
+    end
     if type(frame.SetTitle) == "function" then
         frame:SetTitle("Mehlo Fishing")
     end
@@ -544,9 +545,8 @@ function Bar.Build()
 
     -- The drag grip in the corner. It drives StartSizing so the player can grab
     -- one small button instead of hunting the frame edge; on release the new
-    -- size is saved. While lockdown holds, sizing would move the protected lure
-    -- button anchored to this frame, which the client forbids, so the grip
-    -- stays dead until combat ends.
+    -- size is saved. Sizing works in a fight now, since the window itself is
+    -- never protected.
     local grip = _G.CreateFrame("Button", "MehloFishingBarGrip", frame)
     grip:SetSize(16, 16)
     grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6)
@@ -554,9 +554,6 @@ function Bar.Build()
     grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
     grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
     grip:SetScript("OnMouseDown", function()
-        if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true then
-            return
-        end
         frame:StartSizing("BOTTOMRIGHT", true)
     end)
     grip:SetScript("OnMouseUp", function()
@@ -575,11 +572,23 @@ function Bar.Build()
     return frame
 end
 
+-- In a fight Keys does not re-evaluate, so the worn pole in the view is stale after a weapon swap.
+function Bar.CombatView(view, env)
+    if env == nil or type(env.equippedID) ~= "function" then return view end
+    local copy = {}
+    for key, value in pairs(view) do copy[key] = value end
+    local equipped = env.equippedID()
+    local worn = equipped ~= nil and ns.Data.POLES[equipped] == true
+    copy.poleWorn = worn
+    if worn then copy.poleID = equipped
+    else copy.poleID = type(env.bagCounts) == "function" and ns.Data.FindPole(env.bagCounts() or {}) or nil end
+    return copy
+end
+
 -- Fill every widget from the newest view. Nothing happens without a built,
 -- visible frame and a saved database, so the bar never writes before the
--- player opened it. The lure button only moves out of combat, since a protected
--- frame may not be reparented while lockdown holds it.
-function Bar.Refresh()
+-- player opened it.
+function Bar.Refresh(fighting)
     local frame = Bar.frame
     if frame == nil or ns.db == nil then
         return
@@ -593,6 +602,10 @@ function Bar.Refresh()
     local w = Bar.w
     local view = (ns.Keys ~= nil and ns.Keys.GetView()) or {}
     local env = ns.Core and ns.Core.env
+
+    -- The event that starts a fight arrives before lockdown, so the caller says so.
+    local inCombat = fighting == true or (type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true)
+    if inCombat then view = Bar.CombatView(view, env) end
 
     -- Name painted in the class color, level dimmed after it.
     local guid = (_G.UnitGUID ~= nil and _G.UnitGUID("player")) or nil
@@ -684,9 +697,7 @@ function Bar.Refresh()
         Bar.SizePlan(Bar.frame:GetWidth())
     end
 
-    -- The pole and lure rows: one pure model, then one paint. Combat greys
-    -- them and leaves the secure buttons where they are.
-    local inCombat = type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true
+    -- The pole and lure rows: one pure model, then one paint.
     if ns.Rows ~= nil and type(ns.Rows.Model) == "function" and type(ns.Rows.Paint) == "function" then
         local model = ns.Rows.Model(view, env, Bar.MinutesLeft(ms), inCombat)
         ns.Rows.Paint(model, inCombat, view.carried)
