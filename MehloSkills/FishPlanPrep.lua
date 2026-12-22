@@ -185,10 +185,12 @@ function FishPlanPrep.Build(ctx, model)
                     if have <= 0 then
                         prep.steps[#prep.steps + 1] = "No " .. fish.name .. " in the bags: fish first."
                     else
-                        -- Calculate cooking points from available fish.
+                        -- Cook only as many fish as the remaining points need.
                         local cap = math.min(band.to, cooking.max) - cooking.skill
-                        local points = math.min(cap, math.floor(have / D.RATE))
-                        prep.steps[#prep.steps + 1] = "Cook " .. have .. " " .. fish.name .. " from the bags: about " .. points .. " points, Cooking about " .. (cooking.skill + points) .. " (estimate, not promised)."
+                        local need = ceilEps(cap * D.RATE)
+                        local cookCount = math.min(have, need)
+                        local points = math.min(cap, math.floor(cookCount / D.RATE))
+                        prep.steps[#prep.steps + 1] = "Cook " .. cookCount .. " " .. fish.name .. " from the bags: about " .. points .. " points, Cooking about " .. (cooking.skill + points) .. " (estimate, not promised)."
                     end
                 end
                 -- Show next rank to learn before hitting cap.

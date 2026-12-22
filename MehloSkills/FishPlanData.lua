@@ -1,6 +1,8 @@
 local _, ns = ...
 local FishPlanData = {}
 ns.FishPlanData = FishPlanData
+-- Every value below is a recorded fact or a labeled estimate. The source of each block is listed in docs/sources/fish-plan.md.
+-- An unknown stays nil or is marked unknown; it is never filled in from memory.
 
 -- Crafts per skill point at Cooking, from the guide's 55 raw fish per 50 points.
 FishPlanData.RATE = 1.1
