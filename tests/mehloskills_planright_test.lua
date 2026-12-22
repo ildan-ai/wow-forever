@@ -873,7 +873,7 @@ tests.cheaper_way_note_with_infinite_savings = function(_, assert_eq)
     local db = buildDB()
     local ns2 = loadAll()
     local model = { picks = { { guid = "G1", profession = "Mining" } },
-        result = buildResult(),
+        result = buildResult(), cheaperTotal = math.huge,
         alternatives = { [1] = { { show = true, saveCopper = math.huge } } } }
     local rows = ns2.PlanRight.Rows(model, buildCtx(db))
     assert_eq(type(rows), "table", "infinite savings must not break the build")
