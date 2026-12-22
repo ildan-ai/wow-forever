@@ -731,6 +731,14 @@ end
 -- read is not complete, or that reports no recipes, keeps what was
 -- saved.
 function Scan.UpdateProfessionRecipes(db, api)
+    -- The open trade skill window may be someone else's list, or the
+    -- data source may be mid-change; in those cases scan nothing.
+    local guarded = { "IsTradeSkillLinked", "IsTradeSkillGuild", "IsTradeSkillGuildMember", "IsNPCCrafting", "IsDataSourceChanging" }
+    for _, name in ipairs(guarded) do
+        if type(api[name]) == "function" and api[name]() == true then
+            return nil
+        end
+    end
     local record = ensureRecord(db, api.UnitGUID and api.UnitGUID("player"))
     if not record then
         return nil
@@ -827,6 +835,11 @@ local function buildApi()
         GetMerchantItemLink = _G.GetMerchantItemLink,
         GetMerchantFrameItemInfo = merchant.GetItemInfo,
         GetItemInfo = item.GetItemInfo,
+        IsTradeSkillLinked = tradeSkill.IsTradeSkillLinked,
+        IsTradeSkillGuild = tradeSkill.IsTradeSkillGuild,
+        IsTradeSkillGuildMember = tradeSkill.IsTradeSkillGuildMember,
+        IsNPCCrafting = tradeSkill.IsNPCCrafting,
+        IsDataSourceChanging = tradeSkill.IsDataSourceChanging,
     }
 end
 
@@ -1024,6 +1037,23 @@ function Scan.UpdateGrimoires(db, api)
             local link = api.GetMerchantItemLink and api.GetMerchantItemLink(index)
             -- The fifth return is the level the item requires.
             local level = link and api.GetItemInfo and select(5, api.GetItemInfo(link)) or nil
+            -- Item data may not be loaded yet, which leaves level nil;
+            -- keep the level of a matching saved entry instead of
+            -- overwriting a good one with nil.
+            if type(level) ~= "number"
+                and type(record.grimoires) == "table"
+                and type(record.grimoires.items) == "table" then
+                local rankNumber = tonumber(rank)
+                for _, saved in ipairs(record.grimoires.items) do
+                    if type(saved) == "table" and saved.name == ability
+                        and saved.rank == rankNumber then
+                        if type(saved.level) == "number" then
+                            level = saved.level
+                        end
+                        break
+                    end
+                end
+            end
             items[#items + 1] = {
                 name = ability,
                 rank = tonumber(rank),

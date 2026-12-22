@@ -129,7 +129,7 @@ local function buildExpandedNoteBlock(model)
         local t = "Cooking " .. cost.from .. " to " .. cost.to .. " is about " .. cost.crafts .. " " .. fishName
         
         if type(cost.unit) == "number" then
-            t = t .. " at " .. FishPlanView.MoneyText(cost.unit) .. " = " .. FishPlanView.MoneyText(cost.total)
+            t = t .. " at " .. (FishPlanView.MoneyText(cost.unit) or "under 1c") .. " = " .. (FishPlanView.MoneyText(cost.total) or "under 1c")
         else
             t = t .. ", no price known"
         end

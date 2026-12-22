@@ -366,6 +366,23 @@ function tests.NoPrice(_, assert_eq)
         "no price note explains the estimate")
 end
 
+-- View: a sub-copper unit price still renders: the unit reads as "under
+-- 1c" and the fractional total rounds into the shown copper.
+function tests.UnderOneCopperPrice(_, assert_eq)
+    local FishPlan, View = loadView()
+    local ctx = ctxFor(34, 75, 53, 150)
+    ctx.price = function(id) return ({ [6289] = 0.4 })[id] end
+    local blocks = View.Blocks(FishPlan.Build(ctx), true)
+
+    local lastBlock = blocks[#blocks]
+    assert_eq(lastBlock.type, "note", "last block is a note")
+    local text = paraString(lastBlock.runs)
+    assert_eq(string.find(text, "at under 1c = ", 1, true) ~= nil, true,
+        "a sub-copper unit reads as under 1c")
+    assert_eq(string.find(text, "20c", 1, true) ~= nil, true,
+        "52 crafts at 0.4 is 20.8 copper, shown as 20c")
+end
+
 -- View: a stop with unknown catches per point shows it in the done when para.
 function tests.UnknownStop(_, assert_eq)
     local FishPlan, View = loadView()

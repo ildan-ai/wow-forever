@@ -780,6 +780,38 @@ function tests.RecipeCountsKnownAndTotal(_, assert_eq)
     assert_eq(noTotal, 0, "and none total")
 end
 
+-- A window that reports it is linked, guild-run, an NPC craft or still
+-- changing is not a safe read: nothing may be stored at all.
+function tests.UnsafeProfessionWindowStoresNothing(_, assert_eq)
+    local names = { "IsTradeSkillLinked", "IsTradeSkillGuild",
+        "IsTradeSkillGuildMember", "IsNPCCrafting", "IsDataSourceChanging" }
+    for _, name in ipairs(names) do
+        local db = { version = 1, characters = {} }
+        Scan.UpdateProfessionRecipes(db, applyOverrides(recipeApi(), {
+            [name] = function() return true end,
+        }))
+        assert_eq(next(db.characters) == nil, true,
+            name .. " true leaves no record")
+    end
+end
+
+-- Every window flag present and false reads as a normal window, so the
+-- profession is stored as usual.
+function tests.AllWindowFlagsFalseStoresProfession(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateProfessionRecipes(db, applyOverrides(recipeApi(), {
+        IsTradeSkillLinked = function() return false end,
+        IsTradeSkillGuild = function() return false end,
+        IsTradeSkillGuildMember = function() return false end,
+        IsNPCCrafting = function() return false end,
+        IsDataSourceChanging = function() return false end,
+    }))
+    local record = db.characters["guid-mage"]
+    assert_eq(record ~= nil, true, "a clean window stores the record")
+    assert_eq(type(record.professions["Tailoring"]), "table",
+        "the profession is stored")
+end
+
 function tests.ProfessionSkillsStoredOnLogin(_, assert_eq)
     local db = { version = 1, characters = {} }
     Scan.UpdateProfessionSkills(db, recipeApi())
@@ -942,6 +974,20 @@ function tests.WiringStoresSpellsOnSpellEvent(_, assert_eq)
         local record = ns2.db.characters["guid-mage"]
         assert_eq(#record.spells, 3, "spells stored through the event")
         assert_eq(record.class, "MAGE", "identity stored through the event")
+    end)
+end
+
+-- The same rule through the event path: a linked profession window
+-- fires TRADE_SKILL_SHOW and nothing is saved.
+function tests.LinkedWindowEventSavesNoRecipes(_, assert_eq)
+    withClient(function()
+        _G.C_TradeSkillUI.IsTradeSkillLinked = function() return true end
+        ns2.db = nil
+        frameCalls.scripts.OnEvent(nil, "TRADE_SKILL_SHOW")
+        local db = ns2.db
+        assert_eq(type(db), "table", "the db still builds")
+        assert_eq(next(db.characters) == nil, true,
+            "a linked window event stores no record")
     end)
 end
 
@@ -2153,6 +2199,35 @@ function tests.UpdateGrimoiresReadsADemonTrainer(_, assert_eq)
     end }))
     assert_eq(#record.grimoires.items, 3, "a half filled vendor list changes nothing")
     assert_eq(Scan.UpdateGrimoires(petDB("MAGE"), grimoireApi()).grimoires, nil, "warlocks only")
+end
+
+-- An unreadable GetItemInfo must not erase the levels a good read
+-- stored, and a never-seen rank read with no item info stores level nil.
+function tests.UnreadableItemInfoKeepsGrimoireLevels(_, assert_eq)
+    local db = petDB("WARLOCK")
+    Scan.UpdateGrimoires(db, grimoireApi())
+    local record = Scan.UpdateGrimoires(db, grimoireApi({
+        GetItemInfo = function() return nil end,
+    }))
+    local items = record.grimoires.items
+    assert_eq(items[1].name, "Firebolt", "the rank 2 grimoire stays")
+    assert_eq(items[1].rank, 2, "its rank stays too")
+    assert_eq(items[1].level, 8, "Firebolt keeps level 8")
+    assert_eq(items[2].name, "Sacrifice", "the rank 1 grimoire stays")
+    assert_eq(items[2].level, 60, "Sacrifice keeps level 60")
+
+    local third = Scan.UpdateGrimoires(db, grimoireApi({
+        GetMerchantNumItems = function() return 1 end,
+        GetMerchantFrameItemInfo = function()
+            return { name = "Grimoire of Firebolt (Rank 3)", texture = 1,
+                price = 100 }
+        end,
+        GetItemInfo = function() return nil end,
+    }))
+    local refreshed = third.grimoires.items
+    assert_eq(refreshed[1].name, "Firebolt", "the never-seen rank is stored")
+    assert_eq(refreshed[1].rank, 3, "the rank 3 grimoire is stored")
+    assert_eq(refreshed[1].level, nil, "an unreadable level stores nil")
 end
 
 function tests.UpdateGrimoiresReadsTheOlderVendorCall(_, assert_eq)

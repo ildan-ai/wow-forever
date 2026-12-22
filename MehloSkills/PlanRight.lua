@@ -404,7 +404,13 @@ local function buildRows(model, ctx)
       rows[#rows + 1] = {
         style = "note",
         gap = 4,
-        left = "The cheaper way is shown below. It spends " .. moneyText(cheaperTotal) .. " less overall.",
+        left = (function()
+          local saved = moneyText(cheaperTotal)
+          if saved == nil then
+            return "The cheaper way is shown below. It spends less overall."
+          end
+          return "The cheaper way is shown below. It spends " .. saved .. " less overall."
+        end)(),
       }
     end
 

@@ -1102,6 +1102,11 @@ function Skills.RotationFor(record, options)
     local nameOf = opts.nameOf
     local locale = type(opts.locale) == "string" and opts.locale or "enUS"
     local level = type(opts.level) == "number" and opts.level or record.level
+    -- A record with no numeric level cannot be compared against the
+    -- band limits below, so answer nil instead of raising.
+    if type(level) ~= "number" then
+        return nil
+    end
 
     if not rotations or not rotations.classes then
         return nil

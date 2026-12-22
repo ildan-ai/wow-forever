@@ -3824,6 +3824,13 @@ local function createGrip()
     end)
 end
 
+-- Keyboard state must track combat: SetPropagateKeyboardInput is restricted
+-- in combat lockdown, so sync keyboard enabled-ness only outside of combat.
+-- A method on UI, not a local: buildFrame is at LuaJIT's upvalue limit.
+function UI.SyncKeyboard(f)
+    f:EnableKeyboard(not (InCombatLockdown and InCombatLockdown()))
+end
+
 local function buildFrame()
     if not CreateFrame or not _G.UISpecialFrames then
         return
@@ -3851,6 +3858,7 @@ local function buildFrame()
 
     -- OnShow: scan and refresh.
     frame:SetScript("OnShow", function()
+        UI.SyncKeyboard(frame)
         -- Reopening the window on the Plan tab must rebuild the plan,
         -- because nothing else marks it stale between sessions.
         UI.InvalidatePlan()
@@ -3875,7 +3883,16 @@ local function buildFrame()
         pcall(frame.RegisterEvent, frame, "TRADE_SKILL_LIST_UPDATE")
         pcall(frame.RegisterEvent, frame, "SKILL_LINES_CHANGED")
         pcall(frame.RegisterEvent, frame, "PLAYER_REGEN_ENABLED")
+        pcall(frame.RegisterEvent, frame, "PLAYER_REGEN_DISABLED")
         frame:SetScript("OnEvent", function(_, event, itemID)
+            if event == "PLAYER_REGEN_DISABLED" then
+                -- Fires just before lockdown starts, so InCombatLockdown still says no.
+                frame:EnableKeyboard(false)
+                return
+            end
+            if event == "PLAYER_REGEN_ENABLED" then
+                frame:EnableKeyboard(true)
+            end
             if event == "GET_ITEM_INFO_RECEIVED" then
                 UI.OnItemInfo(itemID)
                 return
@@ -3931,10 +3948,8 @@ local function buildFrame()
     end)
 
     -- Keyboard navigation: Up and Down move the selection.
-    frame:EnableKeyboard(true)
     frame:SetScript("OnKeyDown", function(_, key)
         if InCombatLockdown and InCombatLockdown() then
-            frame:SetPropagateKeyboardInput(true)
             return
         end
         if selectedView == "Plan" or selectedView == "Fish plan" then frame:SetPropagateKeyboardInput(true) return end
@@ -3948,6 +3963,7 @@ local function buildFrame()
             frame:SetPropagateKeyboardInput(true)
         end
     end)
+    UI.SyncKeyboard(frame)
 
     -- The Inset holds the header line, the view tabs and search, the
     -- summary line and the two wells. It moves right to make room for the

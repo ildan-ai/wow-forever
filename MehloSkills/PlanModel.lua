@@ -205,7 +205,20 @@ function PlanModel.Build(ctx)
     -- so the view layer never needs the price functions.
     if type(ns.CheapestWay) == "table" and type(ns.CheapestWay.Alternatives) == "function"
         and type(ctx) == "table" and type(ctx.price) == "function" then
-      local altSale = type(_G.MehloMarket_SaleValueFor) == "function" and _G.MehloMarket_SaleValueFor or nil
+      local saleFor = type(_G.MehloMarket_SaleValueFor) == "function" and _G.MehloMarket_SaleValueFor or nil
+      -- CheapestWay.Alternatives wants a number per itemID, but
+      -- MehloMarket_SaleValueFor answers a { unit = copper, seen = time }
+      -- table, so unwrap the unit here and keep nil when it has none.
+      local altSale = nil
+      if saleFor ~= nil then
+        altSale = function(itemID)
+          local answer = saleFor(itemID)
+          if type(answer) == "table" then
+            return answer.unit
+          end
+          return nil
+        end
+      end
       if altSale ~= nil and type(ctx.skills) == "table" then
         for i, entry in ipairs(model.entries) do
           if type(entry) == "table" and type(entry.pick) == "table" and entry.pick.ok == true then

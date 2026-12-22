@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1
+
+- A stopped or partial scan no longer replaces a recent lower price with a higher one.
+- Listings that arrive late in a scan are now read.
+- Enchanting is found when your first profession slot is empty.
+- The Scan prices button stays greyed out while the cooldown runs.
+- Cloaks now get disenchant advice.
+
 ## 0.6.0
 
 - Hover a fish and Mehlo Market now says what it cooks into and what your bagged fish are worth to your Cooking. It shows each saved character with Cooking, how many Cooking points the fish in your bags give (an estimate), and what you caught with Mehlo Fishing. A fish with no recipe row shows only the price and your catches. Any line whose data is missing is left out.

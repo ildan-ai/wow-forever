@@ -719,4 +719,15 @@ function tests.LocalizedScalarStepDisplayUsesEnglishNameWithEnUS(_, assert_eq)
         "scalar step shows English name on enUS without nameOf")
 end
 
+-- A record with no numeric level answers nil instead of raising: the
+-- level is missing entirely, or it is a string like the saved ones.
+function tests.RotationForRecordWithoutNumericLevel(_, assert_eq)
+    local options = { rotations = rotations, locale = "enUS" }
+    assert_eq(Skills.RotationFor({ class = "MAGE", spells = {} }, options), nil,
+        "a record with no level returns nil")
+    assert_eq(
+        Skills.RotationFor({ class = "MAGE", spells = {}, level = "7" }, options),
+        nil, "a string level reads as no level")
+end
+
 return tests

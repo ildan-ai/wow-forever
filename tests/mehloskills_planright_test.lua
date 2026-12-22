@@ -843,4 +843,52 @@ tests.nothing_checked_uses_model_picks = function(_, assert_eq)
         "nothing checked text")
 end
 
+-- x4. A buy entry with fractional unit and total still renders money
+-- text in the columns instead of the "no price" fallback.
+tests.buy_rows_render_fractional_money = function(_, assert_eq)
+    local db = buildDB()
+    local ns2 = loadAll()
+    local result = buildResult()
+    result.buy = { { item = 100, count = 20, unit = 112.5, total = 2250.4,
+        seen = NOW - DAY, old = false } }
+    result.unpriced = {}
+    result.buyTotal = 2250.4
+    local model = { picks = { { guid = "G1", profession = "Mining" } },
+        result = result }
+    local rows = ns2.PlanRight.Rows(model, buildCtx(db))
+
+    local coarse = find(rows, "20 Coarse Stone")
+    assert_eq(coarse ~= nil, true, "fractional buy row missing")
+    assert_eq(coarse.mid, ns2.ProfFormat.Money(112.5), "fractional each")
+    assert_eq(coarse.mid == nil or coarse.mid == "no price", false,
+        "a fractional unit must not read as no price")
+    assert_eq(coarse.right, ns2.ProfFormat.Money(2250.4), "fractional total")
+    assert_eq(coarse.right == nil or coarse.right == "no price", false,
+        "a fractional total must not read as no price")
+end
+
+-- x5. An alternative whose saving is not a finite number still builds
+-- the pane, and the note drops the amount instead of breaking.
+tests.cheaper_way_note_with_infinite_savings = function(_, assert_eq)
+    local db = buildDB()
+    local ns2 = loadAll()
+    local model = { picks = { { guid = "G1", profession = "Mining" } },
+        result = buildResult(),
+        alternatives = { [1] = { { show = true, saveCopper = math.huge } } } }
+    local rows = ns2.PlanRight.Rows(model, buildCtx(db))
+    assert_eq(type(rows), "table", "infinite savings must not break the build")
+
+    local note = nil
+    for _, row in ipairs(rows) do
+        if row.style == "note"
+            and string.find(row.left or "", "The cheaper way is shown below", 1, true) then
+            note = row
+        end
+    end
+    assert_eq(note ~= nil, true, "cheaper way note missing")
+    assert_eq(note.left,
+        "The cheaper way is shown below. It spends less overall.",
+        "an unshowable saving leaves the amount out")
+end
+
 return tests
