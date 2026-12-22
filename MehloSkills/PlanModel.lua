@@ -232,7 +232,7 @@ function PlanModel.Build(ctx)
                 and type(ns.Stock.Held) == "function" and entry.pick.guid ~= nil then
               held = ns.Stock.Held(ctx.stock, entry.pick.guid)
             end
-            if helds[entry.pick.guid] == nil then
+            if entry.pick.guid ~= nil and helds[entry.pick.guid] == nil then
               helds[entry.pick.guid] = held
             end
             model.alternatives[i] = ns.CheapestWay.Alternatives(entry.pick, ctx.skills, ctx.price, altSale, held)
