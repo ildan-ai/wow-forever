@@ -219,10 +219,20 @@ function Core.OnEvent(event, ...)
     end
     if event == "PLAYER_REGEN_DISABLED" then
         ns.Keys.OnCombatStart()
+        -- The window greys its equip, apply and picker buttons in combat, so
+        -- it must repaint on both edges of a fight.
+        if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+            ns.Bar.Refresh()
+        end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" then
         ns.Keys.OnCombatEnd()
+        -- The window greys its equip, apply and picker buttons in combat, so
+        -- it must repaint on both edges of a fight.
+        if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+            ns.Bar.Refresh()
+        end
         return
     end
     if event == "PLAYER_LEVEL_UP" then
