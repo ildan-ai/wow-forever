@@ -360,4 +360,77 @@ function tests.NoClient(_, assert_eq)
     end)
 end
 
+-- 11. StopFishing: world() has Fishing 34/75, so the hero stop is Durotar coast.
+function tests.StopFishing(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local db, bags = world()
+        local s = ns2.FishPlanWindow.Stop({ skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" })
+        assert_eq(s.zone, "Durotar", "the stop zone is Durotar")
+        assert_eq(s.text, "Plan stop: Durotar coast", "the stop text")
+        assert_eq(s.detail, "Guide fit, not verified by a catch. Spot unknown.", "the stop detail")
+    end)
+end
+
+-- 12. StopVerified: catches confirm the stop.
+function tests.StopVerified(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local db, bags = world()
+        _G.MehloFishing_GetCatches = function() return { Durotar = { [6303] = { count = 4 } } } end
+        local s = ns2.FishPlanWindow.Stop({ skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" })
+        assert_eq(s.detail, "Verified by your catches. Spot unknown.", "the verified detail")
+    end)
+end
+
+-- 13. StopLearn: Fishing at its cap means learn the next rank.
+function tests.StopLearn(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local db, bags = world()
+        F.prof(db, "G1", "Fishing", 75, 75, nil)
+        local s = ns2.FishPlanWindow.Stop({ skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" })
+        assert_eq(s.zone, nil, "no zone for a learn stop")
+        assert_eq(s.text, "Plan: learn Journeyman Fishing", "the learn text")
+        assert_eq(s.detail, "Fishing is at its cap.", "the learn detail")
+    end)
+end
+
+-- 14. StopNil: missing selectedGuid or no Fishing on the record returns nil.
+function tests.StopNil(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local db, bags = world()
+        local s = ns2.FishPlanWindow.Stop({ skills = { characters = {} }, bags = bags, loggedGuid = "G2", selectedGuid = nil })
+        assert_eq(s, nil, "nil selectedGuid returns nil")
+        local db2 = {}
+        F.char(db2, "G1", "Oc", nil)
+        local s2 = ns2.FishPlanWindow.Stop({ skills = db2, bags = bags, loggedGuid = "G2", selectedGuid = "G1" })
+        assert_eq(s2, nil, "no Fishing on the record returns nil")
+    end)
+end
+
+-- 15. StopGlobal: the global wrapper reads from _G and returns the plan.
+function tests.StopGlobal(_, assert_eq)
+    withGlobals(function()
+        local ns2 = loadAll()
+        local db, bags = world()
+        assert_eq(type(_G.MehloSkills_FishPlanStop), "function", "the global is a function")
+        local oldUnitGUID = _G.UnitGUID
+        local oldMehloBagsDB = _G.MehloBagsDB
+        local oldGlobal = _G.MehloSkills_FishPlanStop
+        _G.UnitGUID = function() return "G1" end
+        ns2.db = db
+        _G.MehloBagsDB = bags
+        local s = _G.MehloSkills_FishPlanStop()
+        assert_eq(s.text, "Plan stop: Durotar coast", "the global returns the stop text")
+        _G.UnitGUID = nil
+        local s2 = _G.MehloSkills_FishPlanStop()
+        assert_eq(s2, nil, "nil UnitGUID returns nil")
+        _G.UnitGUID = oldUnitGUID
+        _G.MehloBagsDB = oldMehloBagsDB
+        _G.MehloSkills_FishPlanStop = oldGlobal
+    end)
+end
+
 return tests

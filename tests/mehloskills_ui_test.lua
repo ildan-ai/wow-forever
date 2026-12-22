@@ -3103,6 +3103,135 @@ function tests.UIPlanItemInfoGoesToThePlanTab(ns, assert_eq)
     end)
 end
 
+-- Fish plan tab tests. Modeled on withPlanStub: a recording fake for the
+-- FishPlanWindow stub plus the same PlanWindow stub, so both hosts share
+-- one calls list. Both host states reset before and after; everything is
+-- restored with pcall, like withPlanStub.
+local function withFishStub(body)
+    local oldFish = ns2.FishPlanWindow
+    local oldPlan = ns2.PlanWindow
+    local calls = {}
+    local nextStatus = "drawn"
+    ns2.FishPlanWindow = {
+        Create = function()
+            table.insert(calls, "fcreate")
+            return { name = "fhost" }
+        end,
+        Open = function()
+            table.insert(calls, "fopen")
+            return nextStatus
+        end,
+        Refresh = function()
+            table.insert(calls, "frefresh")
+            return nextStatus
+        end,
+        Close = function()
+            table.insert(calls, "fclose")
+        end,
+    }
+    ns2.PlanWindow = {
+        Create = function()
+            table.insert(calls, "create")
+            return { name = "host" }
+        end,
+        Open = function()
+            table.insert(calls, "open")
+            return nextStatus
+        end,
+        Refresh = function()
+            table.insert(calls, "refresh")
+            return nextStatus
+        end,
+        Close = function()
+            table.insert(calls, "close")
+        end,
+        Invalidate = function()
+            table.insert(calls, "invalidate")
+        end,
+        OnItemInfo = function()
+            table.insert(calls, "iteminfo")
+        end,
+    }
+    SkillsUI.fishPlanHost = nil
+    SkillsUI.fishPlanOpen = false
+    SkillsUI.planHost = nil
+    SkillsUI.planOpen = false
+    local ok, err = pcall(body, calls, function(status)
+        nextStatus = status
+    end)
+    ns2.FishPlanWindow = oldFish
+    ns2.PlanWindow = oldPlan
+    SkillsUI.fishPlanHost = nil
+    SkillsUI.fishPlanOpen = false
+    SkillsUI.planHost = nil
+    SkillsUI.planOpen = false
+    if not ok then
+        error(err, 0)
+    end
+end
+
+function tests.UIFishPlanOpensOnceThenRefreshes(ns, assert_eq)
+    withFishStub(function(calls)
+        buildAndDraw(savedDB())
+        SkillsUI.SelectView("Fish plan")
+        assert_eq(table.concat(calls, ","), "fcreate,fopen", "first draw creates and opens the fish host")
+        SkillsUI.Refresh()
+        assert_eq(table.concat(calls, ","), "fcreate,fopen,frefresh", "the next draw only refreshes")
+        assert_eq(countWord(calls, "fcreate"), 1, "created exactly once")
+    end)
+end
+
+function tests.UIFishPlanClosesWhenLeavingTheTab(ns, assert_eq)
+    withFishStub(function(calls)
+        buildAndDraw(savedDB())
+        SkillsUI.SelectView("Fish plan")
+        SkillsUI.SelectView("Spells")
+        SkillsUI.Refresh()
+        assert_eq(table.concat(calls, ","), "fcreate,fopen,fclose", "leaving the tab closes the fish host")
+        assert_eq(countWord(calls, "fclose"), 1, "closed exactly once")
+        SkillsUI.Refresh()
+        assert_eq(countWord(calls, "fclose"), 1, "no second close once gone")
+    end)
+end
+
+function tests.UIFishPlanAndPlanAreSeparate(ns, assert_eq)
+    withFishStub(function(calls)
+        buildAndDraw(savedDB())
+        SkillsUI.SelectView("Fish plan")
+        assert_eq(table.concat(calls, ","), "fcreate,fopen",
+            "the fish tab opens the fish host, never the plan host")
+        SkillsUI.SelectView("Plan")
+        assert_eq(table.concat(calls, ","), "fcreate,fopen,fclose,create,open",
+            "the fish host closes, then the plan host opens")
+        SkillsUI.SelectView("Fish plan")
+        assert_eq(table.concat(calls, ","), "fcreate,fopen,fclose,create,open,fclose,fopen",
+            "the plan host closes, the fish host reopens without a second create")
+        assert_eq(countWord(calls, "fcreate"), 1, "fcreate is not repeated")
+    end)
+end
+
+function tests.UIFishPlanMissingModuleLeavesOtherTabsAlone(ns, assert_eq)
+    withFishStub(function()
+        ns2.FishPlanWindow = nil
+        SkillsUI.SelectView("Fish plan")
+        SkillsUI.Refresh()
+        SkillsUI.SelectView("Spells")
+        SkillsUI.Refresh()
+    end)
+end
+
+function tests.UIOpenFishPlanSelectsTheTab(ns, assert_eq)
+    assert_eq(type(SkillsUI.OpenFishPlan), "function", "OpenFishPlan exists")
+    buildAndDraw(savedDB())
+    SkillsUI.OpenFishPlan()
+    assert_eq(SkillsUI.SelectedView(), "Fish plan", "OpenFishPlan selects the Fish plan tab")
+    SkillsUI.SelectView("Spells")
+end
+
+function tests.UIFishPlanGlobal(_, assert_eq)
+    assert_eq(type(_G.MehloSkills_OpenFishPlan), "function", "the global opener is a function")
+end
+
 -- The skill lines event is a data event: in combat it answers waiting
 -- like the other data events do, and unknown events stay ignored.
 function tests.UIPlanSkillLinesChangedIsADataEvent(_, assert_eq)
