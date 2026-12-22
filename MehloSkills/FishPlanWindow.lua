@@ -64,4 +64,138 @@ function FishPlanWindow.Ctx(env)
     return ctx
 end
 
+-- Build the host around a scroll pane. Returns nil when the client cannot
+-- make frames or no parent was given, like PlanFrame.Create does.
+function FishPlanWindow.Create(parent, envFn)
+    if type(_G.CreateFrame) ~= "function" or type(parent) ~= "table" then
+        return nil
+    end
+    local host = { state = { expanded = false }, envFn = envFn, rows = {} }
+    host.frame = _G.CreateFrame("Frame", nil, parent)
+    host.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -30)
+    host.frame:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -8, 8)
+    host.frame:Hide()
+    host.scroll = _G.CreateFrame("ScrollFrame", nil, host.frame, "UIPanelScrollFrameTemplate")
+    host.scroll:SetPoint("TOPLEFT", host.frame, "TOPLEFT", 4, -4)
+    host.scroll:SetPoint("BOTTOMRIGHT", host.frame, "BOTTOMRIGHT", -24, 4)
+    host.child = _G.CreateFrame("Frame", nil, host.scroll)
+    host.child:SetSize(520, 10)
+    host.scroll:SetScrollChild(host.child)
+    return host
+end
+
+-- Font object per line kind; the link row also gets a blue tint so the
+-- More/Hide more row reads as a control.
+local FONTS = {
+    head = "GameFontNormal",
+    hero = "GameFontNormalLarge",
+    note = "GameFontDisableSmall",
+    unknown = "GameFontDisable",
+    link = "GameFontNormal",
+    step = "GameFontHighlight",
+    text = "GameFontHighlight",
+}
+
+local function styleRow(row, kind)
+    row.kind = kind
+    row.label:SetFontObject(FONTS[kind] or "GameFontHighlight")
+    if kind == "link" then
+        row.label:SetTextColor(0.4, 0.8, 1)
+    end
+end
+
+-- Only link rows react: flip the expansion flag, then redraw everything.
+local function onRowClick(host, row)
+    if row.kind == "link" then
+        host.state.expanded = not host.state.expanded
+        FishPlanWindow.Refresh(host)
+    end
+end
+
+-- Grow the row pool on demand; each row is a button with one label.
+local function rowAt(host, i)
+    local row = host.rows[i]
+    if row then
+        return row
+    end
+    row = _G.CreateFrame("Button", nil, host.child)
+    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.label:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    row.label:SetJustifyH("LEFT")
+    row:RegisterForClicks("LeftButtonUp")
+    row:SetScript("OnClick", function() onRowClick(host, row) end)
+    host.rows[i] = row
+    return row
+end
+
+-- Rebuild the rows from the current env. Returns "combat" while the client
+-- is locked down and nil for a non-table host; "ok" on success.
+function FishPlanWindow.Refresh(host)
+    if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() then
+        return "combat"
+    end
+    if type(host) ~= "table" then
+        return nil
+    end
+
+    -- A throwing envFn must not take the redraw down with it.
+    local ok, env = pcall(host.envFn)
+    if not ok or type(env) ~= "table" then
+        env = {}
+    end
+
+    local model = ns.FishPlan.Build(FishPlanWindow.Ctx(env))
+    local lines = ns.FishPlanView.Lines(model, host.state.expanded == true)
+
+    -- Follow the pane width only when the client reports a usable number.
+    local measured = host.scroll:GetWidth()
+    local width = 520
+    if type(measured) == "number" and measured > 40 then
+        width = measured
+    end
+    width = width - 32
+
+    local y = 0
+    for i = 1, #lines do
+        local line = lines[i]
+        local row = rowAt(host, i)
+        styleRow(row, line.kind)
+        row.label:SetWidth(width)
+        row.label:SetText(line.text)
+        local h = row.label:GetStringHeight()
+        if type(h) ~= "number" then
+            h = 14
+        end
+        -- Extra breathing room before hero lines after the first.
+        if line.kind == "hero" and i > 1 then
+            y = y + 6
+        end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", host.child, "TOPLEFT", 4, -y)
+        row:SetSize(width, h)
+        row:Show()
+        y = y + h + 6
+    end
+
+    -- Pool rows past the current line count stay hidden.
+    for i = #lines + 1, #host.rows do
+        host.rows[i]:Hide()
+    end
+    host.child:SetHeight(math.max(y, 10))
+    return "ok"
+end
+
+function FishPlanWindow.Open(host)
+    if type(host) == "table" then
+        host.frame:Show()
+        return FishPlanWindow.Refresh(host)
+    end
+end
+
+function FishPlanWindow.Close(host)
+    if type(host) == "table" then
+        host.frame:Hide()
+    end
+end
+
 return FishPlanWindow
