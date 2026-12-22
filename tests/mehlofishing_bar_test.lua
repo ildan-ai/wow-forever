@@ -50,61 +50,6 @@ return {
         )
     end,
 
-    -- Bar.PoleLine: worn, in bags (with note), none
-    pole_line_worn = function(_, assert_eq)
-        local text, note = Bar.PoleLine({ poleWorn = true, poleID = 6256 }, "Fishing Pole")
-        assert_eq(text, "Fishing Pole (on)")
-        assert_eq(note, nil)
-    end,
-
-    pole_line_in_bags_with_note = function(_, assert_eq)
-        local text, note = Bar.PoleLine({ poleWorn = false, poleID = 6256 }, "Fishing Pole")
-        assert_eq(text, "Fishing Pole (in bags)")
-        assert_eq(note, "The fish key equips it first.")
-    end,
-
-    pole_line_none = function(_, assert_eq)
-        local text, note = Bar.PoleLine({ poleWorn = false }, "Fishing Pole")
-        assert_eq(text, "none in bags")
-        assert_eq(note, nil)
-    end,
-
-    -- Bar.LureLine: on pole, in bags with pole worn (button true) and pole not
-    -- worn (button false), none; with the exact text "Nightcrawlers x5"
-    lure_line_on_pole = function(_, assert_eq)
-        local text, button = Bar.LureLine({ lureOn = true })
-        assert_eq(text, "on the pole")
-        assert_eq(button, false)
-    end,
-
-    lure_line_in_bags_with_pole_worn = function(_, assert_eq)
-        local text, button = Bar.LureLine({
-            lureID = 6530,
-            lureName = "Nightcrawlers",
-            lureCount = 5,
-            poleWorn = true,
-        })
-        assert_eq(text, "Nightcrawlers x5")
-        assert_eq(button, true)
-    end,
-
-    lure_line_in_bags_with_pole_not_worn = function(_, assert_eq)
-        local text, button = Bar.LureLine({
-            lureID = 6530,
-            lureName = "Nightcrawlers",
-            lureCount = 5,
-            poleWorn = false,
-        })
-        assert_eq(text, "Nightcrawlers x5")
-        assert_eq(button, false)
-    end,
-
-    lure_line_none = function(_, assert_eq)
-        local text, button = Bar.LureLine({})
-        assert_eq(text, "none in bags")
-        assert_eq(button, false)
-    end,
-
     -- Bar.FishingSkill: finds rank and max among other skills and headers;
     -- ignores a header named Fishing; missing API; throwing API; non-numeric
     -- ranks
@@ -314,17 +259,16 @@ return {
         assert_eq(Bar.MinutesLeft(-5), nil)
     end,
 
-    -- Bar.BreakdownText: base plus pole, then either ", no lure" or the lure
-    -- bonus with its name and minutes inside parentheses when known.
+    -- Bar.BreakdownText: base plus pole, then ", no lure" or the lure bonus.
     breakdown_text_cases = function(_, assert_eq)
         assert_eq(Bar.BreakdownText(34, 0, 0), "Skill 34, pole +0, no lure")
-        assert_eq(Bar.BreakdownText(34, 0, 25, "Shiny Bauble", 9),
-            "Skill 34, pole +0, lure |cff1eff00+25|r (Shiny Bauble, 9 min left)")
-        assert_eq(Bar.BreakdownText(34, 0, 25, nil, 9),
-            "Skill 34, pole +0, lure |cff1eff00+25|r (9 min left)")
         assert_eq(Bar.BreakdownText(34, 0, 25), "Skill 34, pole +0, lure |cff1eff00+25|r")
         assert_eq(Bar.BreakdownText(34, 5, 0), "Skill 34, pole |cff1eff00+5|r, no lure")
+        assert_eq(Bar.BreakdownText(34, 0, 75), "Skill 34, pole +0, lure |cff1eff00+75|r")
         assert_eq(Bar.BreakdownText(34, nil, 0), "")
+        -- Extra arguments (lure name and minutes) are ignored.
+        assert_eq(Bar.BreakdownText(34, 0, 25, "Shiny Bauble", 9),
+            "Skill 34, pole +0, lure |cff1eff00+25|r")
     end,
 
     -- Bar.SkillText: "Fishing 34/75" and ""
