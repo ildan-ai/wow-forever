@@ -765,7 +765,7 @@ function tests.IncompleteScanMergesButPrunesNothing(ns, assert_eq)
         frameCalls.scripts.OnEvent(nil, "ADDON_LOADED", "MehloMarket")
         local db = _G.MehloMarketDB
         db.prices = {
-            [2589] = { unit = 75, seen = 10, auctions = 3 },
+            [2589] = { unit = 150, seen = 10, auctions = 3 },
             [2320] = { unit = 90, seen = 20, auctions = 1 },
         }
         local now = { 500 }

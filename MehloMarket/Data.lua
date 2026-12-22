@@ -242,7 +242,11 @@ end
 -- row was readable, so it saw the whole market) is different: whatever
 -- it did not see with a buyout is not on sale now, so its listing is
 -- cleared while its history stays for the market value, and an entry
--- with no history left goes.
+-- with no history left goes. A partial or cancelled scan may simply not
+-- have reached the item's cheapest row yet, so when the stored listing
+-- is recent and lower than the fresh unit price, the item is skipped
+-- whole: its stored unit, seen, auctions and quantity stay and nothing
+-- is recorded in its history.
 function Market.MergePrices(db, fresh, now, complete)
     if type(db) ~= "table" or type(fresh) ~= "table" then
         return db
@@ -265,18 +269,28 @@ function Market.MergePrices(db, fresh, now, complete)
     for itemID, entry in pairs(fresh) do
         if type(entry) == "table" and positive(entry.unit) then
             local price = db.prices[itemID]
-            if type(price) ~= "table" then
-                price = { history = {} }
-                db.prices[itemID] = price
+            -- A partial scan can miss the cheapest row; a recent stored
+            -- price below the fresh one is the better evidence, so keep
+            -- the stored entry untouched in every part.
+            local keepStored = complete == false and type(price) == "table"
+                and positive(price.unit)
+                and type(price.seen) == "number"
+                and now - price.seen <= Market.RECENT_SECONDS
+                and price.unit < entry.unit
+            if not keepStored then
+                if type(price) ~= "table" then
+                    price = { history = {} }
+                    db.prices[itemID] = price
+                end
+                if type(price.history) ~= "table" then
+                    price.history = {}
+                end
+                price.unit = entry.unit
+                price.seen = now
+                price.auctions = type(entry.auctions) == "number" and entry.auctions or 0
+                price.quantity = type(entry.quantity) == "number" and entry.quantity or nil
+                recordDay(price.history, Market.Day(now), entry.unit)
             end
-            if type(price.history) ~= "table" then
-                price.history = {}
-            end
-            price.unit = entry.unit
-            price.seen = now
-            price.auctions = type(entry.auctions) == "number" and entry.auctions or 0
-            price.quantity = type(entry.quantity) == "number" and entry.quantity or nil
-            recordDay(price.history, Market.Day(now), entry.unit)
         end
     end
     return db

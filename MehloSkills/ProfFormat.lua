@@ -60,8 +60,11 @@ function ProfFormat.Age(now, seen)
 end
 
 --- Money turns a copper amount into gold, silver and copper parts, only
---- the non-zero ones, or nil when the amount is not a whole positive
---- number. Zero gives nil because the floor is below one.
+--- the non-zero ones, or nil for anything that has no money string:
+--- non-numbers, nan, the infinities, zero, negatives. Whole positive
+--- amounts of one copper or more render as today; fractional amounts
+--- round to the nearest whole copper, so market unit prices, which are
+--- fractions of a copper by design, still render instead of vanishing.
 function ProfFormat.Money(copper)
     if type(copper) ~= "number" then
         return nil
@@ -70,11 +73,11 @@ function ProfFormat.Money(copper)
     if copper ~= copper or copper == math.huge or copper == -math.huge then
         return nil
     end
-    local total = math.floor(copper)
-    if total ~= copper or total < 1 then
-        -- Fractional or below one copper amounts have no parts to show.
+    if copper <= 0 then
+        -- Zero and negatives have no parts to show.
         return nil
     end
+    local total = math.max(1, math.floor(copper + 0.5))
     local gold = math.floor(total / 10000)
     local silver = math.floor((total % 10000) / 100)
     local part = total % 100

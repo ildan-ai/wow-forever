@@ -376,7 +376,11 @@ tests.build_passes_crafter_held_stock_to_alternatives = function(_, assert_eq)
     local savedBuy = _G.MehloMarket_BuyPriceFor
     local savedSale = _G.MehloMarket_SaleValueFor
     _G.MehloMarket_BuyPriceFor = function() return { unit = 1 } end
-    _G.MehloMarket_SaleValueFor = function() return 1 end
+    -- The real sale value returns { unit = number, seen = number } or nil.
+    _G.MehloMarket_SaleValueFor = function(id)
+        if id == 2770 then return { unit = 7, seen = 1 } end
+        return nil
+    end
 
     local bags = F.bagsDB()
     F.hold(bags, "G1", "bags", 2770, 3)
@@ -389,6 +393,7 @@ tests.build_passes_crafter_held_stock_to_alternatives = function(_, assert_eq)
     ns2.CheapestWay = { Alternatives = function(pick, skills, priceFn, saleFn, held)
         seen.pick = pick
         seen.held = held
+        seen.saleFn = saleFn
         seen.calls = (seen.calls or 0) + 1
         return {}
     end }
@@ -401,6 +406,11 @@ tests.build_passes_crafter_held_stock_to_alternatives = function(_, assert_eq)
     assert_eq(seen.held[2770], 5, "crafter bags plus bank, not another character")
     assert_eq(seen.held[555], 4, "other held item")
     assert_eq(seen.held[777], nil, "mail is not held")
+    -- The sale function answers in plain copper numbers, unwrapped from
+    -- the { unit = ... } shape the market global returns.
+    assert_eq(type(seen.saleFn), "function", "sale function passed")
+    assert_eq(seen.saleFn(2770), 7, "the sale value for the ore is its unit")
+    assert_eq(seen.saleFn(1), nil, "an unpriced item has no sale value")
 
     _G.MehloMarket_BuyPriceFor = savedBuy
     _G.MehloMarket_SaleValueFor = savedSale

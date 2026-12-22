@@ -327,7 +327,7 @@ end
 -- pick: the planner's pick table with steps[].needs
 -- skills: the skills db (skills.characters[guid].professions[prof].recipes)
 -- priceFn: function(itemID) -> { unit = number } or nil  (MehloMarket_BuyPriceFor)
--- saleFn: function(itemID) -> number or nil  (MehloMarket_SaleValueFor for a single unit after cut)
+-- saleFn: function(itemID) -> number or nil  (the .unit of MehloMarket_SaleValueFor's answer)
 -- held: table itemID -> count the crafter holds, or nil
 function CheapestWay.Alternatives(pick, skills, priceFn, saleFn, held)
     -- Skip steps that are already alternatives (yield is a color hint)

@@ -11,17 +11,26 @@ local ADDON_NAME = "MehloMarket"
 -- above zero on that line for disenchant advice to be on the table.
 local ENCHANTING_SKILL_LINE = 333
 
+-- Pack a call's results so a nil in them cannot truncate a walk: the
+-- count answer says how many values arrived, the table holds them all.
+local function pack(...)
+    return select("#", ...), { ... }
+end
+
 -- One character's enchanting skill, 0 when they have none. GetProfessions
 -- answers with a handful of profession indexes, primaries first, and
 -- only the one whose skill line id is 333 is Enchanting (the skill is
--- GetProfessionInfo's third return).
+-- GetProfessionInfo's third return). It can answer nil in an early slot,
+-- so the return count is used to walk the values instead of ipairs,
+-- which would stop at the first nil.
 local function enchantingSkill(api)
     if type(api.GetProfessions) ~= "function"
         or type(api.GetProfessionInfo) ~= "function" then
         return nil
     end
-    local indexes = { api.GetProfessions() }
-    for _, index in ipairs(indexes) do
+    local count, indexes = pack(api.GetProfessions())
+    for i = 1, count do
+        local index = indexes[i]
         if type(index) == "number" then
             local _, _, skill, _, _, _, skillLine = api.GetProfessionInfo(index)
             if skillLine == ENCHANTING_SKILL_LINE then
@@ -112,9 +121,23 @@ end
 -- purpose (the docs do not say which base the client uses).
 Scan.ROWS_PER_FRAME = 128
 
+-- Extra passes over an unchanged total, allowed while that total stays
+-- below its best score: rows can arrive late without changing
+-- GetNumReplicateItems, and reading an unloaded row can itself make the
+-- client fire another wave, so the retries must stay bounded.
+Scan.MAX_IDLE_PASSES = 3
+
 -- Create a fresh pass table over the given total row count.
 local function newPass(total)
     return { next = 0, last = total, total = total, rows = {}, answered = 0, readable = 0 }
+end
+
+-- Clear the progress scorecard when a pass begins over a different
+-- total: the best score belongs to the old total and must not hold the
+-- new one back.
+local function resetProgress(session)
+    session.best = nil
+    session.idle = 0
 end
 
 -- How long a Done / Stopped message shows before fading to idle.
@@ -172,11 +195,19 @@ function Scan.Start(session, db, api, now)
     session.waitStart = now
     session.requestOpen = true
     session.pass = nil
+    resetProgress(session)
+    session.itemCount = nil
+    session.partial = false
     return true
 end
 
 -- Notes the wave total from GetNumReplicateItems. Never calls
--- GetReplicateItemInfo.
+-- GetReplicateItemInfo. Rows can keep arriving in waves that leave the
+-- total unchanged, and a pass that hits unloaded rows can itself make
+-- the client fire another wave, so passes are restarted over the same
+-- total only a bounded number of times: session.best is the highest
+-- (answered + readable) any pass of this total reached, and session.idle
+-- counts the passes in a row that did not beat it.
 function Scan.OnWave(session, api, now)
     if type(api.GetNumReplicateItems) ~= "function" then
         return
@@ -186,10 +217,31 @@ function Scan.OnWave(session, api, now)
     end
     local total = api.GetNumReplicateItems() or 0
     session.latestTotal = total
-    if session.phase == "waiting" and total > 0 then
+    -- A pass already reading this wave records only that it happened, so
+    -- the step that finishes it knows a wave followed and can retry; the
+    -- pass OnWave itself starts is not marked, or the first pass would
+    -- always count as wave-backed.
+    if session.phase == "reading" and session.pass then
+        session.pass.waved = true
+    end
+    if session.phase == "waiting" then
+        -- A first wave or a grown total starts reading at once; an
+        -- unchanged total only earns another pass while retries remain.
+        if total > 0 and (total ~= session.lastTotal or (session.idle or 0) < Scan.MAX_IDLE_PASSES) then
+            if total ~= session.lastTotal then
+                resetProgress(session)
+            end
+            session.phase = "reading"
+            session.pass = newPass(total)
+        end
+    elseif session.phase == "done" and total > (session.lastTotal or 0) then
+        resetProgress(session)
         session.phase = "reading"
         session.pass = newPass(total)
-    elseif session.phase == "done" and total > (session.lastTotal or 0) then
+    elseif session.phase == "done" and total == session.lastTotal and total > 0
+        and session.partial == true and (session.idle or 0) < Scan.MAX_IDLE_PASSES then
+        -- The pass that finished did not read every row, so this wave
+        -- may carry the missing ones even though the total is the same.
         session.phase = "reading"
         session.pass = newPass(total)
     end
@@ -200,7 +252,11 @@ end
 -- Reads rows from the current pass's next index up to ROWS_PER_FRAME,
 -- merging at the end of a delivered pass.  A superseded pass (latestTotal
 -- shows a different positive total) is discarded and a new pass starts
--- over the different total.
+-- over the different total. A pass that finished but did not deliver can
+-- be repeated over the same total while a wave followed it (rows may
+-- have become readable) and retries remain, so progress is scored: the
+-- best (answered + readable) any pass of this total reached, and how
+-- many passes in a row failed to beat it.
 function Scan.Step(session, db, api, now)
     if session.phase ~= "reading" then
         return
@@ -245,6 +301,7 @@ function Scan.Step(session, db, api, now)
     -- mid-pass. Discard without merging and start a new pass over the
     -- different total.
     if session.latestTotal and session.latestTotal > 0 and session.latestTotal ~= pass.total then
+        resetProgress(session)
         session.pass = newPass(session.latestTotal)
         return
     end
@@ -264,11 +321,35 @@ function Scan.Step(session, db, api, now)
 
     session.lastTotal = pass.total
     session.itemCount = itemCount
+    session.partial = not complete
+
+    -- Score the pass against this total's best, so unchanged-total
+    -- retries stop once they stop improving.
+    local score = pass.answered + pass.readable
+    if session.best == nil or score > session.best then
+        session.best = score
+        session.idle = 0
+    else
+        session.idle = (session.idle or 0) + 1
+    end
 
     local delivered = complete
         or (pass.total > 0 and pass.readable >= pass.total * Market.DELIVERED_SHARE)
     if delivered then
         db.replicateDelivered = now
+    end
+
+    -- An undelivered pass a wave followed can be worth repeating over
+    -- the same total: rows may have become readable since, and reading
+    -- an unloaded row can itself make the client fire another wave. The
+    -- retry is bounded by the idle count.
+    if not complete and pass.waved and session.idle < Scan.MAX_IDLE_PASSES then
+        session.pass = newPass(pass.total)
+        session.phase = "reading"
+        return
+    end
+
+    if delivered then
         session.phase = "done"
         session.endedAt = now
     else
@@ -294,6 +375,11 @@ function Scan.Cancel(session, db, now)
         end
     end
 
+    -- The message count must not drop below what an earlier pass of
+    -- this same request already merged.
+    if type(session.itemCount) == "number" and session.itemCount > itemCount then
+        itemCount = session.itemCount
+    end
     session.phase = "stopped"
     session.endedAt = now
     session.itemCount = itemCount
@@ -405,7 +491,7 @@ function Scan.View(session, db, now, numberText)
                 text = text,
                 progress = 0,
                 buttonText = "Scan prices",
-                buttonEnabled = true,
+                buttonEnabled = Scan.CooldownLeft(db, now) == nil,
             }
         end
     end

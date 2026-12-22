@@ -8,6 +8,13 @@
 - A new global function MehloSkills_FishPlanStop returns the current plan stop for the character you are playing. Mehlo Fishing shows it on its bar. MehloSkills_OpenFishPlan opens the window on the Fish plan tab.
 - The Fish plan tab is drawn as a layout: a line with the character and both skills, a boxed fishing stop with a gold border when the guide band includes your skill, small coloured tags that name each source (guide, your data, Classic ref, unknown), numbered cooking steps, and under "More" a table of stops and the ranks after this one. It follows the window width.
 - The character is named as in the list at the left, and the Nightcrawler line now says how many to use and how many to keep.
+- Prices under a copper or between two coppers now show, rounded, so the Plan pane no longer fails on them.
+- The cheaper-way advice now counts what the crafted items sell for.
+- The Fish plan no longer errors when a fish costs less than 1 copper.
+- The window lets go of the keyboard during a fight, so it no longer causes blocked-action errors.
+- Looking at a linked, guild or NPC recipe list no longer saves those recipes as yours.
+- A grimoire keeps its saved level while the game is still loading the item.
+- A damaged save with no character level no longer raises an error.
 
 ## 0.9.0
 

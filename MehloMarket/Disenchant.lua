@@ -222,6 +222,7 @@ local ARMOR_EQUIP_LOCS = {
     INVTYPE_TRINKET = true,
     INVTYPE_HOLDABLE = true,
     INVTYPE_SHIELD = true,
+    INVTYPE_CLOAK = true,
 }
 
 function Disenchant.EquipLocKind(equipLoc)
