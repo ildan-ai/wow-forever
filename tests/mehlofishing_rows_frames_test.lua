@@ -388,4 +388,265 @@ return {
         assert_eq(w, nil)
         assert_eq(Rows.w, nil)
     end,
+
+    -- Paint a model with pole worn and lure on (enchant 265, 9 minutes):
+    -- poleName yellow, poleBonus "+0" grey, poleNote "Worn", poleIcon not
+    -- desaturated. Lure: name "Bright Baubles" yellow, bonus "+75" green,
+    -- note "On the pole, ~9 min left", socket hidden, icon visible and not
+    -- desaturated, both buttons hidden.
+    paint_worn_pole_with_lure_on = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+
+        local env = {
+            itemName = function(id)
+                if id == 6256 then return "Fishing Pole" end
+                if id == 6532 then return "Bright Baubles" end
+                return nil
+            end,
+            itemIcon = function(id)
+                if id == 6256 then return 135874 end
+                if id == 6532 then return 135875 end
+                return nil
+            end,
+            lureInfo = function()
+                return 265, 540000
+            end,
+        }
+        local view = { poleWorn = true, poleID = 6256 }
+        local model = Rows.Model(view, env, 9, false)
+
+        Rows.Paint(model, false)
+
+        -- Pole row: name, bonus, note, icon.
+        assert_eq(w.poleName.text, "Fishing Pole")
+        assert_eq(w.poleName.textColor[1], 1)
+        assert_eq(w.poleName.textColor[2], 0.82)
+        assert_eq(w.poleName.textColor[3], 0)
+        assert_eq(w.poleBonus.text, "+0")
+        assert_eq(w.poleBonus.textColor[1], 0.6)
+        assert_eq(w.poleBonus.textColor[2], 0.6)
+        assert_eq(w.poleBonus.textColor[3], 0.6)
+        assert_eq(w.poleNote.text, "Worn")
+        assert_eq(w.poleIcon.desaturated, false)
+        assert_eq(w.poleIcon.shown, true)
+
+        -- Lure row: name, bonus, note, socket, icon, buttons.
+        assert_eq(w.lureName.text, "Bright Baubles")
+        assert_eq(w.lureName.textColor[1], 1)
+        assert_eq(w.lureName.textColor[2], 0.82)
+        assert_eq(w.lureName.textColor[3], 0)
+        assert_eq(w.lureBonus.text, "+75")
+        assert_eq(w.lureBonus.textColor[1], 0.12)
+        assert_eq(w.lureBonus.textColor[2], 1)
+        assert_eq(w.lureBonus.textColor[3], 0)
+        assert_eq(w.lureNote.text, "On the pole, ~9 min left")
+        assert_eq(w.lureSocket.shown, false)
+        assert_eq(w.lureIcon.shown, true)
+        assert_eq(w.lureIcon.desaturated, false)
+
+        -- Buttons both hidden.
+        assert_eq(w.equipButton.shown, false)
+        assert_eq(w.applyButton.shown, false)
+
+        restoreCreateFrame()
+    end,
+
+    -- Paint a model with pole only in bags and a lure carried (state "pick"
+    -- with poleWorn false): poleIcon desaturated, poleNote says the fish key
+    -- equips it, equipButton shown with red bg, applyButton shown with grey
+    -- bg (disabled), lureNote "Equip the pole first.".
+    paint_bags_pole_with_lure_pick = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+
+        local env = {
+            itemName = function(id)
+                if id == 6256 then return "Fishing Pole" end
+                if id == 6532 then return "Bright Baubles" end
+                if id == 6533 then return "Aquadynamic Fish Attractor" end
+                return nil
+            end,
+            itemIcon = function(id)
+                if id == 6256 then return 135874 end
+                if id == 6532 then return 135875 end
+                if id == 6533 then return 135876 end
+                return nil
+            end,
+            lureInfo = function()
+                return nil, nil
+            end,
+        }
+        local view = {
+            poleWorn = false,
+            poleID = 6256,
+        }
+        local carried = {
+            { id = 6532, bonus = 75, count = 4, name = "Bright Baubles", icon = 135875 },
+        }
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local model = Rows.Model(view, env, nil, false)
+
+        Rows.Paint(model, false)
+
+        -- Pole: bags state.
+        assert_eq(w.poleIcon.desaturated, true)
+        assert_eq(w.poleIcon.shown, true)
+        assert_eq(w.poleNote.text, "In your bags. The fish key also equips it.")
+
+        -- Equip button shown with red bg.
+        assert_eq(w.equipButton.shown, true)
+        assert_eq(w.equipButton.bg.colorTexture[1], 0.48)
+        assert_eq(w.equipButton.bg.colorTexture[2], 0.06)
+        assert_eq(w.equipButton.bg.colorTexture[3], 0.06)
+
+        -- Apply button shown with grey bg (disabled state).
+        assert_eq(w.applyButton.shown, true)
+        assert_eq(w.applyButton.bg.colorTexture[1], 0.25)
+        assert_eq(w.applyButton.bg.colorTexture[2], 0.25)
+        assert_eq(w.applyButton.bg.colorTexture[3], 0.25)
+
+        -- Lure note: must equip first.
+        assert_eq(w.lureNote.text, "Equip the pole first.")
+
+        restoreCreateFrame()
+    end,
+
+    -- Paint the bags-pole state in combat: both buttons given shown = nil
+    -- beforehand, and after Paint they are still nil because Show/Hide are
+    -- skipped in combat. Equip bg grey (disabled), poleNote "In your bags.
+    -- In combat.", poleIcon desaturated, poleName grey.
+    paint_bags_pole_in_combat = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+
+        local env = {
+            itemName = function(id)
+                if id == 6256 then return "Fishing Pole" end
+                return nil
+            end,
+            itemIcon = function(id)
+                if id == 6256 then return 135874 end
+                return nil
+            end,
+            lureInfo = function()
+                return nil, nil
+            end,
+        }
+        local view = {
+            poleWorn = false,
+            poleID = 6256,
+        }
+        local model = Rows.Model(view, env, nil, true)
+
+        -- Buttons set to nil shown before Paint.
+        w.equipButton.shown = nil
+        w.applyButton.shown = nil
+
+        Rows.Paint(model, true)
+
+        -- Buttons still nil (no Show or Hide call in combat).
+        assert_eq(w.equipButton.shown, nil)
+        assert_eq(w.applyButton.shown, nil)
+
+        -- Equip bg grey (disabled in combat).
+        assert_eq(w.equipButton.bg.colorTexture[1], 0.25)
+        assert_eq(w.equipButton.bg.colorTexture[2], 0.25)
+        assert_eq(w.equipButton.bg.colorTexture[3], 0.25)
+
+        -- Pole note and icon in combat.
+        assert_eq(w.poleNote.text, "In your bags. In combat.")
+        assert_eq(w.poleIcon.desaturated, true)
+
+        -- Pole name grey in combat.
+        assert_eq(w.poleName.textColor[1], 0.6)
+        assert_eq(w.poleName.textColor[2], 0.6)
+        assert_eq(w.poleName.textColor[3], 0.6)
+
+        restoreCreateFrame()
+    end,
+
+    -- Paint nothing carried, pole worn, nothing on: lureSocket shown, lureIcon
+    -- hidden, lureName "None on", lureNote "None in your bags", apply hidden.
+    paint_worn_pole_nothing_on = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+
+        local env = {
+            itemName = function(id)
+                if id == 6256 then return "Fishing Pole" end
+                return nil
+            end,
+            itemIcon = function(id)
+                if id == 6256 then return 135874 end
+                return nil
+            end,
+            lureInfo = function()
+                return nil, nil
+            end,
+        }
+        local view = { poleWorn = true, poleID = 6256 }
+        local model = Rows.Model(view, env, nil, false)
+
+        Rows.Paint(model, false)
+
+        -- Lure row: none state.
+        assert_eq(w.lureSocket.shown, true)
+        assert_eq(w.lureIcon.shown, false)
+        assert_eq(w.lureName.text, "None on")
+        assert_eq(w.lureNote.text, "None in your bags")
+
+        -- Apply button hidden.
+        assert_eq(w.applyButton.shown, false)
+
+        restoreCreateFrame()
+    end,
+
+    -- Paint no pole at all: poleName "No pole", poleIcon hidden, poleNote
+    -- "None in your bags", poleBonus text "", equip hidden.
+    paint_no_pole = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+
+        local env = {
+            lureInfo = function()
+                return nil, nil
+            end,
+        }
+        local view = {}
+        local model = Rows.Model(view, env, nil, false)
+
+        Rows.Paint(model, false)
+
+        -- Pole row: none state.
+        assert_eq(w.poleName.text, "No pole")
+        assert_eq(w.poleIcon.shown, false)
+        assert_eq(w.poleNote.text, "None in your bags")
+        assert_eq(w.poleBonus.text, "")
+
+        -- Equip button hidden.
+        assert_eq(w.equipButton.shown, false)
+
+        restoreCreateFrame()
+    end,
+
+    -- Paint with nil model or before Build does not error.
+    paint_nil_model_or_before_build = function(_, assert_eq)
+        -- Before Build: Rows.w is nil.
+        Rows.w = nil
+        local model = { pole = { state = "none" }, lure = { state = "none" } }
+        Rows.Paint(model, false)
+
+        -- After Build but nil model: still no error.
+        local frame = makeWorld()
+        Rows.Build(frame)
+        Rows.Paint(nil, false)
+
+        -- Model missing pole or lure table.
+        Rows.Paint({ pole = {} }, false)
+        Rows.Paint({ lure = {} }, false)
+
+        restoreCreateFrame()
+    end,
 }

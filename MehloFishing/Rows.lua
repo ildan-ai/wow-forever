@@ -244,4 +244,132 @@ function Rows.Build(frame)
     return w
 end
 
+-- Paint the pole and lure rows from a model. Called on every view change and
+-- after a timer tick while the bar is up. Returns early when Build has not run
+-- or the model is malformed.
+function Rows.Paint(model, inCombat)
+    if Rows.w == nil or type(model) ~= "table" then
+        return
+    end
+    if type(model.pole) ~= "table" or type(model.lure) ~= "table" then
+        return
+    end
+
+    local w = Rows.w
+    local combat = (inCombat == true)
+    local pole = model.pole
+    local lure = model.lure
+
+    -- Helper: paint the bonus number text with the colour rule.
+    local function bonusText(n)
+        if type(n) ~= "number" then
+            return ""
+        end
+        return "+" .. n
+    end
+
+    local function paintBonus(fs, n, green)
+        fs:SetText(bonusText(n))
+        if green and type(n) == "number" and n > 0 then
+            fs:SetTextColor(0.12, 1, 0)
+        else
+            fs:SetTextColor(0.6, 0.6, 0.6)
+        end
+    end
+
+    -- Helper: paint one secure button from its state string. The protected
+    -- frames may not be hidden or shown in combat, so show/hide calls are
+    -- skipped then. Colours update in combat.
+    local function paintButton(button, state)
+        if button == nil then
+            return
+        end
+        if state == "disabled" then
+            button.bg:SetColorTexture(0.25, 0.25, 0.25)
+            button.text:SetTextColor(0.6, 0.6, 0.6)
+        else
+            button.bg:SetColorTexture(0.48, 0.06, 0.06)
+            button.text:SetTextColor(1, 0.82, 0)
+        end
+        if not combat then
+            if state == "hidden" then
+                button:Hide()
+            else
+                button:Show()
+            end
+        end
+    end
+
+    -- Pole row. State "none" hides the icon; otherwise paint the icon, the
+    -- name in yellow (grey in combat), the bonus, and the note. Equip the
+    -- button through the shared helper.
+    if pole.state == "none" then
+        w.poleIcon:Hide()
+    else
+        w.poleIcon:SetTexture(pole.icon)
+        w.poleIcon:Show()
+        w.poleIcon:SetDesaturated(pole.state == "bags" or combat)
+    end
+
+    w.poleName:SetText(pole.name)
+    if combat then
+        w.poleName:SetTextColor(0.6, 0.6, 0.6)
+    else
+        w.poleName:SetTextColor(1, 0.82, 0)
+    end
+
+    paintBonus(w.poleBonus, pole.bonus, true)
+    w.poleNote:SetText(pole.note)
+    paintButton(w.equipButton, pole.equip)
+
+    -- Lure row. State "on": the dark socket hides, the lure icon shows and is
+    -- never desaturated. State "none": the socket shows, the icon hides. State
+    -- "pick": the socket shows, the icon hides, the name clears and the
+    -- picker fills the space (the picker itself is the next step). Apply is
+    -- painted for every state.
+    if lure.state == "on" then
+        w.lureSocket:Hide()
+        w.lureIcon:SetTexture(lure.icon)
+        w.lureIcon:Show()
+        w.lureIcon:SetDesaturated(false)
+        w.lureName:SetText(lure.name)
+        if combat then
+            w.lureName:SetTextColor(0.6, 0.6, 0.6)
+        else
+            w.lureName:SetTextColor(1, 0.82, 0)
+        end
+        paintBonus(w.lureBonus, lure.bonus, true)
+        if w.picker ~= nil then
+            w.picker:Hide()
+        end
+    elseif lure.state == "none" then
+        w.lureSocket:Show()
+        w.lureIcon:Hide()
+        w.lureName:SetText(lure.name)
+        if combat then
+            w.lureName:SetTextColor(0.6, 0.6, 0.6)
+        else
+            w.lureName:SetTextColor(1, 0.82, 0)
+        end
+        paintBonus(w.lureBonus, nil, false)
+        if w.picker ~= nil then
+            w.picker:Hide()
+        end
+    else
+        -- State "pick" or anything else: show the socket, hide the icon,
+        -- clear the name and bonus, paint the note. The picker is the next
+        -- step and is not touched here except to hide it when it exists.
+        w.lureSocket:Show()
+        w.lureIcon:Hide()
+        w.lureName:SetText("")
+        paintBonus(w.lureBonus, nil, false)
+        if w.picker ~= nil then
+            w.picker:Hide()
+        end
+    end
+
+    w.lureNote:SetText(lure.note)
+    paintButton(w.applyButton, lure.apply)
+end
+
 ns.Rows = Rows
