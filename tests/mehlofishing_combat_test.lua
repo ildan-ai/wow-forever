@@ -71,15 +71,10 @@ local function world(opts)
         return false
     end
 
-    -- A non-secure widget is protected when it sits inside a protected window.
+    -- A non-secure widget is protected when a secure widget is inside it or anchored into it.
     local function isProtected(x)
         if secure(x) then return false end
-        local p = x
-        while p ~= nil do
-            if protectedWindow(p) then return true end
-            p = p.parent
-        end
-        return false
+        return protectedWindow(x)
     end
 
     local function newWidget(kind, name, parent, template)
@@ -548,7 +543,7 @@ tests.double_right_click_casts_with_one_key_off = function(_, eq)
         w.runTimers(1)
         local casted = false
         for _, call in ipairs(w.bindingCalls) do
-            if call.fn == "SetOverrideBindingSpell" and call.key == "BUTTON2" then casted = true end
+            if call.fn == "SetOverrideBindingSpell" and call[2] == "BUTTON2" then casted = true end
         end
         eq(casted, true)
 
@@ -560,7 +555,7 @@ tests.double_right_click_casts_with_one_key_off = function(_, eq)
         w.ns.Keys.OnRightClickUp(false)
         w.runTimers(1)
         for _, call in ipairs(w.bindingCalls) do
-            eq(call.fn == "SetOverrideBindingSpell" and call.key == "BUTTON2", false)
+            eq(call.fn == "SetOverrideBindingSpell" and call[2] == "BUTTON2", false)
         end
         eq(#w.violations, 0, w.violations[1])
     end)
