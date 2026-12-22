@@ -620,7 +620,14 @@ function Rows.SyncList(lure, combat)
     if lure.state ~= "pick" or combat or not ns.Pick.CanChoose(Rows.carried) then
         Rows.CloseList()
     else
-        fillRows()
+        -- Refill may shrink the list, so keep the tab strip under the new height.
+        local n = fillRows()
+        if ns.Tabs ~= nil and type(ns.Tabs.SetOffset) == "function" then
+            ns.Tabs.SetOffset(n * Rows.LIST_ROW)
+        end
+        if type(Rows.onHeightChange) == "function" then
+            Rows.onHeightChange()
+        end
     end
 end
 

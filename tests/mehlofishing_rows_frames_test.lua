@@ -157,12 +157,14 @@ local function picker_env()
             if id == 6256 then return "Fishing Pole" end
             if id == 6532 then return "Bright Baubles" end
             if id == 6533 then return "Aquadynamic Fish Attractor" end
+            if id == 6530 then return "Native Fishing Frenzy" end
             return nil
         end,
         itemIcon = function(id)
             if id == 6256 then return 135874 end
             if id == 6532 then return 135875 end
             if id == 6533 then return 135876 end
+            if id == 6530 then return 135877 end
             return nil
         end,
         lureInfo = function()
@@ -1031,6 +1033,44 @@ return {
         assert_eq(Rows.listOpen, true)
         assert_eq(Rows.listRows[1].bonus.text, "+100 x2")
 
+        fish.Tabs = nil
+        restoreCreateFrame()
+    end,
+
+    -- L5b: when the list is open and a kind runs out, the tab offset follows the
+    -- new height: open with three kinds (66), then repaint with two (44).
+    lure_list_refill_follows_the_new_height = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4, [6530] = 2 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local pickModel = Rows.Model(view, env, nil, false)
+
+        local offsetCalls = {}
+        local hookCount = 0
+        fish.Tabs = { SetOffset = function(px) offsetCalls[#offsetCalls + 1] = px end }
+        Rows.onHeightChange = function() hookCount = hookCount + 1 end
+
+        Rows.Paint(pickModel, false, carried)
+        Rows.OnPickerClick()
+        assert_eq(Rows.listOpen, true)
+        assert_eq(offsetCalls[#offsetCalls], 66)
+
+        local twoCarried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        local twoView = { poleWorn = true, poleID = 6256 }
+        twoView.carried = twoCarried
+        twoView.picked = fish.Pick.Choose(twoCarried, nil)
+        local twoModel = Rows.Model(twoView, env, nil, false)
+        Rows.Paint(twoModel, false, twoCarried)
+
+        assert_eq(Rows.listOpen, true)
+        assert_eq(offsetCalls[#offsetCalls], 44)
+        assert_eq(hookCount, 2)
+
+        Rows.onHeightChange = nil
         fish.Tabs = nil
         restoreCreateFrame()
     end,
