@@ -691,7 +691,7 @@ local function expectedNoAnswerBlock(golden)
         local first = type(call.args[1]) == "string" and call.args[1] or ""
         if not replaced and string.sub(first, 1, 7) == "Mehlo: " then
             expected[#expected + 1] = { kind = "AddLine",
-                args = { NOANSWER_TEXT, 0.6, 0.6, 0.6 } }
+                args = { NOANSWER_TEXT, 0.6, 0.6, 0.6, true } }
             replaced = true
         else
             expected[#expected + 1] = call
@@ -728,7 +728,7 @@ local function checkNoAnswerHover(assert_eq, golden, result, label)
     for _, call in ipairs(result) do
         if call.args[1] == NOANSWER_TEXT then
             assert_eq(call.args[2] == 0.6 and call.args[3] == 0.6
-                and call.args[4] == 0.6, true,
+                and call.args[4] == 0.6 and call.args[5] == true, true,
                 label .. ": the no-answer line is the module's grey")
         end
     end
