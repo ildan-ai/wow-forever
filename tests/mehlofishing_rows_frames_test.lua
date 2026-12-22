@@ -311,11 +311,13 @@ return {
     build_without_core_leaves_buttons_nil = function(_, assert_eq)
         Rows.w = nil
         fish.Core = nil
+        _G.CreateFrame = function() return newWidget("Button") end
         local frame = newWidget("Frame")
         local w = Rows.Build(frame)
         assert_eq(type(w), "table")
         assert_eq(w.equipButton, nil)
         assert_eq(w.applyButton, nil)
+        restoreCreateFrame()
     end,
 
     -- The picker is hidden with a fixed name width and no wrap, so a long
