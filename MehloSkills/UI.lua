@@ -3638,6 +3638,55 @@ local function refreshPlan()
     return true
 end
 
+-- The Fish plan tab draws through ns.FishPlanWindow into its own frames.
+-- While it shows, the wells, search box, header and summary step aside.
+-- It never shows the wells itself: refreshPlan does that for every other
+-- view. Answers true when the Fish plan tab is the one showing.
+local function refreshFishPlan()
+    local fish = ns.FishPlanWindow
+    local host = UI.fishPlanHost
+    if selectedView == "Fish plan" and type(fish) == "table" and not host then
+        host = fish.Create(frame.Inset, function()
+            return {
+                skills = ns.db,
+                bags = _G.MehloBagsDB,
+                settings = settings(),
+                loggedGuid = currentGuid(),
+                selectedGuid = selectedGuid,
+                now = type(_G.time) == "function" and _G.time() or nil,
+            }
+        end)
+        UI.fishPlanHost = host
+    end
+    local onFish = selectedView == "Fish plan" and type(fish) == "table" and type(host) == "table"
+    if not onFish then
+        if type(host) == "table" and type(fish) == "table" and UI.fishPlanOpen == true then
+            fish.Close(host)
+        end
+        UI.fishPlanOpen = false
+        return false
+    end
+    listWell:Hide()
+    detailWell:Hide()
+    if profView.search then
+        profView.search:Hide()
+    end
+    headerText:SetText("")
+    summaryText:SetText("")
+    local status
+    if UI.fishPlanOpen == true then
+        status = fish.Refresh(host)
+    else
+        UI.fishPlanOpen = true
+        status = fish.Open(host)
+    end
+    -- Combat forbids touching frames; the wait flag retries after combat.
+    if status == "combat" then
+        refreshWaiting = true
+    end
+    return true
+end
+
 function UI.Refresh()
     if not frame or not frame:IsShown() or not ns.db then
         return
@@ -3645,7 +3694,7 @@ function UI.Refresh()
     refreshCharacters()
     refreshHeader()
     refreshControls()
-    if not refreshPlan() then
+    if not refreshFishPlan() and not refreshPlan() then
         refreshList()
         refreshDetail()
         refreshSummary()
