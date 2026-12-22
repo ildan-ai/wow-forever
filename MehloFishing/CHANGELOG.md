@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1
+
+- The window now shows a Pole row and a Lure row with item icons. The pole row shows the icon, name, the +N bonus (green only when above zero) and a note: Worn, or In your bags with an Equip button when a weapon is worn instead.
+- The lure row shows the lure on the pole with its icon, name, +N and about how many minutes are left. The minutes refresh every 15 seconds, only while the window is open and a lure is on.
+- With no lure on and lures in your bags, a picker button shows the lure Apply will use (the strongest by default, moving to the next kind when a stack runs out). When you carry two or more kinds, click it to open a list under the row and choose another. The list does not filter by Fishing skill, because the game gives no requirement to filter on.
+- Apply is greyed with "Equip the pole first." while the pole is only in your bags. In combat Equip, Apply and the picker are greyed and return after the fight.
+- The breakdown line no longer names the lure: "Skill 135, pole +0, lure +75".
+- The window is taller to fit the new rows.
+- The window now retries opening itself after a reload when the first attempt did not take.
+- Replaces the old "Use lure" button with Apply.
+
 ## 0.1.0
 
 - First release. One key, set in Key Bindings under "Mehlo Fishing", puts the best fishing pole you carry on, casts, and loots the bobber, with no mouse aiming. Each press does the next thing.
