@@ -1664,7 +1664,7 @@ local function wearsItem(itemID)
     if not (selectedEntry and selectedEntry.record and selectedEntry.record.slots) then
         return false
     end
-    for _, slotEntry in ipairs(selectedEntry.record.slots) do
+    for _, slotEntry in pairs(selectedEntry.record.slots) do
         if type(slotEntry) == "table" and slotEntry.itemID == itemID then
             return true
         end
@@ -1693,11 +1693,7 @@ local function scheduleItemRefresh()
 end
 
 local function onItemInfoReceived(itemID, success)
-    if success ~= true then
-        return
-    end
-    if wearsItem(itemID) then
-        UI.Refresh()
+    if success ~= true or not wearsItem(itemID) then
         return
     end
     scheduleItemRefresh()
@@ -1757,8 +1753,8 @@ local function buildFrame()
     -- Quality borders arrive once the client has the item, and the model
     -- re-dresses when the player's equipment changes; redraw then. Item
     -- events arrive for every item in the game, so only successful loads
-    -- of items the shown character actually wears redraw directly and the
-    -- rest are folded into one refresh per burst.
+    -- of items the shown character wears redraw, a burst folds into one
+    -- redraw, and everything else is ignored.
     frame:SetScript("OnEvent", function(self, event, ...)
         if not self:IsShown() then
             return
