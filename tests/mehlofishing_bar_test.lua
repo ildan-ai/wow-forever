@@ -334,13 +334,13 @@ return {
     end,
 
     clamp_size_rounds_to_nearest_integer = function(_, assert_eq)
-        local w, h = Bar.ClampSize(400.4, 400.6)
+        local w, h = Bar.ClampSize(400.4, 480.6)
         assert_eq(w, 400)
-        assert_eq(h, 401)
+        assert_eq(h, 481)
         -- Passthrough of whole numbers.
-        w, h = Bar.ClampSize(400, 400)
+        w, h = Bar.ClampSize(400, 480)
         assert_eq(w, 400)
-        assert_eq(h, 400)
+        assert_eq(h, 480)
     end,
 
     -- Bar.WrapWidth: room left of the 16-pixel right margin, floored at 40.
