@@ -9,21 +9,32 @@ local VAR_TYPE_BOOLEAN = "boolean"
 
 -- One checkbox per tooltip line, in the order the lines appear. Setting
 -- variables carry the addon prefix: the settings system needs them
--- unique across every addon.
+-- unique across every addon. The window label is the same line's name
+-- in the addon's own window.
 Settings.CHECKBOXES = {
     { key = "vendor", variable = "MEHLOMARKET_SHOW_VENDOR", label = "Show vendor price",
+      window = "Vendor price",
       tooltip = "Adds the vendor sell price. Off by default because the game already shows its own sell price." },
     { key = "buyout", variable = "MEHLOMARKET_SHOW_BUYOUT", label = "Show lowest buyout",
+      window = "Lowest buyout",
       tooltip = "Adds the lowest buyout seen at the auction house, with how old it is and how many are listed." },
     { key = "market", variable = "MEHLOMARKET_SHOW_MARKET", label = "Show market value",
+      window = "Market value",
       tooltip = "Adds the market value: the median of the daily lowest buyouts, with the number of days it rests on." },
     { key = "disenchant", variable = "MEHLOMARKET_SHOW_DISENCHANT", label = "Show disenchant estimate",
+      window = "Disenchant estimate",
       tooltip = "Adds the expected disenchant value when a character you play has Enchanting." },
     { key = "advice", variable = "MEHLOMARKET_SHOW_ADVICE", label = "Show advice line",
+      window = "Advice: vendor, auction or disenchant",
       tooltip = "Adds one line saying whether to sell to a vendor, auction it or disenchant it." },
     { key = "keep", variable = "MEHLOMARKET_SHOW_KEEP", label = "Suggest sending items needed",
+      window = "Which of your characters needs it",
       tooltip = "When one of your characters can use an item to level a profession, the advice line says who to send it to. Needs Mehlo Skills to know what your characters can craft." },
 }
+
+-- Key -> the object RegisterAddOnSetting returned, so the window can
+-- set a line without rebuilding the category.
+Settings.settingObjects = {}
 
 local function currentDB()
     if not ns.db then
@@ -60,12 +71,12 @@ function Settings.RegisterCategory()
     end
     local db = currentDB()
     local category, layout = api.RegisterVerticalLayoutCategory("Mehlo Market")
-    -- Keep the category so the compartment click can open this panel.
     Settings.category = category
     for _, box in ipairs(Settings.CHECKBOXES) do
         local setting = api.RegisterAddOnSetting(category, box.variable, box.key,
             db.settings, VAR_TYPE_BOOLEAN, box.label, Market.LINE_DEFAULTS[box.key])
         if setting then
+            Settings.settingObjects[box.key] = setting
             api.CreateCheckbox(category, setting, box.tooltip)
         end
     end
@@ -90,6 +101,23 @@ function Settings.RegisterCategory()
     api.RegisterAddOnCategory(category)
     return category
 end
+
+-- Set one line from the window: the settings system's own setter keeps
+-- the Options page in step, and the saved value mirrors it for tests.
+function Settings.SetLine(key, value)
+    value = value and true or false
+    local db = currentDB()
+    local setting = Settings.settingObjects[key]
+    if setting and type(setting.SetValue) == "function" then
+        pcall(setting.SetValue, setting, value)
+    end
+    if db.settings[key] ~= value then
+        db.settings[key] = value
+    end
+end
+
+-- The window reads (and seeds) the same database the panel uses.
+Settings.CurrentDB = currentDB
 
 -- Panel notes: the status line then optionally a build mismatch line.
 -- Uses the module-level ns for Keep.Status and Paths.build.
@@ -123,19 +151,11 @@ function Settings.CompartmentLines(db, now, notes)
 end
 
 -- Minimap addon compartment menu, named by the .toc metadata. The
--- click opens the settings panel. In combat nothing is touched at
--- all, and the open runs in a pcall so a Blizzard-side failure never
--- breaks the click.
+-- click only toggles the addon's own window; it has no protected
+-- parts, so no combat check is needed.
 function _G.MehloMarket_OnCompartmentClick()
-    if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() then
-        return
-    end
-    if type(Settings.category) ~= "table" or type(Settings.category.GetID) ~= "function" then
-        return
-    end
-    local api = _G.Settings
-    if api and type(api.OpenToCategory) == "function" then
-        pcall(function() api.OpenToCategory(Settings.category:GetID()) end)
+    if ns.Window and ns.Window.Toggle then
+        ns.Window.Toggle()
     end
 end
 
@@ -175,11 +195,14 @@ local frame = CreateFrame("Frame")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:SetScript("OnEvent", handleEvent)
 
--- Slash command: /mehlomarket paths audits the leveling data.
+-- Slash command: an empty message (or none) toggles the window;
+-- /mehlomarket paths audits the leveling data.
 if type(_G.SlashCmdList) == "table" then
     _G.SLASH_MEHLOMARKET1 = "/mehlomarket"
     _G.SlashCmdList["MEHLOMARKET"] = function(msg)
-        if type(msg) == "string" and string.lower(msg) == "paths" then
+        local text = type(msg) == "string" and msg or ""
+        text = string.lower((text:gsub("^%s*(.-)%s*$", "%1")))
+        if text == "paths" then
             local ok, problems = pcall(ns.Keep.Audit, ns.Paths,
                 function(id)
                     local val = _G.C_Item.GetItemInfoInstant(id)
@@ -202,7 +225,13 @@ if type(_G.SlashCmdList) == "table" then
                 end
             end
         else
-            print("Mehlo Market: /mehlomarket paths checks the leveling data")
+            if text == "" then
+                if ns.Window and ns.Window.Toggle then
+                    ns.Window.Toggle()
+                end
+            else
+                print("Mehlo Market: /mehlomarket opens the window, /mehlomarket paths checks the leveling data")
+            end
         end
     end
 end
