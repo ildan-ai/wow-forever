@@ -322,16 +322,15 @@ function Rows.Paint(model, inCombat)
     w.poleNote:SetText(pole.note)
     paintButton(w.equipButton, pole.equip)
 
-    -- Lure row. State "on": the dark socket hides, the lure icon shows and is
-    -- never desaturated. State "none": the socket shows, the icon hides. State
-    -- "pick": the socket shows, the icon hides, the name clears and the
-    -- picker fills the space (the picker itself is the next step). Apply is
-    -- painted for every state.
+    -- Lure row. State "on": the dark socket hides, the lure icon shows (greyed
+    -- in combat like every other icon here). State "none": the socket shows,
+    -- the icon hides. State "pick": the socket shows, the icon hides, the name
+    -- clears and the picker fills the space. Apply is painted for every state.
     if lure.state == "on" then
         w.lureSocket:Hide()
         w.lureIcon:SetTexture(lure.icon)
         w.lureIcon:Show()
-        w.lureIcon:SetDesaturated(false)
+        w.lureIcon:SetDesaturated(combat)
         w.lureName:SetText(lure.name)
         if combat then
             w.lureName:SetTextColor(0.6, 0.6, 0.6)
@@ -357,14 +356,40 @@ function Rows.Paint(model, inCombat)
         end
     else
         -- State "pick" or anything else: show the socket, hide the icon,
-        -- clear the name and bonus, paint the note. The picker is the next
-        -- step and is not touched here except to hide it when it exists.
+        -- clear the name and bonus, paint the note. When the model carries a
+        -- picker table the picker shows the offered lure; the picker is a
+        -- plain (non-protected) button, so Show and Hide are safe in combat.
         w.lureSocket:Show()
         w.lureIcon:Hide()
         w.lureName:SetText("")
         paintBonus(w.lureBonus, nil, false)
         if w.picker ~= nil then
-            w.picker:Hide()
+            local p = lure.picker
+            if type(p) == "table" then
+                p = lure.picker
+                w.picker.icon:SetTexture(p.icon)
+                w.picker.icon:SetDesaturated(combat or p.enabled == false)
+                w.picker.name:SetText(p.name)
+                if type(p.bonus) == "number" and type(p.count) == "number" then
+                    w.picker.bonus:SetText("+" .. p.bonus .. " x" .. p.count)
+                else
+                    w.picker.bonus:SetText("")
+                end
+                w.picker.bonus:SetTextColor(0.6, 0.6, 0.6)
+                if p.enabled == true and not combat then
+                    w.picker.name:SetTextColor(1, 0.82, 0)
+                else
+                    w.picker.name:SetTextColor(0.6, 0.6, 0.6)
+                end
+                if p.arrow == true and p.enabled ~= false and not combat then
+                    w.picker.arrow:Show()
+                else
+                    w.picker.arrow:Hide()
+                end
+                w.picker:Show()
+            else
+                w.picker:Hide()
+            end
         end
     end
 
