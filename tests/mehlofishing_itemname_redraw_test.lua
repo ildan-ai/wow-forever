@@ -4,14 +4,15 @@
 -- has not cached yet, and when the name finally arrives (GET_ITEM_INFO_RECEIVED)
 -- the open window is never repainted.
 --
--- Expected source changes (not written yet, so these tests fail now):
---   Core.OnEvent("GET_ITEM_INFO_RECEIVED") with ns.db set still calls
---   ns.Keys.Evaluate() once per event, then queues ONE redraw: when
+-- Expected source changes:
+--   Core.OnEvent("GET_ITEM_INFO_RECEIVED") with ns.db set: a failed load
+--   (success false) returns at once, with no evaluate and no redraw. Every
+--   other load does not evaluate per event: it queues ONE pass, so when
 --   _G.C_Timer.After is a function the first pending event schedules one
 --   C_Timer.After(0.2, fn); events arriving before fn runs schedule nothing;
---   running fn calls ns.Bar.Refresh() once, after which the next event may
---   schedule again. Without _G.C_Timer, Refresh is called directly. Other
---   events never queue a redraw.
+--   running fn calls ns.Keys.Evaluate() once and then ns.Bar.Refresh() once,
+--   after which the next event may schedule again. Without _G.C_Timer the
+--   pass runs directly. Other events never queue a redraw.
 --   Tabs.Context().nameOf(itemID) asks the client to load an uncached item
 --   with _G.C_Item.GetItemInfo(itemID) (or _G.GetItemInfo when that is
 --   absent) and returns its first return value.
@@ -92,9 +93,10 @@ local function loadCoreWorld()
 end
 
 return {
-    -- Three item names arrive back to back while the window is open: the burst
-    -- still evaluates three times but schedules exactly one timer; nothing is
-    -- drawn until that timer fires, then exactly one Refresh runs.
+    -- Three item names arrive back to back while the window is open: the
+    -- burst queues exactly one pass (one timer); nothing is evaluated or
+    -- drawn until that timer fires, then exactly one Evaluate and one
+    -- Refresh run.
     burst_of_item_names_redraws_once = function(_, assert_eq)
         guarded(function()
             local world = { scheduled = {} }
@@ -109,17 +111,18 @@ return {
             fish.Core.OnEvent("GET_ITEM_INFO_RECEIVED", 6290)
             fish.Core.OnEvent("GET_ITEM_INFO_RECEIVED", 6291)
 
-            assert_eq(#evaluateCalls, 3, "every event still evaluates")
+            assert_eq(#evaluateCalls, 0, "no evaluate before the queued pass")
             assert_eq(#timers, 1, "one timer for the whole burst")
             assert_eq(#refreshCalls, 0, "nothing redrawn before the timer runs")
 
             timers[1].fn()
+            assert_eq(#evaluateCalls, 1, "one evaluate for the whole burst")
             assert_eq(#refreshCalls, 1, "the recorded timer redraws once")
         end)
     end,
 
-    -- A failed item load (success false) must still evaluate, but must never
-    -- queue a redraw: the load failed, so re-asking would loop forever. A
+    -- A failed item load (success false) must return at once: no evaluate
+    -- and no redraw, since re-asking a failed load would loop forever. A
     -- later successful load (success true) schedules exactly one timer.
     failed_item_load_queues_no_redraw = function(_, assert_eq)
         guarded(function()
@@ -132,7 +135,7 @@ return {
             timers = world.scheduled -- same table, named through the recorder
 
             fish.Core.OnEvent("GET_ITEM_INFO_RECEIVED", 6289, false)
-            assert_eq(#evaluateCalls, 1, "a failed load still evaluates")
+            assert_eq(#evaluateCalls, 0, "a failed load does not evaluate")
             assert_eq(#timers, 0, "a failed load queues no redraw")
             assert_eq(#refreshCalls, 0, "a failed load never refreshes")
 

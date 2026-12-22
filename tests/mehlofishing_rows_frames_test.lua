@@ -583,7 +583,7 @@ return {
         assert_eq(w.applyStandIn.shown, false)
 
         -- In combat: the secure buttons are left alone (shown stays nil) and
-        -- the stand-ins hide because the state is not "hidden".
+        -- the stand-ins stay hidden because the state is "hidden".
         w.equipButton.shown = nil
         w.applyButton.shown = nil
         local hiddenModel = {
