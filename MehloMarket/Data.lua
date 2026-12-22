@@ -283,6 +283,9 @@ function Market.MergePrices(db, fresh, now, complete)
     if type(db) ~= "table" or type(fresh) ~= "table" then
         return db
     end
+    -- Counts merges this session (never saved), so an open window knows the
+    -- prices changed even when a partial scan sets no delivery time.
+    Market.revision = (Market.revision or 0) + 1
     if type(db.prices) ~= "table" then
         db.prices = {}
     end

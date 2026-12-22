@@ -135,14 +135,16 @@ local function counts()
 end
 
 -- What the window's cached counts were built from: the replicate timestamps
--- of the current database, plus the scan phase while a session is running.
--- When this string changes, the cache is stale.
+-- of the current database, the scan phase while a session is running, and the
+-- count of price merges this session. When this string changes, the cache is
+-- stale.
 local function signature()
     local db = currentDB()
     local parts = {
         tostring(db.replicateDelivered),
         tostring(db.replicateRequested),
         tostring(db.replicateCancelled),
+        tostring(ns.Market.revision),
     }
     if ns.Scan and ns.Scan.session then
         table.insert(parts, tostring(ns.Scan.session.phase))
