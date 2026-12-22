@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- A quest item tooltip now says "(loading)" instead of "nil" while the quest name is loading.
+
 ## 0.2.1
 
 - Long quest text in an item tooltip now wraps, so the tooltip no longer stretches across the screen.
