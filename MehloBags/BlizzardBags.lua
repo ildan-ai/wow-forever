@@ -48,9 +48,7 @@ local function shiftDown()
     return _G.IsShiftKeyDown ~= nil and _G.IsShiftKeyDown() == true
 end
 
--- Pure-ish: are the parked bags visible somewhere on screen? Parked bags
--- are off screen, so a shown one means Blizzard has just opened its bags
--- and the park hook has not run for the new frames yet.
+-- True while parked with at least one of Blizzard's bag frames open (off screen), which is when a Shift click has to bring them back rather than reach Blizzard's button.
 local function parkedBagShown()
     if parkedFor == nil then
         return false
@@ -152,7 +150,7 @@ end
 -- Drop the park entirely: forget the reason and restore the points of
 -- shown frames that still sit at the parked anchor. Frames Blizzard has
 -- re-placed since parking keep their fresh points, so they are skipped.
-function release()
+local function release()
     parkedFor = nil
     restorePoints(true)
 end
