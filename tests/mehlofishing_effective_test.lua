@@ -156,7 +156,7 @@ return {
         }
         local eff, brk = refresh(view, envStub, 25)
         eq(rawget(eff, "text"), "|cff1eff00" .. "59" .. "|r")
-        eq(rawget(brk, "text"), "Skill 34, pole +0, lure |cff1eff00+25|r (Shiny Bauble, 9 min left)")
+        eq(rawget(brk, "text"), "Skill 34, pole +0, lure |cff1eff00+25|r")
     end,
 
     effective_mismatch_shows_only_the_total = function(_, eq)
