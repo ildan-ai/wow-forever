@@ -85,12 +85,11 @@ Rows.w = nil
 function Rows.OnPickerClick()
 end
 
--- Place one widget of the pole and lure rows: a texture or font string parented
--- to the frame and anchored from the given point at the pixel offsets measured
--- down from the frame top. The y offset is positive in the call and becomes
--- negative here: TOPLEFT rows hang from (x, -y), TOPRIGHT rows from (x, -y)
--- with x negative for the right edge. The widget anchors itself, the relative
--- anchor form the API allows. Returns the new widget.
+-- Place one widget of the pole and lure rows: create a texture or font string
+-- on frame and anchor it at (x, -y) from the given corner of the frame. The y
+-- offset is positive in the call and becomes negative here: TOPLEFT rows hang
+-- from (x, -y), TOPRIGHT rows from (x, -y) with x negative for the right edge.
+-- Returns the new widget.
 local function anchor(frame, kind, font, point, x, y)
     local widget
     if kind == "Texture" then
@@ -98,7 +97,7 @@ local function anchor(frame, kind, font, point, x, y)
     else
         widget = frame:CreateFontString(nil, "OVERLAY", font)
     end
-    widget:SetPoint(point, frame, point, widget, x, -y)
+    widget:SetPoint(point, frame, point, x, -y)
     return widget
 end
 
@@ -142,11 +141,10 @@ function Rows.Build(frame)
     w.lureSocket:SetSize(30, 30)
     w.lureSocket:SetColorTexture(0.08, 0.08, 0.08, 1)
 
-    -- The icon needs its own OVERLAY texture, so it is created here instead of
-    -- going through the helper, then anchored like the socket: the widget
-    -- anchors itself and the offsets match the socket's.
+    -- The icon is made directly because it needs the OVERLAY layer the helper
+    -- does not offer.
     w.lureIcon = frame:CreateTexture(nil, "OVERLAY")
-    w.lureIcon:SetPoint("TOPLEFT", frame, "TOPLEFT", w.lureIcon, 16, -140)
+    w.lureIcon:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -140)
     w.lureIcon:SetSize(30, 30)
 
     w.lureName = anchor(frame, "Font", "GameFontNormal", "TOPLEFT", 54, 142)
