@@ -25,6 +25,13 @@ assert(type(fish.Rows) == "table", "Rows.lua did not define ns.Rows")
 
 local Rows = fish.Rows
 
+-- Save and restore _G.CreateFrame around every test that stubs one: the runner
+-- stubs it too, and Build's picker branch picks up whatever global is set.
+local savedCreateFrame = _G.CreateFrame
+local function restoreCreateFrame()
+    _G.CreateFrame = savedCreateFrame
+end
+
 -- A recording fake widget. Fields the tests read: points (list of recorded
 -- SetPoint calls), width, height, size, wordWrap, text, colorTexture, shown,
 -- parent, scripts and children. Every field is set only through a real
@@ -117,9 +124,11 @@ end
 
 -- Build a fresh fake world for one call: the frame every widget anchors to,
 -- the two secure buttons ns.Core carries, and the picker stub. Rows.w is reset
--- first so each test builds from scratch. Returns frame, equip, apply.
+-- first so each test builds from scratch. Callers restore CreateFrame with
+-- restoreCreateFrame when the test finishes. Returns frame, equip, apply.
 local function makeWorld()
     Rows.w = nil
+    _G.CreateFrame = function() return newWidget("Button") end
     local frame = newWidget("Frame")
     local equip = newWidget("Button")
     local apply = newWidget("Button")
@@ -224,6 +233,7 @@ return {
         assert_eq(w.lureNote.width, 280)
         assert_eq(w.lureNote.wordWrap, false)
         assert_eq(w.lureNote.textColor[1], 0.6)
+        restoreCreateFrame()
     end,
 
     -- Build reparents the two secure buttons into the frame, sizes them,
@@ -274,6 +284,7 @@ return {
         -- Labels.
         assert_eq(equip.text.text, "Equip")
         assert_eq(apply.text.text, "Apply")
+        restoreCreateFrame()
     end,
 
     -- Build is idempotent: the second call returns the same table and
@@ -290,6 +301,7 @@ return {
         assert_eq(#frame.children, childCount)
         assert_eq(#equip.points, pointsBefore)
         assert_eq(equip.text, bgText)
+        restoreCreateFrame()
     end,
 
     -- Build works with no ns.Core at all: the buttons stay nil and nothing
@@ -311,9 +323,8 @@ return {
     picker_is_hidden_and_clicks_run_the_hook = function(_, assert_eq)
         local frame, equip, apply = makeWorld()
 
-        -- The picker needs a CreateFrame global; save and restore it around
-        -- the test so the stub never leaks.
-        local savedCreateFrame = _G.CreateFrame
+        -- The picker needs a CreateFrame global; makeWorld() stubs it, and
+        -- the stub is restored below so it never leaks.
         local picker
         local ok, err = pcall(function()
             _G.CreateFrame = function(kind, name, parent)
@@ -359,7 +370,7 @@ return {
             assert_eq(ran, 101)
             Rows.OnPickerClick = original
         end)
-        _G.CreateFrame = savedCreateFrame
+        restoreCreateFrame()
         if not ok then
             error(err)
         end
