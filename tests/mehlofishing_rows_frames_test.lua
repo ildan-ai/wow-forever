@@ -138,6 +138,28 @@ local function makeWorld()
     return frame, equip, apply
 end
 
+-- Shared fake env for the picker tests: Fishing Pole 6256 worn, the two real
+-- lures carry icons and names, and no enchant is active.
+local function picker_env()
+    return {
+        itemName = function(id)
+            if id == 6256 then return "Fishing Pole" end
+            if id == 6532 then return "Bright Baubles" end
+            if id == 6533 then return "Aquadynamic Fish Attractor" end
+            return nil
+        end,
+        itemIcon = function(id)
+            if id == 6256 then return 135874 end
+            if id == 6532 then return 135875 end
+            if id == 6533 then return 135876 end
+            return nil
+        end,
+        lureInfo = function()
+            return nil, nil
+        end,
+    }
+end
+
 return {
     -- Build anchors the nine row widgets at the stated points. The offsets
     -- count down from the frame top and the recorded y is negative, so a row
@@ -627,6 +649,156 @@ return {
 
         -- Equip button hidden.
         assert_eq(w.equipButton.shown, false)
+
+        restoreCreateFrame()
+    end,
+
+    -- S2: pole worn, nothing on, both lures carried. The picker fills the lure
+    -- row with the strongest offer (Aquadynamic, +100 x3), the arrow shows
+    -- because two kinds are carried, the icon is live (not desaturated) and
+    -- the name yellow. The note tells the player to pick one and Apply, the
+    -- Apply button is live with the dark red backing, the socket shows and
+    -- the lure name is empty.
+    paint_pick_state_with_both_lures_carried = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local model = Rows.Model(view, env, nil, false)
+
+        Rows.Paint(model, false)
+
+        -- Lure row in the pick state.
+        assert_eq(w.lureName.text, "")
+        assert_eq(w.lureSocket.shown, true)
+        assert_eq(w.lureIcon.shown, false)
+        assert_eq(w.lureNote.text, "None on. Pick one, then Apply.")
+
+        -- The picker shows the strongest offer.
+        assert_eq(w.picker.shown, true)
+        assert_eq(w.picker.name.text, "Aquadynamic Fish Attractor")
+        assert_eq(w.picker.bonus.text, "+100 x3")
+        assert_eq(w.picker.bonus.textColor[1], 0.6)
+        assert_eq(w.picker.bonus.textColor[2], 0.6)
+        assert_eq(w.picker.bonus.textColor[3], 0.6)
+        assert_eq(w.picker.arrow.shown, true)
+        assert_eq(w.picker.icon.texture, 135876)
+        assert_eq(w.picker.icon.desaturated, false)
+
+        -- Apply is live with the dark red backing.
+        assert_eq(w.applyButton.shown, true)
+        assert_eq(w.applyButton.bg.colorTexture[1], 0.48)
+        assert_eq(w.applyButton.bg.colorTexture[2], 0.06)
+        assert_eq(w.applyButton.bg.colorTexture[3], 0.06)
+
+        restoreCreateFrame()
+    end,
+
+    -- S2b: only Bright Baubles carried. The picker shows +75 x4 and the arrow
+    -- hides because a single kind waits.
+    paint_pick_state_with_only_bright_baubles = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local model = Rows.Model(view, env, nil, false)
+
+        Rows.Paint(model, false)
+
+        assert_eq(w.picker.bonus.text, "+75 x4")
+        assert_eq(w.picker.arrow.shown, false)
+
+        restoreCreateFrame()
+    end,
+
+    -- S4 (picker part): the pick state in combat. The picker is a plain
+    -- (non-protected) button, so it still shows; its icon greys, the name goes
+    -- grey and the arrow hides. The note says Equip and Apply return after the
+    -- fight, the Apply backing greys and its shown flag stays nil because
+    -- protected buttons are never shown or hidden in combat.
+    paint_pick_state_in_combat = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local model = Rows.Model(view, env, nil, true)
+
+        -- The Apply button starts with shown nil so the test can tell the
+        -- combat skip of Show and Hide.
+        w.applyButton.shown = nil
+
+        Rows.Paint(model, true)
+
+        -- The picker still shows in combat.
+        assert_eq(w.picker.shown, true)
+        assert_eq(w.picker.icon.desaturated, true)
+        assert_eq(w.picker.name.textColor[1], 0.6)
+        assert_eq(w.picker.name.textColor[2], 0.6)
+        assert_eq(w.picker.name.textColor[3], 0.6)
+        assert_eq(w.picker.arrow.shown, false)
+
+        assert_eq(w.lureNote.text, "In combat. Equip and Apply return after the fight.")
+        assert_eq(w.applyButton.bg.colorTexture[1], 0.25)
+        assert_eq(w.applyButton.bg.colorTexture[2], 0.25)
+        assert_eq(w.applyButton.bg.colorTexture[3], 0.25)
+        assert_eq(w.applyButton.shown, nil)
+
+        restoreCreateFrame()
+    end,
+
+    -- A lure on the pole greys in combat like every other icon here, and is
+    -- live out of combat.
+    paint_lure_on_combat_desaturates_icon = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        env.lureInfo = function()
+            return 265, 540000
+        end
+        local view = { poleWorn = true, poleID = 6256 }
+        local inCombatModel = Rows.Model(view, env, 9, true)
+        local outCombatModel = Rows.Model(view, env, 9, false)
+
+        Rows.Paint(inCombatModel, true)
+        assert_eq(w.lureIcon.desaturated, true)
+
+        Rows.Paint(outCombatModel, false)
+        assert_eq(w.lureIcon.desaturated, false)
+
+        restoreCreateFrame()
+    end,
+
+    -- The picker hides again when a later paint moves the lure row out of the
+    -- pick state: paint the S2 pick state, then paint the lure-on state.
+    paint_picker_hides_again_when_lure_goes_on = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local pickModel = Rows.Model(view, env, nil, false)
+
+        Rows.Paint(pickModel, false)
+        assert_eq(w.picker.shown, true)
+
+        env.lureInfo = function()
+            return 265, 540000
+        end
+        local onModel = Rows.Model(view, env, 9, false)
+        Rows.Paint(onModel, false)
+        assert_eq(w.picker.shown, false)
 
         restoreCreateFrame()
     end,
