@@ -43,6 +43,27 @@ local PARK_OFFSET_Y = 0
 local parkedFor = nil
 local savedPoints = {}
 
+-- Pure-ish: is Shift held? Wrapped so a missing global is not an error.
+local function shiftDown()
+    return _G.IsShiftKeyDown ~= nil and _G.IsShiftKeyDown() == true
+end
+
+-- Pure-ish: are the parked bags visible somewhere on screen? Parked bags
+-- are off screen, so a shown one means Blizzard has just opened its bags
+-- and the park hook has not run for the new frames yet.
+local function parkedBagShown()
+    if parkedFor == nil then
+        return false
+    end
+    for index = 1, #PARK_FRAMES do
+        local frame = _G[PARK_FRAMES[index]]
+        if frame ~= nil and frame.IsShown ~= nil and frame:IsShown() then
+            return true
+        end
+    end
+    return false
+end
+
 -- Pure-ish: is the frame's only point the parked anchor? Comparing the
 -- relative point and the offsets is enough; a real parked frame is the
 -- only thing parked there.
@@ -98,17 +119,16 @@ function BlizzardBags.ParkedFor()
     return parkedFor
 end
 
--- Put the real points back on the frames parked for the same reason and
--- forget them. Closed bags are left alone: Blizzard re-places its bags
--- itself the next time they open.
-function BlizzardBags.Unpark(reason)
-    if parkedFor ~= reason then
-        return
-    end
-    parkedFor = nil
+-- Shared restore loop: forget every saved point and, for each shown
+-- frame that passes the check, put the saved points back. Unpark trusts
+-- whatever points the frame has, while release only touches frames that
+-- still sit at the parked anchor, because a frame Blizzard has re-placed
+-- itself already carries its fresh, correct points.
+local function restorePoints(onlyIfParked)
     for frame, points in pairs(savedPoints) do
         savedPoints[frame] = nil
         if frame.IsShown ~= nil and frame:IsShown()
+            and (not onlyIfParked or atParkedAnchor(frame))
             and frame.ClearAllPoints ~= nil and frame.SetPoint ~= nil then
             frame:ClearAllPoints()
             for index = 1, #points do
@@ -118,12 +138,53 @@ function BlizzardBags.Unpark(reason)
     end
 end
 
+-- Put the real points back on the frames parked for the same reason and
+-- forget them. Closed bags are left alone: Blizzard re-places its bags
+-- itself the next time they open.
+function BlizzardBags.Unpark(reason)
+    if parkedFor ~= reason then
+        return
+    end
+    parkedFor = nil
+    restorePoints(false)
+end
+
+-- Drop the park entirely: forget the reason and restore the points of
+-- shown frames that still sit at the parked anchor. Frames Blizzard has
+-- re-placed since parking keep their fresh points, so they are skipped.
+function release()
+    parkedFor = nil
+    restorePoints(true)
+end
+
+-- Pure-ish: is the cursor over one of Blizzard's bag bar buttons? The
+-- covers take no mouse motion, so IsMouseOver on the buttons underneath
+-- still reports the cursor.
+local function mouseOverBar()
+    for index = 1, #BAR_BUTTONS do
+        local button = _G[BAR_BUTTONS[index]]
+        if button ~= nil and button.IsMouseOver ~= nil
+            and button:IsMouseOver() then
+            return true
+        end
+    end
+    return false
+end
+
 if _G.hooksecurefunc ~= nil and _G.UpdateContainerFrameAnchors ~= nil then
     -- Blizzard re-places its bags in UpdateContainerFrameAnchors, so the
     -- fresh points that function just set replace the saved ones. This is
     -- a post-hook on a global function, not a script on a bag frame.
     _G.hooksecurefunc("UpdateContainerFrameAnchors", function()
         if parkedFor == nil then
+            return
+        end
+        -- Shift over the bag bar means the player is opening the default
+        -- bags from the bar while they are parked. The park hook runs
+        -- during Blizzard's open, so releasing here stops the next park
+        -- from moving the just-shown bags off screen again.
+        if shiftDown() and mouseOverBar() then
+            release()
             return
         end
         for index = 1, #PARK_FRAMES do
@@ -166,6 +227,14 @@ local function buildCovers()
             cover:RegisterForClicks("LeftButtonUp")
             cover:SetMouseMotionEnabled(false)
             cover:SetScript("OnClick", function()
+                -- Shift on a cover while the bags are parked releases
+                -- them: the bags are already open but off screen, so
+                -- Blizzard's own button would only toggle them closed.
+                if shiftDown() and parkedBagShown() then
+                    release()
+                    BlizzardBags.RefreshBar()
+                    return
+                end
                 if ns.UI ~= nil then
                     ns.UI.Toggle()
                 end
@@ -178,9 +247,11 @@ end
 -- Show or hide the covers to match the current context. Covers are
 -- ordinary unprotected frames, so showing and hiding them in combat is
 -- allowed. A cover is out of the way while the cursor holds something,
--- so a bag or item can be dropped on Blizzard's button, and while Shift
--- is held, so Shift reaches Blizzard's own button. This runs on frequent
--- events, so it only recomputes the four context flags.
+-- so a bag or item can be dropped on Blizzard's button. While Shift is
+-- held with the bags parked, the cover stays up so the click releases
+-- the park; otherwise Shift hides the cover so Shift reaches Blizzard's
+-- own button. This runs on frequent events, so it only recomputes the
+-- four context flags.
 function BlizzardBags.RefreshBar()
     if covers == nil then
         if _G.InCombatLockdown ~= nil and _G.InCombatLockdown() then
@@ -195,7 +266,10 @@ function BlizzardBags.RefreshBar()
         and ns.db.settings.replaceBags == true
     local available = ns.Secure ~= nil and ns.Secure.Available() == true
     local cursorBusy = _G.GetCursorInfo ~= nil and _G.GetCursorInfo() ~= nil
-    local shift = _G.IsShiftKeyDown ~= nil and _G.IsShiftKeyDown() == true
+    -- While the parked bags are shown, the cover must stay up so the
+    -- Shift click lands on it and releases the park, instead of falling
+    -- through to Blizzard's button and toggling the open bags closed.
+    local shift = shiftDown() and not parkedBagShown()
     local wanted = BlizzardBags.CoverWanted({
         replace = replace,
         available = available,
