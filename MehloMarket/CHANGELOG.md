@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Mehlo Market has its own small window. Open it from the addon list by the minimap or with `/mehlomarket`. It shows how old your prices are, the tooltip checkboxes and how many characters have known professions.
+- Escape or the X closes it and you are back in the game, with no Game Menu. You can drag it, and it remembers its place. It also opens during a fight.
+- The settings under Options, AddOns, Mehlo Market are still there and change the same things.
+
 ## 0.6.1
 
 - A stopped or partial scan no longer replaces a recent lower price with a higher one.
