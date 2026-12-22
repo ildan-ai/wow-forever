@@ -83,9 +83,26 @@ Rows.w = nil
 -- into it. Set by Build.
 Rows.frame = nil
 
+-- Whether the secure buttons are currently parented to the window frame.
+Rows.attached = false
+
+-- Hidden off-window frame the secure buttons retreat to during a fight,
+-- created once by Detach.
+Rows.holder = nil
+
 -- The Pick.Carried list the last Paint received. OpenList reads it to fill
 -- rows; SyncList reads it to refill.
 Rows.carried = nil
+
+-- Secure button geometry shared by Attach and the plain look-alikes.
+local BUTTON_WIDTH, BUTTON_HEIGHT, BUTTON_X = 84, 22, -16
+local EQUIP_Y = -97
+local APPLY_Y = -138
+
+-- True only when the combat lockdown API exists and says a fight is on.
+local function locked()
+    return type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true
+end
 
 -- Lure list geometry: rows hang from the frame top, each row is one line tall.
 Rows.LIST_TOP = 178
@@ -151,9 +168,78 @@ local function border(owner, r, g, b)
     return { top = top, bottom = bottom, left = left, right = right }
 end
 
+-- Size and anchor a button off the frame's right edge at the row's y offset,
+-- and set its label. Used for the secure buttons in Attach and for the plain
+-- look-alikes in Build.
+local function place(button, frame, y, text)
+    if type(button.ClearAllPoints) == "function" then
+        button:ClearAllPoints()
+    end
+    button:SetSize(BUTTON_WIDTH, BUTTON_HEIGHT)
+    button:SetPoint("TOPRIGHT", frame, "TOPRIGHT", BUTTON_X, y)
+    button:SetText(text)
+end
+
+-- Put the secure buttons back inside the window: reparent, place, and hide
+-- until Refresh decides to show one. No-op when not built or in lockdown.
+function Rows.Attach()
+    if Rows.w == nil or Rows.frame == nil or locked() then
+        return
+    end
+    local w = Rows.w
+    if w.equipButton ~= nil then
+        if type(w.equipButton.SetParent) == "function" then
+            w.equipButton:SetParent(Rows.frame)
+        end
+        place(w.equipButton, Rows.frame, EQUIP_Y, "Equip")
+        w.equipButton:Hide()
+    end
+    if w.applyButton ~= nil then
+        if type(w.applyButton.SetParent) == "function" then
+            w.applyButton:SetParent(Rows.frame)
+        end
+        place(w.applyButton, Rows.frame, APPLY_Y, "Apply")
+        w.applyButton:Hide()
+    end
+    Rows.attached = true
+end
+
+-- Move the secure buttons out of the window before the fight's lockdown
+-- starts, so the window itself stays unprotected. A secure child of, or
+-- anchored to, the window would protect the window in combat.
+function Rows.Detach()
+    if Rows.w == nil or locked() then
+        return
+    end
+    if Rows.holder == nil and type(_G.CreateFrame) == "function" then
+        Rows.holder = _G.CreateFrame("Frame", nil, _G.UIParent)
+        Rows.holder:Hide()
+    end
+    local w = Rows.w
+    if Rows.holder ~= nil then
+        if w.equipButton ~= nil then
+            if type(w.equipButton.ClearAllPoints) == "function" then
+                w.equipButton:ClearAllPoints()
+            end
+            if type(w.equipButton.SetParent) == "function" then
+                w.equipButton:SetParent(Rows.holder)
+            end
+        end
+        if w.applyButton ~= nil then
+            if type(w.applyButton.ClearAllPoints) == "function" then
+                w.applyButton:ClearAllPoints()
+            end
+            if type(w.applyButton.SetParent) == "function" then
+                w.applyButton:SetParent(Rows.holder)
+            end
+        end
+    end
+    Rows.attached = false
+end
+
 -- Build the pole and lure rows of the bar: the divider, label fonts, two icon
--- slots with names and bonuses, the notes, the two secure buttons the reparent
--- into this frame, and the hidden picker button. Every widget is created once;
+-- slots with names and bonuses, the notes, the plain look-alikes for the two
+-- secure buttons, and the hidden picker button. Every widget is created once;
 -- a second call returns the same table and creates nothing new.
 function Rows.Build(frame)
     if Rows.w ~= nil then
@@ -230,51 +316,30 @@ function Rows.Build(frame)
     w.lureNote:SetJustifyH("LEFT")
     w.lureNote:SetTextColor(0.6, 0.6, 0.6)
 
-    -- The two secure buttons: reparented into this frame so they move and hide
-    -- with it, resized, anchored off the right edge, styled with the dark red
-    -- backing and the small label, then hidden until Refresh decides to show
-    -- one. Styled only once per button, so a later build keeps the look the
-    -- first build gave it.
-    local equipButton = ns.Core ~= nil and ns.Core.equipButton or nil
-    if type(equipButton) == "table" then
-        if type(equipButton.SetParent) == "function" then
-            equipButton:SetParent(frame)
-        end
-        equipButton:SetSize(60, 18)
-        equipButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -99)
-        if equipButton.bg == nil then
-            equipButton.bg = equipButton:CreateTexture(nil, "BACKGROUND")
-            equipButton.bg:SetAllPoints(equipButton)
-            equipButton.bg:SetColorTexture(0.48, 0.06, 0.06)
-            equipButton.text = equipButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            equipButton.text:SetPoint("CENTER", equipButton)
-            equipButton.text:SetText("Equip")
-            equipButton.border = border(equipButton, 0.54, 0.48, 0.31)
-        end
-        equipButton:Hide()
-        w.equipButton = equipButton
+    -- The two secure buttons: created elsewhere, taken from ns.Core here.
+    -- Their textures and font strings are never touched. The plain look-alikes
+    -- stand in for them in a fight, when the real buttons are out of the
+    -- window and the secure ones may not be touched at all.
+    if ns.Core ~= nil and type(ns.Core.equipButton) == "table" then
+        w.equipButton = ns.Core.equipButton
     end
+    if ns.Core ~= nil and type(ns.Core.lureButton) == "table" then
+        w.applyButton = ns.Core.lureButton
+    end
+    if type(_G.CreateFrame) == "function" then
+        w.equipStandIn = _G.CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        place(w.equipStandIn, frame, EQUIP_Y, "Equip")
+        if type(w.equipStandIn.Disable) == "function" then
+            w.equipStandIn:Disable()
+        end
+        w.equipStandIn:Hide()
 
-    local lureButton = ns.Core ~= nil and ns.Core.lureButton or nil
-    if type(lureButton) == "table" then
-        if type(lureButton.SetParent) == "function" then
-            lureButton:SetParent(frame)
+        w.applyStandIn = _G.CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        place(w.applyStandIn, frame, APPLY_Y, "Apply")
+        if type(w.applyStandIn.Disable) == "function" then
+            w.applyStandIn:Disable()
         end
-        -- The short row size, level with the picker beside the lure name: at y
-        -- 146 it would cover the lure note line one row below.
-        lureButton:SetSize(60, 18)
-        lureButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -140)
-        if lureButton.bg == nil then
-            lureButton.bg = lureButton:CreateTexture(nil, "BACKGROUND")
-            lureButton.bg:SetAllPoints(lureButton)
-            lureButton.bg:SetColorTexture(0.48, 0.06, 0.06)
-            lureButton.text = lureButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            lureButton.text:SetPoint("CENTER", lureButton)
-            lureButton.text:SetText("Apply")
-            lureButton.border = border(lureButton, 0.54, 0.48, 0.31)
-        end
-        lureButton:Hide()
-        w.applyButton = lureButton
+        w.applyStandIn:Hide()
     end
 
     -- The picker: a plain button that opens the lure list. It is hidden until
@@ -285,7 +350,7 @@ function Rows.Build(frame)
         local picker = _G.CreateFrame("Button", nil, frame)
         picker:SetSize(180, 26)
         picker:SetPoint("TOPLEFT", frame, "TOPLEFT", 92, -136)
-        picker:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -84, -136)
+        picker:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -108, -136)
         picker:Hide()
 
         picker.bg = picker:CreateTexture(nil, "BACKGROUND")
@@ -332,6 +397,10 @@ function Rows.Build(frame)
 
     Rows.w = w
     Rows.frame = frame
+    Rows.attached = false
+    -- No-op in lockdown, so a window first built in a fight leaves the
+    -- secure buttons alone.
+    Rows.Attach()
     return w
 end
 
@@ -349,7 +418,7 @@ function Rows.Fit()
 
     local poleMax = frameWidth - 142
     if Rows.equipShown == true then
-        poleMax = poleMax - 68
+        poleMax = poleMax - 92
     end
 
     local lureMax = frameWidth - 142
@@ -416,28 +485,34 @@ function Rows.Paint(model, inCombat, carried)
         end
     end
 
-    -- Helper: paint one secure button from its state string. The protected
-    -- frames may not be hidden or shown in combat, so show/hide calls are
-    -- skipped then. Colours update in combat, and a button that cannot be
-    -- hidden there ("hidden") keeps the grey backing too.
-    local function paintButton(button, state)
-        if button == nil then
-            return
-        end
-        if state == "disabled" or state == "hidden" then
-            button.bg:SetColorTexture(0.25, 0.25, 0.25)
-            button.text:SetTextColor(0.6, 0.6, 0.6)
-            tint(button.border, 0.33, 0.33, 0.33)
-        else
-            button.bg:SetColorTexture(0.48, 0.06, 0.06)
-            button.text:SetTextColor(1, 0.82, 0)
-            tint(button.border, 0.54, 0.48, 0.31)
-        end
-        if not combat then
-            if state == "hidden" then
-                button:Hide()
+    -- Helper: paint one secure button and its plain look-alike from the state
+    -- string. In lockdown no method may be called on a secure button, so the
+    -- disabled look-alike shows in its place whenever the real button is not
+    -- live (out of the window, or a fight is on).
+    local function paintButton(button, standIn, state)
+        local shown = state ~= "hidden"
+        local live = not combat and not locked() and Rows.attached == true and button ~= nil
+        if standIn ~= nil then
+            if not live and shown then
+                standIn:Show()
             else
+                standIn:Hide()
+            end
+        end
+        if live then
+            if shown then
                 button:Show()
+            else
+                button:Hide()
+            end
+            if state == "disabled" then
+                if type(button.Disable) == "function" then
+                    button:Disable()
+                end
+            else
+                if type(button.Enable) == "function" then
+                    button:Enable()
+                end
             end
         end
     end
@@ -462,7 +537,7 @@ function Rows.Paint(model, inCombat, carried)
 
     paintBonus(w.poleBonus, pole.bonus, true)
     w.poleNote:SetText(pole.note)
-    paintButton(w.equipButton, pole.equip)
+    paintButton(w.equipButton, w.equipStandIn, pole.equip)
     Rows.equipShown = (pole.equip ~= "hidden")
 
     -- Lure row. State "on": the dark socket hides, the lure icon shows (greyed
@@ -552,7 +627,7 @@ function Rows.Paint(model, inCombat, carried)
     w.lureNote:SetPoint("TOPLEFT", Rows.frame, "TOPLEFT", 92, noteY)
     w.lureNote:SetPoint("TOPRIGHT", Rows.frame, "TOPRIGHT", -8, noteY)
     w.lureNote:SetText(lure.note)
-    paintButton(w.applyButton, lure.apply)
+    paintButton(w.applyButton, w.applyStandIn, lure.apply)
 
     Rows.Fit()
     Rows.SyncList(lure, combat)
