@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- The bar shows the plan stop from Mehlo Skills when it is installed: the stop name, a line saying whether your own catches back it, and an Open plan button. With Mehlo Skills missing the rows stay empty.
+
 ## 0.1.0
 
 - First release. One key, set in Key Bindings under "Mehlo Fishing", puts the best fishing pole you carry on, casts, and loots the bobber, with no mouse aiming. Each press does the next thing.

@@ -2,9 +2,9 @@
 ## Title: Mehlo Fishing
 ## Notes: One key to equip the pole, cast and loot the bobber, and a catch log with prices.
 ## Author: Mehl
-## Version: 0.1.0
+## Version: 0.2.0
 ## SavedVariables: MehloFishingDB
-## OptionalDeps: MehloMarket
+## OptionalDeps: MehloMarket, MehloSkills
 ## AddonCompartmentFunc: MehloFishing_OnCompartmentClick
 ## IconTexture: Interface\Icons\Trade_Fishing
 

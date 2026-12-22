@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0
+
+- New Fish plan tab, after Plan. For the character selected at the left it names the next fishing stop for its Fishing skill, what to cook from the fish you carry, what to learn at the next rank, and what the cooking run will cost. Every zone, skill range, recipe and fish share comes from the guide data in the addon or from your own saved catches. Anything the guide does not say is shown as unknown.
+- The first stop is shown with how many points it gives, about how many catches that takes, and whether your level fits the zone. Your own catches replace the Classic fish shares once a zone has 30 of them. "More" opens the other stops, a Barrens candidate that is not yet verified, the ranks after this one and the cost.
+- The skill read for the character you are playing comes from the game, so the plan follows your skill as it rises.
+- A new global function MehloSkills_FishPlanStop returns the current plan stop for the character you are playing. Mehlo Fishing shows it on its bar. MehloSkills_OpenFishPlan opens the window on the Fish plan tab.
+
 ## 0.9.0
 
 - A new cheapest-way feature shows a cheaper recipe under each step when a known orange recipe spends ten percent less without losing more on resale than it saves. Hover the line to see the route's and alternative's spend.
