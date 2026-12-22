@@ -327,4 +327,34 @@ function tests.BuildNoteShowsAndResizes(ns, assert_eq)
     end)
 end
 
+function tests.MergedPricesRefreshAnOpenWindowWithoutADelivery(ns, assert_eq)
+    H.withWorld(function(world)
+        local mns = world.load()
+        mns.Window.Toggle()
+        local win, w = mns.Window.frame, mns.Window.w
+        assert_eq(w.age.text, "none yet", "opened with no scan")
+
+        -- A partial (not complete) scan stores prices but no delivery time.
+        mns.Market.MergePrices(mns.db,
+            { [1] = { unit = 5, auctions = 1, quantity = 1 } }, world.now, false)
+        win.scripts.OnUpdate(win, 1.5)
+        assert_eq(w.age.text, "just now", "partial scan ages from prices")
+
+        world.now = world.now + 7200
+        mns.Market.MergePrices(mns.db,
+            { [2] = { unit = 9, auctions = 1, quantity = 1 } }, world.now, false)
+        win.scripts.OnUpdate(win, 1.5)
+        assert_eq(w.age.text, "just now", "no delivery time keeps the age fresh")
+
+        local base = #world.tooltip
+        w.pricesRow.scripts.OnEnter(w.pricesRow)
+        local found = nil
+        for index = base + 1, #world.tooltip do
+            local call = world.tooltip[index]
+            if call.kind == "SetText" then found = call.args[1] end
+        end
+        assert_eq(found, "2 items have a price", "both merged prices counted")
+    end)
+end
+
 return tests
