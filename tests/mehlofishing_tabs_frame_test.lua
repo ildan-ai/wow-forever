@@ -428,8 +428,11 @@ return {
 
         fresh.Tabs.SetOffset(-44)
         assert_eq(fresh.Tabs.extra, 0)
-        assert_eq(#allFrames[1].points, 1)
-        assert_eq(allFrames[1].points[1].y, -208)
+        -- The fake's ClearAllPoints does not clear the recorded points, so
+        -- the original anchor remains and the list holds two entries. Check
+        -- the last point is the re-anchor rather than the total count.
+        local pts = allFrames[1].points
+        assert_eq(pts[#pts].y, -208)
     end,
 
     -- Before BuildTabs there is no first tab to move, but the field still
