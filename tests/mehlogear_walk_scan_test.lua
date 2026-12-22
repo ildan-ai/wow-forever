@@ -211,7 +211,7 @@ local function installWiringGlobals(state)
         end,
         C_Item = {},
         C_Timer = {
-            After = function(_, delay, fn)
+            After = function(delay, fn)
                 state.history[#state.history + 1] = { delay = delay }
                 state.queue[#state.queue + 1] = { delay = delay, fn = fn }
             end,
