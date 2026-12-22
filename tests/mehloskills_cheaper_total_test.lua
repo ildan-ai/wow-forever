@@ -13,6 +13,8 @@ local FILES = {
     "MehloSkills/CheapestWay.lua",
     "MehloSkills/PlanModel.lua",
     "MehloSkills/PlanRight.lua",
+    "MehloSkills/PlanTips.lua",
+    "MehloSkills/PlanLeft.lua",
 }
 
 local function loadAll()
@@ -132,8 +134,6 @@ local function line(ns2, copper)
         .. ns2.ProfFormat.Money(copper) .. " less overall."
 end
 
-local NO_AMOUNT = "The cheaper way is shown below. It spends less overall."
-
 -- 1. Two steps of one pick: the held stock covers one alternative, the
 -- other buys, and the total counts the stock once.
 function tests.two_steps_use_the_held_stock_once(_, assert_eq)
@@ -196,15 +196,15 @@ function tests.nothing_saved_together_hides_the_line(_, assert_eq)
     _ = ns2
 end
 
--- 5. A step whose alternative cannot be priced still shows the line, but
--- without an amount, and the total is false.
-function tests.a_total_that_cannot_be_priced_has_no_amount(_, assert_eq)
+-- 5. A step whose alternative cannot be priced still has a total, but
+-- the line is not shown, and the total is false.
+function tests.a_total_that_cannot_be_priced_shows_no_line(_, assert_eq)
     local skills = skillsFor({ { "G1", "P" } })
     local picks = { pick("G1", "P",
         step(80, 180, need(2, 10)), step(90, 190, need(2, 10))) }
     local model, note, ns2 = run(picks, skills, { [2] = 1000 },
         { G1 = { [1] = 10 } })
-    assert_eq(note, NO_AMOUNT, "note text without an amount")
+    assert_eq(note, nil, "no total line")
     assert_eq(model.cheaperTotal, false, "cheaperTotal is false")
     assert_eq(model.alternatives[1][80].saveCopper, 10000, "step 80 save")
     assert_eq(model.alternatives[1][90].saveCopper, 10000, "step 90 save")
@@ -226,15 +226,15 @@ function tests.a_step_with_no_price_still_uses_what_the_alternative_left(_, asse
 end
 
 -- 7. When the shared held stock leaves a step unpriced the whole total
--- cannot be priced and the note has no amount.
-function tests.a_step_left_unpriced_by_the_shared_stock_has_no_amount(_, assert_eq)
+-- cannot be priced and the line is not shown.
+function tests.a_step_left_unpriced_by_the_shared_stock_shows_no_line(_, assert_eq)
     local skills = skillsFor({ { "G1", "P" }, { "G1", "Q" } })
     local picks = { pick("G1", "P", step(80, 180, need(8888, 10))),
         pick("G1", "Q", step(90, 190, need(8888, 10), need(2, 10))) }
     local price = { [1] = 170, [2] = 1000 }
     local model, note, ns2 = run(picks, skills, price,
         { G1 = { [8888] = 10 } })
-    assert_eq(note, NO_AMOUNT, "note text without an amount")
+    assert_eq(note, nil, "no total line")
     assert_eq(model.cheaperTotal, false, "cheaperTotal is false")
     _ = ns2
 end
@@ -258,6 +258,95 @@ function tests.a_planned_pick_without_a_character_does_not_break_the_build(_, as
     local model, note = run(picks, skills, { [1] = 170, [2] = 1000 }, {})
     assert_eq(note, nil, "no note row")
     assert_eq(model.cheaperTotal, nil, "cheaperTotal is nil")
+end
+
+-- 10. A reached pick has no planner position, so the positions of later
+-- picks shift; each step still shows its own cheaper way in the left pane.
+function tests.each_step_shows_its_own_cheaper_way_after_a_reached_pick(_, assert_eq)
+    local ns2 = loadAll()
+
+    local skills = { characters = { G1 = { professions = {
+        R = { recipes = {} },
+        P = { recipes = { { name = "Vest", learned = true, diff = 0,
+            out = 9, makes = 1, r = { { id = 1, qty = 1 } } } } },
+        Q = { recipes = { { name = "Cap", learned = true, diff = 0,
+            out = 8, makes = 1, r = { { id = 4, qty = 1 } } } } },
+    } } } }
+
+    local planned = { pick("G1", "P", step(80, 180, need(2, 10))),
+        pick("G1", "Q", step(80, 190, need(2, 10))) }
+    for _, p in ipairs(planned) do
+        for _, s in ipairs(p.steps) do
+            s.minCrafts = 10
+            s.known = "yes"
+            s.startsAt = 80
+        end
+    end
+
+    ns2.PlanPicks = {
+        Active = function()
+            return { { guid = "G1", profession = "R", goal = 50 },
+                { guid = "G1", profession = "P", goal = 100 },
+                { guid = "G1", profession = "Q", goal = 100 } }
+        end,
+        SkillNow = function(_, _, profession)
+            if profession == "R" then return 50 end
+            return 80
+        end,
+    }
+
+    ns2.Plan = { Build = function()
+        return {
+            picks = planned, sendNow = {}, sendAfter = {}, craft = {},
+            buy = {}, unpriced = {}, learn = {}, contested = {},
+            buyTotal = 0, leftOut = 0, banksUnrecorded = {},
+            undated = {}, banksKnown = true,
+        }
+    end }
+
+    ns2.Stock = {
+        Get = function(bags) return bags end,
+        Held = function(index, guid)
+            local copy = {}
+            for k, v in pairs(index[guid] or {}) do copy[k] = v end
+            return copy
+        end,
+    }
+
+    local oldBuy = _G.MehloMarket_BuyPriceFor
+    local oldSale = _G.MehloMarket_SaleValueFor
+    _G.MehloMarket_BuyPriceFor = function(id)
+        local price = { [1] = 170, [2] = 1000, [4] = 170 }
+        if price[id] then return { unit = price[id] } end
+        return nil
+    end
+    _G.MehloMarket_SaleValueFor = function() return nil end
+
+    local model = ns2.PlanModel.Build(ns2.PlanModel.Context({
+        skills = skills, bags = {}, settings = {}, loggedGuid = "G1" }))
+
+    local rows = ns2.PlanLeft.Rows(model, {
+        skills = skills, now = 1000000,
+        steps = function() return {} end,
+        itemName = function() return "item" end })
+
+    _G.MehloMarket_BuyPriceFor = oldBuy
+    _G.MehloMarket_SaleValueFor = oldSale
+
+    local list, current = {}, ""
+    for _, row in ipairs(rows) do
+        if row.check then current = row.check.profession end
+        local at = string.find(row.left or "", "Cheaper: ", 1, true)
+        if at then
+            local from = at + string.len("Cheaper: ")
+            local to = string.find(row.left, ", orange now.", from, true)
+            list[#list + 1] = current .. "="
+                .. string.sub(row.left, from, to - 1)
+        end
+    end
+
+    assert_eq(table.concat(list, " "), "P=Vest Q=Cap",
+        "each step shows its own cheaper way")
 end
 
 return tests
