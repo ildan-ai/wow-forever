@@ -1,13 +1,18 @@
 local ns = ...
 
 -- The Keys state machine and the Cvars it syncs, loaded into one fresh
--- namespace the way the addon loads them in play: Data first (Cvars and Keys
--- both read its tables), then Cvars, then Keys.
+-- namespace the way the addon loads them in play: Data first (Pick, Cvars and
+-- Keys all read its tables), then Pick, then Cvars, then Keys.
 local fish = {}
 local dataChunk = loadfile("MehloFishing/Data.lua")
 assert(dataChunk, "cannot load MehloFishing/Data.lua")
 dataChunk("MehloFishing", fish)
 assert(type(fish.Data) == "table", "Data.lua did not define ns.Data")
+
+local pickChunk = loadfile("MehloFishing/Pick.lua")
+assert(pickChunk, "cannot load MehloFishing/Pick.lua")
+pickChunk("MehloFishing", fish)
+assert(type(fish.Pick) == "table", "Pick.lua did not define ns.Pick")
 
 local cvarsChunk = loadfile("MehloFishing/Cvars.lua")
 assert(cvarsChunk, "cannot load MehloFishing/Cvars.lua")
@@ -60,6 +65,7 @@ local function newWorld(opts)
         names = {},
         keyButton = "unset",
         lureButton = "unset",
+        equipButton = "unset",
         clears = 0,
         interact = nil,
         cast = nil,
@@ -124,6 +130,10 @@ local function newWorld(opts)
         return world.names[id]
     end
 
+    function env.itemIcon(id)
+        return world.icons and world.icons[id]
+    end
+
     function env.getCVar(name)
         return world.cvars[name]
     end
@@ -142,6 +152,7 @@ local function newWorld(opts)
         world.clears = world.clears + 1
         world.keyButton = "unset"
         world.lureButton = "unset"
+        world.equipButton = "unset"
         world.interact = nil
         world.cast = nil
     end
@@ -154,6 +165,11 @@ local function newWorld(opts)
     function env.setLureButton(button)
         world.log[#world.log + 1] = "lure"
         world.lureButton = button
+    end
+
+    function env.setEquipButton(text)
+        world.log[#world.log + 1] = "equip"
+        world.equipButton = text
     end
 
     function env.overrideInteract(buttons)
@@ -823,11 +839,12 @@ return {
             -- was "cast"; the re-evaluation after the window may re-apply the
             -- fish key's interact override, so "interact" is allowed. Any
             -- cvar-related entries ("setCVar") are also allowed since the
-            -- re-evaluation syncs CVars.
+            -- re-evaluation syncs CVars, and the re-evaluation writes the
+            -- equip button too, so "equip" is allowed.
             for index = logBefore + 1, #world.log do
                 local entry = world.log[index]
                 local ok = entry == "clear" or entry == "key" or entry == "lure"
-                    or entry == "interact" or entry == "setCVar"
+                    or entry == "equip" or entry == "interact" or entry == "setCVar"
                     or (entry == "cast" and action == "cast")
                 if not ok then
                     error(case.name .. ": unexpected log entry " .. tostring(entry))
