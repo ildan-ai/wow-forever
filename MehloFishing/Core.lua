@@ -311,14 +311,8 @@ function Core.OnEvent(event, ...)
         return
     end
 
-    -- Everything else ("PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED",
-    -- "PLAYER_EQUIPMENT_CHANGED", "PLAYER_SOFT_INTERACT_CHANGED",
-    -- "UPDATE_BINDINGS") only means some input the decision reads moved, so
-    -- evaluate again.
-    ns.Keys.Evaluate()
-
-    -- A failed item-name load must not ask again without end; only a real
-    -- load queues a repaint so the row shows the name, not "item 6289".
+    -- A failed item-name load must not ask again without end; a burst of
+    -- loads shares one queued evaluate and redraw.
     if event == "GET_ITEM_INFO_RECEIVED" then
         if select(2, ...) == false then
             return
@@ -326,6 +320,12 @@ function Core.OnEvent(event, ...)
         Core.QueueRedraw()
         return
     end
+
+    -- Everything else ("PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED",
+    -- "PLAYER_EQUIPMENT_CHANGED", "PLAYER_SOFT_INTERACT_CHANGED",
+    -- "UPDATE_BINDINGS") only means some input the decision reads moved, so
+    -- evaluate again.
+    ns.Keys.Evaluate()
 
     -- A weapon swap mid-fight must repaint the window even though Evaluate
     -- does nothing in combat.

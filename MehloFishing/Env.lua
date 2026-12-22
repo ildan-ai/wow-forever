@@ -36,9 +36,7 @@ function Env.CreateFrames()
         frames.keyButton:RegisterForClicks("AnyUp", "AnyDown")
     end
 
-    -- The lure and equip buttons carry the panel template too, so they look
-    -- and click like the key button; the key button stays on the plain secure
-    -- template.
+    -- Apply and Equip are visible buttons in the window, so they also carry the client's panel button template.
     frames.lureButton = _G.CreateFrame("Button", "MehloFishingLure", _G.UIParent, "UIPanelButtonTemplate,SecureActionButtonTemplate")
     if type(frames.lureButton.RegisterForClicks) == "function" then
         frames.lureButton:RegisterForClicks("AnyUp", "AnyDown")
