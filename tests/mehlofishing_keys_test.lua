@@ -961,4 +961,55 @@ return {
         assert_eq(ok, true)
         assert_eq(store.A, "1")
     end,
+
+    -- No pick made yet, so the Apply button falls to the strongest lure:
+    -- 6533 (bonus 100) before 6532 (bonus 75) because Data.LURES is the
+    -- preference order.
+    pick_defaults_to_the_strongest_lure = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        assert_eq(world.lureButton, "/use [nocombat] item:6533\n/use [nocombat] 16")
+        assert_eq(Keys.GetView().picked.id, 6533)
+        assert_eq(#Keys.GetView().carried, 2)
+    end,
+
+    -- An explicit pick replaces the strongest lure on the Apply button, and
+    -- the new pick goes straight through Evaluate so the window sees it.
+    set_pick_changes_the_apply_macro = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        assert_eq(Keys.SetPick(6532), true)
+        assert_eq(world.lureButton, "/use [nocombat] item:6532\n/use [nocombat] 16")
+        assert_eq(Keys.GetView().picked.id, 6532)
+    end,
+
+    -- A pick made inside combat is refused: a secure button's macro cannot
+    -- change in combat, so the lure button stays exactly as the last
+    -- evaluation left it.
+    set_pick_in_combat_is_ignored = function(_, assert_eq)
+        local world, _, _ = newWorld()
+        world.equipped = 6256
+        world.bags = { [6533] = 3, [6532] = 4 }
+        world.names = {
+            [6533] = "Aquadynamic Fish Attractor",
+            [6532] = "Bright Baubles",
+        }
+        Keys.Evaluate()
+        local lureButtonBefore = world.lureButton
+        world.combat = true
+        assert_eq(Keys.SetPick(6532), false)
+        assert_eq(world.lureButton, lureButtonBefore)
+    end,
 }
