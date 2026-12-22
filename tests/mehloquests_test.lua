@@ -648,6 +648,19 @@ local function testTooltipLinesWithoutProgressOrColor(ns, assert_eq)
     assert_eq(lines[2].b, 1, "white blue")
 end
 
+local function testTooltipLinesLoadingTitle(ns, assert_eq)
+    -- A quest still loading shows a placeholder title instead of a
+    -- name, and an empty title gets the same placeholder.
+    local lines = Quests.TooltipLines({ title = nil, inLog = false }, nil, nil)
+    assert_eq(lines[1].text, "Quest: (loading)", "nil title shows the loading placeholder")
+
+    local emptyLines = Quests.TooltipLines({ title = "", inLog = false }, nil, nil)
+    assert_eq(emptyLines[1].text, "Quest: (loading)", "empty title shows the loading placeholder too")
+
+    local namedLines = Quests.TooltipLines({ title = "Red Linen Goods", inLog = false }, nil, nil)
+    assert_eq(namedLines[1].text, "Quest: Red Linen Goods", "a real title is shown as-is")
+end
+
 local function testTooltipLinesNotInLog(ns, assert_eq)
     local lines = Quests.TooltipLines(
         { title = "Old Task", inLog = false },
@@ -2875,6 +2888,7 @@ return {
     LinesObjectiveWraps = testTooltipLinesObjectiveWraps,
     LinesNoProgressNoColor = testTooltipLinesWithoutProgressOrColor,
     LinesNotInLog = testTooltipLinesNotInLog,
+    LinesLoadingTitle = testTooltipLinesLoadingTitle,
     LinesSeveralQuests = testTooltipLinesForSeveralQuests,
     LinesCountFirst = testTooltipLinesForCountFirstObjective,
     SendWaypointCombat = testSendWaypointInCombat,
