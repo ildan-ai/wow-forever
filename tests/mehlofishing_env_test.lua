@@ -130,16 +130,17 @@ return {
             assert_eq(#created, 4)
 
             -- First three are Button/MehloFishingKey, Button/MehloFishingLure
-            -- and Button/MehloFishingEquip with SecureActionButtonTemplate.
+            -- and Button/MehloFishingEquip; the lure and equip buttons use the
+            -- secure panel button template.
             assert_eq(created[1].kind, "Button")
             assert_eq(created[1].name, "MehloFishingKey")
             assert_eq(created[1].template, "SecureActionButtonTemplate")
             assert_eq(created[2].kind, "Button")
             assert_eq(created[2].name, "MehloFishingLure")
-            assert_eq(created[2].template, "SecureActionButtonTemplate")
+            assert_eq(created[2].template, "UIPanelButtonTemplate,SecureActionButtonTemplate")
             assert_eq(created[3].kind, "Button")
             assert_eq(created[3].name, "MehloFishingEquip")
-            assert_eq(created[3].template, "SecureActionButtonTemplate")
+            assert_eq(created[3].template, "UIPanelButtonTemplate,SecureActionButtonTemplate")
 
             -- Fourth is Frame/MehloFishingOwner with SecureHandlerStateTemplate.
             assert_eq(created[4].kind, "Frame")
@@ -149,7 +150,7 @@ return {
             -- Owner has the _onstate-combat attribute.
             assert_eq(
                 frames.owner.attrs["_onstate-combat"],
-                'if newstate == \"1\" then self:ClearBindings() end'
+                'if newstate == 1 then self:ClearBindings() end'
             )
 
             -- RegisterStateDriver was called once with (owner, combat, rule).

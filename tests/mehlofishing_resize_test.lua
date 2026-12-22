@@ -275,7 +275,7 @@ return {
             "the breakdown row needs a numeric wrapping width")
     end,
 
-    grip_saves_the_size_and_is_dead_in_combat = function(_, eq)
+    grip_saves_the_size_and_works_in_combat = function(_, eq)
         local frame = build(makeDB())
         local grip
         for _, w in ipairs(all) do
@@ -308,11 +308,11 @@ return {
             local size = fish.db.windowSize
             eq(size.width, 450); eq(size.height, 600)
 
-            -- In combat: pressing does nothing, so sizing stays unset.
+            -- In combat: pressing now starts sizing too, so sizing is set.
             frame.sizing = nil
             combat = true
             grip.scripts.OnMouseDown(grip)
-            eq(rawget(frame, "sizing"), nil)
+            eq(rawget(frame, "sizing"), "BOTTOMRIGHT")
         end)
         restore()
         if not ok then error(err) end

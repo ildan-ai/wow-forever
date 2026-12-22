@@ -84,6 +84,12 @@ local function newWidget(kind, name)
     function w:SetText(t)
         rawset(self, "text", t)
     end
+    function w:Enable()
+        rawset(self, "enabled", true)
+    end
+    function w:Disable()
+        rawset(self, "enabled", false)
+    end
     function w:GetText()
         return rawget(self, "text") or ""
     end
@@ -833,7 +839,7 @@ return {
         eq(Bar.w.breakdown.justifyV, "TOP")
     end,
 
-    -- 23. Picker box: the picker is 26px tall, anchored at x 92 to x -84 at
+    -- 23. Picker box: the picker is 26px tall, anchored at x 92 to x -108 at
     -- y -136, with a coloured border top, a background texture, bonus and count
     -- sub-widgets, and an arrow texture.
     look_picker_box = function(_, eq)
@@ -844,7 +850,7 @@ return {
         local p = fish.Rows.w.picker
         eq(p.size[2], 26)
         at(p, 1, "TOPLEFT", frame, "TOPLEFT", 92, -136)
-        at(p, 2, "TOPRIGHT", frame, "TOPRIGHT", -84, -136)
+        at(p, 2, "TOPRIGHT", frame, "TOPRIGHT", -108, -136)
         eq(p.border.top.colorTexture[1], 0.42)
         eq(p.bg ~= nil, true)
         eq(p.bonus.text, "+100")
@@ -887,27 +893,31 @@ return {
 
     -- 25. Pole in bags: the breakdown text names the skill, the no-pole and
     -- no-lure state, and the equip and apply buttons anchor to the right with
-    -- their border top colours.
+    -- their own labels: equip enabled, apply disabled, and no custom backing
+    -- (the panel template paints them).
     look_pole_in_bags = function(_, eq)
         env.lureInfo = function() return nil, nil end
         local BOTH = { [6533] = 3, [6532] = 4 }
         local frame, equip, apply = run(pickView(false, BOTH), false)
 
         eq(Bar.w.breakdown.text, "Skill 34, no pole, no lure")
-        at(equip, 1, "TOPRIGHT", frame, "TOPRIGHT", -16, -99)
-        at(apply, 1, "TOPRIGHT", frame, "TOPRIGHT", -16, -140)
-        eq(equip.border.top.colorTexture[1], 0.54)
-        eq(apply.border.top.colorTexture[1], 0.33)
+        at(equip, 1, "TOPRIGHT", frame, "TOPRIGHT", -16, -97)
+        at(apply, 1, "TOPRIGHT", frame, "TOPRIGHT", -16, -138)
+        eq(rawget(equip, "enabled"), true)
+        eq(rawget(apply, "enabled"), false)
+        eq(rawget(equip, "bg"), nil)
     end,
 
-    -- 26. Combat: the equip, picker and pole name all turn grey with the
-    -- combat border colour, and the picker arrow hides.
+    -- 26. Combat: no method runs on the secure buttons, so the disabled equip
+    -- stand-in shows in their place; the picker and pole name still turn grey
+    -- with the combat border colour and the picker arrow hides.
     look_combat = function(_, eq)
         env.lureInfo = function() return nil, nil end
         local BOTH = { [6533] = 3, [6532] = 4 }
-        local frame, equip, apply = run(pickView(false, BOTH), true)
+        run(pickView(false, BOTH), true)
 
-        eq(equip.border.top.colorTexture[1], 0.33)
+        eq(rawget(fish.Rows.w.equipStandIn, "shown"), true)
+        eq(rawget(fish.Rows.w.equipStandIn, "enabled"), false)
         eq(fish.Rows.w.picker.border.top.colorTexture[1], 0.33)
         eq(fish.Rows.w.picker.arrow.shown, false)
         eq(fish.Rows.w.poleName.textColor[1], 0.6)

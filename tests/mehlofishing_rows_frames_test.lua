@@ -102,6 +102,12 @@ local function newWidget(kind)
     function w:Hide()
         self.shown = false
     end
+    function w:Enable()
+        self.enabled = true
+    end
+    function w:Disable()
+        self.enabled = false
+    end
     function w:SetJustifyH(justify)
         self.justifyH = justify
     end
@@ -286,8 +292,9 @@ return {
     end,
 
     -- Build reparents the two secure buttons into the frame, sizes them,
-    -- anchors them off the right edge, gives each the dark red backing and
-    -- its label, and hides both until Refresh decides to show one.
+    -- anchors them off the right edge, labels them, and hides both until
+    -- Refresh decides to show one. The template supplies the look, so the
+    -- fake records no backing texture or font string children.
     build_reparents_and_styles_the_secure_buttons = function(_, assert_eq)
         local frame, equip, apply = makeWorld()
         local w = Rows.Build(frame)
@@ -300,11 +307,11 @@ return {
         assert_eq(equip.shown, false)
         assert_eq(apply.shown, false)
 
-        -- Sizes: both buttons are the short row, the same height as equip.
-        assert_eq(equip.size[1], 60)
-        assert_eq(equip.size[2], 18)
-        assert_eq(apply.size[1], 60)
-        assert_eq(apply.size[2], 18)
+        -- Sizes: both buttons are the panel button size, 84x22.
+        assert_eq(equip.size[1], 84)
+        assert_eq(equip.size[2], 22)
+        assert_eq(apply.size[1], 84)
+        assert_eq(apply.size[2], 22)
 
         -- Anchors: both off the right edge, apply level with the picker so it
         -- does not cover the note under it.
@@ -313,27 +320,21 @@ return {
         assert_eq(equip.points[1].rel, frame)
         assert_eq(equip.points[1].relPoint, "TOPRIGHT")
         assert_eq(equip.points[1].x, -16)
-        assert_eq(equip.points[1].y, -99)
+        assert_eq(equip.points[1].y, -97)
         assert_eq(#apply.points, 1)
         assert_eq(apply.points[1].point, "TOPRIGHT")
         assert_eq(apply.points[1].rel, frame)
         assert_eq(apply.points[1].relPoint, "TOPRIGHT")
         assert_eq(apply.points[1].x, -16)
-        assert_eq(apply.points[1].y, -140)
+        assert_eq(apply.points[1].y, -138)
 
-        -- Backings: dark red, filling the whole button.
-        assert_eq(equip.bg.colorTexture[1], 0.48)
-        assert_eq(equip.bg.colorTexture[2], 0.06)
-        assert_eq(equip.bg.colorTexture[3], 0.06)
-        assert_eq(equip.bg.allPoints, equip)
-        assert_eq(apply.bg.colorTexture[1], 0.48)
-        assert_eq(apply.bg.colorTexture[2], 0.06)
-        assert_eq(apply.bg.colorTexture[3], 0.06)
-        assert_eq(apply.bg.allPoints, apply)
+        -- No custom backing textures: the template paints the button.
+        assert_eq(equip.bg, nil)
+        assert_eq(apply.bg, nil)
 
-        -- Labels.
-        assert_eq(equip.text.text, "Equip")
-        assert_eq(apply.text.text, "Apply")
+        -- Labels: the fake SetText stores the label on .text.
+        assert_eq(equip.text, "Equip")
+        assert_eq(apply.text, "Apply")
         restoreCreateFrame()
     end,
 
@@ -344,13 +345,14 @@ return {
         local first = Rows.Build(frame)
         local childCount = #frame.children
         local pointsBefore = #equip.points
-        local bgText = equip.text
+        -- equip.text is now the label string; it must be unchanged too.
+        local textBefore = equip.text
 
         local second = Rows.Build(frame)
         assert_eq(second, first)
         assert_eq(#frame.children, childCount)
         assert_eq(#equip.points, pointsBefore)
-        assert_eq(equip.text, bgText)
+        assert_eq(equip.text, textBefore)
         restoreCreateFrame()
     end,
 
@@ -398,7 +400,7 @@ return {
             assert_eq(w.picker.points[1].x, 92)
             assert_eq(w.picker.points[1].y, -136)
             assert_eq(w.picker.points[2].point, "TOPRIGHT")
-            assert_eq(w.picker.points[2].x, -84)
+            assert_eq(w.picker.points[2].x, -108)
             assert_eq(w.picker.points[2].y, -136)
             assert_eq(w.picker.shown, false)
             assert_eq(w.picker.registeredClicks[1], "LeftButtonUp")
@@ -504,8 +506,8 @@ return {
 
     -- Paint a model with pole only in bags and a lure carried (state "pick"
     -- with poleWorn false): poleIcon desaturated, poleNote says the fish key
-    -- equips it, equipButton shown with red bg, applyButton shown with grey
-    -- bg (disabled), lureNote "Equip the pole first.".
+    -- equips it, equipButton shown and enabled, applyButton shown but
+    -- disabled, lureNote "Equip the pole first.".
     paint_bags_pole_with_lure_pick = function(_, assert_eq)
         local frame = makeWorld()
         local w = Rows.Build(frame)
@@ -545,17 +547,13 @@ return {
         assert_eq(w.poleIcon.shown, true)
         assert_eq(w.poleNote.text, "In your bags. The fish key also equips it.")
 
-        -- Equip button shown with red bg.
+        -- Equip button shown and enabled.
         assert_eq(w.equipButton.shown, true)
-        assert_eq(w.equipButton.bg.colorTexture[1], 0.48)
-        assert_eq(w.equipButton.bg.colorTexture[2], 0.06)
-        assert_eq(w.equipButton.bg.colorTexture[3], 0.06)
+        assert_eq(w.equipButton.enabled, true)
 
-        -- Apply button shown with grey bg (disabled state).
+        -- Apply button shown but disabled.
         assert_eq(w.applyButton.shown, true)
-        assert_eq(w.applyButton.bg.colorTexture[1], 0.25)
-        assert_eq(w.applyButton.bg.colorTexture[2], 0.25)
-        assert_eq(w.applyButton.bg.colorTexture[3], 0.25)
+        assert_eq(w.applyButton.enabled, false)
 
         -- Lure note: must equip first.
         assert_eq(w.lureNote.text, "Equip the pole first.")
@@ -563,44 +561,50 @@ return {
         restoreCreateFrame()
     end,
 
-    -- Paint the hidden-button models: out of combat the "enabled" buttons are
-    -- live; in combat the "hidden" buttons keep their grey backing (0.25) even
-    -- though the client will not hide or show them.
-    paint_hidden_button_in_combat_is_grey = function(_, assert_eq)
+    -- Paint the hidden-button models: out of combat both buttons are live,
+    -- shown and enabled with the stand-ins hidden; in combat Paint touches
+    -- neither secure button at all and the plain look-alike stand-ins show.
+    paint_hidden_button_in_combat_is_left_alone = function(_, assert_eq)
         local frame, equip, apply = makeWorld()
         local w = Rows.Build(frame)
 
-        -- Out of combat: both buttons enabled, the live red backing.
+        -- Out of combat: both buttons shown and enabled, stand-ins hidden.
         local enabledModel = {
             pole = { state = "none", name = "No pole", note = "", equip = "enabled" },
             lure = { state = "none", name = "None on", note = "", apply = "enabled" },
         }
         Rows.Paint(enabledModel, false)
 
-        assert_eq(w.equipButton.bg.colorTexture[1], 0.48)
-        assert_eq(w.applyButton.bg.colorTexture[1], 0.48)
+        assert_eq(w.equipButton.shown, true)
+        assert_eq(w.equipButton.enabled, true)
+        assert_eq(w.applyButton.shown, true)
+        assert_eq(w.applyButton.enabled, true)
+        assert_eq(w.equipStandIn.shown, false)
+        assert_eq(w.applyStandIn.shown, false)
 
-        -- In combat: both buttons hidden, the grey backing stays.
+        -- In combat: the secure buttons are left alone (shown stays nil) and
+        -- the stand-ins hide because the state is not "hidden".
+        w.equipButton.shown = nil
+        w.applyButton.shown = nil
         local hiddenModel = {
             pole = { state = "none", name = "No pole", note = "", equip = "hidden" },
             lure = { state = "none", name = "None on", note = "", apply = "hidden" },
         }
         Rows.Paint(hiddenModel, true)
 
-        assert_eq(equip.bg.colorTexture[1], 0.25)
-        assert_eq(equip.bg.colorTexture[2], 0.25)
-        assert_eq(equip.bg.colorTexture[3], 0.25)
-        assert_eq(apply.bg.colorTexture[1], 0.25)
-        assert_eq(apply.bg.colorTexture[2], 0.25)
-        assert_eq(apply.bg.colorTexture[3], 0.25)
+        assert_eq(equip.shown, nil)
+        assert_eq(apply.shown, nil)
+        assert_eq(w.equipStandIn.shown, false)
+        assert_eq(w.applyStandIn.shown, false)
 
         restoreCreateFrame()
     end,
 
     -- Paint the bags-pole state in combat: both buttons given shown = nil
-    -- beforehand, and after Paint they are still nil because Show/Hide are
-    -- skipped in combat. Equip bg grey (disabled), poleNote "In your bags.
-    -- In combat.", poleIcon desaturated, poleName grey.
+    -- beforehand, and after Paint they are still nil because no method is
+    -- called on the secure buttons in combat; the disabled equip stand-in
+    -- shows instead. PoleNote "In your bags. In combat.", poleIcon
+    -- desaturated, poleName grey.
     paint_bags_pole_in_combat = function(_, assert_eq)
         local frame = makeWorld()
         local w = Rows.Build(frame)
@@ -634,10 +638,9 @@ return {
         assert_eq(w.equipButton.shown, nil)
         assert_eq(w.applyButton.shown, nil)
 
-        -- Equip bg grey (disabled in combat).
-        assert_eq(w.equipButton.bg.colorTexture[1], 0.25)
-        assert_eq(w.equipButton.bg.colorTexture[2], 0.25)
-        assert_eq(w.equipButton.bg.colorTexture[3], 0.25)
+        -- The equip stand-in shows in place, disabled.
+        assert_eq(w.equipStandIn.shown, true)
+        assert_eq(w.equipStandIn.enabled, false)
 
         -- Pole note and icon in combat.
         assert_eq(w.poleNote.text, "In your bags. In combat.")
@@ -719,7 +722,7 @@ return {
     -- row with the strongest offer (Aquadynamic, +100 x3), the arrow shows
     -- because two kinds are carried, the icon is live (not desaturated) and
     -- the name yellow. The note tells the player to pick one and Apply, the
-    -- Apply button is live with the dark red backing, the socket shows and
+    -- Apply button is live and enabled, the socket shows and
     -- the lure name is empty.
     paint_pick_state_with_both_lures_carried = function(_, assert_eq)
         local frame = makeWorld()
@@ -751,11 +754,9 @@ return {
         assert_eq(w.picker.icon.texture, 135876)
         assert_eq(w.picker.icon.desaturated, false)
 
-        -- Apply is live with the dark red backing.
+        -- Apply is live and enabled.
         assert_eq(w.applyButton.shown, true)
-        assert_eq(w.applyButton.bg.colorTexture[1], 0.48)
-        assert_eq(w.applyButton.bg.colorTexture[2], 0.06)
-        assert_eq(w.applyButton.bg.colorTexture[3], 0.06)
+        assert_eq(w.applyButton.enabled, true)
 
         restoreCreateFrame()
     end,
@@ -784,8 +785,8 @@ return {
     -- S4 (picker part): the pick state in combat. The picker is a plain
     -- (non-protected) button, so it still shows; its icon greys, the name goes
     -- grey and the arrow hides. The note says Equip and Apply return after the
-    -- fight, the Apply backing greys and its shown flag stays nil because
-    -- protected buttons are never shown or hidden in combat.
+    -- fight, the disabled Apply stand-in shows while the protected button's
+    -- shown flag stays nil because no method is called on it in combat.
     paint_pick_state_in_combat = function(_, assert_eq)
         local frame = makeWorld()
         local w = Rows.Build(frame)
@@ -811,9 +812,8 @@ return {
         assert_eq(w.picker.arrow.shown, false)
 
         assert_eq(w.lureNote.text, "In combat. Equip and Apply return after the fight.")
-        assert_eq(w.applyButton.bg.colorTexture[1], 0.25)
-        assert_eq(w.applyButton.bg.colorTexture[2], 0.25)
-        assert_eq(w.applyButton.bg.colorTexture[3], 0.25)
+        assert_eq(w.applyStandIn.shown, true)
+        assert_eq(w.applyStandIn.enabled, false)
         assert_eq(w.applyButton.shown, nil)
 
         restoreCreateFrame()
