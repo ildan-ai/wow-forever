@@ -79,10 +79,29 @@ end
 -- call can tell a built bar from a fresh one.
 Rows.w = nil
 
+-- The frame the bar widgets hang from, stored so the list builder can parent
+-- into it. Set by Build.
+Rows.frame = nil
+
+-- The Pick.Carried list the last Paint received. OpenList reads it to fill
+-- rows; SyncList reads it to refill.
+Rows.carried = nil
+
+-- Lure list geometry: rows hang from the frame top, each row is one line tall.
+Rows.LIST_TOP = 176
+Rows.LIST_ROW = 22
+
+-- Whether the lure list is currently open.
+Rows.listOpen = false
+
 -- The picker click hook. Build points the picker's OnClick script here so the
--- wiring exists from the start; the step that opens the picker replaces this
--- function with the real list handler. Empty until then.
+-- wiring exists from the start; clicking toggles the lure list.
 function Rows.OnPickerClick()
+    if Rows.listOpen then
+        Rows.CloseList()
+    else
+        Rows.OpenList()
+    end
 end
 
 -- Place one widget of the pole and lure rows: create a texture or font string
@@ -241,19 +260,22 @@ function Rows.Build(frame)
     end
 
     Rows.w = w
+    Rows.frame = frame
     return w
 end
 
 -- Paint the pole and lure rows from a model. Called on every view change and
 -- after a timer tick while the bar is up. Returns early when Build has not run
 -- or the model is malformed.
-function Rows.Paint(model, inCombat)
+function Rows.Paint(model, inCombat, carried)
     if Rows.w == nil or type(model) ~= "table" then
         return
     end
     if type(model.pole) ~= "table" or type(model.lure) ~= "table" then
         return
     end
+
+    Rows.carried = carried
 
     local w = Rows.w
     local combat = (inCombat == true)
@@ -395,6 +417,211 @@ function Rows.Paint(model, inCombat)
 
     w.lureNote:SetText(lure.note)
     paintButton(w.applyButton, lure.apply)
+
+    Rows.SyncList(lure, combat)
+end
+
+-- The lure list frame, created once by BuildList. nil until the first open.
+-- Holds row buttons created on demand by ListRow.
+Rows.list = nil
+Rows.listRows = {}
+
+-- Create the list backing frame once. Every row button is a child of this
+-- frame; rows are made on demand by ListRow and kept in Rows.listRows.
+local function buildList()
+    if Rows.list ~= nil then
+        return Rows.list
+    end
+    if Rows.frame == nil or type(_G.CreateFrame) ~= "function" then
+        return nil
+    end
+
+    local list = _G.CreateFrame("Frame", nil, Rows.frame)
+    list:SetSize(280, Rows.LIST_ROW)
+    list:SetPoint("TOPLEFT", Rows.frame, "TOPLEFT", 54, -Rows.LIST_TOP)
+
+    local bg = list:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(list)
+    bg:SetColorTexture(0.05, 0.05, 0.05, 0.95)
+
+    list:Hide()
+    Rows.list = list
+    return list
+end
+
+-- The row button at position i, created on first use and cached in
+-- Rows.listRows. Each row is a Button 280x22 anchored from the list top,
+-- with an icon texture, a name font string, a bonus font string, and a
+-- highlight texture. OnClick calls Rows.ChooseRow(i) at click time.
+local function listRow(i)
+    local list = buildList()
+    if list == nil then
+        return nil
+    end
+    if Rows.listRows[i] ~= nil then
+        return Rows.listRows[i]
+    end
+
+    local row = _G.CreateFrame("Button", nil, list)
+    row:SetSize(280, Rows.LIST_ROW)
+    row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -(i - 1) * Rows.LIST_ROW)
+
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(16, 16)
+    row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+
+    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    row.name:SetPoint("LEFT", row, "LEFT", 26, 0)
+    row.name:SetWidth(150)
+    row.name:SetWordWrap(false)
+
+    row.bonus = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.bonus:SetPoint("LEFT", row.name, "RIGHT", 4, 0)
+    row.bonus:SetTextColor(0.6, 0.6, 0.6)
+
+    if type(row.RegisterForClicks) == "function" then
+        row:RegisterForClicks("LeftUp")
+    end
+    if type(row.SetScript) == "function" then
+        row:SetScript("OnClick", function()
+            Rows.ChooseRow(i)
+        end)
+    end
+    if type(row.SetHighlightTexture) == "function" then
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    end
+
+    Rows.listRows[i] = row
+    return row
+end
+
+-- Factor the row fill out so both OpenList and SyncList share it. Each row i
+-- gets the carried entry at index i: icon SetTexture, name SetText, bonus text
+-- "+N xCount". Rows beyond the list length are hidden. The list height is set
+-- to n * LIST_ROW.
+local function fillRows()
+    local list = Rows.list
+    if list == nil then
+        return 0
+    end
+    local carried = Rows.carried
+    local n = (type(carried) == "table") and #carried or 0
+
+    for i = 1, n do
+        local row = listRow(i)
+        if row ~= nil then
+            local entry = carried[i]
+            row.icon:SetTexture(entry.icon)
+            row.name:SetText(entry.name)
+            if type(entry.bonus) == "number" and type(entry.count) == "number" then
+                row.bonus:SetText("+" .. entry.bonus .. " x" .. entry.count)
+            else
+                row.bonus:SetText("")
+            end
+            row:Show()
+        end
+    end
+    for i = n + 1, #Rows.listRows do
+        local row = Rows.listRows[i]
+        if row ~= nil then
+            row:Hide()
+        end
+    end
+
+    list:SetHeight(n * Rows.LIST_ROW)
+    return n
+end
+
+-- Open the lure list: build the frame, fill rows from Rows.carried, show the
+-- list, push the tab strip and body down. Guarded: no-op when Build has not
+-- run, when carried is missing, when fewer than two kinds are carried, or in
+-- combat lockdown.
+function Rows.OpenList()
+    if Rows.w == nil then
+        return
+    end
+    if Rows.carried == nil then
+        return
+    end
+    if not ns.Pick.CanChoose(Rows.carried) then
+        return
+    end
+    if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true then
+        return
+    end
+
+    local list = buildList()
+    if list == nil then
+        return
+    end
+
+    local n = fillRows()
+    list:Show()
+    Rows.listOpen = true
+
+    if ns.Tabs ~= nil and type(ns.Tabs.SetOffset) == "function" then
+        ns.Tabs.SetOffset(n * Rows.LIST_ROW)
+    end
+    if type(Rows.onHeightChange) == "function" then
+        Rows.onHeightChange()
+    end
+end
+
+-- Close the lure list: hide the list, reset the tab offset, call the height
+-- hook. No-op when never opened.
+function Rows.CloseList()
+    if not Rows.listOpen and Rows.list == nil then
+        return
+    end
+
+    if Rows.list ~= nil then
+        Rows.list:Hide()
+    end
+    Rows.listOpen = false
+
+    if ns.Tabs ~= nil and type(ns.Tabs.SetOffset) == "function" then
+        ns.Tabs.SetOffset(0)
+    end
+    if type(Rows.onHeightChange) == "function" then
+        Rows.onHeightChange()
+    end
+end
+
+-- Handle a row click: set the pick through ns.Keys, close the list, and
+-- refresh the bar so the picker and macro update.
+function Rows.ChooseRow(i)
+    if Rows.carried == nil then
+        return
+    end
+    local entry = Rows.carried[i]
+    if entry == nil then
+        return
+    end
+
+    if ns.Keys ~= nil and type(ns.Keys.SetPick) == "function" then
+        ns.Keys.SetPick(entry.id)
+    end
+
+    Rows.CloseList()
+
+    if ns.Bar ~= nil and type(ns.Bar.Refresh) == "function" then
+        ns.Bar.Refresh()
+    end
+end
+
+-- Keep the open list in step with the lure state: close it when the state
+-- leaves "pick", combat starts, or fewer than two kinds are carried. When the
+-- list stays open and carried changed, refill the rows so a used-up stack
+-- disappears.
+function Rows.SyncList(lure, combat)
+    if not Rows.listOpen then
+        return
+    end
+    if lure.state ~= "pick" or combat or not ns.Pick.CanChoose(Rows.carried) then
+        Rows.CloseList()
+    else
+        fillRows()
+    end
 end
 
 ns.Rows = Rows
