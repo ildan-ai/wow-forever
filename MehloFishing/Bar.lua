@@ -29,42 +29,6 @@ end
 -- any tooltip or help panel can read the same string.
 Bar.KEY_HELP = "Set it in Key Bindings under Mehlo Fishing. Pick a key you use for nothing else."
 
--- Two lines about the fishing pole: what is worn (or in bags) and an optional
--- note. poleName is the display name from the item cache, or nil when the
--- client has not resolved the tooltip yet. Returns the main text and a note
--- or nil.
-function Bar.PoleLine(view, poleName)
-    if view == nil or type(view) ~= "table" then
-        return "none in bags", nil
-    end
-    local label = poleName or "Fishing Pole"
-    if view.poleWorn == true then
-        return label .. " (on)", nil
-    end
-    if view.poleID ~= nil then
-        return label .. " (in bags)", "The fish key equips it first."
-    end
-    return "none in bags", nil
-end
-
--- Two lines about the lure: where it is and whether the apply button should
--- show. Returns the main text and a boolean saying whether the button appears.
--- The button only shows when a lure is carried and the pole is worn, since a
--- lure can only be applied to a pole already in hand.
-function Bar.LureLine(view)
-    if view == nil or type(view) ~= "table" then
-        return "none in bags", false
-    end
-    if view.lureOn == true then
-        return "on the pole", false
-    end
-    if view.lureID ~= nil then
-        local count = view.lureCount or 1
-        return (view.lureName or "Lure") .. " x" .. count, view.poleWorn == true
-    end
-    return "none in bags", false
-end
-
 -- The Fishing skill rank, max and bonus points. The C_SkillInfo table API wins
 -- when present; GetSkillLineInfo(i) there returns one table with name, isHeader,
 -- rank, modifier, maxRank. The legacy multi-return global shape is the fallback.
@@ -136,11 +100,11 @@ function Bar.MinutesLeft(ms)
 end
 
 -- One line breaking the effective skill into its parts: the base rank, the pole
--- bonus, and the lure bonus with its name and remaining minutes when known. The
--- line itself is grey; only a bonus above zero is colored green. Without a
--- numeric rank, pole or lure there is no honest breakdown, so the line stays
--- empty.
-function Bar.BreakdownText(rank, pole, lure, lureName, minutes)
+-- bonus, and the lure bonus. The line itself is grey; only a bonus above zero
+-- is colored green. Without a numeric rank, pole or lure there is no honest
+-- breakdown, so the line stays empty. The lure name and minutes live in the
+-- lure row, not here.
+function Bar.BreakdownText(rank, pole, lure)
     if type(rank) ~= "number" or type(pole) ~= "number" or type(lure) ~= "number" then
         return ""
     end
@@ -155,16 +119,6 @@ function Bar.BreakdownText(rank, pole, lure, lureName, minutes)
         return text .. ", no lure"
     end
     text = text .. ", lure " .. bonus(lure)
-    local note = ""
-    if type(lureName) == "string" and lureName ~= "" then
-        note = lureName
-    end
-    if type(minutes) == "number" then
-        note = (note ~= "" and note .. ", " or "") .. minutes .. " min left"
-    end
-    if note ~= "" then
-        text = text .. " (" .. note .. ")"
-    end
     return text
 end
 
@@ -561,19 +515,9 @@ function Bar.Refresh()
     w.effectiveValue:SetText(Bar.EffectiveText(total))
     local breakdownText = ""
     if pole ~= nil then
-        local lureName = nil
-        if lure > 0 and env ~= nil and type(env.itemName) == "function" then
-            lureName = env.itemName(lureID)
-        end
-        breakdownText = Bar.BreakdownText(rank, pole, lure, lureName, Bar.MinutesLeft(ms))
+        breakdownText = Bar.BreakdownText(rank, pole, lure)
     end
     w.breakdown:SetText(breakdownText)
-
-    -- The real pole name when the item cache knows it, else nothing.
-    local poleName = nil
-    if env ~= nil and type(env.itemName) == "function" and view.poleID ~= nil then
-        poleName = env.itemName(view.poleID)
-    end
 
     local names = {}
     if env ~= nil and type(env.fishKeys) == "function" then
@@ -587,26 +531,6 @@ function Bar.Refresh()
     end
     local keyValue, isSet = Bar.KeyLine(names)
     w.keyHint:SetText(isSet and "" or ("|cffff5a4f" .. keyValue .. ". " .. Bar.KEY_HELP .. "|r"))
-
-    local poleText = Bar.PoleLine(view, poleName)
-    w.poleLabel:SetText("Pole")
-    w.poleValue:SetText(poleText)
-
-    -- The lure line. The secure button only changes parents out of combat; in
-    -- combat it is left exactly as it is and the next refresh fixes it.
-    w.lureLabel:SetText("Lure")
-    local lureText, showButton = Bar.LureLine(view)
-    w.lureValue:SetText(lureText)
-    if w.lureButton ~= nil then
-        local inCombat = (_G.InCombatLockdown ~= nil and type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() == true)
-        if not inCombat then
-            if showButton then
-                w.lureButton:Show()
-            else
-                w.lureButton:Hide()
-            end
-        end
-    end
 
     -- The body follows the same refresh as the rows above it.
     if ns.Tabs ~= nil and type(ns.Tabs.Refresh) == "function" then
