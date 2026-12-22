@@ -722,4 +722,111 @@ function tests.alternatives_malformed_step_does_not_end_the_loop(_, assert_eq)
     assert_eq(alts[110].spend, 1000, "spend for the later step is correct")
 end
 
+-- Alternatives: units a route step makes are stock for the later steps.
+
+local BOLT, CLOTH, THREAD, LEATHER = 2997, 2592, 2321, 2319
+
+local function woolSkills(candidate)
+    return { characters = { G1 = { professions = {
+        Tailoring = { skill = 70, max = 150, recipes = {
+            { name = "Bolt of Woolen Cloth", learned = true, diff = 1, out = BOLT, makes = 1,
+              r = { { id = CLOTH, qty = 3 } } },
+            candidate or { name = "Simple Kilt", learned = true, diff = 0, out = 10047, makes = 1,
+              r = { { id = THREAD, qty = 1 } } } } } } } } }
+end
+
+local function woolPrice(id)
+    local prices = { [CLOTH] = 170, [THREAD] = 108, [LEATHER] = 1000, [BOLT] = 900 }
+    local p = prices[id]
+    if p == nil then return nil end
+    return { unit = p }
+end
+
+local function woolNoSale()
+    return nil
+end
+
+local function boltStep()
+    return { from = 70, to = 80, recipe = "Bolt of Woolen Cloth", out = BOLT, makes = 1,
+        needs = { { item = CLOTH, need = 30 } } }
+end
+
+local function capeStep(from, bolts)
+    return { from = from, to = from + 10, recipe = "Woolen Cape", out = 2584, makes = 1,
+        needs = { { item = BOLT, need = bolts }, { item = THREAD, need = bolts } } }
+end
+
+local function woolPick(...)
+    return { guid = "G1", profession = "Tailoring", steps = { ... } }
+end
+
+function tests.alternatives_made_units_are_not_paid_twice(_, assert_eq)
+    local alts = CheapestWay.Alternatives(woolPick(boltStep(), capeStep(80, 10)),
+        woolSkills(), woolPrice, woolNoSale)
+    assert_eq(alts[80].saveCopper, 0, "cape step needs only thread")
+    assert_eq(alts[80].show, false, "no saving to show")
+end
+
+function tests.alternatives_replaced_producer_is_charged(_, assert_eq)
+    local alts = CheapestWay.Alternatives(woolPick(boltStep(), capeStep(80, 10)),
+        woolSkills(), woolPrice, woolNoSale)
+    assert_eq(alts[70].spend, 6180, "kilt thread plus ten bolts made again")
+    assert_eq(alts[70].saveCopper, -1080, "costs more than the route")
+    assert_eq(alts[70].show, false, "not shown")
+end
+
+function tests.alternatives_used_units_are_not_also_sold(_, assert_eq)
+    local alts = CheapestWay.Alternatives(woolPick(boltStep(), capeStep(80, 4)),
+        woolSkills(), woolPrice, function(id)
+            if id == BOLT then return 1000 end
+            if id == 10047 then return 500 end
+            return nil
+        end)
+    assert_eq(alts[70].spend, 3120, "kilt thread plus four bolts made again")
+    assert_eq(alts[70].net, 980, "only the six unused bolts count as sold")
+    assert_eq(alts[70].show, true, "true saving shows")
+end
+
+function tests.alternatives_held_units_stay_free_beside_made_ones(_, assert_eq)
+    local alts = CheapestWay.Alternatives(woolPick(boltStep(), capeStep(80, 10)),
+        woolSkills(), woolPrice, woolNoSale, { [BOLT] = 5 })
+    assert_eq(alts[70].spend, 3630, "five held bolts are free, five are made again")
+    assert_eq(alts[80].spend, 1080, "cape step alternative")
+end
+
+function tests.alternatives_single_step_is_unchanged(_, assert_eq)
+    local alts = CheapestWay.Alternatives(woolPick(capeStep(80, 10)),
+        woolSkills(), woolPrice, woolNoSale)
+    assert_eq(alts[80].spend, 1080, "spend")
+    assert_eq(alts[80].saveCopper, 5100, "no earlier step made the bolts")
+end
+
+function tests.alternatives_unpriced_later_step_still_needs_made_units(_, assert_eq)
+    local cape = capeStep(80, 10)
+    cape.needs[2] = { item = 9999, need = 1 }
+    local alts = CheapestWay.Alternatives(woolPick(boltStep(), cape),
+        woolSkills(), woolPrice, woolNoSale)
+    assert_eq(alts[80], nil, "unpriced route step has no alternative")
+    assert_eq(alts[70].spend, 6180, "the ten bolts are still charged")
+end
+
+function tests.alternatives_cannot_take_units_a_later_step_needs(_, assert_eq)
+    local vest = { name = "Bolt Vest", learned = true, diff = 0, out = 12345, makes = 1,
+        r = { { id = BOLT, qty = 1 } } }
+    local leather = { from = 80, to = 90, recipe = "Leather Thing", out = 5000, makes = 1,
+        needs = { { item = LEATHER, need = 10 } } }
+    local alts = CheapestWay.Alternatives(woolPick(boltStep(), leather, capeStep(90, 10)),
+        woolSkills(vest), woolPrice, woolNoSale)
+    assert_eq(alts[80].spend, 5100, "bolts taken early are made again for the cape")
+    assert_eq(alts[80].saveCopper, 4900, "saveCopper")
+end
+
+function tests.alternatives_unpriced_step_listing_an_item_twice(_, assert_eq)
+    local cape = capeStep(80, 6)
+    cape.needs = { { item = BOLT, need = 6 }, { item = BOLT, need = 6 }, { item = 9999, need = 1 } }
+    local alts = CheapestWay.Alternatives(woolPick(boltStep(), cape),
+        woolSkills(), woolPrice, woolNoSale)
+    assert_eq(alts[70].spend, 6180, "the ten made bolts are charged once each")
+end
+
 return tests

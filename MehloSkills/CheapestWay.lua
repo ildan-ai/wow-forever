@@ -310,11 +310,165 @@ function CheapestWay.SpendOnStock(stock, reagents, span, priceFn, recipes, partM
     return { spend = total, stock = work }
 end
 
+local function copyStock(stock)
+    local copy = {}
+    for k, v in pairs(stock) do
+        copy[k] = v
+    end
+    return copy
+end
+
+-- Price the route once, in order. What a step makes is stock for the later
+-- steps. `used` is the stock after a step takes its materials, `after` also
+-- holds its output, `made` names the items the route itself has added.
+local function walkRoute(steps, stock, priceFn, recipes)
+    local route = {}
+    local made = {}
+    for _, step in ipairs(steps) do
+        local from = type(step.from) == "number" and step.from or nil
+        local to = type(step.to) == "number" and step.to or nil
+        if from ~= nil and to ~= nil and to > from then
+            local span = to - from
+            local needs = {}
+            if type(step.needs) == "table" then
+                for _, need in ipairs(step.needs) do
+                    if type(need) == "table" and type(need.item) == "number" and type(need.need) == "number"
+                        and need.need > 0 then
+                        needs[#needs + 1] = { id = need.item, n = need.need }
+                    end
+                end
+            end
+            local res = CheapestWay.SpendOnStock(stock, needs, 1, priceFn, recipes, "prefer-make")
+            local spend = nil
+            if res ~= nil then
+                spend = res.spend
+            else
+                -- Unpriced step: bought materials are left as they were, but
+                -- units the route made are still used up here.
+                local mine = {}
+                local left = copyStock(stock)
+                for _, r in ipairs(needs) do
+                    local n = made[r.id] and math.min(r.n, left[r.id] or 0) or 0
+                    if n > 0 then
+                        left[r.id] = left[r.id] - n
+                        mine[#mine + 1] = { id = r.id, n = n }
+                    end
+                end
+                needs = mine
+                res = CheapestWay.SpendOnStock(stock, needs, 1, priceFn, recipes, "prefer-make")
+            end
+            -- Spare units from made parts are route units too.
+            for id, n in pairs(res.stock) do
+                if n > (stock[id] or 0) then
+                    made[id] = true
+                end
+            end
+            local after = copyStock(res.stock)
+            local out = type(step.out) == "number" and step.out or nil
+            local count = span * (type(step.makes) == "number" and step.makes or 1)
+            if out ~= nil then
+                after[out] = (after[out] or 0) + count
+                made[out] = true
+            end
+            route[#route + 1] = {
+                step = step, from = from, span = span, needs = needs, spend = spend,
+                before = stock, used = res.stock, after = after,
+                made = copyStock(made), out = out, count = count,
+            }
+            stock = after
+        end
+    end
+    return route
+end
+
+-- Units of a step's output that no later step uses up. Only these can be sold.
+-- Held units are taken as used first, and a spare from a later step's own
+-- crafting can count here. Both lean toward a higher route return, which can
+-- hide a cheaper way but never adds to a saving.
+local function unusedOutput(route, i)
+    local entry = route[i]
+    local left = entry.count
+    for k = i + 1, #route do
+        left = math.min(left, route[k].used[entry.out] or 0)
+    end
+    return left
+end
+
+-- The items whose stock can change the price of these needs: the needs
+-- themselves and the raw materials of any learned recipe that makes one.
+local function stockRead(needs, recipes)
+    local read = {}
+    for _, need in ipairs(needs) do
+        read[need.id] = true
+        for _, rec in ipairs(recipes) do
+            if type(rec) == "table" and rec.learned == true and rec.out == need.id
+                and type(rec.r) == "table" then
+                for _, r in ipairs(rec.r) do
+                    if type(r) == "table" and type(r.id) == "number" then
+                        read[r.id] = true
+                    end
+                end
+            end
+        end
+    end
+    return read
+end
+
+-- What the later steps cost extra when an alternative at step i leaves fewer
+-- route-made units than the route does. Unused units earn no credit. Returns
+-- nil when a replacement cannot be priced. Only the steps that read a missing
+-- item are priced again, so the plan stays quick to build.
+local function replaceCost(route, i, altStock, priceFn, recipes)
+    local entry = route[i]
+    local missing = {}
+    for id in pairs(entry.made) do
+        local gap = (entry.after[id] or 0) - (altStock[id] or 0)
+        if gap > 0 then
+            missing[id] = math.min(gap, entry.after[id])
+        end
+    end
+    local extra = 0
+    for k = i + 1, #route do
+        if next(missing) == nil then
+            break
+        end
+        local later = route[k]
+        later.read = later.read or stockRead(later.needs, recipes)
+        local touched = false
+        for id in pairs(missing) do
+            if later.read[id] then
+                touched = true
+                break
+            end
+        end
+        if touched then
+            local stock = {}
+            for id in pairs(later.read) do
+                stock[id] = (later.before[id] or 0) - (missing[id] or 0)
+            end
+            local res = CheapestWay.SpendOnStock(stock, later.needs, 1, priceFn, recipes, "prefer-make")
+            if res == nil then
+                return nil
+            end
+            extra = extra + res.spend - (later.spend or 0)
+            for id in pairs(later.read) do
+                local gap = (later.used[id] or 0) - (res.stock[id] or 0)
+                -- Negative: making a replacement left a spare unit.
+                missing[id] = gap ~= 0 and gap or nil
+            end
+        end
+    end
+    return math.max(0, extra)
+end
+
 -- For each step in a pick, find the best cheaper alternative among the
 -- character's learned orange recipes. Held stock counts as free: the crafter's
 -- held items are carried through the route steps in order and each candidate
 -- is priced on the stock as it stands before that step. held is a table
--- itemID -> count (nil means nothing held). Parts a learned recipe of any of
+-- itemID -> count (nil means nothing held). What a route step makes is stock
+-- for the later steps and is not counted as sold when they use it. An
+-- alternative that leaves a later step short of such units is charged for
+-- replacing them. Parts a learned recipe of any of
 -- the crafter's professions can make are made or bought, whichever is cheaper
 -- per unit for a candidate and always made for the route.
 -- Returns table keyed by step.from -> { recipe, spend, back, savePct,
@@ -400,102 +554,83 @@ function CheapestWay.Alternatives(pick, skills, priceFn, saleFn, held)
     end
 
     local result = {}
-    for _, step in ipairs(steps) do
-        local from = type(step.from) == "number" and step.from or nil
-        local to = type(step.to) == "number" and step.to or nil
-        if from ~= nil and to ~= nil and to > from then
-            local span = to - from
-            local stepName = type(step.recipe) == "string" and step.recipe or ""
-            local stepMakes = type(step.makes) == "number" and step.makes or 1
-
-            -- Route per-step cost: what the step's needs cost on the stock as it
-            -- stands, making parts the crafter can make.
-            local routeReagents = {}
-            if type(step.needs) == "table" then
-                for _, need in ipairs(step.needs) do
-                    if type(need) == "table" and type(need.item) == "number" and type(need.need) == "number"
-                        and need.need > 0 then
-                        routeReagents[#routeReagents + 1] = { id = need.item, n = need.need }
-                    end
+    local route = walkRoute(steps, stock, priceFn, allRecipes)
+    for i, entry in ipairs(route) do
+        -- An unpriced route step has no alternative.
+        if entry.spend ~= nil then
+            local stepName = type(entry.step.recipe) == "string" and entry.step.recipe or ""
+            local routeSpend = entry.spend
+            -- Route return: sale value of the output left over
+            local routeBack = nil
+            if entry.out ~= nil then
+                local sv = saleFn(entry.out)
+                if type(sv) == "number" then
+                    routeBack = sv * unusedOutput(route, i)
                 end
             end
-            local routeRes = CheapestWay.SpendOnStock(stock, routeReagents, 1, priceFn, allRecipes, "prefer-make")
-            local routePriced = routeRes ~= nil
-            local routeSpend = routePriced and routeRes.spend or 0
-            if routePriced then
-                -- Route return: sale value of total output
-                local routeBack = nil
-                if type(step.out) == "number" then
-                    local sv = saleFn(step.out)
-                    if type(sv) == "number" then
-                        routeBack = sv * span * stepMakes
+
+            local bestAlt = nil
+            local bestCand = nil
+            for _, cand in ipairs(orange) do
+                if cand.name ~= stepName then
+                    local altRes = CheapestWay.SpendOnStock(entry.before, cand.r, entry.span, priceFn, allRecipes, "cheapest")
+                    local extra = nil
+                    if altRes ~= nil then
+                        extra = replaceCost(route, i, altRes.stock, priceFn, allRecipes)
                     end
-                end
-
-                local bestAlt = nil
-                local bestCand = nil
-                for _, cand in ipairs(orange) do
-                    if cand.name ~= stepName then
-                        local altRes = CheapestWay.SpendOnStock(stock, cand.r, span, priceFn, allRecipes, "cheapest")
-                        local altPriced = altRes ~= nil
-                        local altSpend = altPriced and altRes.spend or 0
-                        if altPriced then
-                            -- Candidate return
-                            local altBack = nil
-                            local sv = saleFn(cand.out)
-                            if type(sv) == "number" then
-                                altBack = sv * span * cand.makes
-                            end
-
-                            -- Compare
-                            local cmp = CheapestWay.Compare(
-                                { spend = routeSpend, back = routeBack or 0 },
-                                { spend = altSpend, back = altBack or 0 }
-                            )
-                            if cmp and (bestAlt == nil
-                                or (cmp.show and not bestAlt.show)
-                                or (cmp.show == bestAlt.show and cmp.net > bestAlt.net)) then
-                                bestAlt = {
-                                    recipe = cand.name,
-                                    spend = altSpend,
-                                    back = altBack,
-                                    savePct = cmp.savePct,
-                                    saveCopper = cmp.saveCopper,
-                                    net = cmp.net,
-                                    show = cmp.show,
-                                }
-                                bestCand = cand
-                            end
+                    if extra ~= nil then
+                        local altSpend = altRes.spend + extra
+                        -- Candidate return
+                        local altBack = nil
+                        local sv = saleFn(cand.out)
+                        if type(sv) == "number" then
+                            altBack = sv * entry.span * cand.makes
                         end
-                    end
-                end
 
-                if bestAlt ~= nil then
-                    -- Make-or-buy: for each reagent of the alternative's own
-                    -- recipe (never the route step's needs), is there a learned
-                    -- recipe that crafts it cheaper per unit than buying it?
-                    local parts = {}
-                    for _, r in ipairs(bestCand.r) do
-                        local part = CheapestWay.PartCost(r.id, allRecipes, priceFn)
-                        if part ~= nil and part.perUnit < part.buyCost then
-                            parts[#parts + 1] = {
-                                itemId = r.id,
-                                name = part.craftName,
-                                buyCost = part.buyCost,
-                                craftCost = part.perUnit,
-                                makes = part.makes,
+                        -- Compare
+                        local cmp = CheapestWay.Compare(
+                            { spend = routeSpend, back = routeBack or 0 },
+                            { spend = altSpend, back = altBack or 0 }
+                        )
+                        if cmp and (bestAlt == nil
+                            or (cmp.show and not bestAlt.show)
+                            or (cmp.show == bestAlt.show and cmp.net > bestAlt.net)) then
+                            bestAlt = {
+                                recipe = cand.name,
+                                spend = altSpend,
+                                back = altBack,
+                                savePct = cmp.savePct,
+                                saveCopper = cmp.saveCopper,
+                                net = cmp.net,
+                                show = cmp.show,
                             }
+                            bestCand = cand
                         end
                     end
-                    if #parts > 0 then
-                        bestAlt.parts = parts
-                    end
-                    result[from] = bestAlt
                 end
             end
-            -- Carry the stock forward: an unpriced route step leaves it as it was.
-            if routePriced then
-                stock = routeRes.stock
+
+            if bestAlt ~= nil then
+                -- Make-or-buy: for each reagent of the alternative's own
+                -- recipe (never the route step's needs), is there a learned
+                -- recipe that crafts it cheaper per unit than buying it?
+                local parts = {}
+                for _, r in ipairs(bestCand.r) do
+                    local part = CheapestWay.PartCost(r.id, allRecipes, priceFn)
+                    if part ~= nil and part.perUnit < part.buyCost then
+                        parts[#parts + 1] = {
+                            itemId = r.id,
+                            name = part.craftName,
+                            buyCost = part.buyCost,
+                            craftCost = part.perUnit,
+                            makes = part.makes,
+                        }
+                    end
+                end
+                if #parts > 0 then
+                    bestAlt.parts = parts
+                end
+                result[entry.from] = bestAlt
             end
         end
     end

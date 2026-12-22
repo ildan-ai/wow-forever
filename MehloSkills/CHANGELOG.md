@@ -15,6 +15,7 @@
 - Looking at a linked, guild or NPC recipe list no longer saves those recipes as yours.
 - A grimoire keeps its saved level while the game is still loading the item.
 - A damaged save with no character level no longer raises an error.
+- The cheaper-way advice no longer promises a saving on materials that an earlier step of your plan already makes.
 
 ## 0.9.0
 
