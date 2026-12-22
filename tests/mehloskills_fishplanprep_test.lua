@@ -250,7 +250,7 @@ function tests.OwnShares(_, assert_eq)
 
     -- Candidate stop (Barrens) with catches
     local model3 = FishPlan.Build(ctxFor(34, 225, 53, 75, {
-        catches = { Barrens = { [6289] = { count = 40 } } },
+        catches = { ["The Barrens"] = { [6289] = { count = 40 } } },
     }))
     -- Find the barrens stop
     local barrensStop = nil
