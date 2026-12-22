@@ -653,6 +653,30 @@ function Scan.UpdateSlot(db, api, slot)
     return record
 end
 
+-- Finds slots that still have a saved entry but answer nothing now: they
+-- were emptied while the addon was off. The merge in UpdateCharacter
+-- keeps saved entries for slots that answer nothing, because at login
+-- the client can be half loaded, so clearing needs a separate step.
+-- Returns a set { [slot] = true }. When the client is still loading
+-- (filled == 0) nothing can be trusted yet, so nothing is reported.
+function Scan.EmptySavedSlots(db, api)
+    local record = ensureRecord(db, currentGuid(api))
+    if not record then
+        return {}
+    end
+    local slots, filled = Scan.ReadSlots(api)
+    local empty = {}
+    if filled == 0 then
+        return empty
+    end
+    for slot in pairs(record.slots) do
+        if slots[slot] == nil then
+            empty[slot] = true
+        end
+    end
+    return empty
+end
+
 -- Raises the saved level after a level up. The event payload (the new
 -- level) wins when it is a number above the saved level, because
 -- UnitLevel can still answer the old level at event time on Classic-era
@@ -815,6 +839,11 @@ end
 -- full slot read wait a second when the timer API exists, and run at
 -- once when it does not.
 local function readSoon()
+    -- A slot that answers nothing at the first read may just be the
+    -- client still loading, so the empty result is confirmed with a
+    -- second read after EMPTY_CONFIRM_DELAY seconds before a saved
+    -- entry is cleared.
+    local EMPTY_CONFIRM_DELAY = 5
     local function run()
         local db = currentDB()
         local api = buildApi()
@@ -823,6 +852,35 @@ local function readSoon()
         Scan.UpdateSpec(db, api)
         scheduleStats(2)
         requestStash()
+        local empty = Scan.EmptySavedSlots(db, api)
+        if next(empty) ~= nil then
+            local timer = _G.C_Timer
+            if timer and timer.After then
+                timer.After(EMPTY_CONFIRM_DELAY, function()
+                    local db2 = currentDB()
+                    local api2 = buildApi()
+                    local still = Scan.EmptySavedSlots(db2, api2)
+                    local record = db2.characters[currentGuid(api2)]
+                    if type(record) ~= "table" or type(record.slots) ~= "table" then
+                        return
+                    end
+                    local cleared = false
+                    for slot in pairs(empty) do
+                        if still[slot] then
+                            record.slots[slot] = nil
+                            cleared = true
+                        end
+                    end
+                    if cleared then
+                        requestStash()
+                        if ns.UI and ns.UI.Refresh then
+                            ns.UI.Refresh()
+                        end
+                    end
+                end)
+            end
+            -- Without a timer there is no way to wait, so nothing is cleared.
+        end
     end
     local timer = _G.C_Timer
     if timer and timer.After then
