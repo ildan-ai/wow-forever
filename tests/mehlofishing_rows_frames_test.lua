@@ -32,6 +32,12 @@ local function restoreCreateFrame()
     _G.CreateFrame = savedCreateFrame
 end
 
+-- Save and restore _G.InCombatLockdown for the combat guard tests.
+local savedInCombatLockdown = _G.InCombatLockdown
+local function restoreInCombatLockdown()
+    _G.InCombatLockdown = savedInCombatLockdown
+end
+
 -- A recording fake widget. Fields the tests read: points (list of recorded
 -- SetPoint calls), width, height, size, wordWrap, text, colorTexture, shown,
 -- parent, scripts and children. Every field is set only through a real
@@ -130,6 +136,11 @@ end
 -- restoreCreateFrame when the test finishes. Returns frame, equip, apply.
 local function makeWorld()
     Rows.w = nil
+    Rows.frame = nil
+    Rows.carried = nil
+    Rows.list = nil
+    Rows.listRows = {}
+    Rows.listOpen = false
     _G.CreateFrame = function() return newWidget("Button") end
     local frame = newWidget("Frame")
     local equip = newWidget("Button")
@@ -820,5 +831,244 @@ return {
         Rows.Paint({ lure = {} }, false)
 
         restoreCreateFrame()
+    end,
+
+    -- L1: Paint the S2 state (pole worn, nothing on, both lures carried) then
+    -- Rows.OnPickerClick opens the list: two rows shown, row 1 name
+    -- "Aquadynamic Fish Attractor" bonus "+100 x3", row 2 "Bright Baubles"
+    -- "+75 x4", Tabs.SetOffset called with 44, listOpen true.
+    lure_list_open_on_picker_click = function(_, assert_eq)
+        local frame, equip, apply = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local model = Rows.Model(view, env, nil, false)
+
+        local offsetCalls = {}
+        local savedSetOffset = fish.Tabs ~= nil and fish.Tabs.SetOffset or nil
+        fish.Tabs = { SetOffset = function(px) offsetCalls[#offsetCalls + 1] = px end }
+
+        Rows.Paint(model, false, carried)
+        Rows.OnPickerClick()
+
+        assert_eq(Rows.listOpen, true)
+        assert_eq(Rows.list ~= nil, true)
+        assert_eq(Rows.list.shown, true)
+
+        -- Two rows shown.
+        assert_eq(#Rows.listRows, 2)
+        local row1 = Rows.listRows[1]
+        local row2 = Rows.listRows[2]
+        assert_eq(row1.shown, true)
+        assert_eq(row2.shown, true)
+
+        -- Row 1: Aquadynamic Fish Attractor, +100 x3.
+        assert_eq(row1.name.text, "Aquadynamic Fish Attractor")
+        assert_eq(row1.bonus.text, "+100 x3")
+
+        -- Row 2: Bright Baubles, +75 x4.
+        assert_eq(row2.name.text, "Bright Baubles")
+        assert_eq(row2.bonus.text, "+75 x4")
+
+        -- Tabs.SetOffset called with 44.
+        assert_eq(#offsetCalls, 1)
+        assert_eq(offsetCalls[1], 44)
+
+        fish.Tabs.SetOffset = savedSetOffset
+        restoreCreateFrame()
+    end,
+
+    -- L2: clicking the picker again closes the list.
+    lure_list_click_again_closes = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local model = Rows.Model(view, env, nil, false)
+
+        local offsetCalls = {}
+        fish.Tabs = { SetOffset = function(px) offsetCalls[#offsetCalls + 1] = px end }
+
+        Rows.Paint(model, false, carried)
+        Rows.OnPickerClick()
+        assert_eq(Rows.listOpen, true)
+
+        Rows.OnPickerClick()
+        assert_eq(Rows.listOpen, false)
+        assert_eq(Rows.list.shown, false)
+        assert_eq(offsetCalls[2], 0)
+
+        fish.Tabs = nil
+        restoreCreateFrame()
+    end,
+
+    -- L3: clicking row 2 calls Keys.SetPick(6532), closes the list,
+    -- SetOffset(0), Bar.Refresh called once.
+    lure_list_click_row_two_sets_pick = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local model = Rows.Model(view, env, nil, false)
+
+        local pickedIDs = {}
+        local refreshCount = 0
+        local offsetCalls = {}
+
+        fish.Keys = { SetPick = function(id) pickedIDs[#pickedIDs + 1] = id end }
+        fish.Tabs = { SetOffset = function(px) offsetCalls[#offsetCalls + 1] = px end }
+        fish.Bar = { Refresh = function() refreshCount = refreshCount + 1 end }
+
+        Rows.Paint(model, false, carried)
+        Rows.OnPickerClick()
+
+        -- Simulate a row 2 click.
+        Rows.ChooseRow(2)
+
+        assert_eq(pickedIDs[1], 6532)
+        assert_eq(Rows.listOpen, false)
+        assert_eq(offsetCalls[2], 0)
+        assert_eq(refreshCount, 1)
+
+        fish.Keys = nil
+        fish.Tabs = nil
+        fish.Bar = nil
+        restoreCreateFrame()
+    end,
+
+    -- L4: with one kind carried, OnPickerClick does not open the list.
+    lure_list_one_kind_does_not_open = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local model = Rows.Model(view, env, nil, false)
+
+        local offsetCalls = {}
+        fish.Tabs = { SetOffset = function(px) offsetCalls[#offsetCalls + 1] = px end }
+
+        Rows.Paint(model, false, carried)
+        Rows.OnPickerClick()
+
+        assert_eq(Rows.listOpen, false)
+        assert_eq(#offsetCalls, 0)
+
+        fish.Tabs = nil
+        restoreCreateFrame()
+    end,
+
+    -- L5: list open, then Paint with inCombat true closes it; list open, then
+    -- Paint a "lure on" model closes it; list open, then Paint with only one
+    -- kind left closes it; with both kinds still carried a changed count 3 -> 2
+    -- updates the row text "+100 x2".
+    lure_list_sync_on_paint = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local pickModel = Rows.Model(view, env, nil, false)
+
+        fish.Tabs = { SetOffset = function(px) end }
+
+        -- Case 1: in combat closes the list.
+        Rows.Paint(pickModel, false, carried)
+        Rows.OnPickerClick()
+        assert_eq(Rows.listOpen, true)
+
+        Rows.Paint(pickModel, true, carried)
+        assert_eq(Rows.listOpen, false)
+
+        -- Case 2: lure on model closes the list.
+        Rows.Paint(pickModel, false, carried)
+        Rows.OnPickerClick()
+        assert_eq(Rows.listOpen, true)
+
+        env.lureInfo = function() return 265, 540000 end
+        local onModel = Rows.Model(view, env, 9, false)
+        Rows.Paint(onModel, false, carried)
+        assert_eq(Rows.listOpen, false)
+
+        -- Case 3: one kind left closes the list.
+        env.lureInfo = function() return nil, nil end
+        Rows.Paint(pickModel, false, carried)
+        Rows.OnPickerClick()
+        assert_eq(Rows.listOpen, true)
+
+        local oneCarried = fish.Pick.Carried({ [6532] = 4 }, env.itemName, env.itemIcon)
+        local oneView = { poleWorn = true, poleID = 6256 }
+        oneView.carried = oneCarried
+        oneView.picked = fish.Pick.Choose(oneCarried, nil)
+        local oneModel = Rows.Model(oneView, env, nil, false)
+        Rows.Paint(oneModel, false, oneCarried)
+        assert_eq(Rows.listOpen, false)
+
+        -- Case 4: both kinds still carried, changed count 3 -> 2 updates text.
+        Rows.Paint(pickModel, false, carried)
+        Rows.OnPickerClick()
+        assert_eq(Rows.listOpen, true)
+
+        local twoCarried = fish.Pick.Carried({ [6533] = 2, [6532] = 4 }, env.itemName, env.itemIcon)
+        local twoView = { poleWorn = true, poleID = 6256 }
+        twoView.carried = twoCarried
+        twoView.picked = fish.Pick.Choose(twoCarried, nil)
+        local twoModel = Rows.Model(twoView, env, nil, false)
+        Rows.Paint(twoModel, false, twoCarried)
+        assert_eq(Rows.listOpen, true)
+        assert_eq(Rows.listRows[1].bonus.text, "+100 x2")
+
+        fish.Tabs = nil
+        restoreCreateFrame()
+    end,
+
+    -- L6: OpenList in combat (InCombatLockdown true) does nothing.
+    lure_list_open_in_combat_does_nothing = function(_, assert_eq)
+        local frame = makeWorld()
+        local w = Rows.Build(frame)
+        local env = picker_env()
+        local view = { poleWorn = true, poleID = 6256 }
+        local carried = fish.Pick.Carried({ [6533] = 3, [6532] = 4 }, env.itemName, env.itemIcon)
+        view.carried = carried
+        view.picked = fish.Pick.Choose(carried, nil)
+        local model = Rows.Model(view, env, nil, false)
+
+        _G.InCombatLockdown = function() return true end
+        fish.Tabs = { SetOffset = function(px) end }
+
+        Rows.Paint(model, false, carried)
+        Rows.OnPickerClick()
+
+        assert_eq(Rows.listOpen, false)
+
+        restoreInCombatLockdown()
+        fish.Tabs = nil
+        restoreCreateFrame()
+    end,
+
+    -- L7: CloseList before anything was built does not error.
+    lure_list_close_before_build_does_not_error = function(_, assert_eq)
+        Rows.w = nil
+        Rows.list = nil
+        Rows.listOpen = false
+        Rows.listRows = {}
+
+        local ok, err = pcall(function()
+            Rows.CloseList()
+        end)
+        assert_eq(ok, true)
     end,
 }
