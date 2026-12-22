@@ -18,5 +18,6 @@ Keys.lua
 Env.lua
 Core.lua
 Settings.lua
+PlanStop.lua
 Bar.lua
 UI.lua

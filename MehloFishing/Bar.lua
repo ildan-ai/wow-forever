@@ -304,6 +304,12 @@ function Bar.Layout()
     w.name:SetWordWrap(false)
     w.keyHint:SetWidth(Bar.WrapWidth(width, 16))
     w.keyHint:SetWordWrap(true)
+    if w.planStop ~= nil then
+        w.planStop:SetWidth(Bar.WrapWidth(width, 90))
+        w.planStop:SetWordWrap(false)
+        w.planDetail:SetWidth(Bar.WrapWidth(width, 16))
+        w.planDetail:SetWordWrap(false)
+    end
     -- A resized window changes how many body lines fit.
     if ns.Tabs ~= nil and type(ns.Tabs.Refresh) == "function" and Bar.frame:IsShown() == true then
         ns.Tabs.Refresh()
@@ -458,6 +464,25 @@ function Bar.Build()
     w.keyHint = line("GameFontHighlightSmall", "TOPLEFT", 16, 146, nil, "LEFT")
     w.keyHint:SetHeight(14)
 
+    -- Plan stop rows from the Skills fish plan, with a link into it. The
+    -- rows stay empty (hidden) when Skills is not loaded.
+    w.planStop = line("GameFontNormalSmall", "TOPLEFT", 16, 164, nil, "LEFT")
+    w.planStop:SetHeight(14)
+    w.planDetail = line("GameFontHighlightSmall", "TOPLEFT", 16, 178, nil, "LEFT")
+    w.planDetail:SetHeight(14)
+    w.planButton = _G.CreateFrame("Button", nil, frame)
+    w.planButton:SetSize(70, 16)
+    w.planButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -162)
+    w.planButton.text = w.planButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    w.planButton.text:SetPoint("CENTER", w.planButton)
+    w.planButton.text:SetText("Open plan")
+    w.planButton:SetScript("OnClick", function()
+        if ns.PlanStop ~= nil then
+            ns.PlanStop.Open()
+        end
+    end)
+    w.planButton:Hide()
+
     -- The drag grip in the corner. It drives StartSizing so the player can grab
     -- one small button instead of hunting the frame edge; on release the new
     -- size is saved. While lockdown holds, sizing would move the protected lure
@@ -587,6 +612,9 @@ function Bar.Refresh()
     end
     local keyValue, isSet = Bar.KeyLine(names)
     w.keyHint:SetText(isSet and "" or ("|cffff5a4f" .. keyValue .. ". " .. Bar.KEY_HELP .. "|r"))
+    if ns.PlanStop ~= nil and w.planStop ~= nil then
+        ns.PlanStop.Apply(w)
+    end
 
     local poleText = Bar.PoleLine(view, poleName)
     w.poleLabel:SetText("Pole")
