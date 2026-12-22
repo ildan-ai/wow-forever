@@ -95,7 +95,7 @@ function tests.BuyStep(_, assert_eq)
     ctx.record.professions.Cooking.recipes = {}
     local model = FishPlan.Build(ctx)
     local prep = model.prep
-    assert_eq(#prep.steps, 2, "exactly 2 prep steps")
+    assert_eq(#prep.steps, 3, "buy, cook and rank steps")
     assert_eq(prep.steps[1],
         "Buy the Bristle Whisker Catfish recipe from Naal Mistrunner in Thunder Bluff.",
         "first step is the buy step")
@@ -110,7 +110,7 @@ function tests.NoFishInBags(_, assert_eq)
     ctx.counts = function() return 0 end
     local model = FishPlan.Build(ctx)
     local prep = model.prep
-    assert_eq(#prep.steps, 1, "exactly 1 prep step")
+    assert_eq(#prep.steps, 2, "no-fish step and rank step")
     assert_eq(prep.steps[1],
         "No Raw Longjaw Mud Snapper in the bags: fish first.",
         "single step is the no-fish-in-bags message")
@@ -122,7 +122,7 @@ function tests.BagsUnknown(_, assert_eq)
     ctx.counts = nil
     local model = FishPlan.Build(ctx)
     local prep = model.prep
-    assert_eq(#prep.steps, 1, "exactly 1 prep step")
+    assert_eq(#prep.steps, 2, "bags-unknown step and rank step")
     assert_eq(prep.steps[1],
         "Bags are not recorded for this character, so the fish on hand are unknown.",
         "single step is the bags-unknown message")
@@ -137,12 +137,12 @@ function tests.CapStep(_, assert_eq)
     assert_eq(prep.steps[1],
         "Cooking is at its cap of 75: learn Journeyman Cooking (needs Cooking 50).",
         "step is the journeyman cap message")
-    -- Cooking 150 at cap 150
-    local model2 = FishPlan.Build(ctxFor(34, 225, 150, 150))
+    -- Cooking 225 at cap 225
+    local model2 = FishPlan.Build(ctxFor(34, 225, 225, 225))
     local prep2 = model2.prep
-    assert_eq(#prep2.steps, 1, "exactly 1 prep step at cooking 150 cap 150")
+    assert_eq(#prep2.steps, 1, "exactly 1 prep step at cooking 225 cap 225")
     assert_eq(prep2.steps[1],
-        "Cooking is at its cap of 150: the next rank is unknown.",
+        "Cooking is at its cap of 225: the next rank is unknown.",
         "step is the unknown-next-rank message")
 end
 
