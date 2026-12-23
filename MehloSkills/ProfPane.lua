@@ -560,6 +560,13 @@ local function build(ctx)
             }
         end
     end
+    -- RequestsUI can add its own lines (for example pending requests)
+    -- ahead of the worth summary.
+    if type(ns.RequestsUI) == "table" and type(ns.RequestsUI.RecipeLines) == "function" then
+        for _, line in ipairs(ns.RequestsUI.RecipeLines(ctx)) do
+            lines[#lines + 1] = line
+        end
+    end
     addWorth(lines, ctx, recipe, out.learned)
     return out
 end
