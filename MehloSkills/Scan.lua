@@ -667,8 +667,14 @@ function Scan.UpdateSpells(db, api)
             record.faction = faction
         end
     end
+    -- The last name is the exception to "nil instead of stale": it is
+    -- kept while the first name is unchanged.
+    if type(surname) == "string" and surname ~= "" then
+        record.surname = surname
+    elseif record.name ~= name then
+        record.surname = nil
+    end
     record.name = name
-    record.surname = surname
     record.class = classToken
     if type(level) == "number" then
         record.level = level

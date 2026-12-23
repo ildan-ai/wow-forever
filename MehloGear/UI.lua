@@ -443,8 +443,7 @@ function UI.EmptyMessage(entry)
         return "Log in on a character to record its gear."
     end
     if entry.unrecorded == true then
-        local name = type(entry.record) == "table"
-            and type(entry.record.name) == "string" and entry.record.name or "Unknown"
+        local name = UI.DisplayName(entry.record)
         return "Not recorded yet.\nLog in on " .. name .. "."
     end
     local slots = type(entry.record) == "table" and type(entry.record.slots) == "table"
@@ -1166,7 +1165,7 @@ local function rowOnEnter(row)
     if rowUnrecorded[row.index] then
         tooltip:AddLine(UI.DisplayName(record), greyRGB())
         tooltip:AddLine("Not recorded yet", greyRGB())
-        tooltip:AddLine("Log in on " .. (record.name) .. " to record gear.", greyRGB())
+        tooltip:AddLine("Log in on " .. UI.DisplayName(record) .. " to record gear.", greyRGB())
         tooltip:Show()
         return
     end

@@ -6,7 +6,8 @@ local Catches = {}
 -- written when the database shape and the identity arguments are all usable,
 -- so a bad call can never poison the saved data. Surname, level and class are
 -- kept only when they carry a usable value, because the saved shape marks
--- them optional.
+-- them optional. A call with no last name keeps the saved one while the
+-- first name is unchanged.
 function Catches.SetCharacter(db, guid, name, surname, level, class)
     if type(db) ~= "table" or type(db.characters) ~= "table" then
         return
@@ -15,8 +16,11 @@ function Catches.SetCharacter(db, guid, name, surname, level, class)
         return
     end
     local record = { name = name }
+    local saved = db.characters[guid]
     if type(surname) == "string" and surname ~= "" then
         record.surname = surname
+    elseif type(saved) == "table" and saved.name == name then
+        record.surname = saved.surname
     end
     if type(level) == "number" then
         record.level = level

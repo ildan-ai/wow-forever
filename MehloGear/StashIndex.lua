@@ -14,7 +14,7 @@ StashIndex.CRAFT_CLOSE = 0.10
 
 -- Display name of a character: name, then " surname" when a surname exists.
 local function displayName(record)
-    if type(record.surname) == "string" then
+    if type(record.surname) == "string" and record.surname ~= "" then
         return record.name .. " " .. record.surname
     end
     return record.name
