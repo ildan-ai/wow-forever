@@ -42,3 +42,22 @@ FF. The game call C_Map.GetMapLevels returns 0, 0 for these zones in Forever (GA
 
 Fishing: Journeyman skill 50 level 10; Expert skill 125 level 20, book from Old Man Heming, Booty Bay; Artisan skill 225 level 35, quest from Nat Pagle (WP-F WT-F FF).
 
+Cooking: Journeyman skill 50; Expert Cookbook at 125 from Wulan in Shadowprey Village (WP-C WT-C WH-C); Artisan at 225 and level 35, Clamlette Surprise for Dirge Quikcleave (WP-C WT-C WH-C).
+
+## Cooking
+
+- Smallfish 1-50 and Longjaw 50-100 (WP-C); Longjaw and Catfish recipes from Naal Mistrunner (WP-FC WP-C).
+- Catfish 100-175 (WP-FC WH-C).
+- Mithril Head Trout 175-225, recipe from Shankys (WP-C WT-C FF).
+- Redgill 225-300, recipe from Kelsey Yance (WT-C, WP-C as the alternative).
+- Cooked ids: Slitherskin 787, Albacore 5095, Mithril Head Trout 8364, Redgill 13930 (WT-C WHDB); smallfish, longjaw and catfish from `MehloMarket/Paths.lua`.
+- Raw Mithril Head Trout 8365 and Raw Redgill 13758: GAME (saved Cooking recipe reagents).
+
+## Estimates
+
+Catches per skill point come from guide catch counts: 1-75 0.96, 75-130 2.0, 130-205 3.2, 225-255 2.0 (about 60 trout), 255-300 3.33 (about 150 Redgill) (WP-FC; WF WT-F). 205-225 has no Forever count and none is shown. The cooking rate of 1.1 crafts per point is 55 raw fish per 50 points.
+
+## Not in this file
+
+Where to cook: any campfire you place (WP-C; the player knows Basic Campfire).
+
