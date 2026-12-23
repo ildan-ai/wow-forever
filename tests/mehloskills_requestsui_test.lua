@@ -37,23 +37,122 @@ local function ask(R, db)
   return R.Ask(db, OW, OM, { items = { { id = 785, count = 13, src = "plan" } } }, 100)
 end
 local specItems = { items = { { id = 785, count = 13, src = "plan" } } }
--- A fake mail api with a cursor, attachment slots and a split log.
-local function fakeApi(slots, pre)
-  local cursor, attached = nil, {}
-  local api = { attached = attached, splits = {} }
+-- A fake mail window and bags that behave as measured in game: the send slot
+-- ignores a split on the cursor and takes the source slot's whole stack, and a
+-- split placed in an empty slot lands only after a server round trip.
+-- opts: lag (ticks until a split lands, default 2; false means never),
+-- free (empty bag slots, default 4), extra (added to every attached count).
+local function fakeApi(slots, pre, opts)
+  opts = opts or {}
+  local lag = opts.lag
+  if lag == nil then lag = 2 end
+  local bags, free, timers, moves, attached = {}, {}, {}, {}, {}
+  local cursor
+  for _, s in ipairs(slots) do
+    bags[#bags + 1] = { bag = s.bag, slot = s.slot, id = s.id, count = s.count,
+      bound = s.bound, locked = s.locked }
+  end
+  for i = 1, (opts.free or 4) do free[i] = { bag = 1, slot = i } end
+  local function at(bag, slot)
+    for _, v in ipairs(bags) do
+      if v.bag == bag and v.slot == slot then return v end
+    end
+  end
+  local api = { attached = attached, splits = {}, shown = true, maxAttach = 12 }
   for name, read in pairs({ nameText = "name", subjectText = "subject", bodyText = "body" }) do
     api[name] = function() return pre[read] or "" end
   end
   api.setName, api.setSubject = function(s) pre.name = s end, function(s) pre.subject = s end
-  api.hasItem, api.cursorHasItem = function(i) return attached[i] ~= nil end,
-    function() return cursor ~= nil end
-  api.money, api.cod, api.slots = function() return pre.money or 0 end,
-    function() return 0 end, function() return slots end
-  api.clearCursor, api.pickup = function() cursor = nil end, function() cursor = { picked = true } end
-  api.split = function(b, s, n) cursor = { bag = b, slot = s, n = n }
-    api.splits[#api.splits + 1] = n end
-  api.attach, api.maxAttach = function(i) attached[i] = cursor; cursor = nil end, 12
+  api.money, api.cod = function() return pre.money or 0 end, function() return 0 end
+  api.mailShown = function() return api.shown end
+  api.hasItem = function(i) return attached[i] ~= nil end
+  api.item = function(i)
+    local a = attached[i]
+    if a then return a.id, a.count end
+  end
+  api.cursorHasItem = function() return cursor ~= nil end
+  api.clearCursor = function() cursor = nil end
+  -- The player picks up something of their own.
+  api.holdCursor = function() cursor = { from = { id = 1, count = 1 } } end
+  api.slots = function()
+    local out = {}
+    for i, v in ipairs(bags) do
+      out[i] = { bag = v.bag, slot = v.slot, id = v.id, count = v.count,
+        bound = v.bound, locked = v.locked }
+    end
+    return out
+  end
+  api.freeSlots = function()
+    local out = {}
+    for _, f in ipairs(free) do
+      if not at(f.bag, f.slot) then out[#out + 1] = { bag = f.bag, slot = f.slot } end
+    end
+    return out
+  end
+  api.split = function(bag, slot, n)
+    local v = at(bag, slot)
+    if cursor or not v or v.locked or n >= v.count then return end
+    cursor = { from = v, n = n }
+    api.splits[#api.splits + 1] = n
+  end
+  api.pickup = function(bag, slot)
+    local v = at(bag, slot)
+    if cursor == nil then
+      if v and not v.locked then cursor = { from = v } end
+    elseif cursor.n and not v then
+      cursor.from.locked = true
+      moves[#moves + 1] = { from = cursor.from, n = cursor.n, bag = bag, slot = slot, left = lag }
+      cursor = nil
+    end
+  end
+  api.attach = function(i)
+    if not cursor then return end
+    local v = cursor.from
+    attached[i] = { id = v.id, count = v.count + (opts.extra or 0), from = v }
+    v.locked = true
+    cursor = nil
+    if (pre.subject or "") == "" then pre.subject = "An item name" end
+  end
+  api.detach = function(i)
+    if attached[i] then attached[i].from.locked = false end
+    attached[i] = nil
+  end
+  api.after = function(_, fn) timers[#timers + 1] = fn end
+  -- One tick: splits that are due land, then the waiting timers run.
+  api.tick = function()
+    for i = #moves, 1, -1 do
+      local m = moves[i]
+      if m.left then
+        m.left = m.left - 1
+        if m.left <= 0 then
+          m.from.count = m.from.count - m.n
+          m.from.locked = false
+          bags[#bags + 1] = { bag = m.bag, slot = m.slot, id = m.from.id, count = m.n }
+          table.remove(moves, i)
+        end
+      end
+    end
+    local due = timers
+    timers = {}
+    for _, fn in ipairs(due) do fn() end
+  end
+  api.run = function()
+    local n = 0
+    while #timers > 0 and n < 200 do
+      n = n + 1
+      api.tick()
+    end
+  end
   return api
+end
+-- Press the button, let the timers run out, and collect what was reported.
+local function press(UI, api, db)
+  local res = {}
+  local ok, msg = UI.Fill(api, db, nil, OM, OW, function(o, m) res.ok, res.msg = o, m end)
+  if ok ~= nil then res.ok, res.msg = ok, msg end
+  res.first = msg
+  api.run()
+  return res
 end
 local function fillCase(pre, slots)
   local ok, msg, name, first
@@ -80,19 +179,21 @@ function tests.fill_refuses_money(_, assert_eq)
     "the money mail is refused untouched")
 end
 function tests.fill_attaches_split_stack_and_names_the_asker(_, assert_eq)
-  local ok, msg, pre, splits
+  local pre, api, res = {}, nil, nil
   withGlobals({ CreateFrame = false, hooksecurefunc = false }, function()
     local mod, db = loadRequests(), newDB()
     ask(mod.Requests, db)
-    pre = {}
-    local api = fakeApi({ { bag = 0, slot = 1, id = 785, count = 20 } }, pre)
-    ok, msg = mod.RequestsUI.Fill(api, db, nil, OM, OW)
-    splits = api.splits
+    api = fakeApi({ { bag = 0, slot = 1, id = 785, count = 20 } }, pre)
+    res = press(mod.RequestsUI, api, db)
   end)
-  assert_eq(ok == true and msg == "Filled. Check it, then press Send."
+  assert_eq(api.attached[1] and api.attached[1].count, 13, "the mail holds exactly what was asked")
+  assert_eq(api.attached[2], nil, "nothing else is attached")
+  assert_eq(res.first, "Working. Splitting a stack.", "the press says it is working")
+  assert_eq(res.ok == true and res.msg == "Filled. Check it, then press Send."
     and pre.name == "Mehl Ow" and pre.subject == "Items you asked for", true,
     "the fill succeeds and names the asker")
-  assert_eq(#splits == 1 and splits[1] == 13, true, "exactly one split with n=13")
+  assert_eq(#api.splits == 1 and api.splits[1] == 13, true, "exactly one split with n=13")
+  assert_eq(api.cursorHasItem(), false, "the cursor is left empty")
 end
 function tests.send_is_counted_only_on_success(_, assert_eq)
   local db = newDB()
