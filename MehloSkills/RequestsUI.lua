@@ -300,12 +300,184 @@ function RequestsUI.GameMailApi()
 		attach = function(i)
 			if _G.ClickSendMailItemButton then _G.ClickSendMailItemButton(i) end
 		end,
+		-- Empty slots of ordinary bags; reagent and profession bags cannot take every item.
+		freeSlots = function()
+			local out = {}
+			for bag = 0, _G.NUM_BAG_SLOTS or 4 do
+				local family
+				if container.GetContainerNumFreeSlots then _, family = container.GetContainerNumFreeSlots(bag) end
+				local num = container.GetContainerNumSlots and container.GetContainerNumSlots(bag) or 0
+				if (family or 0) == 0 and container.GetContainerItemInfo then
+					for slot = 1, num do
+						if not container.GetContainerItemInfo(bag, slot) then out[#out + 1] = { bag = bag, slot = slot } end
+					end
+				end
+			end
+			return out
+		end,
+		item = function(i)
+			if not _G.GetSendMailItem then return nil end
+			local _, itemID, _, count = _G.GetSendMailItem(i)
+			return itemID, count
+		end,
+		detach = function(i)
+			if _G.ClickSendMailItemButton then _G.ClickSendMailItemButton(i, true) end
+		end,
+		mailShown = function()
+			local frame = _G.SendMailFrame
+			return frame and frame:IsVisible() and true or false
+		end,
+		after = function(seconds, fn)
+			if _G.C_Timer and _G.C_Timer.After then _G.C_Timer.After(seconds, fn) end
+		end,
 		maxAttach = _G.ATTACHMENTS_MAX_SEND or 12,
 	}
 end
 
--- Fill the open mail window from the bag, one step at a time, and report.
-function RequestsUI.Fill(api, db, bagsDB, helper, asker)
+-- One fill at a time; set while a split is on its way to the bags.
+local filling
+local SPLIT_TICK, SPLIT_TICKS = 0.1, 30
+local AGAIN = " Press Fill this mail again."
+
+local function mailDirty(api)
+	local function has(s) return s ~= nil and s ~= "" end
+	if has(api.nameText()) or has(api.subjectText()) or has(api.bodyText()) then return true end
+	if api.money() > 0 or api.cod() > 0 then return true end
+	for i = 1, api.maxAttach do
+		if api.hasItem(i) then return true end
+	end
+	return false
+end
+
+local function inSlot(api, bag, slot)
+	for _, s in ipairs(api.slots()) do
+		if s.bag == bag and s.slot == slot then return s end
+	end
+	return nil
+end
+
+-- True while the planned stack is in its slot, unlocked, at exactly that size.
+local function ready(api, op)
+	local s = inSlot(api, op.bag, op.slot)
+	return s ~= nil and s.id == op.id and s.count == op.count and not s.locked
+end
+
+local function takeOff(api)
+	api.clearCursor()
+	for i = 1, api.maxAttach do
+		if api.hasItem(i) then api.detach(i) end
+	end
+	-- The mail was empty before; the game may have written an item name here.
+	api.setSubject("")
+end
+
+local function mailMatches(api, ops)
+	for i = 1, api.maxAttach do
+		local op = ops[i]
+		if op then
+			local id, count = api.item(i)
+			if id ~= op.id or count ~= op.count then return false end
+		elseif api.hasItem(i) then
+			return false
+		end
+	end
+	return true
+end
+
+-- Every stack is now its planned size: attach them whole, then read the mail back.
+local function attachAll(api, ops, name, total)
+	local filled = 0
+	for i, op in ipairs(ops) do
+		if not ready(api, op) then
+			takeOff(api)
+			return false, "Your bags changed." .. AGAIN
+		end
+		api.pickup(op.bag, op.slot)
+		if not api.cursorHasItem() then break end
+		api.attach(i)
+		if api.cursorHasItem() then break end
+		filled = filled + op.count
+	end
+	if not mailMatches(api, ops) then
+		takeOff(api)
+		return false, "The mail did not match the request, so Mehlo took the items off."
+	end
+	api.setName(name)
+	api.setSubject("Items you asked for")
+	local message = "Filled. Check it, then press Send."
+	if filled < total then
+		if #ops >= api.maxAttach then
+			message = message .. " Send this one, then fill another for the rest."
+		else
+			message = message .. " Not all of it is in your bags."
+		end
+	end
+	return true, message
+end
+
+-- Move op's part of its stack into an empty slot; false when it cannot start.
+local function startSplit(api, op)
+	local to = api.freeSlots()[1]
+	local from = inSlot(api, op.bag, op.slot)
+	if not (to and from and from.id == op.id and from.count > op.count and not from.locked) then return false end
+	api.split(op.bag, op.slot, op.count)
+	if not api.cursorHasItem() then return false end
+	api.pickup(to.bag, to.slot)
+	if api.cursorHasItem() then return false end
+	op.bag, op.slot = to.bag, to.slot
+	return true
+end
+
+-- Why a waiting fill has to stop, or nil to carry on.
+local function stopReason(api)
+	if _G.InCombatLockdown and _G.InCombatLockdown() then return "Stopped: you are in combat." end
+	if not api.mailShown() then return "Stopped: the mail window was closed." end
+	if mailDirty(api) then return "Stopped: the mail was changed." end
+	if api.cursorHasItem() then return "Stopped: you picked something up." end
+	return nil
+end
+
+-- Split the part stacks one at a time, waiting for each, then attach. Returns
+-- ok and a message when it ends at once, otherwise reports through done later.
+local function splitThenAttach(api, ops, parts, name, total, done)
+	local index, ticks = 0, 0
+	local check, tick
+	local function stop(ok, message)
+		filling = nil
+		if not ok then api.clearCursor() end
+		return ok, message
+	end
+	local function nextSplit()
+		index, ticks = index + 1, 0
+		local op = parts[index]
+		if not op then return stop(attachAll(api, ops, name, total)) end
+		if not startSplit(api, op) then return stop(false, "The stack could not be split." .. AGAIN) end
+		api.after(SPLIT_TICK, tick)
+	end
+	check = function()
+		local why = stopReason(api)
+		if why then return stop(false, why) end
+		if ready(api, parts[index]) then return nextSplit() end
+		ticks = ticks + 1
+		if ticks >= SPLIT_TICKS then return stop(false, "The split took too long." .. AGAIN) end
+		api.after(SPLIT_TICK, tick)
+	end
+	tick = function()
+		local good, ok, message = pcall(check)
+		if not good then ok, message = stop(false, "Something went wrong." .. AGAIN) end
+		if message and done then done(ok, message) end
+	end
+	filling = true
+	local ok, message = nextSplit()
+	if message then return ok, message end
+	return nil, "Working. Splitting a stack."
+end
+
+-- Fill the open mail window with what was asked. Returns ok and a message, or
+-- nil while it waits for a split (done then gets the result), or nothing when
+-- a fill is already waiting.
+function RequestsUI.Fill(api, db, bagsDB, helper, asker, done)
+	if filling then return nil end
 	if _G.InCombatLockdown and _G.InCombatLockdown() then
 		return false, "Not during combat."
 	end
@@ -318,47 +490,20 @@ function RequestsUI.Fill(api, db, bagsDB, helper, asker)
 	if not name then
 		return false, "Mehlo cannot tell the full mail name. Open that character once, then try again."
 	end
-	local emptyText = function(s) return s == nil and "" or s end
-	local dirty = emptyText(api.nameText()) ~= ""
-		or emptyText(api.subjectText()) ~= ""
-		or emptyText(api.bodyText()) ~= ""
-		or api.money() > 0
-		or api.cod() > 0
-	if not dirty then
-		for i = 1, api.maxAttach do
-			if api.hasItem(i) then dirty = true break end
-		end
-	end
-	if dirty then return false, "This mail already has something in it. Clear it first." end
+	if mailDirty(api) then return false, "This mail already has something in it. Clear it first." end
 	if api.cursorHasItem() then return false, "Put down the item on your cursor first." end
 	local ops = Requests.FillPlan(wanted, api.slots(), api.maxAttach)
 	if #ops == 0 then return false, "Nothing asked for is in your bags." end
-	local attached, filled = 0, 0
-	for _, op in ipairs(ops) do
-		if op.whole then api.pickup(op.bag, op.slot) else api.split(op.bag, op.slot, op.count) end
-		if not api.cursorHasItem() then break end
-		api.attach(attached + 1)
-		if api.cursorHasItem() or not api.hasItem(attached + 1) then
-			api.clearCursor()
-			break
-		end
-		attached = attached + 1
-		filled = filled + op.count
-	end
-	if attached == 0 then return false, "The items could not be attached." end
-	api.setName(name)
-	api.setSubject("Items you asked for")
-	local total = 0
+	local total, parts = 0, {}
 	for _, it in ipairs(wanted) do total = total + it.count end
-	local message = "Filled. Check it, then press Send."
-	if filled < total then
-		if attached >= api.maxAttach then
-			message = message .. " Send this one, then fill another for the rest."
-		else
-			message = message .. " Not all of it is in your bags."
-		end
+	for _, op in ipairs(ops) do
+		if not op.whole then parts[#parts + 1] = op end
 	end
-	return true, message
+	if #parts == 0 then return attachAll(api, ops, name, total) end
+	if #api.freeSlots() < #parts then
+		return false, "You need a free bag slot to split a stack. Nothing was attached."
+	end
+	return splitThenAttach(api, ops, parts, name, total, done)
 end
 
 -- Send accounting: remember what the mail held when Send was pressed.
@@ -490,8 +635,11 @@ function RequestsUI.RefreshMailRow()
 			line.button:SetWidth(math.max(100, (line.button:GetTextWidth() or 0) + 24)) -- label never clipped
 			local dbC, guidC, asker = db, guid, w.asker
 			line.button:SetScript("OnClick", function()
-				local ok, msg = RequestsUI.Fill(RequestsUI.GameMailApi(), dbC, _G.MehloBagsDB, guidC, asker)
-				if line.note then line.note:SetText(msg or "") end
+				-- No message means a fill is already waiting; leave its note alone.
+				local function say(_, msg)
+					if msg and line.note then line.note:SetText(msg) end
+				end
+				say(RequestsUI.Fill(RequestsUI.GameMailApi(), dbC, _G.MehloBagsDB, guidC, asker, say))
 			end)
 			if line.asker ~= w.asker then line.note:SetText("") end
 			line.asker = w.asker
