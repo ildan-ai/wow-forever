@@ -477,4 +477,32 @@ function tests.no_free_bag_slot_attaches_nothing(_, assert_eq)
   assertStopped(assert_eq, out, "You need a free bag slot to split a stack. Nothing was attached.")
   assert_eq(#out.api.splits, 0, "nothing is split")
 end
+function tests.an_item_left_on_the_cursor_is_not_filled(_, assert_eq)
+  local out
+  withGlobals({ CreateFrame = false, hooksecurefunc = false }, function()
+    local mod, db, pre = loadRequests(), newDB(), {}
+    ask(mod.Requests, db)
+    local api = fakeApi({ { bag = 0, slot = 1, id = 785, count = 13 } }, pre)
+    local attach = api.attach
+    api.attach = function(i) attach(i) api.holdCursor() end
+    out = { api = api, pre = pre, res = press(mod.RequestsUI, api, db) }
+  end)
+  assertStopped(assert_eq, out, "The mail did not match the request, so Mehlo took the items off.")
+  assert_eq(out.pre.name, nil, "no name is filled in")
+end
+function tests.an_error_in_the_first_split_does_not_stick_the_button(_, assert_eq)
+  local out, later
+  withGlobals({ CreateFrame = false, hooksecurefunc = false }, function()
+    local mod, db, pre = loadRequests(), newDB(), {}
+    ask(mod.Requests, db)
+    local api = fakeApi({ { bag = 0, slot = 1, id = 785, count = 20 } }, pre)
+    local split = api.split
+    api.split = function() error("boom") end
+    out = { api = api, res = press(mod.RequestsUI, api, db) }
+    api.split = split
+    later = press(mod.RequestsUI, api, db)
+  end)
+  assertStopped(assert_eq, out, "Something went wrong. Press Fill this mail again.")
+  assert_eq(later.ok, true, "the next press fills")
+end
 return tests
