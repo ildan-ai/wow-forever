@@ -5,6 +5,7 @@
 - The game no longer asks you to set an interact key because of this addon. The interact setting is now changed only while your bobber is out.
 - Your sound and interact settings go back to what they were when you log out, exit or reload.
 - The bar now shows when you log in, reload or pass a loading screen with your pole on. A bar you closed stays closed.
+- A saved last name is no longer lost when the game does not send it. A renamed character does not keep the old last name.
 
 ## 0.2.0
 
