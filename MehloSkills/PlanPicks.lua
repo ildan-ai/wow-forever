@@ -63,12 +63,17 @@ function PlanPicks.SetLevels(settings, n, skills, loggedGuid, stepsFn)
     return true
 end
 
--- True only when the profession yields a non empty step list. The
--- steps source is a function that may be missing, return nil or
--- error, so every failure path collapses to a plain false.
+-- True when the profession yields a non empty step list, or when
+-- GatherData covers it: a profession has steps when the steps source
+-- lists some or GatherData covers it. The steps source is a function
+-- that may be missing, return nil or error, so every failure path
+-- collapses to a plain false.
 function PlanPicks.HasSteps(stepsFn, profession)
     if type(stepsFn) ~= "function" then
         return false
+    end
+    if type(ns.GatherData) == "table" and ns.GatherData.Has(profession) == true then
+        return true
     end
     local ok, list = pcall(stepsFn, profession)
     if not ok or type(list) ~= "table" then

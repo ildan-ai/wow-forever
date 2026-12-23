@@ -43,7 +43,7 @@ end
 
 -- At least one craft always happens, so the floor tip speaks about the
 -- minimum, not a precise count: yellow and green crafts waste points.
-function PlanTips.Floor(crafts)
+function PlanTips.Floor(crafts, note)
     if type(crafts) ~= "number" or crafts < 1 then
         return nil
     end
@@ -51,10 +51,38 @@ function PlanTips.Floor(crafts)
     if crafts == 1 then
         plural = ""
     end
+    local lines = { "One skill point per craft. A recipe that is yellow or green for this character gives fewer points, so you may need more crafts." }
+    if type(note) == "string" and note ~= "" then
+        lines[2] = note
+    end
     return {
         title = "At least " .. crafts .. " craft" .. plural,
         icon = nil,
-        lines = { "One skill point per craft. A recipe that is yellow or green for this character gives fewer points, so you may need more crafts." },
+        lines = lines,
+        blocks = nil,
+        foot = nil,
+    }
+end
+
+-- A gathering step tip shows what to collect and where. The caller's
+-- tip list is copied, not shared, so edits never leak back.
+function PlanTips.Gather(step)
+    if type(step) ~= "table"
+        or type(step.from) ~= "number"
+        or type(step.to) ~= "number"
+        or type(step.tip) ~= "table" then
+        return nil
+    end
+    local lines = {}
+    for _, line in ipairs(step.tip) do
+        if type(line) == "string" then
+            lines[#lines + 1] = line
+        end
+    end
+    return {
+        title = "Gathering, " .. step.from .. " to " .. step.to,
+        icon = nil,
+        lines = lines,
         blocks = nil,
         foot = nil,
     }

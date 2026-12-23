@@ -156,17 +156,44 @@ local function stepRows(model, ctx, block, step, contestedHere, at)
     if n == 1 then
         plural = ""
     end
+    -- A gathering step has no craft: one row with a gather tip and no
+    -- right text, then nothing else hangs under it.
+    if step.gather == true then
+        local left = ns.ProfFormat.Grey("Skill") .. " " .. step.from .. " to " .. step.to
+            .. "  " .. stepName(ctx, step)
+        if type(step.zoneNote) == "string" then
+            left = left .. " " .. ns.ProfFormat.Grey(step.zoneNote)
+        end
+        block[#block + 1] = {
+            indent = 26,
+            left = left,
+            tip = tip("Gather", step),
+        }
+        return
+    end
     block[#block + 1] = {
         indent = 26,
         left = ns.ProfFormat.Grey("Skill") .. " " .. step.from .. " to " .. step.to
             .. "  " .. stepName(ctx, step),
         right = "at least " .. n .. " craft" .. plural,
-        tip = tip("Floor", n),
+        tip = tip("Floor", n, step.quest),
     }
     for _, c in ipairs(contestedHere) do
         block[#block + 1] = contestedRow(model, ctx, c)
     end
-    if step.known == "no" then
+    if step.known ~= "yes" and type(step.formula) == "string" then
+        block[#block + 1] = {
+            style = "note",
+            indent = 26,
+            left = "Formula: " .. step.formula,
+        }
+    elseif step.known == "no" and type(step.quest) == "string" then
+        block[#block + 1] = {
+            style = "note",
+            indent = 26,
+            left = "Not learned. It comes from a quest.",
+        }
+    elseif step.known == "no" then
         block[#block + 1] = {
             style = "note",
             indent = 26,
