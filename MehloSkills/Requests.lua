@@ -261,7 +261,13 @@ function Requests.Covers(request, spec)
 			if isTable(sc) then
 				hasAny = true
 				local ok = false
-				if isPositiveInt(sc.out) then
+				local specHasOut = false
+				if items then
+					for _, si in ipairs(items) do
+						if isTable(si) and si.id == sc.out then specHasOut = true break end
+					end
+				end
+				if isPositiveInt(sc.out) and specHasOut then
 					-- A craft with an output is covered when the spec item
 					-- of the same output id is already covered.
 					for _, si in ipairs(items or {}) do
@@ -326,12 +332,19 @@ function Requests.Ask(db, asker, helper, spec, now)
 			end
 		end
 		for _, c in ipairs(newCrafts) do
-			-- A craft whose output is fully mailed already is not asked again.
+			-- A craft whose output is one of the spec items and is fully
+			-- mailed already is not asked again; feeder crafts always are.
 			local needed = true
 			if isPositiveInt(c.out) then
-				needed = false
-				for _, ri in ipairs(existing.items) do
-					if ri.id == c.out then needed = true break end
+				local inSpec = false
+				for _, it in ipairs(newItems) do
+					if it.id == c.out then inSpec = true break end
+				end
+				if inSpec then
+					needed = false
+					for _, ri in ipairs(existing.items) do
+						if ri.id == c.out then needed = true break end
+					end
 				end
 			end
 			if not needed then
