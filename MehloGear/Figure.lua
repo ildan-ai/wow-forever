@@ -34,14 +34,14 @@ local lookGen = 0
 -- means not yet, and again is called when the answer may have changed.
 -- Asking stops after six tries so an unknown guid never asks forever.
 function Figure.Look(guid, record, again)
-    if Figure.Known(record) then
-        return true
-    end
     if lookGuid ~= guid then
         lookGuid = guid
         asks = 0
         pending = false
         lookGen = lookGen + 1
+    end
+    if Figure.Known(record) then
+        return true
     end
     if pending or asks >= 6 or type(_G.GetPlayerInfoByGUID) ~= "function" then
         return false
@@ -373,8 +373,8 @@ function Figure.Clear()
     end
 end
 
--- Forget everything, the lookup state included: used when the roster
--- itself changed.
+-- Forget everything, the lookup state included: the window reopened, or
+-- the selection has no figure of this kind.
 function Figure.Reset()
     Figure.Clear()
     lookGuid = nil

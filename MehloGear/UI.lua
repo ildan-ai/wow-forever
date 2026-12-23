@@ -400,9 +400,9 @@ function UI.SheetLayout(showAmmo)
     }
 end
 
--- Whether the sheet shows the 3D model: the client can only dress the
--- logged-in character, so only when the selected record is that
--- character's own save.
+-- Whether the sheet uses the logged-in character's own DressUpModel:
+-- only when the selected record is that character's own save; other
+-- characters are drawn by Figure.lua.
 function UI.ShowsModel(selectedGuid, playerGuid, unrecorded)
     return unrecorded ~= true and type(selectedGuid) == "string"
         and selectedGuid ~= "" and selectedGuid == playerGuid
