@@ -67,7 +67,8 @@ local function boot(opts)
         local function log(entry) e.log[#e.log + 1] = entry end
 
         -- A permissive dummy: indexing gives itself, calling gives itself.
-        local dummy = setmetatable({}, {
+        local dummy
+        dummy = setmetatable({}, {
             __index = function() return dummy end,
             __call = function() return dummy end,
         })
