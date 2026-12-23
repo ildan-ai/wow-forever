@@ -42,7 +42,7 @@ Set the key under Key Bindings, "Mehlo Fishing", then press it to put the pole o
 
 Open with `/mgear` or the addon menu by the minimap. Settings (Options, AddOns, Mehlo Gear): "Mark missing enchants" and "Show upgrade tooltip line". The upgrade line on item tooltips judges by your class and talent spec with weights built into the addon, and shows high, medium or low confidence with a grey reason line. It stays silent when it cannot judge (no talent read, or a talent tree or level range with no agreed stat weights).
 
-![Mehlo Gear window with each slot's item level](docs/screenshots/mehlo-gear-window.png)
+![Mehlo Gear window showing another character in their saved gear, with each slot's item level](docs/screenshots/mehlo-gear-window.png)
 
 ### Mehlo Market
 
