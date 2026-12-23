@@ -1266,4 +1266,28 @@ function tests.OwnCurrentLevelRedLineStaysUnusable(ns, assert_eq)
     assert(ok, err)
 end
 
+-- An alt whose surname is the empty string is named by its first name
+-- alone, with no trailing space in the entry or the rendered line.
+
+function tests.AltLineDropsAnEmptySurname(ns, assert_eq)
+    withWorld(chestSpec(), function()
+        F.withVerified(Gear, "HUNTER", function()
+            setDB({ version = 1, characters = {
+                [ME_GUID] = record(ME_GUID, "HUNTER", 40,
+                    { [5] = F.slot(9000, "[WornBetter]", "INVTYPE_CHEST") },
+                    { name = "Main", surname = "One", faction = "Alliance" }),
+                [ALT_GUID] = record(ALT_GUID, "HUNTER", 40, nil,
+                    { name = "Aldo", surname = "", faction = "Alliance" }),
+            }, settings = {} })
+            local v = GearTooltip.Verdicts("[Cand]", boeLines)
+            assert_eq(#v.alts, 1, "the empty-surname alt still gains")
+            assert_eq(v.alts[1].name, "Aldo", "the alt's name has no trailing space")
+            local line = GearTooltip.AltLine(v.alts)
+            assert_eq(line.text, "Mehlo: upgrade for Aldo (low confidence)",
+                "the rendered line reads the bare first name")
+            gearNs.db = nil
+        end)
+    end)
+end
+
 return tests

@@ -402,7 +402,7 @@ local function altEntries(api, item)
             local verdict, atLevel = judgeAtOrAhead(api, record, item)
             if type(verdict) == "table" and verdict.verdict == "upgrade" then
                 local name = record.name
-                if type(record.surname) == "string" then
+                if type(record.surname) == "string" and record.surname ~= "" then
                     name = name .. " " .. record.surname
                 end
                 alts[#alts + 1] = {

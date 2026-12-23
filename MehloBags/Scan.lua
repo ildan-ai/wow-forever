@@ -149,10 +149,16 @@ function Scan.UpdateCharacter(db, api, parts)
     end
     -- Who the character header shows: name, class, level, race and zone.
     -- A call returning nothing leaves its field nil instead of stale.
+    -- The last name is the exception: it is kept while the first name
+    -- is unchanged.
     local name, surname = api.UnitName("player")
     local className, classToken = api.UnitClass("player")
+    if type(surname) == "string" and surname ~= "" then
+        record.surname = surname
+    elseif record.name ~= name then
+        record.surname = nil
+    end
     record.name = name
-    record.surname = surname
     record.class = classToken
     record.className = className
     record.level = api.UnitLevel("player")

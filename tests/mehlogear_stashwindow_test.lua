@@ -299,4 +299,55 @@ function tests.NoStashNoError(_, assert_eq)
     assert(ok, err)
 end
 
+-- 6. Two unrecorded sibling rows (same first name, different surnames,
+-- read from the sibling saves) name themselves fully on hover.
+
+function tests.UnrecordedRowHoverShowsFullName(_, assert_eq)
+    local savedBags = _G.MehloBagsDB
+    local savedSkills = _G.MehloSkillsDB
+    local ok, err = pcall(function()
+        _G.MehloBagsDB = { characters = {
+            ["guid-om"] = { name = "Mehl", surname = "Om" },
+            ["guid-oa"] = { name = "Mehl", surname = "Oa" },
+        } }
+        _G.MehloSkillsDB = nil
+        local ns, created, all, tooltip, polls, restore = openWindow()
+        local innerOk, innerErr = pcall(function()
+            -- Fire the OnEnter script of every sidebar row (rows carry a
+            -- numeric .index) and collect the tooltip's AddLine texts.
+            local lines = {}
+            for _, fake in ipairs(all) do
+                if fake.frameType == "Button"
+                    and type(rawget(fake, "index")) == "number"
+                    and type(fake.scripts.OnEnter) == "function" then
+                    fake.scripts.OnEnter(fake)
+                end
+            end
+            for _, call in ipairs(tooltip.calls) do
+                if call.name == "AddLine" then
+                    lines[#lines + 1] = call.args[1]
+                end
+            end
+            local sawOm, sawOa = false, false
+            for _, text in ipairs(lines) do
+                if text == "Log in on Mehl Om to record gear." then
+                    sawOm = true
+                end
+                if text == "Log in on Mehl Oa to record gear." then
+                    sawOa = true
+                end
+            end
+            assert_eq(sawOm, true, "a hover names Mehl Om in full")
+            assert_eq(sawOa, true, "a hover names Mehl Oa in full")
+        end)
+        restore()
+        if not innerOk then
+            error(innerErr, 0)
+        end
+    end)
+    _G.MehloBagsDB = savedBags
+    _G.MehloSkillsDB = savedSkills
+    assert(ok, err)
+end
+
 return tests

@@ -2267,4 +2267,51 @@ function tests.EnsureDBKeepsPetsAndDropsDamage(_, assert_eq)
     assert_eq(old.characters.old.pets, nil, "an old save gains nothing")
 end
 
+-- A complete spell read that gets no last name must not erase the saved
+-- one while the first name is unchanged; only a rename drops it. The
+-- first read of every case returns ("Mehl", "Oa").
+function tests.RescanWithoutSurnameKeepsSavedSurname(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    local record = db.characters["guid-mage"]
+    assert_eq(record.surname, "Oa", "surname stored on the first read")
+    Scan.UpdateSpells(db, spellApi({ UnitName = function() return "Mehl", nil end }))
+    assert_eq(record.surname, "Oa", "a nil surname keeps the saved one")
+end
+
+function tests.RescanWithEmptySurnameKeepsSavedSurname(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    local record = db.characters["guid-mage"]
+    assert_eq(record.surname, "Oa", "surname stored on the first read")
+    Scan.UpdateSpells(db, spellApi({ UnitName = function() return "Mehl", "" end }))
+    assert_eq(record.surname, "Oa", "an empty surname keeps the saved one")
+end
+
+function tests.RescanWithNewSurnameStoresIt(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    local record = db.characters["guid-mage"]
+    Scan.UpdateSpells(db, spellApi({ UnitName = function() return "Mehl", "Om" end }))
+    assert_eq(record.surname, "Om", "a non-empty surname replaces the old one")
+end
+
+function tests.RescanWithAnotherFirstNameDropsSurname(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    local record = db.characters["guid-mage"]
+    Scan.UpdateSpells(db, spellApi({ UnitName = function() return "Ash", nil end }))
+    assert_eq(record.name, "Ash", "the renamed first name is stored")
+    assert_eq(record.surname, nil, "a renamed character loses the saved surname")
+end
+
+function tests.RescanWithAnotherFirstNameAndEmptySurnameDropsSurname(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateSpells(db, spellApi())
+    local record = db.characters["guid-mage"]
+    Scan.UpdateSpells(db, spellApi({ UnitName = function() return "Ash", "" end }))
+    assert_eq(record.name, "Ash", "the renamed first name is stored")
+    assert_eq(record.surname, nil, "a renamed character loses the saved surname")
+end
+
 return tests
