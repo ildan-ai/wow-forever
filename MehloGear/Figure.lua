@@ -209,6 +209,9 @@ local function showHover()
             hover:SetPoint("TOPLEFT", current.parent, "TOPLEFT", rect.left, rect.top)
             hover:SetPoint("BOTTOMRIGHT", current.parent, "BOTTOMRIGHT", -rect.left, rect.bottom)
             hover:EnableMouse(true)
+            -- Clicks pass through, so a drag that starts on the figure still
+            -- moves the window.
+            hover:SetMouseClickEnabled(false)
             hover:SetScript("OnEnter", function(self)
                 local tooltip = _G.GameTooltip
                 if tooltip then

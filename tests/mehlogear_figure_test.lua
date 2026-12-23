@@ -140,7 +140,8 @@ local function boot(opts)
             f.CreateTexture = function(self)
                 return makeFrame("Texture", self)
             end
-            f.EnableMouse = function(self, value) self.mouse = value end
+            f.EnableMouse = function(self, value) self.mouse = value; self.mouseClick = value end
+            f.SetMouseClickEnabled = function(self, value) self.mouseClick = value end
             if kind == "ModelScene" then
                 f.TransitionToModelSceneID = function(self, id, t, m, force)
                     log({ "transition", id, t, m, force })
@@ -687,6 +688,8 @@ function tests.HoverTooltipOnAnotherCharacterOnly(_, assert_eq)
         local hover = e.hover()
         assert_eq(hover ~= nil, true,
             "the drawn figure has a hover area")
+        assert_eq(hover.mouseClick, false,
+            "a drag that starts on the figure reaches the window")
         hover.scripts.OnEnter(hover)
         local tooltip = _G.GameTooltip
         assert_eq(tooltip.lines[1].text, "<MAGE>Mehl Od",
