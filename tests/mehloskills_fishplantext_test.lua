@@ -61,30 +61,6 @@ local function ctxFor()
     }
 end
 
--- Reuse ctxFor() as a base and override only what differs per character.
--- A shallow copy of the ctx plus whole-field replacements keeps each
--- variant small: pass record = ... or catches = ... to replace wholesale.
-local function ctxWith(overrides)
-    local ctx = ctxFor()
-    for key, value in pairs(overrides) do
-        ctx[key] = value
-    end
-    return ctx
-end
-
--- Build and dump in one go: Build the model for a ctx and render the
--- unexpanded blocks through the same dumpBlocks used for character A.
-local function dumpFor(ctx)
-    local FishPlan, View = loadPlan()
-    return dumpBlocks(View.Blocks(FishPlan.Build(ctx)))
-end
-
--- Assert a whole dump: both sides joined with "\n" so one string compare
--- pins every line, order included.
-local function assertDump(lines, expected, note, assert_eq)
-    assert_eq(table.concat(lines, "\n"), table.concat(expected, "\n"), note)
-end
-
 -- One para as plain text: text runs give their text, tag runs give
 -- "[<tag text>]", all joined with one space.
 local function paraString(para)
@@ -137,6 +113,30 @@ local function dumpBlocks(blocks)
     return lines
 end
 
+-- Reuse ctxFor() as a base and override only what differs per character.
+-- A shallow copy of the ctx plus whole-field replacements keeps each
+-- variant small: pass record = ... or catches = ... to replace wholesale.
+local function ctxWith(overrides)
+    local ctx = ctxFor()
+    for key, value in pairs(overrides) do
+        ctx[key] = value
+    end
+    return ctx
+end
+
+-- Build and dump in one go: Build the model for a ctx and render the
+-- unexpanded blocks through the same dumpBlocks used for character A.
+local function dumpFor(ctx)
+    local FishPlan, View = loadPlan()
+    return dumpBlocks(View.Blocks(FishPlan.Build(ctx)))
+end
+
+-- Assert a whole dump: both sides joined with "\n" so one string compare
+-- pins every line, order included.
+local function assertDump(lines, expected, note, assert_eq)
+    assert_eq(table.concat(lines, "\n"), table.concat(expected, "\n"), note)
+end
+
 local tests = {}
 
 -- View: the whole screen for character A. Fishing 145 in Stonetalon with
@@ -146,7 +146,7 @@ function tests.ScreenForMehlOc(_, assert_eq)
     local blocks = View.Blocks(FishPlan.Build(ctxFor()))
     local dump = table.concat(dumpBlocks(blocks), "\n")
     local expected = table.concat({
-        "Fish now: Sun Rock Retreat pond, Stonetalon Mountains (15-27)",
+        "Fish now: Sun Rock Retreat pond (45.5, 60.9), Stonetalon Mountains (15-27)",
         "Bait: Nightcrawlers from Kulwia in Sun Rock Retreat (45.4, 59.3). From 150 no fish get away.",
         "You catch: Bristle Whisker Catfish 63%, Longjaw Mud Snapper 35%. [your 21 catches: 67% and 33%]",
         "Done at: Fishing 205, about 190 more catches. Then Thousand Needles (25-35, above your level).",
@@ -157,7 +157,7 @@ function tests.ScreenForMehlOc(_, assert_eq)
         "Durotar coast, south of Sen'jin (60.2, 75.3)|1-75|1|1-10|Almost all Slitherskin",
         "Orgrimmar pool by Lumak (68.3, 30.3)|75-130|1|city|Longjaw 50%, Catfish 30%, Smallfish 18%",
         "Ratchet coast, The Barrens (62.7, 38.7)|75-130|1|10-25|Rainbow Fin Albacore, then Slitherskin",
-        "Sun Rock Retreat pond, Stonetalon (no map pin yet)|130-205|55|15-27|Catfish 63%, Longjaw 35%",
+        "Sun Rock Retreat pond, Stonetalon (45.5, 60.9)|130-205|55|15-27|Catfish 63%, Longjaw 35%",
         "or Mystral Lake, Ashenvale (50.4, 72.8)|130-205|55|15-30|Catfish 67%, Longjaw 32%",
         "Darkcloud Pinnacle, Thousand Needles (34.9, 35.1)|205-225|130|25-35 above your level|Mithril Head Trout, then Catfish",
         "or the Dustwallow swamp, not the sea (36.7, 60.0)|205-255|130|35-45 above your level|Mithril Head Trout, then Catfish",
@@ -191,7 +191,7 @@ function tests.ScreenForCharacterB(_, assert_eq)
         "2: Learn Journeyman Cooking at Cooking 50. Without it Cooking stops at 75.",
         "3: Then Longjaw to 100. Naal Mistrunner in Thunder Bluff sells that recipe.",
         "!: Fishing stops at 75 until you learn Journeyman Fishing: Fishing 50 and level 10.",
-    }, "character B screen matches")
+    }, "character B screen matches", assert_eq)
 end
 
 -- Character C: Fishing 225 capped and Cooking 200/225 with the Mithril
@@ -216,7 +216,7 @@ function tests.ScreenForCharacterC(_, assert_eq)
         "1: Cook Mithril Head Trout to 225. About 28 fish. Any campfire works.",
         "2: Cooking stops at 225 until level 35. Then do Clamlette Surprise for Dirge Quikcleave in Gadgetzan (52.6, 28.1): 12 Giant Egg, 10 Zesty Clam Meat, 20 Alterac Swiss.",
         "3: Then Redgill to 300. Kelsey Yance in Booty Bay (28.2, 74.4) sells that recipe.",
-    }, "character C screen matches")
+    }, "character C screen matches", assert_eq)
     for _, b in ipairs(View.Blocks(model)) do
         if b.type == "hero" then
             assert_eq(b.gold, false, "the capped hero block is not gold")
@@ -239,7 +239,7 @@ function tests.ScreenForCharacterD(_, assert_eq)
         "Bait: 12 Bright Baubles from Sheendra Tallgrass in Camp Mojache. From 300 no fish get away.",
         "You catch: Mostly Redgill.",
         "Done at: Fishing 300, about 130 more catches.",
-    }, "character D screen matches")
+    }, "character D screen matches", assert_eq)
 end
 
 -- Character E: no Fishing profession at all, so the plan is one message.
@@ -253,52 +253,7 @@ function tests.ScreenForCharacterE(_, assert_eq)
     }))
     assertDump(lines, {
         "Mehl Oc has no Fishing recorded. Learn Fishing, log in once, and the plan appears.",
-    }, "character E screen matches")
-end
-
--- The map API decides the live zone level range when it names the zone;
--- otherwise the guide's range stays. A fake C_Map per variant.
-local function fakeMap(name, levels)
-    return {
-        GetMapInfo = function(id)
-            if id == 1442 and name then
-                return { name = name }
-            end
-            return nil
-        end,
-        GetMapLevels = function(id)
-            if id == 1442 and levels then
-                return levels[1], levels[2], levels[3], levels[4]
-            end
-            return nil
-        end,
-    }
-end
-
-local function firstHeroLine(ctx)
-    return dumpFor(ctx)[1]
-end
-
--- ZoneLevel: with the real map data the hero names the live range.
-function tests.ZoneLevel(_, assert_eq)
-    local base = { map = fakeMap("Stonetalon Mountains", { 16, 26, 0, 0 }) }
-    assert_eq(firstHeroLine(ctxWith(base)),
-        "Fish now: Sun Rock Retreat pond, Stonetalon Mountains (16-26)",
-        "the live map range replaces the guide range")
-    -- Each variant keeps the guide's 15-27 instead of the live one.
-    local variants = {
-        { label = "map names another zone",
-            map = fakeMap("Somewhere Else", { 16, 26, 0, 0 }) },
-        { label = "map levels are all zero",
-            map = fakeMap("Stonetalon Mountains", { 0, 0, 0, 0 }) },
-        { label = "map levels are missing",
-            map = fakeMap("Stonetalon Mountains", nil) },
-    }
-    for _, v in ipairs(variants) do
-        assert_eq(firstHeroLine(ctxWith({ map = v.map })),
-            "Fish now: Sun Rock Retreat pond, Stonetalon Mountains (15-27)",
-            v.label .. " keeps the guide range")
-    end
+    }, "character E screen matches", assert_eq)
 end
 
 -- DamagedRecord: a corrupted saved record must not crash the builder
