@@ -63,17 +63,14 @@ local function withGlobals(fn)
     local old = {
         CreateFrame = _G.CreateFrame,
         C_SkillInfo = _G.C_SkillInfo,
-        MehloMarket_BuyPriceFor = _G.MehloMarket_BuyPriceFor,
         MehloFishing_GetCatches = _G.MehloFishing_GetCatches,
     }
     _G.CreateFrame = function(kind) return newFrame(kind) end
     _G.C_SkillInfo = nil
-    _G.MehloMarket_BuyPriceFor = nil
     _G.MehloFishing_GetCatches = nil
     local ok, err = pcall(fn)
     _G.CreateFrame = old.CreateFrame
     _G.C_SkillInfo = old.C_SkillInfo
-    _G.MehloMarket_BuyPriceFor = old.MehloMarket_BuyPriceFor
     _G.MehloFishing_GetCatches = old.MehloFishing_GetCatches
     if not ok then error(err, 0) end
 end
@@ -182,56 +179,6 @@ function tests.CtxLive(_, assert_eq)
         local ctx = ns2.FishPlanWindow.Ctx(env)
         assert_eq(ctx.live.Fishing.skill, 135, "ctx.live.Fishing.skill reads the live rank")
         assert_eq(ctx.live.Cooking.max, 150, "ctx.live.Cooking.max reads the live max rank")
-    end)
-end
-
--- 3. CtxCounts: bag counts work, nil bags means no counts function.
-function tests.CtxCounts(_, assert_eq)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, bags = world()
-        local env = { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(ctx.counts(6289), 21, "ctx.counts(6289) returns 21 from bags")
-        assert_eq(ctx.counts(6308), 0, "ctx.counts(6308) returns 0 for an unheld item")
-    end)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, _ = world()
-        local env = { skills = db, bags = F.bagsDB(), loggedGuid = "G2", selectedGuid = "G1" }
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(ctx.counts, nil, "ctx.counts is nil when bags has no record for the selected guid")
-    end)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, _ = world()
-        local env = { skills = db, bags = nil, loggedGuid = "G2", selectedGuid = "G1" }
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(ctx.counts, nil, "ctx.counts is nil when env.bags is nil")
-    end)
-end
-
--- 4. CtxPrice: price reads through MehloMarket_BuyPriceFor; nil global means nil.
-function tests.CtxPrice(_, assert_eq)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, bags = world()
-        local env = { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
-        _G.MehloMarket_BuyPriceFor = function(id)
-            if id == 6289 then return { unit = 10, seen = 1 } end
-            return nil
-        end
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(ctx.price(6289), 10, "ctx.price(6289) returns 10 from the global")
-        assert_eq(ctx.price(6308), nil, "ctx.price(6308) returns nil for an unknown item")
-    end)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, bags = world()
-        local env = { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(type(ctx.price), "function", "ctx.price is still a function with the global nil")
-        assert_eq(ctx.price(6289), nil, "ctx.price(6289) returns nil when the global is nil")
     end)
 end
 

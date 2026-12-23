@@ -28,29 +28,6 @@ function FishPlanWindow.Ctx(env)
         ctx.live = ns.FishPlan.ReadLive({ C_SkillInfo = _G.C_SkillInfo })
     end
 
-    -- Counts: a character with no bag record is unknown, not empty.
-    if type(env.bags) == "table" and type(ns.Stock) == "table" then
-        local ok, index = pcall(ns.Stock.Get, env.bags)
-        if ok and ns.Stock.Known(index, guid) == true then
-            ctx.counts = function(itemID)
-                return ns.Stock.BagCount(index, itemID, guid)
-            end
-        end
-    end
-
-    -- Price: always a function; returns nil when the global is absent or
-    -- the result lacks a numeric unit.
-    ctx.price = function(itemID)
-        if type(_G.MehloMarket_BuyPriceFor) ~= "function" then
-            return nil
-        end
-        local ok, result = pcall(_G.MehloMarket_BuyPriceFor, itemID)
-        if ok and type(result) == "table" and type(result.unit) == "number" then
-            return result.unit
-        end
-        return nil
-    end
-
     -- Catches: the Fishing addon owns that global; error or nil means nil.
     if type(_G.MehloFishing_GetCatches) == "function" then
         local ok, result = pcall(_G.MehloFishing_GetCatches, guid)
@@ -58,8 +35,6 @@ function FishPlanWindow.Ctx(env)
             ctx.catches = result
         end
     end
-
-    ctx.now = env.now
 
     return ctx
 end
@@ -200,10 +175,8 @@ _G.MehloSkills_FishPlanStop = function()
     end
     return FishPlanWindow.Stop({
         skills = ns.db,
-        bags = _G.MehloBagsDB,
         loggedGuid = guid,
         selectedGuid = guid,
-        now = type(_G.time) == "function" and _G.time() or nil,
     })
 end
 
