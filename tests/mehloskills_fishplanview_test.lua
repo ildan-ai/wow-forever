@@ -120,7 +120,7 @@ function tests.OwnShareInTable(_, assert_eq)
     local cell5 = row.cells[5]
     assert_eq(cell5[1][1].text, "Catfish 66%, Longjaw 34%",
         "the row's main fish uses the own catch shares")
-    assert_eq(cell5[2].tag, "your 167 catches", "the row's tag names the own catch total")
+    assert_eq(#cell5, 1, "the row shows the own shares with no chip; the hero carries it")
     local hero = blocks[2]
     assert_eq(hero.paras[3][1].text, "You catch: Bristle Whisker Catfish 66%, Longjaw Mud Snapper 34%.",
         "the hero third para lists the own shares")
