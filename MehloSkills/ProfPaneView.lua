@@ -146,6 +146,25 @@ local function drawRight(frame, line, kind, width, xLeft, baseHeight)
     return baseHeight
 end
 
+-- Makes the row's action button lazily on the row frame so plain lines
+-- never pay for a widget they will not use.
+local function ensureButton(frame)
+    if frame.btn ~= nil then
+        return frame.btn
+    end
+    local btn = _G.CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    btn:SetHeight(20)
+    -- The click runs behind a pcall so a bad action never throws into
+    -- the game's widget handler.
+    btn:SetScript("OnClick", function(self)
+        if type(self.action) == "function" then
+            pcall(self.action)
+        end
+    end)
+    frame.btn = btn
+    return btn
+end
+
 -- Draws one model line into a pooled frame and answers its height.
 local function drawLine(host, frame, line, width, y, first)
     local kind = line.kind
@@ -174,6 +193,25 @@ local function drawLine(host, frame, line, width, y, first)
         baseHeight = 18
     end
     local height = drawRight(frame, line, kind, width, xLeft, baseHeight)
+    if type(line.button) == "table" and type(line.button.text) == "string" then
+        local btn = ensureButton(frame)
+        btn:SetText(line.button.text)
+        -- Size to the text plus padding so a long full name is never cut.
+        local w = measure(btn, "GetTextWidth", 60) + 24
+        if w < 60 then
+            w = 60
+        end
+        btn:SetWidth(w)
+        btn.action = line.button.onClick
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -height)
+        btn:Show()
+        height = height + 24
+    elseif frame.btn ~= nil then
+        -- A reused frame must never keep a stale button or action.
+        frame.btn:Hide()
+        frame.btn.action = nil
+    end
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", host.child, "TOPLEFT", 0, y)
     frame:SetPoint("TOPRIGHT", host.child, "TOPRIGHT", 0, y)
