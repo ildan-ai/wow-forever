@@ -127,7 +127,7 @@ return {
     end,
 
     desired_cvars_all_on = function(_, assert_eq)
-        local t = Data.DesiredCVars({ oneKey = true, splash = true }, true)
+        local t = Data.DesiredCVars({ oneKey = true, splash = true }, true, true)
         assert_eq(t.SoftTargetInteract, "3")
         assert_eq(t.Sound_SFXVolume, "1")
         assert_eq(t.Sound_MusicVolume, "0")
@@ -135,9 +135,17 @@ return {
     end,
 
     desired_cvars_splash_off = function(_, assert_eq)
-        local t = Data.DesiredCVars({ oneKey = true, splash = false }, true)
+        local t = Data.DesiredCVars({ oneKey = true, splash = false }, true, true)
         assert_eq(t.SoftTargetInteract, "3")
         assert_eq(t.Sound_SFXVolume, nil)
+    end,
+
+    -- Without a bobber out (channeling false) the soft target cvar is not
+    -- wanted; the splash volume still follows the setting.
+    desired_cvars_no_soft_target_without_a_bobber = function(_, assert_eq)
+        local t = Data.DesiredCVars({ oneKey = true, splash = true }, true, false)
+        assert_eq(t.SoftTargetInteract, nil)
+        assert_eq(t.Sound_SFXVolume, "1")
     end,
 
     desired_cvars_one_key_off = function(_, assert_eq)
@@ -149,9 +157,9 @@ return {
     -- Each copy stands alone: mutating the returned table must never touch the
     -- constant tables inside Data.SOFT_TARGET / Data.SPLASH.
     desired_cvars_returns_copy = function(_, assert_eq)
-        local first = Data.DesiredCVars({ oneKey = true, splash = true }, true)
+        local first = Data.DesiredCVars({ oneKey = true, splash = true }, true, true)
         first.SoftTargetInteract = "9"
-        local second = Data.DesiredCVars({ oneKey = true, splash = true }, true)
+        local second = Data.DesiredCVars({ oneKey = true, splash = true }, true, true)
         assert_eq(second.SoftTargetInteract, "3")
         assert_eq(Data.SOFT_TARGET.SoftTargetInteract, "3")
     end,

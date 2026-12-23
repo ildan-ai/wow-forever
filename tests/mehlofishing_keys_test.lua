@@ -415,6 +415,7 @@ return {
     cvars_saved_before_they_change = function(_, assert_eq)
         local world, _, db = newWorld()
         world.equipped = 6256
+        world.channeling = true
         Keys.Evaluate()
         assert_eq(world.cvars.SoftTargetInteract, "3")
         assert_eq(db.restore.SoftTargetInteract, "1")
@@ -431,6 +432,7 @@ return {
     cvars_restored_when_pole_comes_off = function(_, assert_eq)
         local world, _, db = newWorld()
         world.equipped = 6256
+        world.channeling = true
         Keys.Evaluate()
         assert_eq(world.cvars.SoftTargetInteract, "3")
         world.equipped = nil
@@ -446,6 +448,7 @@ return {
     dead_player_gets_the_originals_back_and_no_action = function(_, assert_eq)
         local world, _, db = newWorld()
         world.equipped = 6256
+        world.channeling = true
         Keys.Evaluate()
         assert_eq(world.cvars.SoftTargetInteract, "3", "changed while alive with the pole on")
 
@@ -465,7 +468,7 @@ return {
         world.dead = false
         Keys.Evaluate()
         assert_eq(world.cvars.SoftTargetInteract, "3", "changed again once alive")
-        assert_eq(Keys.GetView().action, "cast")
+        assert_eq(Keys.GetView().action, "wait")
         assert_eq(Keys.GetView().poleWorn, true)
     end,
 
@@ -506,6 +509,7 @@ return {
     cvars_restored_on_next_login_after_a_session_ended_changed = function(_, assert_eq)
         local worldA, _, dbA = newWorld()
         worldA.equipped = 6256
+        worldA.channeling = true
         Keys.Evaluate()
         assert_eq(worldA.cvars.SoftTargetInteract, "3")
         local saved = dbA
@@ -526,10 +530,12 @@ return {
     reload_with_pole_still_on_keeps_the_players_originals = function(_, assert_eq)
         local worldA, _, dbA = newWorld()
         worldA.equipped = 6256
+        worldA.channeling = true
         Keys.Evaluate()
         assert_eq(worldA.cvars.SoftTargetInteract, "3")
 
         local worldB, _, _ = newContinuationWorld(worldA, { db = dbA, equipped = 6256 })
+        worldB.channeling = true
         Keys.Evaluate()
         -- The save still holds the untouched originals, never the changed "3".
         assert_eq(dbA.restore.SoftTargetInteract, "1")
@@ -547,6 +553,7 @@ return {
         local world, _, db = newWorld()
         db.settings.splash = false
         world.equipped = 6256
+        world.channeling = true
         Keys.Evaluate()
         assert_eq(world.cvars.Sound_SFXVolume, "0.5")
         assert_eq(world.cvars.SoftTargetInteract, "3")
@@ -557,6 +564,7 @@ return {
     turning_splash_off_while_fishing_restores_sound = function(_, assert_eq)
         local world, _, db = newWorld()
         world.equipped = 6256
+        world.channeling = true
         Keys.Evaluate()
         assert_eq(world.cvars.Sound_SFXVolume, "1")
 
