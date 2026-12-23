@@ -254,9 +254,6 @@ local function tableBlock(model)
         local cell5 = { {
             { text = fishText(r.shares, s, true), color = "white" }
         } }
-        if r.shares.mine and r.shares.chip then
-            cell5[2] = { tag = r.shares.chip, kind = "yours" }
-        end
         rows[#rows + 1] = {
             cells = {
                 cell1,
