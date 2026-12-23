@@ -206,12 +206,12 @@ Line format: profession | skill from-to | recipe | output item id | reagent item
 ## Notes shown with a step
 
 - Imperial Plate Bracers comes from a quest at level 50 in Tanaris.
-- The Enchant 2H Weapon - Lesser Intellect formula is sold by Kithas in Orgrimmar. Shown to Horde characters only.
+- The Enchant 2H Weapon - Lesser Intellect formula is sold by Kithas in Orgrimmar (https://www.wow-professions.com/forever/npc/kithas, https://wow.gg/professions/forever/enchanting). Shown to Horde characters only.
 - Engineering at 55 was a one point seam between two shipped ranges: Handful of Copper Bolts now runs to 56.
 
 ## Gathering
 
-Mining, Herbalism and Skinning bands live in `MehloSkills/GatherData.lua`. A gathering row fills only skill points no recipe step covers. It needs nothing, makes no item and never enters the buy, send or craft lists. Zones are the Horde's; an Alliance character is shown only the contested ones. A herb or ore is listed in a band by the skill it needs, not by a per zone source.
+Mining, Herbalism and Skinning bands live in `MehloSkills/GatherData.lua`. A gathering row fills only skill points no recipe step covers. It needs nothing, makes no item and never enters the buy, send or craft lists. Zones are the Horde's; an Alliance character is shown only the contested ones. The contested list follows the territory column of https://metabot.gg/en/wow-forever/leveling, which reads the game files; Icy Veins' Forever zone list agrees for Ashenvale, Stonetalon Mountains and Hillsbrad Foothills. A herb or ore is listed in a band by the skill it needs, not by a per zone source.
 
 Skill needed. Ore (WP WF WG RB): Copper 1, Tin 65, Silver 75, Iron 125, Gold 155, Mithril 175, Truesilver 230, Thorium 245, Rich Thorium 275. Herbs (WG RB, WF and WP where stated): Peacebloom 1, Silverleaf 1, Earthroot 15, Mageroyal 50, Briarthorn 70, Stranglekelp 85, Bruiseweed 100, Wild Steelbloom 115, Kingsblood 125, Liferoot 150, Fadeleaf 160, Goldthorn 170, Khadgar's Whisker 185, Firebloom 205, Purple Lotus 210, Sungrass 230, Ghost Mushroom 245, Gromsblood 250, Golden Sansam 260, Dreamfoil 270, Mountain Silversage 280, Plaguebloom 285. Skinning (WP WG RB): creature level 1 to 10 needs 1; 11 to 20 needs (level - 10) x 10; above 20 needs level x 5.
 
