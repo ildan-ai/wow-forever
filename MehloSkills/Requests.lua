@@ -232,6 +232,39 @@ function Requests.Find(db, asker, helper)
 	return nil
 end
 
+-- Shrink a spec craft to what is still missing after mailed goods.
+-- Returns a craft table, or nil when nothing is left to craft.
+local function stillAsked(craft, specItems, gotCount)
+	if not isTable(craft) then return nil end
+	local item
+	if isTable(specItems) then
+		for _, si in ipairs(specItems) do
+			if isTable(si) and si.id == craft.out then item = si break end
+		end
+	end
+	-- No matching spec item, so the craft is wanted as asked.
+	if not item then return craft end
+	local left = (item.count or 0) - (gotCount[craft.out] or 0)
+	if left <= 0 then return nil end
+	local makes = (type(craft.makes) == "number" and craft.makes >= 1) and craft.makes or 1
+	local count = math.min(craft.count, math.ceil(left / makes))
+	if count == craft.count then return craft end
+	-- Partial ask: copy the craft and scale its reagents down with it.
+	local copy = {}
+	for k, v in pairs(craft) do copy[k] = v end
+	copy.count = count
+	if isTable(craft.r) then
+		local r = {}
+		for _, re in ipairs(craft.r) do
+			if isTable(re) then
+				r[#r + 1] = { id = re.id, count = math.ceil(re.count * count / craft.count) }
+			end
+		end
+		copy.r = r
+	end
+	return copy
+end
+
 -- True when the request already covers everything the caller wants to add.
 -- Goods already mailed (r.got) count toward the ask so they are not asked twice.
 function Requests.Covers(request, spec)
@@ -260,32 +293,20 @@ function Requests.Covers(request, spec)
 		for _, sc in ipairs(crafts) do
 			if isTable(sc) then
 				hasAny = true
-				local ok = false
-				local specHasOut = false
-				if items then
-					for _, si in ipairs(items) do
-						if isTable(si) and si.id == sc.out then specHasOut = true break end
-					end
-				end
-				if isPositiveInt(sc.out) and specHasOut then
-					-- A craft with an output is covered when the spec item
-					-- of the same output id is already covered.
-					for _, si in ipairs(items or {}) do
-						if isTable(si) and si.id == sc.out then
-							local have = (itemCount[si.id] or 0) + (gotCount[si.id] or 0)
-							if have >= (si.count or 0) then ok = true end
-							break
-						end
-					end
-				else
+				-- Covered when the still-missing part of the craft fits
+				-- inside a same-recipe craft of the request. A nil want
+				-- means nothing is left to craft, so it is covered.
+				local want = stillAsked(sc, items, gotCount)
+				if want then
+					local ok = false
 					for _, rc in ipairs(request.crafts or {}) do
-						if rc.recipeID == sc.recipeID and rc.count >= sc.count then
+						if rc.recipeID == want.recipeID and rc.count >= want.count then
 							ok = true
 							break
 						end
 					end
+					if not ok then return false end
 				end
-				if not ok then return false end
 			end
 		end
 	end
@@ -331,26 +352,11 @@ function Requests.Ask(db, asker, helper, spec, now)
 				existing.items[#existing.items + 1] = { id = it.id, count = count, src = it.src }
 			end
 		end
-		for _, c in ipairs(newCrafts) do
-			-- A craft whose output is one of the spec items and is fully
-			-- mailed already is not asked again; feeder crafts always are.
-			local needed = true
-			if isPositiveInt(c.out) then
-				local inSpec = false
-				for _, it in ipairs(newItems) do
-					if it.id == c.out then inSpec = true break end
-				end
-				if inSpec then
-					needed = false
-					for _, ri in ipairs(existing.items) do
-						if ri.id == c.out then needed = true break end
-					end
-				end
-			end
-			if not needed then
-				-- Skip both the replace and the append; Steps will not
-				-- ask for crafts whose output is already satisfied.
-			else
+		for _, newCraft in ipairs(newCrafts) do
+			-- Shrink to what is still missing after mailed goods; fully
+			-- covered outputs drop out, feeder crafts stay as asked.
+			local c = stillAsked(newCraft, newItems, gotCount)
+			if c then
 				local found
 				for _, rc in ipairs(existing.crafts) do
 					if rc.recipeID == c.recipeID then found = rc break end
@@ -665,6 +671,19 @@ function Requests.Steps(request, live, bank, itemName, bankAge)
 			needFor(item.id, item.count)
 		end
 	end
+	-- A craft whose output is neither a requested item nor a reagent of
+	-- any craft is still wanted, at full count rather than by demand.
+	local itemIds, reagentIds = {}, {}
+	for _, item in ipairs(isTable(request.items) and request.items or {}) do
+		if isTable(item) then itemIds[item.id] = true end
+	end
+	for _, craft in ipairs(crafts) do
+		if isTable(craft) then
+			for _, re in ipairs(isTable(craft.r) and craft.r or {}) do
+				if isTable(re) then reagentIds[re.id] = true end
+			end
+		end
+	end
 	-- Feeder crafts come first in the list, so the final crafts are
 	-- handled first and their reagent demand feeds the earlier crafts.
 	local runs = {}
@@ -674,7 +693,12 @@ function Requests.Steps(request, live, bank, itemName, bankAge)
 			local makes = (type(craft.makes) == "number" and craft.makes >= 1) and craft.makes or 1
 			local run
 			if isPositiveInt(craft.out) then
-				local want = need[craft.out] or 0
+				local want
+				if not itemIds[craft.out] and not reagentIds[craft.out] then
+					want = craft.count * makes
+				else
+					want = need[craft.out] or 0
+				end
 				local have = (type(lv[craft.out]) == "number" and lv[craft.out] or 0)
 					+ (type(bk[craft.out]) == "number" and bk[craft.out] or 0)
 				local lacking = math.max(want - have, 0)
