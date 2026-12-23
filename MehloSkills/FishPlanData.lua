@@ -103,6 +103,7 @@ FishPlanData.STOPS = {
         to = 225,
         cast = 130,
         nofail = 225,
+        pin = "34.9, 35.1",
         fish = { { fish = "trout" }, { fish = "catfish" } },
     },
     {
