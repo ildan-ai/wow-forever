@@ -114,8 +114,9 @@ Data.FISHING_SPELLS = {
     [131474] = true,
 }
 
--- Soft interact setting wanted while the pole is worn: the client then picks the bobber as
--- the interact target, so the one key can loot it without mouse aim.
+-- Soft interact setting wanted only while a bobber is out: the client then picks the bobber as
+-- the interact target, so the one key can loot it without mouse aim. Above the
+-- player's own value at login the game can ask for an interact key.
 Data.SOFT_TARGET = { SoftTargetInteract = "3" }
 -- Volume levels applied so the splash sound does not fight other audio:
 -- effects stay audible, music and ambience go silent.
@@ -279,10 +280,10 @@ function Data.SnapshotCVars(getCVar, names)
 end
 
 -- Which cvars to set while fishing: none when the pole is not worn. With the
--- pole worn, one key on adds the soft target entry and splash on adds the
--- volume entries. Each copy holds its own values, so writing them never
--- edits the constant tables.
-function Data.DesiredCVars(settings, poleWorn)
+-- pole worn, splash on adds the volume entries, and the soft target entry is
+-- added only while a bobber is out and one key is on. Each copy holds its own
+-- values, so writing them never edits the constant tables.
+function Data.DesiredCVars(settings, poleWorn, channeling)
     local desired = {}
     if poleWorn ~= true then
         return desired
@@ -290,7 +291,7 @@ function Data.DesiredCVars(settings, poleWorn)
     if type(settings) ~= "table" then
         return desired
     end
-    if settings.oneKey ~= false then
+    if settings.oneKey ~= false and channeling == true then
         for name, value in pairs(Data.SOFT_TARGET) do
             desired[name] = value
         end

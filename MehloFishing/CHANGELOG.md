@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- The game no longer asks you to set an interact key because of this addon. The interact setting is now changed only while your bobber is out.
+- Your sound and interact settings go back to what they were when you log out, exit or reload.
+
 ## 0.2.0
 
 - The bar shows the plan stop from Mehlo Skills when it is installed: the stop name, a line saying whether your own catches back it, and an Open plan button. With Mehlo Skills missing the rows stay empty.

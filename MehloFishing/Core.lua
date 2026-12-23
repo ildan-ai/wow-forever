@@ -38,6 +38,7 @@ if type(_G.CreateFrame) == "function" then
     -- registration must not stop the rest.
     local names = {
         "PLAYER_LOGIN",
+        "PLAYER_LOGOUT",
         "PLAYER_ENTERING_WORLD",
         "BAG_UPDATE_DELAYED",
         "PLAYER_EQUIPMENT_CHANGED",
@@ -249,6 +250,10 @@ function Core.OnEvent(event, ...)
         return
     end
 
+    if event == "PLAYER_LOGOUT" then
+        ns.Keys.OnLogout()
+        return
+    end
     if event == "LOOT_OPENED" then
         Core.RecordLoot()
         return
