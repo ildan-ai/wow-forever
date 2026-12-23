@@ -621,6 +621,23 @@ function Requests.Notices(db, asker, ctx, itemName)
 	return out
 end
 
+-- The fewest stacks (at most limit) whose counts add up to exactly need, or nil.
+local function exactStacks(stacks, need, limit)
+	local best = { [0] = {} }
+	for _, slot in ipairs(stacks) do
+		-- Downwards, so one stack is never counted twice.
+		for sum = need - slot.count, 0, -1 do
+			local have, to = best[sum], sum + slot.count
+			if have and #have < limit and (not best[to] or #best[to] > #have + 1) then
+				local list = { unpack(have) }
+				list[#list + 1] = slot
+				best[to] = list
+			end
+		end
+	end
+	return best[need]
+end
+
 -- Pick bag slots for one mail's attachments, respecting the attachment cap.
 function Requests.FillPlan(wanted, slots, max)
 	local ops = {}
@@ -630,20 +647,24 @@ function Requests.FillPlan(wanted, slots, max)
 	for _, w in ipairs(wanted) do
 		if #ops >= max then break end
 		if isTable(w) and isPositiveInt(w.id) and isValidCount(w.count) then
-			local left = w.count
+			local stacks = {}
 			for _, slot in ipairs(slots) do
-				if left <= 0 or #ops >= max then break end
 				if isTable(slot) and slot.id == w.id
 					and slot.bound ~= true and slot.locked ~= true
-					and isValidCount(slot.count)
+					and isPositiveInt(slot.count)
 					and not used[slot]
 				then
-					-- A slot split across two mails would be confusing, so use it once.
-					local take = math.min(left, slot.count)
-					used[slot] = true
-					ops[#ops + 1] = { bag = slot.bag, slot = slot.slot, id = w.id, count = take, whole = (take == slot.count) }
-					left = left - take
+					stacks[#stacks + 1] = slot
 				end
+			end
+			local left = w.count
+			for _, slot in ipairs(exactStacks(stacks, left, max - #ops) or stacks) do
+				if left <= 0 or #ops >= max then break end
+				-- A slot split across two mails would be confusing, so use it once.
+				local take = math.min(left, slot.count)
+				used[slot] = true
+				ops[#ops + 1] = { bag = slot.bag, slot = slot.slot, id = w.id, count = take, whole = (take == slot.count) }
+				left = left - take
 			end
 		end
 	end
