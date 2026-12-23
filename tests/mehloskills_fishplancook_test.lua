@@ -90,8 +90,7 @@ function tests.BadRecordNoRecipeLine(_, assert_eq)
 end
 
 function tests.Shares(_, assert_eq)
-    local _, Prep = load()
-    local ns2 = select(2, load())
+    local ns2, Prep = load()
     local stop
     do
         local Data = ns2.FishPlanData

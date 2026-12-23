@@ -29,7 +29,7 @@ end
 -- One saved character record for a Horde Orc in Thunder Bluff at level
 -- 20 with Fishing and Cooking set by the arguments.
 local function ctxFor(fishing, fishingMax, cooking, cookingMax)
-    return {
+    local ctx = {
         guid = "Player-1",
         record = {
             name = "Mehl",
@@ -52,6 +52,15 @@ local function ctxFor(fishing, fishingMax, cooking, cookingMax)
         counts = function(id) return ({ [6289] = 21, [6308] = 5, [6291] = 2 })[id] or 0 end,
         price = function(id) return ({ [6289] = 10 })[id] end,
     }
+    if fishing == 145 then
+        ctx.catches = {
+            ["Stonetalon Mountains"] = {
+                [6308] = { count = 14 },
+                [6289] = { count = 7 },
+            },
+        }
+    end
+    return ctx
 end
 
 -- Deterministic text metric: six pixels per character.
@@ -59,10 +68,10 @@ local function measure(text, font)
     return 6 * #text
 end
 
--- Blocks for the shared model at the given expand state.
-local function blocksFor(expanded)
+-- Blocks for the shared model.
+local function blocksFor()
     local FishPlan, View = loadLayout()
-    return View.Blocks(FishPlan.Build(ctxFor(139, 225, 134, 150)), expanded)
+    return View.Blocks(FishPlan.Build(ctxFor(145, 225, 134, 150)))
 end
 
 -- The first item matching the predicate, or nil.
@@ -92,7 +101,7 @@ local tests = {}
 -- skills sit on the first row and the hero box starts right below them.
 function tests.HeaderWide(_, assert_eq)
     local _, _, Layout = loadLayout()
-    local blocks = blocksFor(false)
+    local blocks = blocksFor()
     local r = Layout.Layout(blocks, 1100, measure)
 
     local skills = collect(r.items, "text", function(it) return it.role == "skills" end)
@@ -115,7 +124,7 @@ end
 -- group moves further left.
 function tests.HeaderMinimum(_, assert_eq)
     local _, _, Layout = loadLayout()
-    local blocks = blocksFor(false)
+    local blocks = blocksFor()
     local r = Layout.Layout(blocks, 500, measure)
 
     local skills = collect(r.items, "text", function(it) return it.role == "skills" end)
@@ -133,7 +142,7 @@ end
 -- the hero box moves down with it.
 function tests.HeaderNarrow(_, assert_eq)
     local _, _, Layout = loadLayout()
-    local blocks = blocksFor(false)
+    local blocks = blocksFor()
     local r = Layout.Layout(blocks, 300, measure)
 
     local skills = collect(r.items, "text", function(it) return it.role == "skills" end)
@@ -150,7 +159,7 @@ end
 -- first text run clears it with the standard gap.
 function tests.HeroOffsets(_, assert_eq)
     local _, _, Layout = loadLayout()
-    local blocks = blocksFor(false)
+    local blocks = blocksFor()
     local r = Layout.Layout(blocks, 500, measure)
 
     local icon = findItem(r.items, function(it) return it.type == "icon" end)
@@ -161,7 +170,7 @@ function tests.HeroOffsets(_, assert_eq)
     assert_eq(icon.h, 32, "the hero icon is 32 tall")
 
     local title = findItem(r.items, function(it)
-        return it.type == "text" and it.text == "Fishing stop for Fishing 139: Sun Rock Retreat pond"
+        return it.type == "text" and it.text:find("^Fish now:") ~= nil
     end)
     assert(title ~= nil, "the hero title text exists")
     assert_eq(title.x, 51, "the hero text clears the icon with a gap")
@@ -172,50 +181,17 @@ function tests.HeroOffsets(_, assert_eq)
     assert(hero.h >= 50, "the hero box is at least 50 tall")
 end
 
--- Layout: the footer note sits next to the link when there is room and
--- falls below it when there is not.
-function tests.FooterPlacement(_, assert_eq)
-    local _, _, Layout = loadLayout()
-    local blocks = blocksFor(false)
-
-    -- Wide: note on the same line as the link, right aligned.
-    local rWide = Layout.Layout(blocks, 1100, measure)
-    local linkWide = findItem(rWide.items, function(it) return it.type == "link" end)
-    assert(linkWide ~= nil, "the footer has a link item")
-    local noteWide = findItem(rWide.items, function(it) return it.role == "footnote" end)
-    assert(noteWide ~= nil, "the footer has a footnote item")
-    assert_eq(noteWide.y, linkWide.y + 2, "the wide footer note sits on the link line")
-    assert_eq(noteWide.x, 1100 - 342, "the wide footer note is right aligned")
-
-    -- Narrow: note flows below the link.
-    local rNarrow = Layout.Layout(blocks, 500, measure)
-    local linkNarrow = findItem(rNarrow.items, function(it) return it.type == "link" end)
-    assert(linkNarrow ~= nil, "the footer has a link item")
-    local notes = {}
-    for _, it in ipairs(rNarrow.items) do
-        if it.role == "footnote" then
-            notes[#notes + 1] = it
-        end
-    end
-    assert(#notes > 0, "the narrow footer still has footnotes")
-    for _, note in ipairs(notes) do
-        assert(note.y > linkNarrow.y + 15, "the narrow footer note drops below the link")
-    end
-end
-
--- Layout: no item escapes the given width in either view state.
+-- Layout: no item escapes the given width.
 function tests.NothingLeavesTheWidth(_, assert_eq)
     local _, _, Layout = loadLayout()
     for _, width in ipairs({ 500, 870, 1100 }) do
-        for _, expanded in ipairs({ false, true }) do
-            local blocks = blocksFor(expanded)
-            local r = Layout.Layout(blocks, width, measure)
-            for i, it in ipairs(r.items) do
-                assert(it.x >= 0, "item " .. i .. " has x >= 0 at width " .. width .. " expanded " .. tostring(expanded))
-                assert(it.y >= 0, "item " .. i .. " has y >= 0 at width " .. width .. " expanded " .. tostring(expanded))
-                assert(it.x + it.w <= width + 0.01, "item " .. i .. " fits the width at " .. width .. " expanded " .. tostring(expanded))
-                assert(it.y + it.h <= r.height, "item " .. i .. " fits the height at " .. width .. " expanded " .. tostring(expanded))
-            end
+        local blocks = blocksFor()
+        local r = Layout.Layout(blocks, width, measure)
+        for i, it in ipairs(r.items) do
+            assert(it.x >= 0, "item " .. i .. " has x >= 0 at width " .. width)
+            assert(it.y >= 0, "item " .. i .. " has y >= 0 at width " .. width)
+            assert(it.x + it.w <= width + 0.01, "item " .. i .. " fits the width at " .. width)
+            assert(it.y + it.h <= r.height, "item " .. i .. " fits the height at " .. width)
         end
     end
 end
@@ -230,23 +206,21 @@ end
 function tests.NoTextOverlaps(_, assert_eq)
     local _, _, Layout = loadLayout()
     for _, width in ipairs({ 500, 870, 1100 }) do
-        for _, expanded in ipairs({ false, true }) do
-            local blocks = blocksFor(expanded)
-            local r = Layout.Layout(blocks, width, measure)
-            local texts = collect(r.items, "text")
-            for i = 1, #texts do
-                for j = i + 1, #texts do
-                    assert(not intersects(texts[i], texts[j]),
-                        "no text overlap at width " .. width .. " expanded " .. tostring(expanded))
-                end
+        local blocks = blocksFor()
+        local r = Layout.Layout(blocks, width, measure)
+        local texts = collect(r.items, "text")
+        for i = 1, #texts do
+            for j = i + 1, #texts do
+                assert(not intersects(texts[i], texts[j]),
+                    "no text overlap at width " .. width)
             end
-            local chipBoxes = collect(r.items, "box", function(it) return it.role == "chip" end)
-            for _, t in ipairs(texts) do
-                if t.role ~= "chip" then
-                    for _, box in ipairs(chipBoxes) do
-                        assert(not intersects(t, box),
-                            "no plain text over a chip box at width " .. width .. " expanded " .. tostring(expanded))
-                    end
+        end
+        local chipBoxes = collect(r.items, "box", function(it) return it.role == "chip" end)
+        for _, t in ipairs(texts) do
+            if t.role ~= "chip" then
+                for _, box in ipairs(chipBoxes) do
+                    assert(not intersects(t, box),
+                        "no plain text over a chip box at width " .. width)
                 end
             end
         end
@@ -256,10 +230,10 @@ end
 -- Layout: every chip text item lies fully inside some chip box.
 function tests.ChipsHoldTheirText(_, assert_eq)
     local _, _, Layout = loadLayout()
-    local blocks = blocksFor(true)
+    local blocks = blocksFor()
     local r = Layout.Layout(blocks, 500, measure)
     local chipTexts = collect(r.items, "text", function(it) return it.role == "chip" end)
-    assert(#chipTexts > 0, "the expanded view emits chip text")
+    assert(#chipTexts > 0, "the view emits chip text")
     local chipBoxes = collect(r.items, "box", function(it) return it.role == "chip" end)
     for _, t in ipairs(chipTexts) do
         local found = false
@@ -279,17 +253,19 @@ end
 -- carries items.
 function tests.TableColumns(_, assert_eq)
     local _, _, Layout = loadLayout()
-    local blocks = blocksFor(true)
+    local blocks = blocksFor()
     local r = Layout.Layout(blocks, 500, measure)
 
-    local usable = 500 - 24
-    local fractions = { 0.23, 0.14, 0.315, 0.315 }
+    local n = 5
+    local GAPX = 8
+    local fractions = { 0.32, 0.12, 0.11, 0.17, 0.28 }
+    local usable = 500 - 4 * 8
     local colWidths = {}
     local colX = {}
     local sumPrev = 0
-    for i = 1, 4 do
+    for i = 1, n do
         colWidths[i] = math.floor(usable * fractions[i])
-        colX[i] = sumPrev + (i - 1) * 8
+        colX[i] = sumPrev + (i - 1) * GAPX
         sumPrev = sumPrev + colWidths[i]
     end
 
@@ -297,7 +273,7 @@ function tests.TableColumns(_, assert_eq)
     for _, it in ipairs(r.items) do
         if it.col then
             assert_eq(it.col, it.col, "col index is a number")
-            assert(it.col >= 1 and it.col <= 4, "col index is in range")
+            assert(it.col >= 1 and it.col <= n, "col index is in range")
             assert(it.x >= colX[it.col] - 0.01,
                 "col " .. it.col .. " item starts no left of its band")
             assert(it.x + it.w <= colX[it.col] + colWidths[it.col] + 0.01,
@@ -305,18 +281,9 @@ function tests.TableColumns(_, assert_eq)
             seen[it.col] = true
         end
     end
-    for i = 1, 4 do
+    for i = 1, n do
         assert(seen[i], "column " .. i .. " has items")
     end
-end
-
--- Layout: the expanded view is taller than the collapsed one at width 500.
-function tests.ScrollHeightGrows(_, assert_eq)
-    local _, _, Layout = loadLayout()
-    local collapsed = Layout.Layout(blocksFor(false), 500, measure)
-    local expanded = Layout.Layout(blocksFor(true), 500, measure)
-    assert(expanded.height > collapsed.height,
-        "the expanded layout is taller than the collapsed one")
 end
 
 return tests
