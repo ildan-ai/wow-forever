@@ -29,6 +29,7 @@ function Keys.Init(env, db)
     Keys.trip = 0
     Keys.wasWorn = nil
     Keys.pickedLure = nil
+    Keys.loggedOut = false
     Keys.listeners = {}
 end
 
@@ -83,6 +84,11 @@ end
 function Keys.Evaluate()
     -- Nothing can be judged without a save and a world to read.
     if Keys.db == nil or Keys.env == nil then
+        return
+    end
+
+    -- After logout nothing may raise a setting again.
+    if Keys.loggedOut then
         return
     end
 
@@ -169,9 +175,9 @@ function Keys.Evaluate()
         env.setKeyButton(nil)
     end
 
-    -- Keep the game settings the fishing experience wants in effect while the
-    -- pole is worn, and put the originals back once it is off again.
-    Cvars.Sync(Keys.db, env, Data.DesiredCVars(Keys.db.settings, poleWorn))
+    -- Splash volumes while the pole is worn, soft interact only while a bobber
+    -- is out, originals back otherwise.
+    Cvars.Sync(Keys.db, env, Data.DesiredCVars(Keys.db.settings, poleWorn, channeling))
 
     -- Which lure the Apply button uses: every lure carried, strongest first,
     -- with the player's explicit pick on top of it. The explicit choice is
@@ -277,6 +283,17 @@ end
 -- fell inside combat would be applied.
 function Keys.OnCombatEnd()
     Keys.Evaluate()
+end
+
+-- The client saves these settings itself, so they are put back before it does;
+-- only the settings are touched (no bindings, buttons or redraw), in or out of
+-- combat.
+function Keys.OnLogout()
+    Keys.loggedOut = true
+    if Keys.db == nil or Keys.env == nil then
+        return
+    end
+    Cvars.Sync(Keys.db, Keys.env, {})
 end
 
 -- The first release of a right-click pair. The arm happens only while no

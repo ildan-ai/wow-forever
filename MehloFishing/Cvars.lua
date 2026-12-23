@@ -2,6 +2,15 @@ local _, ns = ...
 
 local Cvars = {}
 
+-- The game may hand a number back in another form, such as "1" for "1.0".
+local function sameValue(current, original)
+    if current == original then
+        return true
+    end
+    local a, b = tonumber(current), tonumber(original)
+    return a ~= nil and a == b
+end
+
 -- Sync keeps the game settings that the fishing addon wants in effect.
 -- It saves every original value into db.restore before changing it, so the value can be put back later.
 -- db is the saved table that survives a reload, disconnect and death.
@@ -55,12 +64,17 @@ function Cvars.Sync(db, env, desired)
         for _, name in ipairs(names) do
             if desired[name] == nil then
                 local original = db.restore[name]
-                -- Only put back a saved value that is actually a string.
-                if type(original) == "string" then
-                    env.setCVar(name, original)
+                if type(original) ~= "string" then
+                    -- A bad saved value can never be put back.
+                    db.restore[name] = nil
+                else
+                    -- A refused write must neither stop the other settings nor lose the original.
+                    pcall(env.setCVar, name, original)
+                    local ok, current = pcall(env.getCVar, name)
+                    if ok and sameValue(current, original) then
+                        db.restore[name] = nil
+                    end
                 end
-                -- Drop the entry whether it was restored or a bad value.
-                db.restore[name] = nil
             end
         end
     end
