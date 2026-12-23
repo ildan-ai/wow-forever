@@ -203,6 +203,7 @@ function tests.ScreenForCharacterB(_, assert_eq)
         "2: Learn Journeyman Cooking at Cooking 50. Without it Cooking stops at 75.",
         "3: Then Longjaw to 100. Naal Mistrunner in Thunder Bluff sells that recipe.",
         "!: Fishing stops at 75 until you learn Journeyman Fishing: Fishing 50 and level 10.",
+        "Catches needed from 205 to 225: no Forever count yet. From 225 to 300 it is about 210 fish.",
     }, "character B screen matches", assert_eq)
 end
 
@@ -229,6 +230,7 @@ function tests.ScreenForCharacterC(_, assert_eq)
         "1: Cook Mithril Head Trout to 225. About 28 fish. Any campfire works.",
         "2: Cooking stops at 225 until level 35. Then do Clamlette Surprise for Dirge Quikcleave in Gadgetzan (52.6, 28.1): 12 Giant Egg, 10 Zesty Clam Meat, 20 Alterac Swiss.",
         "3: Then Redgill to 300. Kelsey Yance in Booty Bay (28.2, 74.4) sells that recipe.",
+        "From 225 to 300 it is about 210 fish.",
     }, "character C screen matches", assert_eq)
     for _, b in ipairs(View.Blocks(model)) do
         if b.type == "hero" then

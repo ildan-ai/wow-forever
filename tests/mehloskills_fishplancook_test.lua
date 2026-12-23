@@ -53,8 +53,8 @@ function tests.BelowRankBuysRecipe(_, assert_eq)
     local out = join(Prep.Cooking(ctx, { cooking = { skill = 110, max = 150 }, level = 20 }))
     assert_eq(out,
         "Buy the Catfish recipe from Naal Mistrunner in Thunder Bluff.\n" ..
-        "Cook Catfish to 150. About 44 fish. Any campfire works.\n" ..
         "At Cooking 125, buy the Expert Cookbook from Wulan in Shadowprey Village, Desolace (26.2, 69.8). Without it Cooking stops at 150.\n" ..
+        "Cook Catfish to 150. About 44 fish. Any campfire works.\n" ..
         "Keep cooking Catfish to 175, then Mithril Head Trout to 225. Shankys in Orgrimmar (70.0, 29.4) sells that recipe.",
         "below the rank and without the recipe the plan buys both first")
 end
