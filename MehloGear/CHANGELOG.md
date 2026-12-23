@@ -4,6 +4,7 @@
 
 - Pick any of your characters in the Gear window and you now see them in their saved gear, not only the one you are playing.
 - Face, hair and skin are not shown for your other characters. They show only while you play that character.
+- A character who uses two weapons shows both only while you play a character who can use two weapons. Otherwise you see the main-hand weapon.
 - A character of the other sex from the one you are playing is not drawn. The window says "Log in to" and the character's full name instead. The same line shows while the game has not told the addon a character's race yet.
 
 ## 0.7.2
