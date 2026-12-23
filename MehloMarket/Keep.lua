@@ -219,16 +219,36 @@ local function reagentsMatch(r, target)
     return true
 end
 
--- Find a recipe within a profession that produces the given output
--- item.  Returns the recipe entry, or nil.
-local function findRecipe(prof, out)
+-- Find a recipe within a profession that matches a paths entry.
+-- An entry with a spell id matches by recipeID (falling back to the
+-- recipe name); an entry with an output item matches by that item.
+-- Returns the recipe entry, or nil.
+local function findRecipe(prof, entry)
     if type(prof.recipes) ~= "table" then
         return nil
     end
-    for _, recipe in ipairs(prof.recipes) do
-        if recipe.out == out then
-            return recipe
+    if entry.spell ~= nil then
+        for _, recipe in ipairs(prof.recipes) do
+            if recipe.recipeID == entry.spell then
+                return recipe
+            end
         end
+        if type(entry.recipe) == "string" then
+            for _, recipe in ipairs(prof.recipes) do
+                if recipe.name == entry.recipe then
+                    return recipe
+                end
+            end
+        end
+        return nil
+    end
+    if entry.out ~= nil then
+        for _, recipe in ipairs(prof.recipes) do
+            if recipe.out == entry.out then
+                return recipe
+            end
+        end
+        return nil
     end
     return nil
 end
@@ -285,8 +305,8 @@ end
 -- all are stale/nil.  A diff is fresh only when skillAtScan equals
 -- the character's current skill s; otherwise it is stale and does
 -- not rank.
-local function bestDiff(prof, out, s)
-    local recipe = findRecipe(prof, out)
+local function bestDiff(prof, entry, s)
+    local recipe = findRecipe(prof, entry)
     if not recipe then
         return nil
     end
@@ -430,16 +450,20 @@ function Keep.Verdict(snapshot, itemID, ctx)
                     if not finite(entry.from) or not finite(entry.to) then
                         -- skip entry with non-finite bounds
                     else
-                        local out = entry.out
-                        local make = itemName(out)
-                        if type(make) == "string" and make ~= "" then
+                        local make = nil
+                        if entry.spell ~= nil and type(entry.recipe) == "string" then
+                            make = entry.recipe
+                        elseif entry.out ~= nil then
+                            make = itemName(entry.out)
+                        end
+                        if make ~= nil and type(make) == "string" and make ~= "" then
                             for guid, c in pairs(snapshot.characters) do
                                 if type(c) == "table" then
                                     local prof = c.professions[entry.prof]
                                     if type(prof) == "table" then
                                         local s = prof.skill
                                         if inRange(prof, entry.from, entry.to) then
-                                            local recipe = findRecipe(prof, out)
+                                            local recipe = findRecipe(prof, entry)
                                             if recipe then
                                                 -- Recipe found in the profession's recorded list.
                                                 local recipeMatch = recipe.r ~= nil and reagentsMatch(recipe.r, r)
@@ -457,13 +481,13 @@ function Keep.Verdict(snapshot, itemID, ctx)
                                                                 counts = c.counts,
                                                                 profName = entry.prof,
                                                                 make = make,
-                                                                bestDiff = bestDiff(prof, out, s),
+                                                                bestDiff = bestDiff(prof, entry, s),
                                                                 to = entry.to,
                                                             }
                                                         else
                                                             -- Keep the better entry: best fresh difficulty,
                                                             -- then lowest to.
-                                                            local bestHere = bestDiff(prof, out, s)
+                                                            local bestHere = bestDiff(prof, entry, s)
                                                             local replace = false
                                                             if bestHere ~= nil then
                                                                 if cur.bestDiff == nil then
@@ -630,9 +654,10 @@ end
 
 -- Audit paths entries: check that every output item and reagent item id
 -- resolves through instantFn, and that the recipe name matches nameFn.
--- Returns a list of problem strings, empty when everything is fine.
--- A non-table paths returns an empty list.  Every call runs inside pcall
--- so a failing Blizzard API never propagates.
+-- An entry without an output item (an enchant) has only its reagents
+-- checked.  Returns a list of problem strings, empty when everything
+-- is fine.  A non-table paths returns an empty list.  Every call runs
+-- inside pcall so a failing Blizzard API never propagates.
 function Keep.Audit(paths, instantFn, nameFn)
     if type(paths) ~= "table" then
         return {}
@@ -645,10 +670,12 @@ function Keep.Audit(paths, instantFn, nameFn)
     for _, entry in ipairs(entries) do
         if type(entry) == "table" then
             local recipe = entry.recipe or "?"
-            local ok1, outVal = pcall(instantFn, entry.out)
-            if not ok1 or type(outVal) ~= "number" then
-                problems[#problems + 1] = recipe .. ": output " .. tostring(entry.out)
-                    .. " unknown"
+            if entry.out ~= nil then
+                local ok1, outVal = pcall(instantFn, entry.out)
+                if not ok1 or type(outVal) ~= "number" then
+                    problems[#problems + 1] = recipe .. ": output " .. tostring(entry.out)
+                        .. " unknown"
+                end
             end
             local r = entry.r
             if type(r) == "table" then
@@ -663,7 +690,7 @@ function Keep.Audit(paths, instantFn, nameFn)
                 end
             end
             local ok3, nameVal = pcall(nameFn, entry.out)
-            if ok3 and type(nameVal) == "string" and nameVal ~= recipe then
+            if entry.out ~= nil and ok3 and type(nameVal) == "string" and nameVal ~= recipe then
                 problems[#problems + 1] = recipe
                     .. ": output " .. tostring(entry.out)
                     .. " is named " .. nameVal

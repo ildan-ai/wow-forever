@@ -100,9 +100,16 @@ function tests.PathsShape(_, assert_eq)
         local prefix = "entry " .. i .. " (" .. (entry.recipe or "?") .. ")"
         assert_eq(type(entry.prof), "string", prefix .. ": prof is string")
         assert_eq(type(entry.recipe), "string", prefix .. ": recipe is string")
-        assert_eq(type(entry.out), "number", prefix .. ": out is number")
-        assert_eq(entry.out == math.floor(entry.out) and entry.out > 0, true,
-            prefix .. ": out is positive integer")
+        if entry.spell ~= nil then
+            assert_eq(type(entry.spell), "number", prefix .. ": spell is number")
+            assert_eq(entry.spell == math.floor(entry.spell) and entry.spell > 0, true,
+                prefix .. ": spell is positive integer")
+            assert_eq(entry.out, nil, prefix .. ": an enchant has no out")
+        else
+            assert_eq(type(entry.out), "number", prefix .. ": out is number")
+            assert_eq(entry.out == math.floor(entry.out) and entry.out > 0, true,
+                prefix .. ": out is positive integer")
+        end
         assert_eq(type(entry.from), "number", prefix .. ": from is number")
         assert_eq(entry.from == math.floor(entry.from) and entry.from >= 1, true,
             prefix .. ": from is integer >= 1")
@@ -142,7 +149,7 @@ function tests.PathsNoOverlappingRanges(_, assert_eq)
     local byProfOut = {}
     for i, entry in ipairs(paths.entries) do
         local prof = entry.prof
-        local out = entry.out
+        local out = entry.out or ("spell " .. tostring(entry.spell))
         byProfOut[prof] = byProfOut[prof] or {}
         byProfOut[prof][out] = byProfOut[prof][out] or {}
         table.insert(byProfOut[prof][out], { from = entry.from, to = entry.to, index = i })
@@ -235,7 +242,7 @@ function tests.PathsDocSync(_, assert_eq)
     local matched = {}
     for i, entry in ipairs(paths.entries) do
         local rangeStr = entry.from .. "-" .. entry.to
-        local outStr = tostring(entry.out)
+        local outStr = entry.spell and ("spell " .. entry.spell) or tostring(entry.out)
         local reagentsStr = reagentsString(entry.r)
         if not reagentsStr then
             error("entry " .. i .. " (" .. entry.recipe .. "): cannot build reagent string")
@@ -258,7 +265,7 @@ function tests.PathsDocSync(_, assert_eq)
             end
         end
         if not found then
-            error("entry " .. i .. " (" .. entry.recipe .. " out=" .. entry.out
+            error("entry " .. i .. " (" .. entry.recipe .. " out=" .. outStr
                 .. "): no matching doc line found")
         end
     end
@@ -335,7 +342,7 @@ function tests.PathsPins(_, assert_eq)
     -- 7919, 12643, 4265 or 10003.
     local replaced = { [7919] = true, [12643] = true, [4265] = true, [10003] = true }
     for i, entry in ipairs(paths.entries) do
-        if replaced[entry.out] then
+        if entry.out ~= nil and replaced[entry.out] then
             error("entry " .. i .. " out=" .. entry.out
                 .. " should not be in paths (replaced by primary route)")
         end
@@ -344,7 +351,7 @@ function tests.PathsPins(_, assert_eq)
     -- Tools are absent: no entry has out 6219 or 10498.
     local tools = { [6219] = true, [10498] = true }
     for i, entry in ipairs(paths.entries) do
-        if tools[entry.out] then
+        if entry.out ~= nil and tools[entry.out] then
             error("entry " .. i .. " out=" .. entry.out
                 .. " should not be in paths (tool, left out)")
         end

@@ -20,6 +20,7 @@ Each step was checked on one pass against the primary route and then against the
 - GS: https://grindnstrat.com/
 - WG: https://wow.gg/
 - MG: https://method.gg/
+- WF: https://wowforever.be/tradeskills/forever/<profession>/
 
 ## Naming
 
@@ -27,7 +28,7 @@ Match items by id, never by name. In Forever, item 13445 is named "Elixir of Gre
 
 ## Steps
 
-Line format: profession | skill from-to | recipe | output item id | reagent item id x count per craft | confirming sources besides WP.
+Line format: profession | skill from-to | recipe | output item id | reagent item id x count per craft | confirming sources besides WP. An enchant makes no item, so its fourth field is "spell <spell id>"; an enchant counts as known by spell id or recipe name.
 
 
 ### Alchemy
@@ -74,6 +75,7 @@ Line format: profession | skill from-to | recipe | output item id | reagent item
 - Blacksmithing | 245-255 | Runed Mithril Hammer | 7946 | 3860x18 7075x2 7966x1 4304x4 | CC WHDB
 - Blacksmithing | 245-255 | Thorium Belt | 12406 | 12359x12 11186x4 | WHDB
 - Blacksmithing | 245-255 | Thorium Bracers | 12408 | 12359x12 11184x4 | RB WHDB
+- Blacksmithing | 255-270 | Imperial Plate Bracers | 12425 | 12359x20 7910x1 | WHDB
 - Blacksmithing | 270-290 | Imperial Plate Boots | 12426 | 12359x34 7910x1 7909x1 | WHDB
 - Blacksmithing | 270-290 | Radiant Boots | 12419 | 12359x14 7077x4 | WHDB
 - Blacksmithing | 275-300 | Thorium Leggings | 12414 | 12359x26 11186x4 | RB WHDB
@@ -93,20 +95,29 @@ Line format: profession | skill from-to | recipe | output item id | reagent item
 ### Enchanting
 
 - Enchanting | 1-2 | Runed Copper Rod | 6218 | 6217x1 247786x1 | WH RB CC WHDB
+- Enchanting | 2-21 | Enchant Bracer - Inferior Stamina | spell 7418 | 247786x1 | WT WHDB
+- Enchanting | 21-70 | Enchant Chest - Inferior Stamina | spell 7420 | 10940x1 | WHDB
+- Enchanting | 70-109 | Enchant Chest - Minor Absorption | spell 7426 | 10938x1 | WH WHDB
 - Enchanting | 109-110 | Runed Silver Rod | 6339 | 6338x1 10940x3 10938x4 1210x1 | WH RB CC WHDB
 - Enchanting | 110-125 | Greater Magic Wand | 11288 | 4470x1 10938x2 | WH WHDB
+- Enchanting | 125-150 | Enchant 2H Weapon - Lesser Intellect | spell 7793 | 10938x4 | WHDB
 - Enchanting | 150-151 | Runed Golden Rod | 11130 | 11128x1 5500x1 11082x1 11083x1 | WH RB CC WHDB
 - Enchanting | 151-165 | Minor Mana Oil | 20745 | 11083x1 17034x2 3372x1 | WHDB
+- Enchanting | 165-200 | Enchant Boots - Lesser Agility | spell 13637 | 11083x1 | WT WHDB
 - Enchanting | 200-201 | Runed Truesilver Rod | 11145 | 11144x1 7971x1 11135x1 11137x1 | WH RB CC WHDB
 - Enchanting | 201-220 | Lesser Wizard Oil | 20746 | 11137x1 17035x2 3372x1 | WHDB
+- Enchanting | 220-225 | Enchant Cloak - Greater Defense | spell 13746 | 11137x1 | WH WHDB
+- Enchanting | 225-250 | Enchant Gloves - Agility | spell 13815 | 11137x1 | WH WT WHDB
 - Enchanting | 250-270 | Lesser Mana Oil | 20747 | 11176x1 8831x1 8925x1 | WH WHDB
+- Enchanting | 270-275 | Enchant Shield - Greater Stamina | spell 20017 | 11176x6 | WH WHDB
 - Enchanting | 275-295 | Wizard Oil | 20750 | 16204x3 4625x2 8925x1 | WHDB
+- Enchanting | 295-299 | Enchant Shield - Greater Stamina | spell 20017 | 11176x6 | WH WHDB
 - Enchanting | 299-300 | Runed Arcanite Rod | 16207 | 16206x1 13926x1 16204x10 16203x4 14343x4 14344x2 | WH WHDB
 
 ### Engineering
 
 - Engineering | 1-35 | Rough Blasting Powder | 4357 | 2835x1 | WH CC
-- Engineering | 35-55 | Handful of Copper Bolts | 4359 | 2840x1 | WH RB CC
+- Engineering | 35-56 | Handful of Copper Bolts | 4359 | 2840x1 | WH RB CC
 - Engineering | 56-75 | Rough Copper Bomb | 4360 | 2840x1 4359x1 4357x2 2589x1 | WH CC WHDB
 - Engineering | 75-95 | Coarse Blasting Powder | 4364 | 2836x1 | WH CC
 - Engineering | 95-100 | Coarse Dynamite | 4365 | 4364x3 2589x1 | WH CC WHDB
@@ -158,6 +169,8 @@ Line format: profession | skill from-to | recipe | output item id | reagent item
 - Leatherworking | 185-205 | Nightscape Headband | 8176 | 4304x5 4291x2 | RB LP EX WHDB
 - Leatherworking | 205-235 | Nightscape Pants | 8193 | 4304x14 4291x4 | WH CC LP EX WHDB
 - Leatherworking | 235-265 | Wicked Leather Gauntlets | 15083 | 8170x8 2325x1 14341x1 | WH LP AT WHDB
+- Leatherworking | 265-270 | Runic Leather Headband | 15094 | 8170x14 14047x10 14341x1 | WHDB
+- Leatherworking | 270-300 | Tooled Leather Bracers | 252557 | 8170x10 14341x1 6261x1 | WT WHDB
 
 ### Mining
 
@@ -190,11 +203,39 @@ Line format: profession | skill from-to | recipe | output item id | reagent item
 - Tailoring | 250-280 | Runecloth Cuffs | 254123 | 14048x5 14227x1 14341x1 | WH WHDB
 - Tailoring | 280-300 | Runecloth Shoulders | 13867 | 14048x7 14227x2 8170x4 14341x1 | CC WHDB
 
+## Notes shown with a step
+
+- Imperial Plate Bracers comes from a quest at level 50 in Tanaris.
+- The Enchant 2H Weapon - Lesser Intellect formula is sold by Kithas in Orgrimmar. Shown to Horde characters only.
+- Engineering at 55 was a one point seam between two shipped ranges: Handful of Copper Bolts now runs to 56.
+
+## Gathering
+
+Mining, Herbalism and Skinning bands live in `MehloSkills/GatherData.lua`. A gathering row fills only skill points no recipe step covers. It needs nothing, makes no item and never enters the buy, send or craft lists. Zones are the Horde's; an Alliance character is shown only the contested ones. A herb or ore is listed in a band by the skill it needs, not by a per zone source.
+
+Skill needed. Ore (WP WF WG RB): Copper 1, Tin 65, Silver 75, Iron 125, Gold 155, Mithril 175, Truesilver 230, Thorium 245, Rich Thorium 275. Herbs (WG RB, WF and WP where stated): Peacebloom 1, Silverleaf 1, Earthroot 15, Mageroyal 50, Briarthorn 70, Stranglekelp 85, Bruiseweed 100, Wild Steelbloom 115, Kingsblood 125, Liferoot 150, Fadeleaf 160, Goldthorn 170, Khadgar's Whisker 185, Firebloom 205, Purple Lotus 210, Sungrass 230, Ghost Mushroom 245, Gromsblood 250, Golden Sansam 260, Dreamfoil 270, Mountain Silversage 280, Plaguebloom 285. Skinning (WP WG RB): creature level 1 to 10 needs 1; 11 to 20 needs (level - 10) x 10; above 20 needs level x 5.
+
+- Mining 1-65: Durotar (WP WF WG)
+- Mining 65-125: The Barrens, Ashenvale (WP WF; Barrens RB)
+- Mining 125-175: Thousand Needles, Arathi Highlands, Desolace (WP WF; Arathi RB WG)
+- Mining 175-245: The Hinterlands, Tanaris (WP WF RB)
+- Mining 245-300: Un'Goro Crater, then Winterspring (WP WF)
+- Herbalism 1-70: Durotar, Mulgore, Tirisfal Glades (WP WF WG)
+- Herbalism 70-115: Silverpine Forest (WP WF)
+- Herbalism 115-170: Stonetalon Mountains, Hillsbrad Foothills (WP WF WG RB)
+- Herbalism 170-205: Stranglethorn Vale, Arathi Highlands (WP WF WG)
+- Herbalism 205-230: Tanaris, Searing Gorge (WP WF WG)
+- Herbalism 230-270: The Hinterlands (WP WF WG)
+- Herbalism 270-300: Felwood (WP WF RB)
+- Skinning 1-75: Durotar, Mulgore (WP WG RB)
+- Skinning 75-150: The Barrens (WP WG RB)
+- Skinning 150-225: Thousand Needles, Highperch wyverns 28-31 (WP RB)
+- Skinning 225-250: Feralas (WP WG RB)
+- Skinning 250-300: Un'Goro Crater (WP RB)
+
 ## Not shipped
 
 - Replaced by the primary route: Heavy Mithril Gauntlet (7919), Dense Weightstone (12643), Heavy Armor Kit (4265), Black Mageweave Gloves (10003).
 - Not confirmed by a second source: Thorium Grenade, Swarmtender's Gloves, Cord and Footpads, Mooncloth, Alchemy transmutes from 225 to 240, the First Aid potion step at 80-90.
 - No stated item id (potions, several Leatherworking and Tailoring alternatives) or no stated skill range: left out.
-- Enchants make no item, so the output item id used for matching does not exist: left out.
 - Tools (Arclight Spanner, Gyromatic Micro-Adjustor): crafted once and kept, left out.
-- Herbalism and Skinning consume nothing: no steps.

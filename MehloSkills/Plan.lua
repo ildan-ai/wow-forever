@@ -80,6 +80,10 @@ local function cleanEntries(list)
                 from = math.floor(e.from),
                 to = math.floor(e.to),
                 r = cleanReagents(e.r, "n"),
+                spell = (isNum(e.spell) and e.spell > 0) and e.spell or nil,
+                quest = (type(e.quest) == "string" and e.quest ~= "") and e.quest or nil,
+                formula = (type(e.formula) == "string" and e.formula ~= "") and e.formula or nil,
+                formulaFaction = (type(e.formulaFaction) == "string" and e.formulaFaction ~= "") and e.formulaFaction or nil,
             }
         end
     end
@@ -182,6 +186,14 @@ local function savedRecipeFor(prof, entry)
     local list = prof.recipes
     if type(list) ~= "table" then
         return nil
+    end
+    if entry.spell ~= nil then
+        local bySpell = firstMatch(list, function(rec)
+            return rec.recipeID == entry.spell
+        end)
+        if bySpell ~= nil then
+            return bySpell
+        end
     end
     if entry.recipe ~= "" then
         local byName = firstMatch(list, function(rec)
@@ -375,6 +387,10 @@ local function chooseSteps(entries, prof, from, target, onHand, knownMakes)
                     to = b,
                     recipe = best.recipe,
                     out = best.out,
+                    spell = best.spell,
+                    quest = best.quest,
+                    formula = best.formula,
+                    formulaFaction = best.formulaFaction,
                     recipeID = recipeID,
                     startsAt = best.from,
                     minCrafts = b - a,
@@ -1118,6 +1134,32 @@ local function newResult(input)
     }
 end
 
+-- Fill route gaps with gathering steps from GatherData, if it offers
+-- coverage for this profession. Steps gathered here never reach
+-- useStock or addLearn: this runs after both.
+local function fillGathering(good, record)
+    local gather = ns.GatherData
+    if type(gather) ~= "table" or not gather.Has(good.profession) then
+        return
+    end
+    local faction = record.faction
+    local level = record.level
+    local left = {}
+    for _, gap in ipairs(good.gaps) do
+        local steps, gaps = gather.Steps(good.profession, gap.from, gap.to, faction, level)
+        for _, step in ipairs(steps) do
+            good.steps[#good.steps + 1] = step
+        end
+        for _, g in ipairs(gaps) do
+            left[#left + 1] = g
+        end
+    end
+    good.gaps = left
+    table.sort(good.steps, function(x, y)
+        return x.from < y.from
+    end)
+end
+
 function Plan.Build(input)
     if type(input) ~= "table" then
         input = {}
@@ -1135,7 +1177,7 @@ function Plan.Build(input)
             local good = newPick(pick, info)
             local entries = entriesFor(input.steps, pick.profession)
             if #entries == 0 then
-                good.noSteps = true
+                good.noSteps = not (type(ns.GatherData) == "table" and ns.GatherData.Has(pick.profession) == true)
                 if good.target > good.from then
                     good.gaps = { { from = good.from, to = good.target, reason = "no-step" } }
                 end
@@ -1148,6 +1190,12 @@ function Plan.Build(input)
                 useStock(ctx, i, good, chosen)
                 addLearn(ctx, good)
             end
+            for _, step in ipairs(good.steps) do
+                if step.formulaFaction ~= nil and step.formulaFaction ~= info.record.faction then
+                    step.formula = nil
+                end
+            end
+            fillGathering(good, info.record)
             result.picks[i] = good
         end
     end
