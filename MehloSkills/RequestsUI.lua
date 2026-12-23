@@ -398,7 +398,8 @@ local function attachAll(api, ops, name, total)
 		if api.cursorHasItem() then break end
 		filled = filled + op.count
 	end
-	if not mailMatches(api, ops) then
+	-- Anything still on the cursor means an attach did not go through cleanly.
+	if api.cursorHasItem() or not mailMatches(api, ops) then
 		takeOff(api)
 		return false, "The mail did not match the request, so Mehlo took the items off."
 	end
@@ -462,13 +463,18 @@ local function splitThenAttach(api, ops, parts, name, total, done)
 		if ticks >= SPLIT_TICKS then return stop(false, "The split took too long." .. AGAIN) end
 		api.after(SPLIT_TICK, tick)
 	end
-	tick = function()
-		local good, ok, message = pcall(check)
+	-- An error must still end the wait, or the button would stay stuck.
+	local function run(step)
+		local good, ok, message = pcall(step)
 		if not good then ok, message = stop(false, "Something went wrong." .. AGAIN) end
+		return ok, message
+	end
+	tick = function()
+		local ok, message = run(check)
 		if message and done then done(ok, message) end
 	end
 	filling = true
-	local ok, message = nextSplit()
+	local ok, message = run(nextSplit)
 	if message then return ok, message end
 	return nil, "Working. Splitting a stack."
 end
