@@ -2,8 +2,7 @@
 -- inside the Gear window: picking a character row asks the account for
 -- that character's race and sex, sets the scene up, dresses the actor
 -- with the saved items, and falls back to a log-in line when it cannot.
--- The feature does not exist yet, so every test here fails until
--- Figure.lua (loaded only when the toc lists it) provides it.
+-- The tests drive the window through its public calls only.
 local _ = ...
 local tests = {}
 
@@ -317,12 +316,19 @@ local function boot(opts)
         end
     end
 
-    -- Click character rows until the wanted one is selected.
+    -- Click exactly the row of the wanted character.
     e.pick = function(guid)
+        local index
+        for i, entry in ipairs(e.ns.UI.Characters(e.ns.db)) do
+            if entry.guid == guid then
+                index = i
+                break
+            end
+        end
         for _, f in ipairs(e.frames) do
-            if rawget(f, "index") ~= nil and f.scripts.OnClick then
+            if rawget(f, "index") == index and f.scripts.OnClick then
                 f.scripts.OnClick(f)
-                if e.ns.UI.SelectedGuid() == guid then break end
+                break
             end
         end
         eq(e.ns.UI.SelectedGuid(), guid,
@@ -742,14 +748,14 @@ function tests.FigureWaitsForItemData(_, assert_eq)
             "the scene is shown once dressed")
     end)
 
-    -- A second env where the item data is cached from the start: the
-    -- figure still draws, and the number of timers before the try-on is
-    -- bounded.
+    -- A second env where the item data never arrives, so after a
+    -- bounded wait of about two seconds the figure shows what there is.
     withEnv({
         characters = {
             ["guid-od"] = char("Mehl", "Od",
                 { raceFile = "Scourge", raceID = 5, sex = 2 }),
         },
+        uncached = { [101] = true },
     }, function(e)
         e.pick("guid-od")
         local runs = 0
