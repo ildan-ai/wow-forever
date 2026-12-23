@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Mehlo Thanks
+## Notes: Thanks players outside your group who buff you.
+## Author: Mehl
+## Version: 0.3.0
+## IconTexture: Interface\Icons\Spell_Holy_GreaterBlessingofKings
+
+Core.lua

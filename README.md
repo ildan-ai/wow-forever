@@ -6,7 +6,7 @@ Mellow addons for World of Warcraft: Forever, by Mehl.
 - Discord: https://discord.gg/UnXAyBVdT9
 - Source: https://github.com/ildan-ai/wow-forever
 - Report a problem: https://github.com/ildan-ai/wow-forever/issues
-- Changelogs: [Mehlo Bags](https://github.com/ildan-ai/wow-forever/blob/main/MehloBags/CHANGELOG.md), [Mehlo Fishing](https://github.com/ildan-ai/wow-forever/blob/main/MehloFishing/CHANGELOG.md), [Mehlo Gear](https://github.com/ildan-ai/wow-forever/blob/main/MehloGear/CHANGELOG.md), [Mehlo Market](https://github.com/ildan-ai/wow-forever/blob/main/MehloMarket/CHANGELOG.md), [Mehlo Quests](https://github.com/ildan-ai/wow-forever/blob/main/MehloQuests/CHANGELOG.md), [Mehlo Skills](https://github.com/ildan-ai/wow-forever/blob/main/MehloSkills/CHANGELOG.md)
+- Changelogs: [Mehlo Bags](https://github.com/ildan-ai/wow-forever/blob/main/MehloBags/CHANGELOG.md), [Mehlo Fishing](https://github.com/ildan-ai/wow-forever/blob/main/MehloFishing/CHANGELOG.md), [Mehlo Gear](https://github.com/ildan-ai/wow-forever/blob/main/MehloGear/CHANGELOG.md), [Mehlo Market](https://github.com/ildan-ai/wow-forever/blob/main/MehloMarket/CHANGELOG.md), [Mehlo Quests](https://github.com/ildan-ai/wow-forever/blob/main/MehloQuests/CHANGELOG.md), [Mehlo Skills](https://github.com/ildan-ai/wow-forever/blob/main/MehloSkills/CHANGELOG.md), [Mehlo Thanks](https://github.com/ildan-ai/wow-forever/blob/main/MehloThanks/CHANGELOG.md)
 
 Mehlo goes with the flow. Each addon builds on the code Blizzard already ships for Forever and adds its extras in harmony with it:
 
@@ -18,6 +18,7 @@ Mehlo goes with the flow. Each addon builds on the code Blizzard already ships f
 |---|---|
 | Mehlo Bags | Every character's bags, bank, mail and gold in one window, and tooltip counts across characters. Open with a key binding, `/mbags`, or the minimap addon menu. |
 | Mehlo Fishing | One key puts the pole on, casts and loots the bobber, with a catch log valued by Mehlo Market. It acts only on your key press and never in combat. |
+| Mehlo Thanks | Thanks players outside your group who buff you, by name, with the /thank emote. Nothing to set up. |
 | Mehlo Quests | Hovering a quest item in your bags shows its quest, your progress, the quest level and its quest log heading; Ctrl-click it to set a waypoint, or use the key binding. |
 | Mehlo Gear | Remembers every character's equipped gear with item levels, and says whether a drop is an upgrade by your class and talent spec with built-in weights, and says how sure it is (high, medium or low confidence) with a one line reason. |
 | Mehlo Skills | Every character's spells, the trainer's list from their last visit, and their professions with recipes, recorded while you play. |
@@ -67,6 +68,10 @@ Open with `/mskills` or the addon menu by the minimap. Spells with ranks, the tr
 
 ![Mehlo Skills Pets view with each minion's abilities and the grimoires to buy next](docs/screenshots/mehlo-skills-pets.png)
 
+### Mehlo Thanks
+
+Nothing to open or set up. When a player outside your group buffs you, your character thanks them by name with the /thank emote, at most once every 15 minutes per player. Group members and NPCs are not thanked. It adds nothing to chat besides the emote.
+
 ## Support
 
 Open an issue at https://github.com/ildan-ai/wow-forever/issues. Say which addon and its version (shown in the game's AddOns list), what you did, and what you saw. If the game says an addon was blocked, type `/console taintLog 1`, repeat what you did, log out, and attach `Logs/taint.log` from the game folder. Or post in the #support forum on the Mehlo Discord (https://discord.gg/UnXAyBVdT9); posts there become GitHub issues automatically (see [docs/support-bot.md](docs/support-bot.md)).
@@ -83,7 +88,7 @@ Issues and pull requests are welcome. Sign off each commit (`git commit -s`). Ke
 
 `bash scripts/check.sh` compiles every file with luajit and runs the tests.
 
-`bash scripts/package.sh MehloBags` builds that addon's CurseForge zip into the git-ignored `dist/` folder and never uploads. It needs bash 4.3 or newer (macOS ships an older one; `brew install bash`), git, zip and curl, and it downloads the pinned packager on first use and checks its hash. `bash scripts/check-packages.sh` builds all five and checks each zip: one top folder, the `.toc`, `LICENSE` and `CHANGELOG.md` present, exactly the addon's tracked files and nothing from `tests/`, `scripts/` or another addon. It needs `unzip` as well.
+`bash scripts/package.sh MehloBags` builds that addon's CurseForge zip into the git-ignored `dist/` folder and never uploads. It needs bash 4.3 or newer (macOS ships an older one; `brew install bash`), git, zip and curl, and it downloads the pinned packager on first use and checks its hash. `bash scripts/check-packages.sh` builds every addon and checks each zip: one top folder, the `.toc`, `LICENSE` and `CHANGELOG.md` present, exactly the addon's tracked files and nothing from `tests/`, `scripts/` or another addon. It needs `unzip` as well.
 
 ## Release
 
@@ -100,7 +105,7 @@ One-time setup, done by the repository owner:
 - Create one CurseForge project per addon and an API token.
 - Repository secret `CF_API_KEY`: the CurseForge API token.
 - Repository secret `DISCORD_ANNOUNCE_WEBHOOK`: the Discord webhook for the announcements channel.
-- One repository variable per addon holding its numeric project id: `CF_PROJECT_ID_MEHLOBAGS`, `CF_PROJECT_ID_MEHLOGEAR`, `CF_PROJECT_ID_MEHLOMARKET`, `CF_PROJECT_ID_MEHLOQUESTS`, `CF_PROJECT_ID_MEHLOSKILLS`. A new addon `Mehlo<Thing>` needs `CF_PROJECT_ID_MEHLO<THING>` (upper case) and no workflow change.
+- One repository variable per addon holding its numeric project id: `CF_PROJECT_ID_MEHLOBAGS`, `CF_PROJECT_ID_MEHLOGEAR`, `CF_PROJECT_ID_MEHLOMARKET`, `CF_PROJECT_ID_MEHLOQUESTS`, `CF_PROJECT_ID_MEHLOSKILLS`, `CF_PROJECT_ID_MEHLOTHANKS`. A new addon `Mehlo<Thing>` needs `CF_PROJECT_ID_MEHLO<THING>` (upper case) and no workflow change.
 
 The workflow refuses to run when the tag does not match the `.toc` version, the addon folder is missing, the tag is not on `main`, the project id variable is empty, the version has no changelog entry, or the Discord webhook secret is missing. Nothing secret or numeric lives in the repository.
 

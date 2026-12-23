@@ -28,29 +28,6 @@ function FishPlanWindow.Ctx(env)
         ctx.live = ns.FishPlan.ReadLive({ C_SkillInfo = _G.C_SkillInfo })
     end
 
-    -- Counts: a character with no bag record is unknown, not empty.
-    if type(env.bags) == "table" and type(ns.Stock) == "table" then
-        local ok, index = pcall(ns.Stock.Get, env.bags)
-        if ok and ns.Stock.Known(index, guid) == true then
-            ctx.counts = function(itemID)
-                return ns.Stock.BagCount(index, itemID, guid)
-            end
-        end
-    end
-
-    -- Price: always a function; returns nil when the global is absent or
-    -- the result lacks a numeric unit.
-    ctx.price = function(itemID)
-        if type(_G.MehloMarket_BuyPriceFor) ~= "function" then
-            return nil
-        end
-        local ok, result = pcall(_G.MehloMarket_BuyPriceFor, itemID)
-        if ok and type(result) == "table" and type(result.unit) == "number" then
-            return result.unit
-        end
-        return nil
-    end
-
     -- Catches: the Fishing addon owns that global; error or nil means nil.
     if type(_G.MehloFishing_GetCatches) == "function" then
         local ok, result = pcall(_G.MehloFishing_GetCatches, guid)
@@ -58,8 +35,6 @@ function FishPlanWindow.Ctx(env)
             ctx.catches = result
         end
     end
-
-    ctx.now = env.now
 
     return ctx
 end
@@ -70,7 +45,7 @@ function FishPlanWindow.Create(parent, envFn)
     if type(_G.CreateFrame) ~= "function" or type(parent) ~= "table" then
         return nil
     end
-    local host = { state = { expanded = false }, envFn = envFn }
+    local host = { envFn = envFn }
     host.frame = _G.CreateFrame("Frame", nil, parent)
     host.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -30)
     host.frame:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -8, 8)
@@ -126,7 +101,7 @@ function FishPlanWindow.Refresh(host)
     end
 
     local model = ns.FishPlan.Build(FishPlanWindow.Ctx(env))
-    local blocks = ns.FishPlanView.Blocks(model, host.state.expanded == true)
+    local blocks = ns.FishPlanView.Blocks(model)
 
     -- Follow the pane width only when the client reports a usable number.
     local measured = host.scroll:GetWidth()
@@ -137,11 +112,7 @@ function FishPlanWindow.Refresh(host)
 
     host.measure = host.measure or measureWith(host)
     local result = ns.FishPlanLayout.Layout(blocks, width, host.measure)
-    ns.FishPlanDraw.Draw(host, result.items, function()
-        host.state.expanded = not host.state.expanded
-        host.scroll:SetVerticalScroll(0)
-        FishPlanWindow.Refresh(host)
-    end)
+    ns.FishPlanDraw.Draw(host, result.items)
     host.child:SetSize(width, math.max(result.height, 10))
     host.width = width
     host.layout = result
@@ -175,17 +146,21 @@ function FishPlanWindow.Stop(env)
     
     local hero = model.hero
     if hero.mode == "fish" and type(hero.stop) == "table" then
-        local detail = (hero.verified and "Verified by your catches." or "Guide fit, not verified by a catch.") .. " Spot unknown."
+        local s = hero.stop
+        local detail = "Fishing to " .. hero.doneAt .. ". " .. (s.pin and ("At " .. s.pin .. ".") or "No map pin yet.")
+        if hero.above then
+            detail = detail .. " Zone " .. hero.lo .. "-" .. hero.hi .. ", above your level."
+        end
         return {
-            zone = hero.stop.zone,
-            text = "Plan stop: " .. hero.stop.name,
+            zone = s.zone,
+            text = "Plan stop: " .. s.place,
             detail = detail,
         }
     elseif hero.mode == "learn" and type(hero.rank) == "table" then
         return {
             zone = nil,
             text = "Plan: learn " .. hero.rank.learn,
-            detail = "Fishing is at its cap.",
+            detail = hero.locked and ("Needs level " .. hero.rank.level .. ".") or "Fishing is at its cap.",
         }
     end
     
@@ -200,10 +175,8 @@ _G.MehloSkills_FishPlanStop = function()
     end
     return FishPlanWindow.Stop({
         skills = ns.db,
-        bags = _G.MehloBagsDB,
         loggedGuid = guid,
         selectedGuid = guid,
-        now = type(_G.time) == "function" and _G.time() or nil,
     })
 end
 

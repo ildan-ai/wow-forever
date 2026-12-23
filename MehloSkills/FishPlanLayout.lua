@@ -186,10 +186,6 @@ function FishPlanLayout.Layout(blocks, width, measureFn)
                 table.insert(rightSegments, {text = "   Cooking ", color = "white"})
                 table.insert(rightSegments, {text = tostring(block.cooking.skill or ""), color = "gold"})
                 table.insert(rightSegments, {text = "/" .. tostring(block.cooking.max or ""), color = "grey"})
-            elseif block.fishing then
-                -- If no cooking but has fishing, show cooking as unknown
-                table.insert(rightSegments, {text = "   Cooking ", color = "white"})
-                table.insert(rightSegments, {text = "unknown", color = "grey"})
             end
             
             -- Calculate widths
@@ -329,59 +325,17 @@ function FishPlanLayout.Layout(blocks, width, measureFn)
             
             y = y + 1 + GAP
             
-        elseif block.type == "footer" then
-            local linkText = block.link
-            local noteText = block.note
-            
-            -- Link item
-            local linkW = measure(linkText, "highlight")
-            items[#items + 1] = {
-                type = "link",
-                text = linkText,
-                x = 0,
-                y = y,
-                w = linkW,
-                h = LINE
-            }
-            
-            -- Check if we can fit note on same line
-            local N = measure(noteText, "small")
-            
-            if linkW + 12 + N <= width then
-                -- Place footnote on same line
-                items[#items + 1] = {
-                    type = "text",
-                    role = "footnote",
-                    font = "small",
-                    color = "grey",
-                    text = noteText,
-                    x = width - N,
-                    y = y + 2,
-                    w = N,
-                    h = SMALL_LINE
-                }
-                
-                y = y + LINE + GAP
-            else
-                -- Flow note below link
-                local first = #items + 1
-                local h = flow(items, { { text = noteText, color = "grey" } }, 0, y + LINE, width)
-                for i = first, #items do
-                    items[i].role = "footnote"
-                end
-                y = y + LINE + h + GAP
-            end
-            
         elseif block.type == "table" then
             local GAPX = 8
-            local fractions = {0.23, 0.14, 0.315, 0.315}
+            local n = #block.columns
+            local fractions = block.widths
             
-            local usable = width - 3 * GAPX
+            local usable = width - (n - 1) * GAPX
             local colWidths = {}
             local colX = {}
             local sumPrev = 0
             
-            for i = 1, 4 do
+            for i = 1, n do
                 colWidths[i] = math.floor(usable * fractions[i])
                 colX[i] = sumPrev + (i - 1) * GAPX
                 sumPrev = sumPrev + colWidths[i]
@@ -390,7 +344,7 @@ function FishPlanLayout.Layout(blocks, width, measureFn)
             -- Header row
             local headerHeight = LINE
             
-            for i = 1, 4 do
+            for i = 1, n do
                 local first = #items + 1
                 local h = flow(items, {{text = block.columns[i], color = "gold"}}, colX[i], y, colWidths[i])
                 for k = first, #items do
@@ -416,7 +370,7 @@ function FishPlanLayout.Layout(blocks, width, measureFn)
                 local rowHeight = LINE
                 
                 -- Process each cell
-                for i = 1, 4 do
+                for i = 1, n do
                     local first = #items + 1
                     local h = paras(items, (row.cells or {})[i], colX[i], y, colWidths[i])
                     for k = first, #items do
