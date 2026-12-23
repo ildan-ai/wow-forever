@@ -11,7 +11,6 @@ function FishPlanWindow.Ctx(env)
     end
 
     local ctx = {}
-    ctx.map = _G.C_Map
 
     local guid = env.selectedGuid
     ctx.guid = guid

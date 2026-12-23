@@ -72,33 +72,6 @@ local function skillOf(ctx, prof)
     return nil
 end
 
--- Live zone level range for a stop: read the map API only when the
--- zone name from the API matches the stop's zone. Returns lo, hi.
-function FishPlan.ZoneLevel(map, stop)
-    if type(stop) == "table" and stop.city then
-        return nil
-    end
-    if type(map) == "table"
-        and type(map.GetMapInfo) == "function"
-        and type(map.GetMapLevels) == "function"
-    then
-        local id = stop and stop.uiMapID
-        local ok, info = pcall(map.GetMapInfo, id)
-        if ok and type(info) == "table" and info.name == stop.zone then
-            local ok2, lo, hi = pcall(map.GetMapLevels, id)
-            if ok2 and type(lo) == "number" and type(hi) == "number"
-                and lo > 0 and hi > 0
-            then
-                return lo, hi
-            end
-        end
-    end
-    if type(stop) ~= "table" or type(stop.levels) ~= "table" then
-        return nil
-    end
-    return stop.levels[1], stop.levels[2]
-end
-
 -- Pick the stop covering a fishing skill: plain stops first, then any
 -- stop including alternates. Returns nil when none applies.
 local function stopAt(skill)
@@ -126,6 +99,14 @@ local function above(level, lo)
     return (type(level) == "number"
         and type(lo) == "number"
         and lo > level)
+end
+
+-- The zone's level range from the stop table. A city has none.
+local function levelsOf(stop)
+    if type(stop.levels) ~= "table" then
+        return nil
+    end
+    return stop.levels[1], stop.levels[2]
 end
 
 -- Determine the hero section: the next fishing stop to level toward.
@@ -175,13 +156,13 @@ local function hero(ctx, model)
         local n = stopAt(h.doneAt)
         if n then
             h.nextStop = n
-            local lo, hi = FishPlan.ZoneLevel(ctx.map, n)
+            local lo, hi = levelsOf(n)
             h.nextLo, h.nextHi = lo, hi
             h.nextAbove = above(model.level, lo)
         end
     end
 
-    h.lo, h.hi = FishPlan.ZoneLevel(ctx.map, stop)
+    h.lo, h.hi = levelsOf(stop)
     h.above = above(model.level, h.lo)
     h.shares = ns.FishPlanPrep.Shares(ctx, stop)
     return h
@@ -238,7 +219,7 @@ function FishPlan.Build(ctx)
     -- One row per guide stop, in data order.
     model.rows = {}
     for _, stop in ipairs(D.STOPS) do
-        local lo, hi = FishPlan.ZoneLevel(ctx.map, stop)
+        local lo, hi = levelsOf(stop)
         model.rows[#model.rows + 1] = {
             stop = stop,
             lo = lo,

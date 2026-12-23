@@ -23,7 +23,7 @@ FishPlanData.STOPS = {
         place = "Coast south of Sen'jin",
         label = "Durotar coast, south of Sen'jin",
         zone = "Durotar",
-        uiMapID = 1411,
+
         levels = { 1, 10 },
         from = 1,
         to = 75,
@@ -38,7 +38,7 @@ FishPlanData.STOPS = {
         place = "Pool by Lumak",
         label = "Orgrimmar pool by Lumak",
         zone = "Orgrimmar",
-        uiMapID = 1454,
+
         city = true,
         from = 75,
         to = 130,
@@ -52,7 +52,7 @@ FishPlanData.STOPS = {
         place = "Ratchet coast",
         label = "Ratchet coast, The Barrens",
         zone = "The Barrens",
-        uiMapID = 1413,
+
         levels = { 10, 25 },
         from = 75,
         to = 130,
@@ -67,10 +67,10 @@ FishPlanData.STOPS = {
         place = "Sun Rock Retreat pond",
         label = "Sun Rock Retreat pond, Stonetalon",
         zone = "Stonetalon Mountains",
-        uiMapID = 1442,
         levels = { 15, 27 },
         from = 130,
         to = 205,
+        pin = "45.5, 60.9",
         cast = 55,
         nofail = 150,
         bait = "Nightcrawlers from Kulwia in Sun Rock Retreat (45.4, 59.3).",
@@ -81,7 +81,7 @@ FishPlanData.STOPS = {
         place = "Mystral Lake",
         label = "or Mystral Lake, Ashenvale",
         zone = "Ashenvale",
-        uiMapID = 1440,
+
         levels = { 15, 30 },
         from = 130,
         to = 205,
@@ -97,7 +97,7 @@ FishPlanData.STOPS = {
         place = "Darkcloud Pinnacle",
         label = "Darkcloud Pinnacle, Thousand Needles",
         zone = "Thousand Needles",
-        uiMapID = 1441,
+
         levels = { 25, 35 },
         from = 205,
         to = 225,
@@ -111,7 +111,7 @@ FishPlanData.STOPS = {
         place = "Dustwallow swamp, not the sea",
         label = "or the Dustwallow swamp, not the sea",
         zone = "Dustwallow Marsh",
-        uiMapID = 1445,
+
         levels = { 35, 45 },
         from = 205,
         to = 255,
@@ -126,7 +126,7 @@ FishPlanData.STOPS = {
         place = "Wildwind Lake by Camp Mojache",
         label = "Wildwind Lake by Camp Mojache, Feralas",
         zone = "Feralas",
-        uiMapID = 1444,
+
         levels = { 40, 50 },
         from = 255,
         to = 300,

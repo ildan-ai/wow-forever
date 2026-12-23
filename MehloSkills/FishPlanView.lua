@@ -157,7 +157,7 @@ local function fishPara4(h)
         if h.nextLo then
             return {
                 { text = t .. " Then " .. h.nextStop.zone, color = "white" },
-                { text = "(" .. h.nextLo .. "-" .. h.hi .. (h.nextAbove and ", above your level" or "") .. ").", color = "grey" }
+                { text = "(" .. h.nextLo .. "-" .. h.nextHi .. (h.nextAbove and ", above your level" or "") .. ").", color = "grey" }
             }
         end
         return { { text = t .. " Then " .. h.nextStop.zone .. ".", color = "white" } }
