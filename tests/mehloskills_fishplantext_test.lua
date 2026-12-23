@@ -126,9 +126,20 @@ end
 
 -- Build and dump in one go: Build the model for a ctx and render the
 -- unexpanded blocks through the same dumpBlocks used for character A.
+-- Drop table row lines: they contain "|" and character A pins them.
+local function dropTableLines(lines)
+    local out = {}
+    for _, line in ipairs(lines) do
+        if not string.find(line, "|", 1, true) then
+            out[#out + 1] = line
+        end
+    end
+    return out
+end
+
 local function dumpFor(ctx)
     local FishPlan, View = loadPlan()
-    return dumpBlocks(View.Blocks(FishPlan.Build(ctx)))
+    return dropTableLines(dumpBlocks(View.Blocks(FishPlan.Build(ctx))))
 end
 
 -- Assert a whole dump: both sides joined with "\n" so one string compare
@@ -187,6 +198,7 @@ function tests.ScreenForCharacterB(_, assert_eq)
         "From 25 no fish get away.",
         "You catch: Almost all Slitherskin.",
         "Done at: Fishing 75, about 70 more catches. Then learn Journeyman Fishing.",
+        "Cooking along the way",
         "1: Cook Smallfish to 50. About 54 fish. Any campfire works. You do not have that recipe yet.",
         "2: Learn Journeyman Cooking at Cooking 50. Without it Cooking stops at 75.",
         "3: Then Longjaw to 100. Naal Mistrunner in Thunder Bluff sells that recipe.",
@@ -209,10 +221,11 @@ function tests.ScreenForCharacterC(_, assert_eq)
             },
         },
     }))
-    local lines = dumpBlocks(View.Blocks(model))
+    local lines = dropTableLines(dumpBlocks(View.Blocks(model)))
     assertDump(lines, {
         "Fishing stops at 225 until level 35.",
         "Then Nat Pagle in Dustwallow Marsh (58.6, 60.0) asks for four fish, from Stranglethorn, Swamp of Sorrows, Desolace and Feralas.",
+        "Cooking along the way",
         "1: Cook Mithril Head Trout to 225. About 28 fish. Any campfire works.",
         "2: Cooking stops at 225 until level 35. Then do Clamlette Surprise for Dirge Quikcleave in Gadgetzan (52.6, 28.1): 12 Giant Egg, 10 Zesty Clam Meat, 20 Alterac Swiss.",
         "3: Then Redgill to 300. Kelsey Yance in Booty Bay (28.2, 74.4) sells that recipe.",
