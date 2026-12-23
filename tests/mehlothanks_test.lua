@@ -120,7 +120,7 @@ local function survives(client, update, assert_eq, label)
     assert_eq(pcall(client.onEvent, nil, "UNIT_AURA", "player", update), true, label)
 end
 
-local function strangerWindow(assert_eq)
+local function strangerWindow(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-1", "Brightmane")
         client.added(client.buff("Player-1"))
@@ -133,7 +133,7 @@ local function strangerWindow(assert_eq)
     end)
 end
 
-local function groupMembers(assert_eq)
+local function groupMembers(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-2", "Partyfriend")
         client.stranger("Player-3", "Raidfriend")
@@ -144,7 +144,7 @@ local function groupMembers(assert_eq)
     end)
 end
 
-local function hiddenGroupMember(assert_eq)
+local function hiddenGroupMember(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-4", "Maybegrouped")
         client.group.party2 = "Player-x"
@@ -154,7 +154,7 @@ local function hiddenGroupMember(assert_eq)
     end)
 end
 
-local function ownBuff(assert_eq)
+local function ownBuff(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-me", "Me")
         client.added(client.buff("Player-me"))
@@ -162,7 +162,7 @@ local function ownBuff(assert_eq)
     end)
 end
 
-local function npcAndDebuff(assert_eq)
+local function npcAndDebuff(_, assert_eq)
     withClient(function(client)
         client.added(client.buff("Creature-0-1-2"))
         client.added({ auraInstanceID = 999, isHelpful = false, name = "Weakened Soul" })
@@ -172,7 +172,7 @@ local function npcAndDebuff(assert_eq)
     end)
 end
 
-local function secretAuraOrCaster(assert_eq)
+local function secretAuraOrCaster(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-6", "Veiled")
         local veiled = client.buff("Player-6")
@@ -186,7 +186,7 @@ local function secretAuraOrCaster(assert_eq)
     end)
 end
 
-local function fullUpdate(assert_eq)
+local function fullUpdate(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-7", "Oldbuff")
         client.onEvent(nil, "UNIT_AURA", "player", { isFullUpdate = true, addedAuras = { client.buff("Player-7") } })
@@ -194,7 +194,7 @@ local function fullUpdate(assert_eq)
     end)
 end
 
-local function rebuffUpdate(assert_eq)
+local function rebuffUpdate(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-8", "Rebuffer")
         local rebuff = client.buff("Player-8")
@@ -204,7 +204,7 @@ local function rebuffUpdate(assert_eq)
     end)
 end
 
-local function secretName(assert_eq)
+local function secretName(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-9", "Hiddenname")
         client.secrets["Hiddenname"] = true
@@ -213,7 +213,7 @@ local function secretName(assert_eq)
     end)
 end
 
-local function plainName(assert_eq)
+local function plainName(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-10", "Farwalker", "Otherrealm")
         client.added(client.buff("Player-10"))
@@ -221,7 +221,7 @@ local function plainName(assert_eq)
     end)
 end
 
-local function emotePrintsNothing(assert_eq)
+local function emotePrintsNothing(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-11", "Kindsoul")
         client.added(client.buff("Player-11"))
@@ -235,7 +235,7 @@ end
 
 -- In combat the client hides parts of the update itself, and testing or
 -- reading a hidden part errors.
-local function combatHiddenFlag(assert_eq)
+local function combatHiddenFlag(_, assert_eq)
     withClient(function(client)
         G.ipairs = function(list)
             assert(not client.secrets[list], "read a secret table")
@@ -248,7 +248,7 @@ local function combatHiddenFlag(assert_eq)
     end)
 end
 
-local function hiddenLists(assert_eq)
+local function hiddenLists(_, assert_eq)
     withClient(function(client)
         G.ipairs = function(list)
             assert(not client.secrets[list], "read a secret table")
@@ -264,7 +264,7 @@ local function hiddenLists(assert_eq)
     end)
 end
 
-local function hiddenAuraID(assert_eq)
+local function hiddenAuraID(_, assert_eq)
     withClient(function(client)
         G.ipairs = function(list)
             assert(not client.secrets[list], "read a secret table")
@@ -282,7 +282,7 @@ local function hiddenAuraID(assert_eq)
     end)
 end
 
-local function surnameAppended(assert_eq)
+local function surnameAppended(_, assert_eq)
     withClient(function(client)
         client.surnames = true
         client.stranger("Player-20", "Kind", "Heart")
@@ -291,7 +291,7 @@ local function surnameAppended(assert_eq)
     end)
 end
 
-local function separatorConstant(assert_eq)
+local function separatorConstant(_, assert_eq)
     withClient(function(client)
         client.surnames = true
         client.constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR = "+"
@@ -301,7 +301,7 @@ local function separatorConstant(assert_eq)
     end)
 end
 
-local function emptyLastName(assert_eq)
+local function emptyLastName(_, assert_eq)
     withClient(function(client)
         client.surnames = true
         client.stranger("Player-20", "Kind", "")
@@ -310,7 +310,7 @@ local function emptyLastName(assert_eq)
     end)
 end
 
-local function nilLastName(assert_eq)
+local function nilLastName(_, assert_eq)
     withClient(function(client)
         client.surnames = true
         client.nameFn = function()
@@ -322,7 +322,7 @@ local function nilLastName(assert_eq)
     end)
 end
 
-local function secretLastName(assert_eq)
+local function secretLastName(_, assert_eq)
     withClient(function(client)
         client.surnames = true
         client.secrets["Heart"] = true
@@ -336,7 +336,7 @@ local function secretLastName(assert_eq)
     end)
 end
 
-local function realmNotSurname(assert_eq)
+local function realmNotSurname(_, assert_eq)
     withClient(function(client)
         client.stranger("Player-21", "Farwalker", "Otherrealm")
         client.added(client.buff("Player-21"))
@@ -344,7 +344,7 @@ local function realmNotSurname(assert_eq)
     end)
 end
 
-local function fullNameFirstReturn(assert_eq)
+local function fullNameFirstReturn(_, assert_eq)
     withClient(function(client)
         client.surnames = true
         client.stranger("Player-22", "Kind Heart", "Heart")
@@ -353,7 +353,7 @@ local function fullNameFirstReturn(assert_eq)
     end)
 end
 
-local function nilRegionalFlag(assert_eq)
+local function nilRegionalFlag(_, assert_eq)
     withClient(function(client)
         G.RegionalUniqueNamesEnabled = nil
         client.stranger("Player-23", "Kind", "Heart")
@@ -362,7 +362,7 @@ local function nilRegionalFlag(assert_eq)
     end)
 end
 
-local function sameFirstNameDifferentSurnames(assert_eq)
+local function sameFirstNameDifferentSurnames(_, assert_eq)
     withClient(function(client)
         client.surnames = true
         client.stranger("Player-24", "Kind", "Heart")
