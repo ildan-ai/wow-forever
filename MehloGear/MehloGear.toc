@@ -18,4 +18,5 @@ StashIndex.lua
 StashText.lua
 Stash.lua
 Settings.lua
+Figure.lua
 UI.lua
