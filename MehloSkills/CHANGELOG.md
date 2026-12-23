@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.0
+
+- Ask another of your characters for items with one button on the Plan tab or a recipe page.
+- That character gets a pop-up at login with the steps, and the request stays at the top of the Plan tab.
+- At a mailbox, "Fill this mail" enters the name and the items, never more than you asked for. You press Send.
+- The asking character is told what was sent, or that it was declined.
+- The Fish plan now covers Fishing 1 to 300 and Cooking to 300: where to stand, what bait to buy, what you catch and what comes next.
+- It is one screen: what to do now, the cooking steps, and every stop in one table with its zone level. Zones above your level show in red.
+- Your own catches show beside the shares, and replace them after 30 catches in a zone.
+- No more "unknown" or "Classic" tags, and the Fishing bar now tells you where to stand.
+- The Plan tab now has steps for the Enchanting, Blacksmithing, Leatherworking and Engineering gaps, including enchants.
+- Mining, Herbalism and Skinning show what to gather and where. Herbalism and Skinning can now be picked in the plan. They never add to your shopping list.
+- Some steps say where the formula is sold or that the recipe comes from a quest.
+- A saved last name is no longer lost when the game does not send it during a scan. A renamed character does not keep the old last name.
+
 ## 0.10.1
 
 - The "spends less overall" total now counts materials you already hold only once, so it no longer promises more than taking every cheaper way would save.
