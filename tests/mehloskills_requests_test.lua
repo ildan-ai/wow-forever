@@ -336,4 +336,53 @@ function tests.a_feeder_craft_stays_asked_and_covered(_, assert_eq)
 	assert_eq(#R.Find(db, OW, OM).crafts, 2, "a merge adds the feeder craft too")
 end
 
+function tests.asking_again_after_a_part_craft_keeps_the_smaller_craft(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	local spec = {
+		items = { { id = 6338, count = 2, src = "plan" } },
+		crafts = { { recipeID = 7818, recipe = "Silver Rod", count = 2, out = 6338,
+			makes = 1, src = "plan", r = { { id = 2842, count = 2 } } } },
+	}
+	R.Ask(db, OW, OM, spec, 1)
+	R.Sent(db, OM, "Mehl Ow", { { id = 6338, count = 1 } }, { skillsDB = db }, true)
+	assert_eq(R.Covers(R.Find(db, OW, OM), spec), true, "the request still covers the ask after a part craft")
+	R.Ask(db, OW, OM, spec, 2)
+	local r = R.Find(db, OW, OM)
+	assert_eq(r.items[1].count, 1, "asking again keeps only the missing output")
+	assert_eq(r.crafts[1].count, 1, "the craft count shrinks with the ask")
+	assert_eq(r.crafts[1].r[1].count, 1, "the reagent count shrinks with the craft")
+end
+
+function tests.adding_a_craft_to_an_accepted_request_reopens_it(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	local items = { { id = 6338, count = 1, src = "recipe" } }
+	R.Ask(db, OW, OM, { items = items }, 1)
+	R.Accept(db, OW, OM)
+	R.Find(db, OW, OM).shown = true
+	local spec = {
+		items = items,
+		crafts = { { recipeID = 7818, recipe = "Silver Rod", count = 1, out = 6338,
+			makes = 1, src = "recipe", r = { { id = 2842, count = 1 } } } },
+	}
+	assert_eq(R.Covers(R.Find(db, OW, OM), spec), false, "an accepted request without the craft is not covered")
+	R.Ask(db, OW, OM, spec, 2)
+	local r = R.Find(db, OW, OM)
+	assert_eq(r.state, "open", "the new craft reopens the request")
+	assert_eq(r.shown, nil, "the reopened request is shown again")
+end
+
+function tests.a_craft_without_a_listed_item_still_has_steps(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	R.Ask(db, OW, OM, {
+		crafts = { { recipeID = 7818, recipe = "Silver Rod", count = 1, out = 6338,
+			makes = 1, src = "plan", r = { { id = 2842, count = 1 } } } },
+	}, 1)
+	local rows = R.Steps(R.Find(db, OW, OM), {}, { [2842] = 1 }, names)
+	assert_eq(#rows, 2, "a craft with no listed item still reads as bank and craft steps")
+	assert_eq(rows[2].left, "2. Craft 1 Silver Rod", "the craft step is still there")
+end
+
 return tests
