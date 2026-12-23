@@ -230,4 +230,89 @@ function tests.recipe_page_asks_the_holder(_, assert_eq)
 		"excluding the holder leaves nobody to ask")
 end
 
+function tests.asking_again_after_a_part_send_does_not_ask_for_it_twice(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	local spec = { items = { { id = 785, count = 20, src = "plan" } } }
+	R.Ask(db, OW, OM, spec, 100)
+	R.Sent(db, OM, "Mehl Ow", { { id = 785, count = 13 } }, { skillsDB = db }, true)
+	assert_eq(R.Covers(R.Find(db, OW, OM), spec), true, "the request still covers the ask after a part send")
+	R.Ask(db, OW, OM, spec, 200)
+	assert_eq(R.Find(db, OW, OM).items[1].count, 7, "asking again keeps only the missing part")
+end
+
+function tests.a_part_send_of_crafted_goods_keeps_the_rest_of_the_craft(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	local spec = {
+		items = { { id = 6338, count = 4, src = "plan" } },
+		crafts = { { recipeID = 7818, recipe = "Silver Rod", count = 2, out = 6338,
+			makes = 2, profession = "Blacksmithing", src = "plan",
+			r = { { id = 2842, count = 2 }, { id = 3470, count = 4 } } } },
+	}
+	R.Ask(db, OW, OM, spec, 1)
+	R.Sent(db, OM, "Mehl Ow", { { id = 6338, count = 1 } }, { skillsDB = db }, true)
+	local r = R.Find(db, OW, OM)
+	assert_eq(r.crafts[1].count, 2, "one mailed copy is not yet a whole craft")
+	R.Sent(db, OM, "Mehl Ow", { { id = 6338, count = 2 } }, { skillsDB = db }, true)
+	assert_eq(r.crafts[1].count, 1, "a second mail of the output pays for one craft")
+	assert_eq(r.crafts[1].r[1].count, 1, "the Silver Bar cost drops with the craft")
+	assert_eq(r.crafts[1].r[2].count, 2, "the Rough Grinding Stone cost drops with the craft")
+end
+
+function tests.steps_drop_a_craft_that_is_already_in_the_bags(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	local r = R.Ask(db, OW, OM, {
+		items = { { id = 6338, count = 1, src = "plan" } },
+		crafts = { { recipeID = 7818, recipe = "Silver Rod", count = 1, out = 6338,
+			makes = 1, profession = "Blacksmithing", src = "plan",
+			r = { { id = 2842, count = 1 }, { id = 3470, count = 2 } } } },
+	}, 1)
+	local rows = R.Steps(r, { [6338] = 1 }, {}, names)
+	assert_eq(#rows, 1, "a craft already in the bags is not a step")
+	assert_eq(rows[1].left, "Mail 1 Silver Rod", "only the mail step remains")
+	assert_eq(rows[1].right, "in your bags", "the mail step reads as ready")
+end
+
+function tests.only_a_character_who_learned_the_recipe_is_asked_to_craft(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	db.characters[OC].professions.Cooking = {
+		recipes = { { recipeID = 9, name = "Soup", learned = false, out = 500, makes = 1,
+			r = { { id = 785, qty = 1 } } } },
+	}
+	db.characters[OM].professions.Cooking = {
+		recipes = { { recipeID = 9, name = "Soup", learned = true, out = 500, makes = 1,
+			r = { { id = 785, qty = 1 } } } },
+	}
+	local bagsDB = { characters = {
+		[OW] = { bagItems = {} },
+		[OC] = { bagItems = { { itemID = 785, count = 5 } } },
+		[OM] = { bagItems = {} },
+	} }
+	local recipe = { recipeID = 9, name = "Soup", learned = false, out = 500, makes = 1,
+		r = { { id = 785, qty = 1 } } }
+	local asks = R.RecipeAsks({ skillsDB = db, bagsDB = bagsDB }, recipe, OW, OW)
+	local craft
+	for _, ask in ipairs(asks) do
+		if ask.spec.crafts and #ask.spec.crafts == 1 then craft = ask end
+	end
+	assert_eq(craft.helper, OM, "the character who learned the recipe is asked to craft")
+	for _, ask in ipairs(asks) do
+		if ask.spec.crafts and #ask.spec.crafts > 0 then
+			assert_eq(ask.helper == OC, false, "a character without the recipe is never asked to craft")
+		end
+	end
+end
+
+function tests.a_surname_from_the_bags_record_is_enough_to_mail(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	db.characters[OM].surname = nil
+	local bagsDB = { characters = { [OM] = { name = "Mehl", surname = "Om" } } }
+	assert_eq(R.MailName({ skillsDB = db, bagsDB = bagsDB }, OM, true), "Mehl Om",
+		"the bags record supplies the missing surname")
+end
+
 return tests
