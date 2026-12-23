@@ -573,4 +573,16 @@ function tests.RankConstants(_, assert_eq)
     assert_eq(StashIndex.CRAFT_CLOSE, 0.10, "CRAFT_CLOSE is 0.10")
 end
 
+-- 15. A surname stored as the empty string must not leave a trailing
+-- space in the target's display name.
+
+function tests.EmptySurnameGivesNoTrailingSpace(_, assert_eq)
+    local ctx = makeCtx()
+    ctx.characters[TAR].name = "Mehl"
+    ctx.characters[TAR].surname = ""
+    local targets = targetsOf(ctx)
+    local tar = findTarget(targets, TAR)
+    assert_eq(tar.name, "Mehl", "an empty surname leaves the first name alone")
+end
+
 return tests
