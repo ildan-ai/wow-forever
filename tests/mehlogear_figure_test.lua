@@ -957,4 +957,28 @@ function tests.RefreshDoesNotRedrawTheSameFigure(_, assert_eq)
     end)
 end
 
+-- 18. Picking a character again gets a fresh round of asks.
+function tests.ReselectingACharacterAsksTheAccountAgain(_, assert_eq)
+    eq = assert_eq
+    withEnv({
+        characters = {
+            ["guid-od"] = char("Mehl", "Od"),
+            ["guid-bb"] = char("Mehl", "Bb",
+                { raceFile = "Troll", raceID = 8, sex = 2 }),
+        },
+    }, function(e)
+        e.pick("guid-od")
+        e.runTimers()
+        assert_eq(e.asks, 6, "asking the account stops after six tries")
+        e.pick("guid-bb")
+        e.runTimers()
+        assert_eq(e.asks, 6,
+            "the saved character does not ask the account")
+        e.pick("guid-od")
+        e.runTimers()
+        assert_eq(e.asks, 12,
+            "selecting the character again asks the account again")
+    end)
+end
+
 return tests
