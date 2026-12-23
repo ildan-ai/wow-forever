@@ -199,6 +199,21 @@ function tests.fill_plan_splits_skips_bound_and_caps(_, assert_eq)
 		"the attachment cap limits the op count")
 end
 
+function tests.fill_plan_prefers_stacks_that_add_up(_, assert_eq)
+	local R = load().Requests
+	local one = R.FillPlan({ { id = 785, count = 13 } },
+		{ { bag = 0, slot = 1, id = 785, count = 20 }, { bag = 0, slot = 2, id = 785, count = 13 } }, 12)
+	assert_eq(#one, 1, "one stack already matches")
+	assert_eq(one[1].slot, 2, "the matching stack is used")
+	assert_eq(one[1].whole, true, "it goes whole")
+	local two = R.FillPlan({ { id = 785, count = 13 } },
+		{ { bag = 0, slot = 1, id = 785, count = 12 }, { bag = 0, slot = 2, id = 785, count = 5 },
+			{ bag = 0, slot = 3, id = 785, count = 8 } }, 12)
+	assert_eq(#two, 2, "two stacks add up")
+	assert_eq(two[1].whole and two[2].whole, true, "neither is split")
+	assert_eq(two[1].slot + two[2].slot, 5, "the 5 and the 8 are used")
+end
+
 function tests.trim_keeps_when_the_plan_cannot_tell(_, assert_eq)
 	local R = load().Requests
 	local db = makeDB()

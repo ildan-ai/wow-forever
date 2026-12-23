@@ -373,4 +373,108 @@ function tests.recipe_page_model_lines_carry_the_ask_button(_, assert_eq)
     assert_eq(lines[1].button.text, "Ask Mehl Om", "the line carries the ask button")
   end)
 end
+-- One press over a fresh request for 13 of item 785. opts go to the fake;
+-- during(api, pre, world) runs after the press and before the timers.
+local function fillRun(slots, opts, during)
+  local pre, world, out = {}, { combat = false }, {}
+  withGlobals({ CreateFrame = false, hooksecurefunc = false,
+    InCombatLockdown = function() return world.combat end }, function()
+    local mod, db = loadRequests(), newDB()
+    ask(mod.Requests, db)
+    local api = fakeApi(slots or { { bag = 0, slot = 1, id = 785, count = 20 } }, pre, opts)
+    local res = {}
+    local function done(o, m) res.ok, res.msg = o, m end
+    local ok, msg = mod.RequestsUI.Fill(api, db, nil, OM, OW, done)
+    if ok ~= nil then res.ok, res.msg = ok, msg end
+    res.first = msg
+    if during then during(api, pre, world) end
+    api.run()
+    out.api, out.pre, out.res, out.db, out.UI = api, pre, res, db, mod.RequestsUI
+    -- Press again, for the tests that need a later press.
+    out.again = function()
+      local r = press(mod.RequestsUI, api, db)
+      return r
+    end
+  end)
+  return out
+end
+-- Nothing attached, nothing on the cursor, and the given message.
+local function assertStopped(assert_eq, out, message)
+  assert_eq(out.res.msg, message, "the message")
+  assert_eq(out.res.ok, false, "the fill does not report success")
+  assert_eq(out.api.attached[1], nil, "nothing is attached")
+  assert_eq(out.api.cursorHasItem(), false, "the cursor is left empty")
+end
+
+function tests.second_press_while_waiting_does_nothing(_, assert_eq)
+  local second = {}
+  local pre = {}
+  withGlobals({ CreateFrame = false, hooksecurefunc = false }, function()
+    local mod, db = loadRequests(), newDB()
+    ask(mod.Requests, db)
+    local api = fakeApi({ { bag = 0, slot = 1, id = 785, count = 20 } }, pre)
+    mod.RequestsUI.Fill(api, db, nil, OM, OW)
+    second.ok, second.msg = mod.RequestsUI.Fill(api, db, nil, OM, OW)
+    api.run()
+    second.api = api
+  end)
+  assert_eq(second.ok, nil, "the second press reports no result")
+  assert_eq(second.msg, nil, "the second press says nothing")
+  assert_eq(#second.api.splits, 1, "the stack is split once")
+  assert_eq(second.api.attached[1] and second.api.attached[1].count, 13, "the first fill still finishes")
+end
+function tests.a_retry_does_not_split_again(_, assert_eq)
+  local out = fillRun()
+  assert_eq(#out.api.splits, 1, "the first fill splits")
+  out.api.detach(1)
+  out.pre.name, out.pre.subject = nil, nil
+  local r
+  withGlobals({ CreateFrame = false, hooksecurefunc = false }, function() r = out.again() end)
+  assert_eq(r.ok, true, "the retry fills")
+  assert_eq(#out.api.splits, 1, "the retry does not split")
+  assert_eq(out.api.attached[1] and out.api.attached[1].count, 13, "the retry attaches the split stack")
+end
+function tests.whole_and_split_stacks_add_up_to_the_ask(_, assert_eq)
+  local out = fillRun({ { bag = 0, slot = 1, id = 785, count = 5 }, { bag = 0, slot = 2, id = 785, count = 20 } })
+  assert_eq(out.res.ok, true, "the fill succeeds")
+  assert_eq(out.api.attached[1].count, 5, "the small stack goes whole")
+  assert_eq(out.api.attached[2].count, 8, "the rest is split off")
+  assert_eq(out.api.attached[3], nil, "nothing else is attached")
+end
+function tests.a_split_that_never_lands_times_out(_, assert_eq)
+  local out = fillRun(nil, { lag = false })
+  assertStopped(assert_eq, out, "The split took too long. Press Fill this mail again.")
+  local r
+  withGlobals({ CreateFrame = false, hooksecurefunc = false }, function() r = out.again() end)
+  assert_eq(r.msg ~= nil, true, "a later press is answered")
+end
+function tests.closing_the_mail_stops_the_wait(_, assert_eq)
+  local out = fillRun(nil, nil, function(api) api.shown = false end)
+  assertStopped(assert_eq, out, "Stopped: the mail window was closed.")
+end
+function tests.combat_stops_the_wait(_, assert_eq)
+  local out = fillRun(nil, nil, function(_, _, world) world.combat = true end)
+  -- The timers run inside the same globals only if combat is read at run time.
+  assertStopped(assert_eq, out, "Stopped: you are in combat.")
+end
+function tests.a_changed_mail_stops_the_wait(_, assert_eq)
+  local out = fillRun(nil, nil, function(_, pre) pre.body = "hi" end)
+  assertStopped(assert_eq, out, "Stopped: the mail was changed.")
+end
+function tests.picking_something_up_stops_the_wait(_, assert_eq)
+  local out = fillRun(nil, nil, function(api) api.holdCursor() end)
+  assertStopped(assert_eq, out, "Stopped: you picked something up.")
+end
+function tests.a_wrong_count_in_the_mail_is_taken_off(_, assert_eq)
+  local out = fillRun({ { bag = 0, slot = 1, id = 785, count = 13 } }, { extra = 1 })
+  assertStopped(assert_eq, out, "The mail did not match the request, so Mehlo took the items off.")
+  assert_eq(out.pre.subject, "", "the subject the game wrote is cleared")
+  assert_eq(out.pre.name, nil, "no name is filled in")
+end
+function tests.no_free_bag_slot_attaches_nothing(_, assert_eq)
+  local out = fillRun({ { bag = 0, slot = 1, id = 785, count = 5 }, { bag = 0, slot = 2, id = 785, count = 20 } },
+    { free = 0 })
+  assertStopped(assert_eq, out, "You need a free bag slot to split a stack. Nothing was attached.")
+  assert_eq(#out.api.splits, 0, "nothing is split")
+end
 return tests
