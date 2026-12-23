@@ -127,7 +127,7 @@ return {
     end,
 
     desired_cvars_all_on = function(_, assert_eq)
-        local t = Data.DesiredCVars({ oneKey = true, splash = true }, true)
+        local t = Data.DesiredCVars({ oneKey = true, splash = true }, true, true)
         assert_eq(t.SoftTargetInteract, "3")
         assert_eq(t.Sound_SFXVolume, "1")
         assert_eq(t.Sound_MusicVolume, "0")
@@ -135,9 +135,17 @@ return {
     end,
 
     desired_cvars_splash_off = function(_, assert_eq)
-        local t = Data.DesiredCVars({ oneKey = true, splash = false }, true)
+        local t = Data.DesiredCVars({ oneKey = true, splash = false }, true, true)
         assert_eq(t.SoftTargetInteract, "3")
         assert_eq(t.Sound_SFXVolume, nil)
+    end,
+
+    -- Without a bobber out (channeling false) the soft target cvar is not
+    -- wanted; the splash volume still follows the setting.
+    desired_cvars_no_soft_target_without_a_bobber = function(_, assert_eq)
+        local t = Data.DesiredCVars({ oneKey = true, splash = true }, true, false)
+        assert_eq(t.SoftTargetInteract, nil)
+        assert_eq(t.Sound_SFXVolume, "1")
     end,
 
     desired_cvars_one_key_off = function(_, assert_eq)
@@ -149,9 +157,9 @@ return {
     -- Each copy stands alone: mutating the returned table must never touch the
     -- constant tables inside Data.SOFT_TARGET / Data.SPLASH.
     desired_cvars_returns_copy = function(_, assert_eq)
-        local first = Data.DesiredCVars({ oneKey = true, splash = true }, true)
+        local first = Data.DesiredCVars({ oneKey = true, splash = true }, true, true)
         first.SoftTargetInteract = "9"
-        local second = Data.DesiredCVars({ oneKey = true, splash = true }, true)
+        local second = Data.DesiredCVars({ oneKey = true, splash = true }, true, true)
         assert_eq(second.SoftTargetInteract, "3")
         assert_eq(Data.SOFT_TARGET.SoftTargetInteract, "3")
     end,
@@ -682,5 +690,51 @@ return {
         assert_eq(Data.LureBonus(Data.LURE_BY_ENCHANT[265]), 75)
         assert_eq(Data.LURE_BY_ENCHANT[266], 6533)
         assert_eq(Data.LureBonus(Data.LURE_BY_ENCHANT[266]), 100)
+    end,
+
+    -- A call with no last name must not erase the saved one while the
+    -- first name is unchanged; only a renamed character loses the surname.
+    -- The first call of every case is ("Mehl", "Oa") for the same guid.
+    set_character_keeps_surname_when_nil = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.SetCharacter(db, "G1", "Mehl", "Oa", 20, "MAGE")
+        assert_eq(db.characters["G1"].surname, "Oa", "surname stored first")
+        Catches.SetCharacter(db, "G1", "Mehl", nil, 20, "MAGE")
+        assert_eq(db.characters["G1"].surname, "Oa", "a nil surname keeps the saved one")
+    end,
+
+    set_character_keeps_surname_when_empty = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.SetCharacter(db, "G1", "Mehl", "Oa", 20, "MAGE")
+        assert_eq(db.characters["G1"].surname, "Oa", "surname stored first")
+        Catches.SetCharacter(db, "G1", "Mehl", "", 20, "MAGE")
+        assert_eq(db.characters["G1"].surname, "Oa", "an empty surname keeps the saved one")
+    end,
+
+    set_character_replaces_surname = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.SetCharacter(db, "G1", "Mehl", "Oa", 20, "MAGE")
+        Catches.SetCharacter(db, "G1", "Mehl", "Om", 20, "MAGE")
+        assert_eq(db.characters["G1"].surname, "Om", "a non-empty surname replaces the old one")
+    end,
+
+    set_character_rename_drops_surname = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.SetCharacter(db, "G1", "Mehl", "Oa", 20, "MAGE")
+        Catches.SetCharacter(db, "G1", "Ash", nil, 20, "MAGE")
+        assert_eq(db.characters["G1"].name, "Ash", "the renamed first name is stored")
+        assert_eq(db.characters["G1"].surname, nil, "a renamed character loses the surname")
+
+        Catches.SetCharacter(db, "G2", "Mehl", "Oa", 20, "MAGE")
+        Catches.SetCharacter(db, "G2", "Ash", "", 20, "MAGE")
+        assert_eq(db.characters["G2"].surname, nil, "a renamed character with an empty surname too")
+    end,
+
+    set_character_other_guid_does_not_inherit_surname = function(_, assert_eq)
+        local db = Data.EnsureDB(nil)
+        Catches.SetCharacter(db, "G1", "Mehl", "Oa", 20, "MAGE")
+        Catches.SetCharacter(db, "G2", "Mehl", nil, 20, "MAGE")
+        assert_eq(db.characters["G1"].surname, "Oa", "the first guid keeps its surname")
+        assert_eq(db.characters["G2"].surname, nil, "the other guid gets none of it")
     end,
 }

@@ -366,4 +366,74 @@ function tests.UpdateStatsKeepsTheOldSnapshotWhenUnavailable(_, assert_eq)
     assert_eq(noGuid, nil, "no guid means no record")
 end
 
+-- A minimal api table for the identity read: only what Scan.UpdateCharacter
+-- touches when parts.identity is set and nothing else.
+local function gearIdentityApi(overrides)
+    local api = {
+        UnitGUID = function() return "guid-war" end,
+        UnitName = function() return "Mehl", "Oa" end,
+        UnitClass = function() return "Warrior", "WARRIOR" end,
+        UnitLevel = function() return 20 end,
+        time = function() return 500 end,
+    }
+    for name, value in pairs(overrides or {}) do
+        api[name] = value
+    end
+    return api
+end
+
+-- A scan that gets no last name must not erase the saved one while the
+-- first name is unchanged; only a renamed character loses the surname.
+-- The first read of every case returns ("Mehl", "Oa").
+function tests.RescanWithoutSurnameKeepsSavedSurname(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, gearIdentityApi(), { identity = true })
+    assert_eq(db.characters["guid-war"].surname, "Oa", "surname stored on the first read")
+    Scan.UpdateCharacter(db, gearIdentityApi({
+        UnitName = function() return "Mehl", nil end,
+    }), { identity = true })
+    assert_eq(db.characters["guid-war"].surname, "Oa", "a nil surname keeps the saved one")
+end
+
+function tests.RescanWithEmptySurnameKeepsSavedSurname(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, gearIdentityApi(), { identity = true })
+    assert_eq(db.characters["guid-war"].surname, "Oa", "surname stored on the first read")
+    Scan.UpdateCharacter(db, gearIdentityApi({
+        UnitName = function() return "Mehl", "" end,
+    }), { identity = true })
+    assert_eq(db.characters["guid-war"].surname, "Oa", "an empty surname keeps the saved one")
+end
+
+function tests.RescanWithNewSurnameStoresIt(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, gearIdentityApi(), { identity = true })
+    Scan.UpdateCharacter(db, gearIdentityApi({
+        UnitName = function() return "Mehl", "Om" end,
+    }), { identity = true })
+    assert_eq(db.characters["guid-war"].surname, "Om", "a non-empty surname replaces the old one")
+end
+
+function tests.RescanWithAnotherFirstNameDropsSurname(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, gearIdentityApi(), { identity = true })
+    Scan.UpdateCharacter(db, gearIdentityApi({
+        UnitName = function() return "Ash", nil end,
+    }), { identity = true })
+    local record = db.characters["guid-war"]
+    assert_eq(record.name, "Ash", "the renamed first name is stored")
+    assert_eq(record.surname, nil, "a renamed character loses the saved surname")
+end
+
+function tests.RescanWithAnotherFirstNameAndEmptySurnameDropsSurname(_, assert_eq)
+    local db = { version = 1, characters = {} }
+    Scan.UpdateCharacter(db, gearIdentityApi(), { identity = true })
+    Scan.UpdateCharacter(db, gearIdentityApi({
+        UnitName = function() return "Ash", "" end,
+    }), { identity = true })
+    local record = db.characters["guid-war"]
+    assert_eq(record.name, "Ash", "the renamed first name is stored")
+    assert_eq(record.surname, nil, "a renamed character loses the saved surname")
+end
+
 return tests

@@ -5,7 +5,9 @@ local _, ns = ...
 -- Each step follows the primary route source and ships only when at least
 -- one other independent source states the same recipe and reagent counts;
 -- src lists those other sources. See docs/sources/professions.md.
--- Names are for audit only; "r" lists reagent item ids and counts per craft.
+-- "r" lists reagent item ids and counts per craft. An enchant makes no item:
+-- it carries its spell id and no "out", and its name is what the game calls
+-- the recipe.
 
 ns.Paths = {
     build = "1.60.1",
@@ -51,6 +53,7 @@ ns.Paths = {
         { prof = "Blacksmithing", recipe = "Runed Mithril Hammer", out = 7946, from = 245, to = 255, r = { { id = 3860, n = 18 }, { id = 7075, n = 2 }, { id = 7966, n = 1 }, { id = 4304, n = 4 } }, src = "CC WHDB" },
         { prof = "Blacksmithing", recipe = "Thorium Belt", out = 12406, from = 245, to = 255, r = { { id = 12359, n = 12 }, { id = 11186, n = 4 } }, src = "WHDB" },
         { prof = "Blacksmithing", recipe = "Thorium Bracers", out = 12408, from = 245, to = 255, r = { { id = 12359, n = 12 }, { id = 11184, n = 4 } }, src = "RB WHDB" },
+        { prof = "Blacksmithing", recipe = "Imperial Plate Bracers", out = 12425, from = 255, to = 270, r = { { id = 12359, n = 20 }, { id = 7910, n = 1 } }, src = "WHDB", quest = "Comes from a quest at level 50 in Tanaris." },
         { prof = "Blacksmithing", recipe = "Imperial Plate Boots", out = 12426, from = 270, to = 290, r = { { id = 12359, n = 34 }, { id = 7910, n = 1 }, { id = 7909, n = 1 } }, src = "WHDB" },
         { prof = "Blacksmithing", recipe = "Radiant Boots", out = 12419, from = 270, to = 290, r = { { id = 12359, n = 14 }, { id = 7077, n = 4 } }, src = "WHDB" },
         { prof = "Blacksmithing", recipe = "Thorium Leggings", out = 12414, from = 275, to = 300, r = { { id = 12359, n = 26 }, { id = 11186, n = 4 } }, src = "RB WHDB" },
@@ -66,18 +69,27 @@ ns.Paths = {
         { prof = "Cooking", recipe = "Nightfin Soup", out = 13931, from = 285, to = 300, r = { { id = 13759, n = 1 }, { id = 159, n = 1 } }, src = "RB WHDB" },
         -- Enchanting
         { prof = "Enchanting", recipe = "Runed Copper Rod", out = 6218, from = 1, to = 2, r = { { id = 6217, n = 1 }, { id = 247786, n = 1 } }, src = "WH RB CC WHDB" },
+        { prof = "Enchanting", recipe = "Enchant Bracer - Inferior Stamina", spell = 7418, from = 2, to = 21, r = { { id = 247786, n = 1 } }, src = "WT WHDB" },
+        { prof = "Enchanting", recipe = "Enchant Chest - Inferior Stamina", spell = 7420, from = 21, to = 70, r = { { id = 10940, n = 1 } }, src = "WHDB" },
+        { prof = "Enchanting", recipe = "Enchant Chest - Minor Absorption", spell = 7426, from = 70, to = 109, r = { { id = 10938, n = 1 } }, src = "WH WHDB" },
         { prof = "Enchanting", recipe = "Runed Silver Rod", out = 6339, from = 109, to = 110, r = { { id = 6338, n = 1 }, { id = 10940, n = 3 }, { id = 10938, n = 4 }, { id = 1210, n = 1 } }, src = "WH RB CC WHDB" },
         { prof = "Enchanting", recipe = "Greater Magic Wand", out = 11288, from = 110, to = 125, r = { { id = 4470, n = 1 }, { id = 10938, n = 2 } }, src = "WH WHDB" },
+        { prof = "Enchanting", recipe = "Enchant 2H Weapon - Lesser Intellect", spell = 7793, from = 125, to = 150, r = { { id = 10938, n = 4 } }, src = "WHDB", formula = "Kithas, Orgrimmar", formulaFaction = "Horde" },
         { prof = "Enchanting", recipe = "Runed Golden Rod", out = 11130, from = 150, to = 151, r = { { id = 11128, n = 1 }, { id = 5500, n = 1 }, { id = 11082, n = 1 }, { id = 11083, n = 1 } }, src = "WH RB CC WHDB" },
         { prof = "Enchanting", recipe = "Minor Mana Oil", out = 20745, from = 151, to = 165, r = { { id = 11083, n = 1 }, { id = 17034, n = 2 }, { id = 3372, n = 1 } }, src = "WHDB" },
+        { prof = "Enchanting", recipe = "Enchant Boots - Lesser Agility", spell = 13637, from = 165, to = 200, r = { { id = 11083, n = 1 } }, src = "WT WHDB" },
         { prof = "Enchanting", recipe = "Runed Truesilver Rod", out = 11145, from = 200, to = 201, r = { { id = 11144, n = 1 }, { id = 7971, n = 1 }, { id = 11135, n = 1 }, { id = 11137, n = 1 } }, src = "WH RB CC WHDB" },
         { prof = "Enchanting", recipe = "Lesser Wizard Oil", out = 20746, from = 201, to = 220, r = { { id = 11137, n = 1 }, { id = 17035, n = 2 }, { id = 3372, n = 1 } }, src = "WHDB" },
+        { prof = "Enchanting", recipe = "Enchant Cloak - Greater Defense", spell = 13746, from = 220, to = 225, r = { { id = 11137, n = 1 } }, src = "WH WHDB" },
+        { prof = "Enchanting", recipe = "Enchant Gloves - Agility", spell = 13815, from = 225, to = 250, r = { { id = 11137, n = 1 } }, src = "WH WT WHDB" },
         { prof = "Enchanting", recipe = "Lesser Mana Oil", out = 20747, from = 250, to = 270, r = { { id = 11176, n = 1 }, { id = 8831, n = 1 }, { id = 8925, n = 1 } }, src = "WH WHDB" },
+        { prof = "Enchanting", recipe = "Enchant Shield - Greater Stamina", spell = 20017, from = 270, to = 275, r = { { id = 11176, n = 6 } }, src = "WH WHDB" },
         { prof = "Enchanting", recipe = "Wizard Oil", out = 20750, from = 275, to = 295, r = { { id = 16204, n = 3 }, { id = 4625, n = 2 }, { id = 8925, n = 1 } }, src = "WHDB" },
+        { prof = "Enchanting", recipe = "Enchant Shield - Greater Stamina", spell = 20017, from = 295, to = 299, r = { { id = 11176, n = 6 } }, src = "WH WHDB" },
         { prof = "Enchanting", recipe = "Runed Arcanite Rod", out = 16207, from = 299, to = 300, r = { { id = 16206, n = 1 }, { id = 13926, n = 1 }, { id = 16204, n = 10 }, { id = 16203, n = 4 }, { id = 14343, n = 4 }, { id = 14344, n = 2 } }, src = "WH WHDB" },
         -- Engineering
         { prof = "Engineering", recipe = "Rough Blasting Powder", out = 4357, from = 1, to = 35, r = { { id = 2835, n = 1 } }, src = "WH CC" },
-        { prof = "Engineering", recipe = "Handful of Copper Bolts", out = 4359, from = 35, to = 55, r = { { id = 2840, n = 1 } }, src = "WH RB CC" },
+        { prof = "Engineering", recipe = "Handful of Copper Bolts", out = 4359, from = 35, to = 56, r = { { id = 2840, n = 1 } }, src = "WH RB CC" },
         { prof = "Engineering", recipe = "Rough Copper Bomb", out = 4360, from = 56, to = 75, r = { { id = 2840, n = 1 }, { id = 4359, n = 1 }, { id = 4357, n = 2 }, { id = 2589, n = 1 } }, src = "WH CC WHDB" },
         { prof = "Engineering", recipe = "Coarse Blasting Powder", out = 4364, from = 75, to = 95, r = { { id = 2836, n = 1 } }, src = "WH CC" },
         { prof = "Engineering", recipe = "Coarse Dynamite", out = 4365, from = 95, to = 100, r = { { id = 4364, n = 3 }, { id = 2589, n = 1 } }, src = "WH CC WHDB" },
@@ -125,6 +137,8 @@ ns.Paths = {
         { prof = "Leatherworking", recipe = "Nightscape Headband", out = 8176, from = 185, to = 205, r = { { id = 4304, n = 5 }, { id = 4291, n = 2 } }, src = "RB LP EX WHDB" },
         { prof = "Leatherworking", recipe = "Nightscape Pants", out = 8193, from = 205, to = 235, r = { { id = 4304, n = 14 }, { id = 4291, n = 4 } }, src = "WH CC LP EX WHDB" },
         { prof = "Leatherworking", recipe = "Wicked Leather Gauntlets", out = 15083, from = 235, to = 265, r = { { id = 8170, n = 8 }, { id = 2325, n = 1 }, { id = 14341, n = 1 } }, src = "WH LP AT WHDB" },
+        { prof = "Leatherworking", recipe = "Runic Leather Headband", out = 15094, from = 265, to = 270, r = { { id = 8170, n = 14 }, { id = 14047, n = 10 }, { id = 14341, n = 1 } }, src = "WHDB" },
+        { prof = "Leatherworking", recipe = "Tooled Leather Bracers", out = 252557, from = 270, to = 300, r = { { id = 8170, n = 10 }, { id = 14341, n = 1 }, { id = 6261, n = 1 } }, src = "WT WHDB" },
         -- Mining
         { prof = "Mining", recipe = "Copper Bar", out = 2840, from = 1, to = 65, r = { { id = 2770, n = 1 } }, src = "WHDB" },
         { prof = "Mining", recipe = "Tin Bar", out = 3576, from = 65, to = 75, r = { { id = 2771, n = 1 } }, src = "WHDB" },

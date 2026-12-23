@@ -587,13 +587,18 @@ end
 function tests.EnchantingRecipeOutputsAreEnchanterMade(ns, assert_eq)
     local count = 0
     for _, entry in ipairs(marketNs.Paths.entries) do
-        if entry.prof == "Enchanting" then
+        if entry.prof == "Enchanting" and entry.spell == nil then
             count = count + 1
             assert_eq(Disenchant.IsEnchanterMade(entry.out), true,
                 "Enchanting output " .. tostring(entry.recipe) .. " is enchanter-made")
         end
     end
     assert_eq(count > 0, true, "Paths has Enchanting entries")
+    for _, entry in ipairs(marketNs.Paths.entries) do
+        if entry.prof == "Enchanting" and entry.spell ~= nil then
+            assert_eq(entry.out, nil, "an enchant makes no item")
+        end
+    end
 end
 
 function tests.NoDisenchantEstimateOrAdviceForEnchanterMadeWands(ns, assert_eq)

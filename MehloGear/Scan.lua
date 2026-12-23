@@ -577,11 +577,13 @@ function Scan.UpdateCharacter(db, api, parts)
     if parts.identity then
         if type(api.UnitName) == "function" then
             local name, surname = api.UnitName("player")
+            if type(surname) == "string" and surname ~= "" then
+                record.surname = surname
+            elseif type(name) == "string" and record.name ~= name then
+                record.surname = nil
+            end
             if type(name) == "string" then
                 record.name = name
-            end
-            if type(surname) == "string" then
-                record.surname = surname
             end
         end
         if type(api.UnitClass) == "function" then

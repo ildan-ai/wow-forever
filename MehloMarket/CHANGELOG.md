@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- More leveling steps: Enchanting enchants, Blacksmithing 255 to 270, Leatherworking 265 to 300 and Engineering at 55. Reagents for the new steps count as wanted, so the tooltip can say who needs them.
+
 ## 0.7.0
 
 - Mehlo Market has its own small window. Open it from the addon list by the minimap or with `/mehlomarket`. It shows how old your prices are, the tooltip checkboxes and how many characters have known professions.

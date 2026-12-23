@@ -13,6 +13,7 @@ Stock.lua
 Knowers.lua
 Requests.lua
 RequestsUI.lua
+GatherData.lua
 Plan.lua
 RecipeMaterials.lua
 RecipePane.lua

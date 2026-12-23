@@ -389,7 +389,10 @@ local function upgradeRow(ctx, recipe, learned)
 end
 
 -- The leveling row: the extension's step list filtered to the steps
--- that craft this recipe's output, kept in list order.
+-- for this recipe, kept in list order.  A step matches when it crafts
+-- the recipe's output item, or when it is an enchant entry matching
+-- by spell id or recipe name (so an enchant step with no output never
+-- matches every recipe that has no output).
 local function levelingRow(ctx, recipe)
     local ext = ctx.ext
     if type(ext) ~= "table" then
@@ -401,8 +404,12 @@ local function levelingRow(ctx, recipe)
     end
     local parts = {}
     for _, entry in ipairs(answer) do
-        if type(entry) == "table" and entry.out == recipe.out
-            and type(entry.from) == "number" and type(entry.to) == "number" then
+        if type(entry) == "table"
+            and type(entry.from) == "number" and type(entry.to) == "number"
+            and ((entry.out ~= nil and entry.out == recipe.out)
+                or (entry.spell ~= nil
+                    and (entry.spell == recipe.recipeID
+                        or (type(entry.recipe) == "string" and entry.recipe == recipe.name)))) then
             parts[#parts + 1] = entry.from .. " to " .. entry.to
         end
     end

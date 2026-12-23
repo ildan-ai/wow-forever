@@ -38,7 +38,9 @@ if type(_G.CreateFrame) == "function" then
     -- registration must not stop the rest.
     local names = {
         "PLAYER_LOGIN",
+        "PLAYER_LOGOUT",
         "PLAYER_ENTERING_WORLD",
+        "PLAYER_LEAVING_WORLD",
         "BAG_UPDATE_DELAYED",
         "PLAYER_EQUIPMENT_CHANGED",
         "UNIT_SPELLCAST_CHANNEL_START",
@@ -249,6 +251,19 @@ function Core.OnEvent(event, ...)
         return
     end
 
+    -- Loading screens fire this before PLAYER_ENTERING_WORLD; marking the
+    -- load here keeps the next hide from counting as a player close.
+    if event == "PLAYER_LEAVING_WORLD" then
+        if ns.UI ~= nil and type(ns.UI.LeavingWorld) == "function" then
+            ns.UI.LeavingWorld()
+        end
+        return
+    end
+
+    if event == "PLAYER_LOGOUT" then
+        ns.Keys.OnLogout()
+        return
+    end
     if event == "LOOT_OPENED" then
         Core.RecordLoot()
         return
@@ -326,6 +341,14 @@ function Core.OnEvent(event, ...)
     -- "UPDATE_BINDINGS") only means some input the decision reads moved, so
     -- evaluate again.
     ns.Keys.Evaluate()
+
+    -- Entering the world is the one fall-through event that also reopens the
+    -- bar, one frame later, so the game's own close cannot win.
+    if event == "PLAYER_ENTERING_WORLD"
+        and ns.UI ~= nil
+        and type(ns.UI.EnteredWorld) == "function" then
+        ns.UI.EnteredWorld()
+    end
 
     -- A weapon swap mid-fight must repaint the window even though Evaluate
     -- does nothing in combat.

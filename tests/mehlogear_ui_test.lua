@@ -1949,4 +1949,17 @@ function tests.TooltipGuidFallsBackToTheHyperlinkWhenItDoesNotResolve(_, assert_
     ns.db = nil
 end
 
+-- An unrecorded entry is named by its full name, first name plus
+-- surname, so siblings that share the first name stay apart. An empty
+-- surname leaves the first name alone.
+
+function tests.EmptyMessageUnrecordedShowsFullName(_, assert_eq)
+    assert_eq(UI.EmptyMessage({ unrecorded = true, record = { name = "Mehl", surname = "Om" } }),
+        "Not recorded yet.\nLog in on Mehl Om.", "the surname Om is shown")
+    assert_eq(UI.EmptyMessage({ unrecorded = true, record = { name = "Mehl", surname = "Oa" } }),
+        "Not recorded yet.\nLog in on Mehl Oa.", "the surname Oa is shown")
+    assert_eq(UI.EmptyMessage({ unrecorded = true, record = { name = "Mehl", surname = "" } }),
+        "Not recorded yet.\nLog in on Mehl.", "an empty surname adds nothing")
+end
+
 return tests

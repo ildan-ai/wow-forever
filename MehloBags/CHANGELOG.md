@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- A saved last name is no longer lost when the game does not send it during a scan, so characters who share a first name stay easy to tell apart. A renamed character does not keep the old last name.
+
 ## 0.5.1
 
 - On the character you are playing, items on the All tab now work like they do on the Bags tab: click to use, drag to move. Bank items do too while the bank is open.

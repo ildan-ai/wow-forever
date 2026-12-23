@@ -502,4 +502,56 @@ function tests.BagsReadRecordsEquippedBagsAndSurvivesTwoLoads(ns, assert_eq)
     assert_eq(bags.bad, nil, "non numeric bag id dropped")
 end
 
+-- A scan that gets no last name must not erase the saved one while the
+-- first name is unchanged; only a renamed character loses the surname.
+-- The first read of every case returns ("Mehl", "Oa").
+function tests.RescanWithoutSurnameKeepsSavedSurname(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({}), { money = true })
+    local api = fakeApi({})
+    api.UnitName = function() return "Mehl", nil end
+    ns.Scan.UpdateCharacter(db, api, { money = true })
+    assert_eq(db.characters["guid-rogue"].surname, "Oa", "a nil surname keeps the saved one")
+end
+
+function tests.RescanWithEmptySurnameKeepsSavedSurname(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({}), { money = true })
+    local api = fakeApi({})
+    api.UnitName = function() return "Mehl", "" end
+    ns.Scan.UpdateCharacter(db, api, { money = true })
+    assert_eq(db.characters["guid-rogue"].surname, "Oa", "an empty surname keeps the saved one")
+end
+
+function tests.RescanWithNewSurnameStoresIt(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({}), { money = true })
+    local api = fakeApi({})
+    api.UnitName = function() return "Mehl", "Om" end
+    ns.Scan.UpdateCharacter(db, api, { money = true })
+    assert_eq(db.characters["guid-rogue"].surname, "Om", "a non-empty surname replaces the old one")
+end
+
+function tests.RescanWithAnotherFirstNameDropsSurname(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({}), { money = true })
+    local api = fakeApi({})
+    api.UnitName = function() return "Ash", nil end
+    ns.Scan.UpdateCharacter(db, api, { money = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.name, "Ash", "the renamed first name is stored")
+    assert_eq(record.surname, nil, "a renamed character loses the saved surname")
+end
+
+function tests.RescanWithAnotherFirstNameAndEmptySurnameDropsSurname(ns, assert_eq)
+    local db = savedRogue()
+    ns.Scan.UpdateCharacter(db, fakeApi({}), { money = true })
+    local api = fakeApi({})
+    api.UnitName = function() return "Ash", "" end
+    ns.Scan.UpdateCharacter(db, api, { money = true })
+    local record = db.characters["guid-rogue"]
+    assert_eq(record.name, "Ash", "the renamed first name is stored")
+    assert_eq(record.surname, nil, "a renamed character loses the saved surname")
+end
+
 return tests
