@@ -117,7 +117,9 @@ end
 
 -- The slots to dress, in dress order. Neck, rings, trinkets and ammo are
 -- never drawn, and the range slot joins only when both hands are empty.
-local BASE_SLOTS = { 1, 3, 4, 5, 6, 7, 8, 9, 10, 15, 19, 16, 17 }
+-- The main hand goes on last: when the played character cannot use two
+-- weapons, the client keeps only the last one put on.
+local BASE_SLOTS = { 1, 3, 4, 5, 6, 7, 8, 9, 10, 15, 19, 17, 16 }
 
 -- The dress list: one entry per worn slot worth drawing, with the hand
 -- name for the two weapon slots so weapons land in the right hand.
@@ -209,9 +211,6 @@ local function showHover()
             hover:SetPoint("TOPLEFT", current.parent, "TOPLEFT", rect.left, rect.top)
             hover:SetPoint("BOTTOMRIGHT", current.parent, "BOTTOMRIGHT", -rect.left, rect.bottom)
             hover:EnableMouse(true)
-            -- Clicks pass through, so a drag that starts on the figure still
-            -- moves the window.
-            hover:SetMouseClickEnabled(false)
             hover:SetScript("OnEnter", function(self)
                 local tooltip = _G.GameTooltip
                 if tooltip then
@@ -229,6 +228,10 @@ local function showHover()
             end
             hover:SetScript("OnLeave", release)
             hover:SetScript("OnHide", release)
+            -- Clicks pass through, so a drag that starts on the figure still
+            -- moves the window. Setting a hover script turns clicks back on,
+            -- so this comes after the scripts.
+            hover:SetMouseClickEnabled(false)
         end)
         if not ok then
             hover = nil

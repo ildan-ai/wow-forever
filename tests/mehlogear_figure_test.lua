@@ -113,7 +113,14 @@ local function boot(opts)
                 if value then self:Show() else self:Hide() end
             end
             f.IsShown = function(self) return self.shown end
-            f.SetScript = function(self, name, fn) self.scripts[name] = fn end
+            f.SetScript = function(self, name, fn)
+                self.scripts[name] = fn
+                -- The client turns clicks back on when a hover script is set.
+                if name == "OnEnter" or name == "OnLeave" then
+                    self.mouse = true
+                    self.mouseClick = true
+                end
+            end
             f.GetScript = function(self, name) return self.scripts[name] end
             f.HookScript = function(self) end
             f.SetPoint = function(self, ...)
@@ -839,8 +846,8 @@ function tests.SlotsAndHands(_, assert_eq)
         for index, entry in ipairs(tryons) do
             links[index] = entry[2]
         end
-        assert_eq(table.concat(links, ","), "s1,s3,s16,s17",
-            "exactly the head, shoulder and both hands are tried on, in slot order")
+        assert_eq(table.concat(links, ","), "s1,s3,s17,s16",
+            "exactly the head, shoulder and both hands are tried on, the main hand last")
         local mainHand, offHand, first
         for _, entry in ipairs(tryons) do
             if entry[2] == "s16" then mainHand = entry[3] end
