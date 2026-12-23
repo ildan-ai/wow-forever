@@ -341,7 +341,8 @@ local function boot(opts)
         for _, f in ipairs(e.frames) do
             if f.kind == "FontString" and f.shown
                 and type(f.text) == "string"
-                and string.find(f.text, "Log in to ", 1, true) == 1 then
+                and string.find(f.text, "Log in to ", 1, true) == 1
+                and string.find(f.text, "to see this character here.", 1, true) then
                 return f
             end
         end
@@ -553,16 +554,16 @@ local function assertSetupFailure(opts, label)
         e.pick("guid-od")
         e.runTimers()
         local line = e.line()
-        assert_eq(line ~= nil, true,
+        eq(line ~= nil, true,
             label .. ": the failed setup shows the log-in line")
-        assert_eq(line ~= nil and string.find(line.text, "Mehl Od", 1, true)
+        eq(line ~= nil and string.find(line.text, "Mehl Od", 1, true)
             ~= nil, true,
             label .. ": the log-in line names the character")
-        assert_eq(#e.calls("tryon"), 0,
+        eq(#e.calls("tryon"), 0,
             label .. ": a failed setup tries nothing on")
         local scene = e.scene()
-        assert_eq(scene ~= nil, true, label .. ": the scene was built")
-        assert_eq(scene ~= nil and scene.shown, false,
+        eq(scene ~= nil, true, label .. ": the scene was built")
+        eq(scene ~= nil and scene.shown, false,
             label .. ": the failed scene is hidden")
     end)
 end
