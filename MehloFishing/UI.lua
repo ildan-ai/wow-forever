@@ -121,9 +121,6 @@ function UI.Slash(msg)
     end
 end
 
--- The bar remembers why it hid, so the reopen after loading only fires when
--- the player did not close it.
-
 -- The world is loading again, so any hide that follows is the game's own
 -- close, not the player's choice.
 function UI.LeavingWorld()
@@ -131,7 +128,7 @@ function UI.LeavingWorld()
 end
 
 -- Reopen the bar one frame after entering the world. The wait is needed
--- because the game's own PLAYER_ENTERING_WORLD handler runs CloseSpecialWins
+-- because the game's own PLAYER_ENTERING_WORLD handler runs CloseSpecialWindows
 -- and may run after ours, closing every window in UISpecialFrames, so an
 -- immediate reopen would be hidden again.
 function UI.EnteredWorld()
