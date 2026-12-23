@@ -121,4 +121,35 @@ function UI.Slash(msg)
     end
 end
 
+-- The bar remembers why it hid, so the reopen after loading only fires when
+-- the player did not close it.
+
+-- The world is loading again, so any hide that follows is the game's own
+-- close, not the player's choice.
+function UI.LeavingWorld()
+    ns.Bar.loading = true
+end
+
+-- Reopen the bar one frame after entering the world. The wait is needed
+-- because the game's own PLAYER_ENTERING_WORLD handler runs CloseSpecialWins
+-- and may run after ours, closing every window in UISpecialFrames, so an
+-- immediate reopen would be hidden again.
+function UI.EnteredWorld()
+    local function fn()
+        ns.Bar.loading = false
+        local view = ns.Keys.GetView()
+        local poleWorn = (type(view) == "table" and view.poleWorn == true)
+        local showBar = (type(ns.db) == "table" and type(ns.db.settings) == "table" and ns.db.settings.showBar ~= false)
+        if poleWorn and showBar and ns.Bar.closedByPlayer ~= true and ns.Bar.IsShown() ~= true then
+            ns.Bar.Show()
+            UI.openPending = (ns.Bar.IsShown() ~= true)
+        end
+    end
+    if type(_G.C_Timer) == "table" and type(_G.C_Timer.After) == "function" then
+        _G.C_Timer.After(0, fn)
+    else
+        fn()
+    end
+end
+
 ns.UI = UI

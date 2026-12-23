@@ -14,6 +14,11 @@ Bar.MIN_HEIGHT = 556
 Bar.MAX_HEIGHT = 760
 Bar.TICK_SECONDS = 15
 
+-- While the world is loading, a hide is the game's own close, not the
+-- player's.
+Bar.loading = true
+Bar.closedByPlayer = false
+
 -- Vertical stack under the lure row. PLAN_TOP is where the key hint hangs
 -- with the lure list closed, and where the plan stop block starts when no
 -- hint shows. A shown hint moves the block down HINT_HEIGHT; the tabs and
@@ -476,6 +481,12 @@ function Bar.Build()
         if ns.Rows ~= nil and type(ns.Rows.CloseList) == "function" then
             ns.Rows.CloseList()
         end
+        -- The whole interface hiding also fires OnHide while the bar itself
+        -- stays shown, so only a hide with the frame no longer shown counts
+        -- as a close the player chose.
+        if (not Bar.loading) and frame:IsShown() ~= true then
+            Bar.closedByPlayer = true
+        end
     end)
 
     -- Keep the frame handle reachable while the helpers below build widgets,
@@ -722,6 +733,7 @@ function Bar.Show(tab)
             ns.Tabs.SelectTab(tab)
         end
         Bar.frame:Show()
+        Bar.closedByPlayer = false
         Bar.Refresh()
     end
 end
