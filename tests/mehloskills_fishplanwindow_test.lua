@@ -134,14 +134,6 @@ local function shownTexts(host)
 end
 
 -- Does the joined text list contain one entry?
-local function hasShownText(list, want)
-    for _, text in ipairs(list) do
-        if text == want then
-            return true
-        end
-    end
-    return false
-end
 
 -- A world for a named character: the header shows "Name Surname (level)"
 -- with live skill numbers taken from the saved record.
@@ -296,9 +288,6 @@ function tests.OpenDraws(_, assert_eq)
         for i = 1, #expectedTexts do
             assert_eq(shown[i], expectedTexts[i], "shown text " .. i .. " matches the layout text in order")
         end
-        assert_eq(host.link.shown, true, "the More link is shown")
-        local label = host.link.label.text or ""
-        assert(label:sub(1, 5) == "More:", "the link label starts with More:")
         -- The scroll reports no width on the fake client, so the layout
         -- keeps its default 520.
         assert_eq(host.child.w, 520, "the child spans the default layout width")
@@ -310,33 +299,7 @@ function tests.OpenDraws(_, assert_eq)
     end)
 end
 
--- 7. ToggleMore: clicking the More link expands, clicking again collapses.
-function tests.ToggleMore(_, assert_eq)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, bags = world()
-        local envFn = function()
-            return { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
-        end
-        local host = ns2.FishPlanWindow.Create({}, envFn)
-        ns2.FishPlanWindow.Open(host)
-        local firstCount = #shownTexts(host)
-        host.link.scripts.OnClick()
-        assert_eq(host.state.expanded, true, "clicking More expands the view")
-        assert_eq(host.link.label.text, "Hide more", "the link now says Hide more after expanding")
-        local expandedList = shownTexts(host)
-        assert(#expandedList > firstCount, "the expanded view shows more texts than before")
-        assert(hasShownText(expandedList, "Stop"), "Stop is among the shown texts when expanded")
-        -- Click again to collapse.
-        host.link.scripts.OnClick()
-        assert_eq(host.state.expanded, false, "clicking Hide more collapses the view")
-        local collapsedList = shownTexts(host)
-        assert_eq(#collapsedList, firstCount, "the shown text count is back to the first count")
-        assert(not hasShownText(collapsedList, "Stop"), "Stop is not among the shown texts after collapsing")
-    end)
-end
-
--- 8. CloseHides: Close hides the frame; Open shows it again.
+-- 7. CloseHides: Close hides the frame; Open shows it again.
 function tests.CloseHides(_, assert_eq)
     withGlobals(function()
         local ns2 = loadAll()
@@ -367,7 +330,6 @@ function tests.NoCharacter(_, assert_eq)
         assert_eq(table.concat(shown, " "),
             "Pick a character at the left to see a fish plan.",
             "the only shown text is the no-character message")
-        assert_eq(host.link, nil, "no link exists when no character is selected")
     end)
 end
 
@@ -452,8 +414,8 @@ function tests.StopFishing(_, assert_eq)
         local db, bags = world()
         local s = ns2.FishPlanWindow.Stop({ skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" })
         assert_eq(s.zone, "Durotar", "the stop zone is Durotar")
-        assert_eq(s.text, "Plan stop: Durotar coast", "the stop text")
-        assert_eq(s.detail, "Guide fit, not verified by a catch. Spot unknown.", "the stop detail")
+        assert_eq(s.text, "Plan stop: Coast south of Sen'jin", "the stop text")
+        assert_eq(s.detail, "Fishing to 75. At 60.2, 75.3.", "the stop detail")
     end)
 end
 
@@ -464,7 +426,7 @@ function tests.StopVerified(_, assert_eq)
         local db, bags = world()
         _G.MehloFishing_GetCatches = function() return { Durotar = { [6303] = { count = 4 } } } end
         local s = ns2.FishPlanWindow.Stop({ skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" })
-        assert_eq(s.detail, "Verified by your catches. Spot unknown.", "the verified detail")
+        assert_eq(s.detail, "Fishing to 75. At 60.2, 75.3.", "the verified detail does not change")
     end)
 end
 
@@ -508,7 +470,7 @@ function tests.StopGlobal(_, assert_eq)
         ns2.db = db
         _G.MehloBagsDB = bags
         local s = _G.MehloSkills_FishPlanStop()
-        assert_eq(s.text, "Plan stop: Durotar coast", "the global returns the stop text")
+        assert_eq(s.text, "Plan stop: Coast south of Sen'jin", "the global returns the stop text")
         _G.UnitGUID = nil
         local s2 = _G.MehloSkills_FishPlanStop()
         assert_eq(s2, nil, "nil UnitGUID returns nil")

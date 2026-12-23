@@ -155,8 +155,13 @@ function FishPlanPrep.Cooking(ctx, model)
             rankText = "Cooking stops at " .. cap .. " until level " .. rank.level
                 .. ". Then " .. lower .. "."
         elseif cooking.skill < rank.skill then
-            rankText = what .. " at Cooking " .. rank.skill
-                .. ". Without it Cooking stops at " .. cap .. "."
+            if rank.detail == "" then
+                rankText = what .. " at Cooking " .. rank.skill
+                    .. ". Without it Cooking stops at " .. cap .. "."
+            else
+                rankText = "At Cooking " .. rank.skill .. ", " .. lower
+                    .. ". Without it Cooking stops at " .. cap .. "."
+            end
         else
             rankText = what .. ". You have the skill for it now. Without it Cooking stops at " .. cap .. "."
         end

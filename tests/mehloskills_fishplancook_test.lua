@@ -54,7 +54,7 @@ function tests.BelowRankBuysRecipe(_, assert_eq)
     assert_eq(out,
         "Buy the Catfish recipe from Naal Mistrunner in Thunder Bluff.\n" ..
         "Cook Catfish to 150. About 44 fish. Any campfire works.\n" ..
-        "Buy the Expert Cookbook from Wulan in Shadowprey Village, Desolace (26.2, 69.8) at Cooking 125. Without it Cooking stops at 150.\n" ..
+        "At Cooking 125, buy the Expert Cookbook from Wulan in Shadowprey Village, Desolace (26.2, 69.8). Without it Cooking stops at 150.\n" ..
         "Keep cooking Catfish to 175, then Mithril Head Trout to 225. Shankys in Orgrimmar (70.0, 29.4) sells that recipe.",
         "below the rank and without the recipe the plan buys both first")
 end
@@ -65,7 +65,7 @@ function tests.ArtisanGate(_, assert_eq)
     local out = join(Prep.Cooking(ctx, { cooking = { skill = 210, max = 225 }, level = 40 }))
     assert_eq(out,
         "Cook Mithril Head Trout to 225. About 17 fish. Any campfire works.\n" ..
-        "Do Clamlette Surprise for Dirge Quikcleave in Gadgetzan (52.6, 28.1): 12 Giant Egg, 10 Zesty Clam Meat, 20 Alterac Swiss at Cooking 225. Without it Cooking stops at 225.\n" ..
+        "At Cooking 225, do Clamlette Surprise for Dirge Quikcleave in Gadgetzan (52.6, 28.1): 12 Giant Egg, 10 Zesty Clam Meat, 20 Alterac Swiss. Without it Cooking stops at 225.\n" ..
         "Then Redgill to 300. Kelsey Yance in Booty Bay (28.2, 74.4) sells that recipe.",
         "the Artisan quest is the gate past 225")
 end
