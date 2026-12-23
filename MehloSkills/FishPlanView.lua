@@ -334,10 +334,14 @@ function FishPlanView.Blocks(model)
         end
 
         local skill = model.fishing.skill
-        if skill >= 130 and skill < 225 then
-            blocks[#blocks + 1] = noteBlock({
-                { text = "Catches needed from 205 to 225: no Forever count yet. From 225 to 300 it is about 210 fish.", color = "grey" }
-            })
+        local text
+        if skill < 225 then
+            text = "Catches needed from 205 to 225: no Forever count yet. From 225 to 300 it is about 210 fish."
+        elseif skill == 225 then
+            text = "From 225 to 300 it is about 210 fish."
+        end
+        if text then
+            blocks[#blocks + 1] = noteBlock({ { text = text, color = "grey" } })
         end
     end
 

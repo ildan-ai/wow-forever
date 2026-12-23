@@ -184,13 +184,17 @@ function FishPlanPrep.Cooking(ctx, model)
     if have == false and recipe then
         steps[#steps + 1] = "Buy the " .. short .. " recipe from " .. recipe.sellers .. "."
     end
+    local rankFirst = not atCap and rank ~= nil and cooking.skill < rank.skill and rank.skill < target
+    if rankFirst then
+        steps[#steps + 1] = rankText
+    end
     local cook = "Cook " .. short .. " to " .. target .. ". About "
         .. math.ceil((target - s) * D.RATE - 1e-9) .. " fish. Any campfire works."
     if have == false and not recipe then
         cook = cook .. " You do not have that recipe yet."
     end
     steps[#steps + 1] = cook
-    if not atCap and rank then
+    if not atCap and rank and not rankFirst then
         steps[#steps + 1] = rankText
     end
     local n = nil
