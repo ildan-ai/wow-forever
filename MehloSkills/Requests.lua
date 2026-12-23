@@ -207,8 +207,9 @@ function Requests.All(db)
 			else
 				r.got = nil
 			end
-			if (r.state == "open" or r.state == "accepted") and #r.items == 0 and #r.crafts == 0 then
-				-- An active request with nothing to deliver is dead weight.
+			if (r.state == "open" or r.state == "accepted") and #r.items == 0 then
+				-- An active request with nothing to mail is dead weight;
+				-- crafts alone cannot be mailed, so they do not keep it.
 			else
 				out[#out + 1] = r
 			end
@@ -263,6 +264,41 @@ local function stillAsked(craft, specItems, gotCount)
 		copy.r = r
 	end
 	return copy
+end
+
+-- Keep only crafts whose output is mailed or feeds a kept craft. A
+-- craft with no out stays as asked; otherwise its out must be a
+-- requested item id or a reagent id of another kept craft. Passes
+-- repeat until no more crafts become kept, so feeder chains survive.
+local function neededCrafts(crafts, items)
+	local ids = {}
+	for _, it in ipairs(isTable(items) and items or {}) do
+		if isTable(it) then ids[it.id] = true end
+	end
+	local kept = {}
+	while true do
+		local nextKept = {}
+		for _, c in ipairs(isTable(crafts) and crafts or {}) do
+			if isTable(c) then
+				local keep = c.out == nil or ids[c.out] == true
+				if not keep and isTable(c.r) then
+					for _, re in ipairs(c.r) do
+						if isTable(re) and ids[re.id] == true then keep = true break end
+					end
+				end
+				if keep then
+					nextKept[#nextKept + 1] = c
+					-- This craft's reagents now justify its own feeders.
+					for _, re in ipairs(isTable(c.r) and c.r or {}) do
+						if isTable(re) then ids[re.id] = true end
+					end
+				end
+			end
+		end
+		-- The kept set only grows, so an equal count means a fixpoint.
+		if #nextKept == #kept then return kept end
+		kept = nextKept
+	end
 end
 
 -- True when the request already covers everything the caller wants to add.
@@ -321,7 +357,8 @@ function Requests.Ask(db, asker, helper, spec, now)
 	if not isTable(spec) then return nil end
 	local newItems = sanitizeItems(spec.items)
 	local newCrafts = sanitizeCrafts(spec.crafts)
-	if #newItems == 0 and #newCrafts == 0 then return nil end
+	-- Crafts alone cannot be mailed, so a spec with no items asks nothing.
+	if #newItems == 0 then return nil end
 	local existing, index = Requests.Find(db, asker, helper)
 	if existing and Requests.IsActive(existing) then
 		local wasCovered = Requests.Covers(existing, spec)
@@ -671,21 +708,11 @@ function Requests.Steps(request, live, bank, itemName, bankAge)
 			needFor(item.id, item.count)
 		end
 	end
-	-- A craft whose output is neither a requested item nor a reagent of
-	-- any craft is still wanted, at full count rather than by demand.
-	local itemIds, reagentIds = {}, {}
-	for _, item in ipairs(isTable(request.items) and request.items or {}) do
-		if isTable(item) then itemIds[item.id] = true end
-	end
-	for _, craft in ipairs(crafts) do
-		if isTable(craft) then
-			for _, re in ipairs(isTable(craft.r) and craft.r or {}) do
-				if isTable(re) then reagentIds[re.id] = true end
-			end
-		end
-	end
 	-- Feeder crafts come first in the list, so the final crafts are
 	-- handled first and their reagent demand feeds the earlier crafts.
+	-- Two crafts can share one output, so count what earlier crafts
+	-- already plan to make against the demand.
+	local allocated = {}
 	local runs = {}
 	for i = #crafts, 1, -1 do
 		local craft = crafts[i]
@@ -693,16 +720,12 @@ function Requests.Steps(request, live, bank, itemName, bankAge)
 			local makes = (type(craft.makes) == "number" and craft.makes >= 1) and craft.makes or 1
 			local run
 			if isPositiveInt(craft.out) then
-				local want
-				if not itemIds[craft.out] and not reagentIds[craft.out] then
-					want = craft.count * makes
-				else
-					want = need[craft.out] or 0
-				end
+				local want = (need[craft.out] or 0) - (allocated[craft.out] or 0)
 				local have = (type(lv[craft.out]) == "number" and lv[craft.out] or 0)
 					+ (type(bk[craft.out]) == "number" and bk[craft.out] or 0)
 				local lacking = math.max(want - have, 0)
 				run = math.min(craft.count, math.ceil(lacking / makes))
+				allocated[craft.out] = (allocated[craft.out] or 0) + run * makes
 			else
 				-- No output id, so the caller wants the craft as asked.
 				run = craft.count
@@ -970,7 +993,10 @@ function Requests.FromPlan(result, ctx, asker, helper)
 		end
 	end
 	items, crafts = kept, keptCrafts
-	if #items == 0 and #crafts == 0 then
+	-- A craft stays only when its output is mailed or feeds a kept craft.
+	crafts = neededCrafts(crafts, items)
+	if #items == 0 then
+		-- Crafts alone cannot be mailed, so there is nothing to ask.
 		return nil
 	end
 	-- Label the request with the asker's plan step that needs these
@@ -1091,6 +1117,8 @@ function Requests.Trim(db, helper, result)
 				end
 				if keep then crafts[#crafts + 1] = c end
 			end
+			-- A kept craft must still be mailed or feed a kept craft.
+			crafts = neededCrafts(crafts, items)
 			-- Kept crafts stay the same references in order, so length
 			-- equality alone tells "nothing dropped".
 			local same = #items == #oldItems and #crafts == #oldCrafts
@@ -1109,7 +1137,8 @@ function Requests.Trim(db, helper, result)
 				r.crafts = crafts
 				changed = true
 			end
-			if #items == 0 and #crafts == 0 then
+			-- Crafts alone cannot be mailed, so only empty items end it.
+			if #items == 0 then
 				if isTable(r.sent) and #r.sent > 0 then
 					-- Keep the request only as a sent notice, like Cancel.
 					if r.state ~= "sent" then
