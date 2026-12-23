@@ -23,6 +23,18 @@ local function inGroup(guid)
   return false
 end
 
+-- When surnames are in use, UnitNameFromGUID's second return is the surname, joined as the
+-- game's own name code does; otherwise the second return is a realm and is never used.
+local function targetName(guid)
+  local name, surname = UnitNameFromGUID(guid)
+  if secret(name) or type(name) ~= "string" or name == "" then return nil end
+  if (not RegionalUniqueNamesEnabled or not RegionalUniqueNamesEnabled()) then return name end
+  if secret(surname) or type(surname) ~= "string" or surname == "" then return name end
+  local separator = Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR
+  if name:find(separator, 1, true) then return name end
+  return name .. separator .. surname
+end
+
 -- Returns the caster's name when this aura is a buff from a player outside the group
 -- who has not been thanked within the window.
 function ns.CasterToThank(aura, now)
@@ -36,9 +48,8 @@ function ns.CasterToThank(aura, now)
   if inGroup(guid) then return nil end
   local last = lastThanked[guid]
   if last and now - last < ns.WINDOW then return nil end
-  -- The emote takes the plain character name, without the realm.
-  local name = UnitNameFromGUID(guid)
-  if type(name) ~= "string" or secret(name) or name == "" then return nil end
+  local name = targetName(guid)
+  if not name then return nil end
   lastThanked[guid] = now
   return name
 end
