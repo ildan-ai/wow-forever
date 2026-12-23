@@ -44,7 +44,10 @@ function ns.CasterToThank(aura, now)
   -- The aura can be gone by the time it is read, and the call errors on a stale instance.
   local ok, guid = pcall(C_UnitAuras.GetAuraCasterGUID, "player", id)
   if not ok or secret(guid) then return nil end
-  if type(guid) ~= "string" or not guid:match("^Player%-") or guid == UnitGUID("player") then return nil end
+  if type(guid) ~= "string" or not guid:match("^Player%-") then return nil end
+  -- A hidden own GUID cannot be compared, and then the buff could be my own, so nobody is thanked.
+  local me = UnitGUID("player")
+  if secret(me) or guid == me then return nil end
   if inGroup(guid) then return nil end
   local last = lastThanked[guid]
   if last and now - last < ns.WINDOW then return nil end
