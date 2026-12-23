@@ -373,16 +373,47 @@ function tests.adding_a_craft_to_an_accepted_request_reopens_it(_, assert_eq)
 	assert_eq(r.shown, nil, "the reopened request is shown again")
 end
 
-function tests.a_craft_without_a_listed_item_still_has_steps(_, assert_eq)
+function tests.a_request_always_has_something_to_mail(_, assert_eq)
 	local R = load().Requests
 	local db = makeDB()
-	R.Ask(db, OW, OM, {
-		crafts = { { recipeID = 7818, recipe = "Silver Rod", count = 1, out = 6338,
-			makes = 1, src = "plan", r = { { id = 2842, count = 1 } } } },
-	}, 1)
-	local rows = R.Steps(R.Find(db, OW, OM), {}, { [2842] = 1 }, names)
-	assert_eq(#rows, 2, "a craft with no listed item still reads as bank and craft steps")
-	assert_eq(rows[2].left, "2. Craft 1 Silver Rod", "the craft step is still there")
+	assert_eq(R.Ask(db, OW, OM, { crafts = { { recipeID = 7818, recipe = "Silver Rod", count = 1, out = 6338, makes = 1, src = "plan", r = {} } } }, 1), nil)
+	R.Ask(db, OW, OM, { items = { { id = 6338, count = 1, src = "plan" } }, crafts = { { recipeID = 7818, recipe = "Silver Rod", count = 1, out = 6338, makes = 1, src = "plan", r = {} } } }, 1)
+	R.Trim(db, OM, { picks = { { ok = true, guid = OW } }, sendNow = {}, sendAfter = {}, craft = { { guid = OM, recipeID = 7818, forGuid = OW, out = 6338, crafts = 1 } } })
+	assert_eq(R.Find(db, OW, OM), nil)
+end
+
+function tests.a_bound_output_takes_its_feeder_craft_with_it(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	local result = {
+		sendNow = { { from = OM, to = OW, item = 785, count = 1, place = "bags" } },
+		sendAfter = {},
+		picks = {},
+		craft = { { guid = OM, recipeID = 1, recipe = "Silver Bar", out = 2842, crafts = 1, makes = 1, forGuid = OM, count = 1 },
+			{ guid = OM, recipeID = 7818, recipe = "Silver Rod", out = 6338, crafts = 1, makes = 1, forGuid = OW, count = 1 } },
+	}
+	db.characters[OM].professions.Blacksmithing = {
+		recipes = { { recipeID = 7818, name = "Silver Rod", learned = true, out = 6338,
+			r = { { id = 2842, qty = 1 } } } },
+	}
+	local spec = R.FromPlan(result, { skillsDB = db, isBound = function(id) return id == 6338 end }, OW, OM)
+	assert_eq(#spec.crafts, 0, "a bound output takes its feeder craft with it")
+	assert_eq(#spec.items, 1, "only the mailable item is asked")
+	assert_eq(spec.items[1].id, 785, "the asked item is the mailable one")
+end
+
+function tests.two_recipes_for_one_item_are_not_both_crafted_for_one_copy(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	R.Ask(db, OW, OM, { items = { { id = 6338, count = 1, src = "recipe" } },
+		crafts = { { recipeID = 1, recipe = "A", count = 1, out = 6338, makes = 1, src = "recipe", r = {} },
+			{ recipeID = 2, recipe = "B", count = 1, out = 6338, makes = 1, src = "recipe", r = {} } } }, 1)
+	local rows = R.Steps(R.Find(db, OW, OM), {}, {}, names)
+	local n = 0
+	for _, row in ipairs(rows) do
+		if string.find(row.left, "Craft", 1, true) then n = n + 1 end
+	end
+	assert_eq(n, 1, "only one craft for one copy")
 end
 
 return tests
