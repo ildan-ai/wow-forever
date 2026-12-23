@@ -286,4 +286,24 @@ function tests.TableColumns(_, assert_eq)
     end
 end
 
+-- The header alone must not count: every stop row draws its Main fish cell.
+function tests.EveryStopRowShowsItsMainFish(_, assert_eq)
+    local _, _, Layout = loadLayout()
+    local blocks = blocksFor()
+    local stops
+    for _, block in ipairs(blocks) do
+        if block.type == "table" then stops = block end
+    end
+    local r = Layout.Layout(blocks, 500, measure)
+    for _, row in ipairs(stops.rows) do
+        local want = string.match(row.cells[5][1][1].text, "^%S+")
+        assert(want, "the row has a main fish")
+        local found = false
+        for _, it in ipairs(r.items) do
+            if it.col == 5 and it.text and string.find(it.text, want, 1, true) then found = true end
+        end
+        assert_eq(found, true, "the Main fish cell is drawn: " .. want)
+    end
+end
+
 return tests

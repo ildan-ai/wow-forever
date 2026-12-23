@@ -370,7 +370,7 @@ function FishPlanLayout.Layout(blocks, width, measureFn)
                 local rowHeight = LINE
                 
                 -- Process each cell
-                for i = 1, 4 do
+                for i = 1, n do
                     local first = #items + 1
                     local h = paras(items, (row.cells or {})[i], colX[i], y, colWidths[i])
                     for k = first, #items do
