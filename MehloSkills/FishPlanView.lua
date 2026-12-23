@@ -332,17 +332,17 @@ function FishPlanView.Blocks(model)
             end
             blocks[#blocks + 1] = stepBlock("!", { { text = text, color = "white" } })
         end
+    end
 
-        local skill = model.fishing.skill
-        local text
-        if skill < 225 then
-            text = "Catches needed from 205 to 225: no Forever count yet. From 225 to 300 it is about 210 fish."
-        elseif skill == 225 then
-            text = "From 225 to 300 it is about 210 fish."
-        end
-        if text then
-            blocks[#blocks + 1] = noteBlock({ { text = text, color = "grey" } })
-        end
+    local skill = model.fishing.skill
+    local text
+    if skill < 225 then
+        text = "Catches needed from 205 to 225: no Forever count yet. From 225 to 300 it is about 210 fish."
+    elseif skill == 225 then
+        text = "From 225 to 300 it is about 210 fish."
+    end
+    if text then
+        blocks[#blocks + 1] = noteBlock({ { text = text, color = "grey" } })
     end
 
     return blocks
