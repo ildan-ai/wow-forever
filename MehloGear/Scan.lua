@@ -592,6 +592,29 @@ function Scan.UpdateCharacter(db, api, parts)
                 record.class = classToken
             end
         end
+        -- The race comes back as localized name, file name and id; only a
+        -- real string or number replaces what is saved, so a read that
+        -- cannot answer never wipes the saved race.
+        if type(api.UnitRace) == "function" then
+            local ok, raceName, raceFile, raceID = pcall(api.UnitRace, "player")
+            if ok and type(raceName) == "string" and raceName ~= "" then
+                record.raceName = raceName
+            end
+            if type(raceFile) == "string" and raceFile ~= "" then
+                record.raceFile = raceFile
+            end
+            if type(raceID) == "number" then
+                record.raceID = raceID
+            end
+        end
+        -- The sex is only ever 2 or 3; anything else (an older client or a
+        -- half loaded one) leaves the saved value alone.
+        if type(api.UnitSex) == "function" then
+            local ok, sex = pcall(api.UnitSex, "player")
+            if ok and (sex == 2 or sex == 3) then
+                record.sex = sex
+            end
+        end
         if type(api.UnitLevel) == "function" then
             local level = api.UnitLevel("player")
             if type(level) == "number" then
@@ -727,6 +750,8 @@ local function buildApi()
         UnitGUID = _G.UnitGUID,
         UnitName = _G.UnitName,
         UnitClass = _G.UnitClass,
+        UnitRace = _G.UnitRace,
+        UnitSex = _G.UnitSex,
         UnitLevel = _G.UnitLevel,
         UnitUsesAmmo = _G.UnitUsesAmmo,
         UnitFactionGroup = _G.UnitFactionGroup,

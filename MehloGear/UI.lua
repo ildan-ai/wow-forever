@@ -400,9 +400,9 @@ function UI.SheetLayout(showAmmo)
     }
 end
 
--- Whether the sheet shows the 3D model: the client can only dress the
--- logged-in character, so only when the selected record is that
--- character's own save.
+-- Whether the sheet uses the logged-in character's own DressUpModel:
+-- only when the selected record is that character's own save; other
+-- characters are drawn by Figure.lua.
 function UI.ShowsModel(selectedGuid, playerGuid, unrecorded)
     return unrecorded ~= true and type(selectedGuid) == "string"
         and selectedGuid ~= "" and selectedGuid == playerGuid
@@ -921,6 +921,7 @@ local priorityText
 local sequenceText
 local pullText
 local modelFrame
+local figureNote
 local gripButton
 local userSizing = false
 local sizingStartWidth
@@ -1382,6 +1383,71 @@ local function refreshModel(show)
     end
 end
 
+-- Draw the selected character's figure on the sheet, or the log-in line
+-- where a figure cannot be drawn. ns.Figure may be absent (older loads,
+-- some tests), so every use is guarded.
+local function refreshFigure(record, message)
+    if not ns.Figure or not sheetInset then
+        return
+    end
+    local own = UI.ShowsModel(selectedGuid, currentGuid(), false)
+    if message ~= nil or own or not record or not selectedGuid then
+        if figureNote then
+            figureNote:Hide()
+        end
+        ns.Figure.Reset()
+        return
+    end
+    local name = UI.DisplayName(record)
+    local function showNote()
+        if not figureNote then
+            figureNote = sheetInset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            local rect = UI.ModelRect()
+            figureNote:SetPoint("TOPLEFT", sheetInset, "TOPLEFT", rect.left, rect.top)
+            figureNote:SetPoint("BOTTOMRIGHT", sheetInset, "BOTTOMRIGHT", -rect.left, rect.bottom)
+            figureNote:SetJustifyH("CENTER")
+            figureNote:SetJustifyV("MIDDLE")
+            figureNote:SetWordWrap(true)
+        end
+        figureNote:SetTextColor(greyRGB())
+        figureNote:SetText("Log in to " .. name .. " to see this character here.")
+        figureNote:Show()
+    end
+    if not ns.Figure.Look(selectedGuid, record, function() UI.Refresh() end) then
+        ns.Figure.Clear()
+        showNote()
+        return
+    end
+    local mySex = nil
+    if type(_G.UnitSex) == "function" then
+        local ok, sex = pcall(_G.UnitSex, "player")
+        if ok then
+            mySex = sex
+        end
+    end
+    local raceID = ns.Figure.RaceID(record)
+    -- The client can only build a body of the logged-in character's sex,
+    -- so the other sex is never drawn.
+    if record.sex ~= mySex or not raceID then
+        ns.Figure.Clear()
+        showNote()
+        return
+    end
+    if figureNote then
+        figureNote:Hide()
+    end
+    ns.Figure.Show({
+        parent = sheetInset,
+        rect = UI.ModelRect(),
+        guid = selectedGuid,
+        record = record,
+        raceID = raceID,
+        title = classWrap(record)(name),
+        body = "Race and gear are " .. name .. "'s. Face, hair and skin show only while you play " .. name .. ".",
+        onFail = showNote,
+    })
+end
+
 -- Every slot of the sheet, with the average item level between the two
 -- columns; the empty message shows instead when there is nothing to draw.
 local function refreshSlots()
@@ -1421,6 +1487,7 @@ local function refreshSlots()
     end
     refreshModel(message == nil and UI.ShowsModel(selectedGuid, currentGuid(),
         selectedEntry ~= nil and selectedEntry.unrecorded == true))
+    refreshFigure(record, message)
     averageText:SetText(UI.ItemLevelLine(record) or "")
 end
 
@@ -1745,6 +1812,10 @@ local function buildFrame()
         -- to catch up before the refresh reads it.
         if ns.Stash and ns.Stash.Poll then
             ns.Stash.Poll()
+        end
+        -- A reopened window draws again and may ask the account again.
+        if ns.Figure then
+            ns.Figure.Reset()
         end
         UI.Refresh()
         scrollToSelected()
