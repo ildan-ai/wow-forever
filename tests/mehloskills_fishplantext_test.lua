@@ -61,6 +61,30 @@ local function ctxFor()
     }
 end
 
+-- Reuse ctxFor() as a base and override only what differs per character.
+-- A shallow copy of the ctx plus whole-field replacements keeps each
+-- variant small: pass record = ... or catches = ... to replace wholesale.
+local function ctxWith(overrides)
+    local ctx = ctxFor()
+    for key, value in pairs(overrides) do
+        ctx[key] = value
+    end
+    return ctx
+end
+
+-- Build and dump in one go: Build the model for a ctx and render the
+-- unexpanded blocks through the same dumpBlocks used for character A.
+local function dumpFor(ctx)
+    local FishPlan, View = loadPlan()
+    return dumpBlocks(View.Blocks(FishPlan.Build(ctx)))
+end
+
+-- Assert a whole dump: both sides joined with "\n" so one string compare
+-- pins every line, order included.
+local function assertDump(lines, expected, note, assert_eq)
+    assert_eq(table.concat(lines, "\n"), table.concat(expected, "\n"), note)
+end
+
 -- One para as plain text: text runs give their text, tag runs give
 -- "[<tag text>]", all joined with one space.
 local function paraString(para)
@@ -142,6 +166,161 @@ function tests.ScreenForMehlOc(_, assert_eq)
         "Catches needed from 205 to 225: no Forever count yet. From 225 to 300 it is about 210 fish.",
     }, "\n")
     assert_eq(dump, expected, "the rendered screen matches the expected lines")
+end
+
+-- Character B: brand new character, Fishing 1 and Cooking 1 with no
+-- recipes, level 5 in Durotar and an empty catch log.
+function tests.ScreenForCharacterB(_, assert_eq)
+    local lines = dumpFor(ctxWith({
+        record = {
+            name = "Mehl", surname = "Oc", class = "SHAMAN",
+            level = 5, zone = "Durotar", faction = "Horde",
+            professions = {
+                Fishing = { skill = 1, max = 75 },
+                Cooking = { skill = 1, max = 75, recipes = {} },
+            },
+        },
+        catches = {},
+    }))
+    assertDump(lines, {
+        "Fish now: Coast south of Sen'jin (60.2, 75.3), Durotar (1-10)",
+        "From 25 no fish get away.",
+        "You catch: Almost all Slitherskin.",
+        "Done at: Fishing 75, about 70 more catches. Then learn Journeyman Fishing.",
+        "1: Cook Smallfish to 50. About 54 fish. Any campfire works. You do not have that recipe yet.",
+        "2: Learn Journeyman Cooking at Cooking 50. Without it Cooking stops at 75.",
+        "3: Then Longjaw to 100. Naal Mistrunner in Thunder Bluff sells that recipe.",
+        "!: Fishing stops at 75 until you learn Journeyman Fishing: Fishing 50 and level 10.",
+    }, "character B screen matches")
+end
+
+-- Character C: Fishing 225 capped and Cooking 200/225 with the Mithril
+-- Head Trout recipe learned, level 20. The screen is the Artisan gate.
+function tests.ScreenForCharacterC(_, assert_eq)
+    local FishPlan, View = loadPlan()
+    local model = FishPlan.Build(ctxWith({
+        record = {
+            name = "Mehl", surname = "Oc", class = "SHAMAN",
+            level = 20, zone = "Stonetalon Mountains", faction = "Horde",
+            professions = {
+                Fishing = { skill = 225, max = 225 },
+                Cooking = { skill = 200, max = 225,
+                    recipes = { { out = 8364, learned = true } } },
+            },
+        },
+    }))
+    local lines = dumpBlocks(View.Blocks(model))
+    assertDump(lines, {
+        "Fishing stops at 225 until level 35.",
+        "Then Nat Pagle in Dustwallow Marsh (58.6, 60.0) asks for four fish, from Stranglethorn, Swamp of Sorrows, Desolace and Feralas.",
+        "1: Cook Mithril Head Trout to 225. About 28 fish. Any campfire works.",
+        "2: Cooking stops at 225 until level 35. Then do Clamlette Surprise for Dirge Quikcleave in Gadgetzan (52.6, 28.1): 12 Giant Egg, 10 Zesty Clam Meat, 20 Alterac Swiss.",
+        "3: Then Redgill to 300. Kelsey Yance in Booty Bay (28.2, 74.4) sells that recipe.",
+    }, "character C screen matches")
+    for _, b in ipairs(View.Blocks(model)) do
+        if b.type == "hero" then
+            assert_eq(b.gold, false, "the capped hero block is not gold")
+        end
+    end
+end
+
+-- Character D: Fishing only, 260/300 at level 40 with no catches.
+function tests.ScreenForCharacterD(_, assert_eq)
+    local lines = dumpFor(ctxWith({
+        record = {
+            name = "Mehl", surname = "Oc", class = "SHAMAN",
+            level = 40, zone = "Stonetalon Mountains", faction = "Horde",
+            professions = { Fishing = { skill = 260, max = 300 } },
+        },
+        catches = {},
+    }))
+    assertDump(lines, {
+        "Fish now: Wildwind Lake by Camp Mojache (75.0, 47.8), Feralas (40-50)",
+        "Bait: 12 Bright Baubles from Sheendra Tallgrass in Camp Mojache. From 300 no fish get away.",
+        "You catch: Mostly Redgill.",
+        "Done at: Fishing 300, about 130 more catches.",
+    }, "character D screen matches")
+end
+
+-- Character E: no Fishing profession at all, so the plan is one message.
+function tests.ScreenForCharacterE(_, assert_eq)
+    local lines = dumpFor(ctxWith({
+        record = {
+            name = "Mehl", surname = "Oc", class = "SHAMAN",
+            level = 20, zone = "Stonetalon Mountains", faction = "Horde",
+            professions = {},
+        },
+    }))
+    assertDump(lines, {
+        "Mehl Oc has no Fishing recorded. Learn Fishing, log in once, and the plan appears.",
+    }, "character E screen matches")
+end
+
+-- The map API decides the live zone level range when it names the zone;
+-- otherwise the guide's range stays. A fake C_Map per variant.
+local function fakeMap(name, levels)
+    return {
+        GetMapInfo = function(id)
+            if id == 1442 and name then
+                return { name = name }
+            end
+            return nil
+        end,
+        GetMapLevels = function(id)
+            if id == 1442 and levels then
+                return levels[1], levels[2], levels[3], levels[4]
+            end
+            return nil
+        end,
+    }
+end
+
+local function firstHeroLine(ctx)
+    return dumpFor(ctx)[1]
+end
+
+-- ZoneLevel: with the real map data the hero names the live range.
+function tests.ZoneLevel(_, assert_eq)
+    local base = { map = fakeMap("Stonetalon Mountains", { 16, 26, 0, 0 }) }
+    assert_eq(firstHeroLine(ctxWith(base)),
+        "Fish now: Sun Rock Retreat pond, Stonetalon Mountains (16-26)",
+        "the live map range replaces the guide range")
+    -- Each variant keeps the guide's 15-27 instead of the live one.
+    local variants = {
+        { label = "map names another zone",
+            map = fakeMap("Somewhere Else", { 16, 26, 0, 0 }) },
+        { label = "map levels are all zero",
+            map = fakeMap("Stonetalon Mountains", { 0, 0, 0, 0 }) },
+        { label = "map levels are missing",
+            map = fakeMap("Stonetalon Mountains", nil) },
+    }
+    for _, v in ipairs(variants) do
+        assert_eq(firstHeroLine(ctxWith({ map = v.map })),
+            "Fish now: Sun Rock Retreat pond, Stonetalon Mountains (15-27)",
+            v.label .. " keeps the guide range")
+    end
+end
+
+-- DamagedRecord: a corrupted saved record must not crash the builder
+-- or the renderer, so both are called directly.
+function tests.DamagedRecord(_, assert_eq)
+    local FishPlan, View = loadPlan()
+    local ctx = {
+        record = {
+            faction = "Horde",
+            level = "x",
+            professions = {
+                Fishing = { skill = 10, max = 75 },
+                Cooking = { skill = 10, max = 75, recipes = "bad" },
+            },
+        },
+        catches = { Durotar = "bad" },
+    }
+    local okModel, model = pcall(FishPlan.Build, ctx)
+    assert_eq(okModel, true, "Build does not raise on a damaged record")
+    local okBlocks, blocks = pcall(View.Blocks, model)
+    assert_eq(okBlocks, true, "Blocks does not raise on the damaged model")
+    assert_eq(type(blocks), "table", "Blocks still returns a block list")
 end
 
 return tests
