@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2
+
+- The messages that ask you to log in on a character now show the full name, first and last, so characters who share a first name are easy to tell apart.
+- A name with no last name saved no longer gets an extra space after it.
+- A saved last name is no longer lost when the game does not send it during a scan. A renamed character does not keep the old last name.
+
 ## 0.7.1
 
 - Fixed an error at login. When the game answered a request for item data at once, the gear scan could start itself over and over until the game stopped it, and some worn items could stay saved without their item level.
