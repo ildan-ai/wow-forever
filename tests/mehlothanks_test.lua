@@ -374,6 +374,15 @@ local function sameFirstNameDifferentSurnames(_, assert_eq)
     end)
 end
 
+local function hiddenOwnGUID(_, assert_eq)
+    withClient(function(client)
+        client.secrets["Player-me"] = true
+        client.stranger("Player-30", "Someone")
+        client.added(client.buff("Player-30"))
+        assert_eq(#client.emotes, 0, "a hidden own GUID means no thanks, in case the buff is my own")
+    end)
+end
+
 return {
     strangerWindow = strangerWindow,
     groupMembers = groupMembers,
@@ -398,4 +407,5 @@ return {
     fullNameFirstReturn = fullNameFirstReturn,
     nilRegionalFlag = nilRegionalFlag,
     sameFirstNameDifferentSurnames = sameFirstNameDifferentSurnames,
+    hiddenOwnGUID = hiddenOwnGUID,
 }
