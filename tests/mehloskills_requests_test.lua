@@ -416,4 +416,34 @@ function tests.two_recipes_for_one_item_are_not_both_crafted_for_one_copy(_, ass
 	assert_eq(n, 1, "only one craft for one copy")
 end
 
+function tests.using_an_asked_item_does_not_keep_an_orphan_craft(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	-- The bar is mailed. The tube uses the bar but only feeds the bound rod.
+	local result = {
+		sendNow = { { from = OM, to = OW, item = 2842, count = 1, place = "bags" } },
+		sendAfter = {},
+		picks = {},
+		craft = { { guid = OM, recipeID = 2, recipe = "Silver Tube", out = 999, crafts = 1, makes = 1, forGuid = OM, count = 1 },
+			{ guid = OM, recipeID = 7818, recipe = "Silver Rod", out = 6338, crafts = 1, makes = 1, forGuid = OW, count = 1 } },
+	}
+	local tube = { recipeID = 2, name = "Silver Tube", learned = true, out = 999, r = { { id = 2842, qty = 1 } } }
+	local rod = { recipeID = 7818, name = "Silver Rod", learned = true, out = 6338, r = { { id = 999, qty = 1 } } }
+	db.characters[OM].professions.Blacksmithing = { recipes = { tube, rod } }
+	local spec = R.FromPlan(result, { skillsDB = db, isBound = function(id) return id == 6338 end }, OW, OM)
+	assert_eq(#spec.items, 1, "the bar itself is still asked for")
+	assert_eq(#spec.crafts, 0, "a craft that feeds nothing mailed is dropped")
+end
+
+function tests.a_damaged_reagent_does_not_stop_the_trim(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	R.Ask(db, OW, OM, { items = { { id = 6338, count = 1, src = "recipe" } },
+		crafts = { { recipeID = 7818, recipe = "Silver Rod", count = 1, out = 6338, makes = 1, src = "recipe", r = { { id = 2842, count = 1 } } } } }, 1)
+	R.Find(db, OW, OM).crafts[1].r[1].id = nil
+	local ok = pcall(R.Trim, db, OM, { picks = { { ok = true, guid = OW } }, sendNow = {}, sendAfter = {}, craft = {} })
+	assert_eq(ok, true, "a reagent with no id is skipped, not an error")
+	assert_eq(#R.Find(db, OW, OM).items, 1, "the request survives")
+end
+
 return tests

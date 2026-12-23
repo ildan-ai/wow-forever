@@ -281,11 +281,6 @@ local function neededCrafts(crafts, items)
 		for _, c in ipairs(isTable(crafts) and crafts or {}) do
 			if isTable(c) then
 				local keep = c.out == nil or ids[c.out] == true
-				if not keep and isTable(c.r) then
-					for _, re in ipairs(c.r) do
-						if isTable(re) and ids[re.id] == true then keep = true break end
-					end
-				end
 				if keep then
 					nextKept[#nextKept + 1] = c
 					-- This craft's reagents now justify its own feeders.
