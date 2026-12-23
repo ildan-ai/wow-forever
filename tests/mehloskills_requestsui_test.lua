@@ -499,10 +499,10 @@ function tests.an_error_in_the_first_split_does_not_stick_the_button(_, assert_e
     local split = api.split
     api.split = function() error("boom") end
     out = { api = api, res = press(mod.RequestsUI, api, db) }
+    assertStopped(assert_eq, out, "Something went wrong. Press Fill this mail again.")
     api.split = split
     later = press(mod.RequestsUI, api, db)
   end)
-  assertStopped(assert_eq, out, "Something went wrong. Press Fill this mail again.")
   assert_eq(later.ok, true, "the next press fills")
 end
 return tests
