@@ -188,6 +188,12 @@ local function refreshBody(host)
     -- not cover on purpose.
     state.leftRows = ns.PlanLeft.Rows(state.model, ctx)
     state.rightRows = ns.PlanRight.Rows(state.model, ctx)
+    -- RequestsUI may add buttons to the rows; it needs a refresh hook so
+    -- its own actions can redraw the pane after acting.
+    if type(ns.RequestsUI) == "table" and type(ns.RequestsUI.Decorate) == "function" then
+        state.rightRows = ns.RequestsUI.Decorate(state.rightRows, state.model, ctx,
+            function() refreshOrDefer(host) end)
+    end
     state.ctx = ctx
     PlanWindow.Redraw(host)
     return "drawn"

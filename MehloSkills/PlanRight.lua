@@ -265,6 +265,8 @@ local function sendRows(rows, model, ctx, entries, heading, withRight)
             rows[#rows + 1] = {
                 gap = 3,
                 left = who(ctx, entry.from) .. " to " .. who(ctx, entry.to),
+                -- Kept for callers that decorate rows with pair actions.
+                pair = { from = entry.from, to = entry.to },
             }
             lastFrom, lastTo = entry.from, entry.to
         end
@@ -292,11 +294,17 @@ local function craftRows(rows, model, ctx, number)
         if entry.crafts == 1 then
             plural = ""
         end
+        -- The pair marks a real handoff; a self craft gets no button.
+        local pair = nil
+        if entry.guid ~= entry.forGuid then
+            pair = { from = entry.guid, to = entry.forGuid }
+        end
         rows[#rows + 1] = {
             indent = 22,
             left = who(ctx, entry.guid) .. ": " .. entry.recipe .. ", for " .. who(ctx, entry.forGuid),
             right = "at least " .. entry.crafts .. " craft" .. plural,
             tip = tip("Floor", entry.crafts),
+            pair = pair,
         }
     end
 end

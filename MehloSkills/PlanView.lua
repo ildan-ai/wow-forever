@@ -126,8 +126,12 @@ end
 
 -- Draws the right slot of a plain row. When left and right no longer
 -- share the line the right text drops to its own line and the row grows
--- by one line height.
-local function drawPlainRight(frame, row, avail, topOff, height)
+-- by one line height. The offset moves the right edge in when buttons
+-- share the row.
+local function drawPlainRight(frame, row, avail, topOff, height, offset)
+    if type(offset) ~= "number" then
+        offset = 4
+    end
     local right = frame.right
     if type(row.right) ~= "string" or row.right == "" then
         hideSlot(right)
@@ -140,13 +144,96 @@ local function drawPlainRight(frame, row, avail, topOff, height)
     right:ClearAllPoints()
     right:SetJustifyH("RIGHT")
     if leftWidth + rightWidth + 8 > avail then
-        right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -(topOff + height))
+        right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -offset, -(topOff + height))
         right:Show()
         return height + 16
     end
-    right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -topOff)
+    right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -offset, -topOff)
     right:Show()
     return height
+end
+
+-- Makes the row's action buttons lazily on the row frame, sizes each to
+-- its text and answers the width they take, so the text can keep clear
+-- of them instead of being cut off.
+local function drawButtons(frame, row, yOffset)
+    if type(yOffset) ~= "number" then
+        yOffset = 0
+    end
+    local taken = 0
+    local first = nil
+    if type(row.button) == "table" and type(row.button.text) == "string" then
+        if frame.btn == nil then
+            local btn = _G.CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+            btn:SetHeight(20)
+            -- The click runs behind a pcall so a bad action never throws
+            -- into the game's widget handler.
+            btn:SetScript("OnClick", function(self)
+                if type(self.action) == "function" then
+                    pcall(self.action)
+                end
+            end)
+            frame.btn = btn
+        end
+        local btn = frame.btn
+        btn:SetText(row.button.text)
+        local w = measure(btn, "GetTextWidth", 60) + 24
+        if w < 60 then
+            w = 60
+        end
+        btn:SetWidth(w)
+        btn.action = row.button.onClick
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -yOffset)
+        btn:Show()
+        first = btn
+        taken = w
+    else
+        -- A reused frame must never keep a stale button or action.
+        if frame.btn ~= nil then
+            frame.btn:Hide()
+            frame.btn.action = nil
+        end
+    end
+    if type(row.button2) == "table" and type(row.button2.text) == "string" then
+        if frame.btn2 == nil then
+            local btn2 = _G.CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+            btn2:SetHeight(20)
+            btn2:SetScript("OnClick", function(self)
+                if type(self.action) == "function" then
+                    pcall(self.action)
+                end
+            end)
+            frame.btn2 = btn2
+        end
+        local btn2 = frame.btn2
+        btn2:SetText(row.button2.text)
+        local w = measure(btn2, "GetTextWidth", 60) + 24
+        if w < 60 then
+            w = 60
+        end
+        btn2:SetWidth(w)
+        btn2.action = row.button2.onClick
+        btn2:ClearAllPoints()
+        -- The second button sits to the left of the first, or on the row
+        -- edge when there is no first button at all.
+        if first ~= nil then
+            btn2:SetPoint("TOPRIGHT", first, "TOPLEFT", -6, 0)
+        else
+            btn2:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -yOffset)
+        end
+        btn2:Show()
+        taken = taken + w
+        if first ~= nil then
+            taken = taken + 6
+        end
+    else
+        if frame.btn2 ~= nil then
+            frame.btn2:Hide()
+            frame.btn2.action = nil
+        end
+    end
+    return taken
 end
 
 -- Draws a column row: two 100 px money columns on the right. In a wide
@@ -250,6 +337,35 @@ local function drawRow(pane, frame, row, width, y)
         xLeft = xLeft + 24
     end
     local avail = width - xLeft - 4
+    local hasButtons = row.button ~= nil or row.button2 ~= nil
+    local taken = 0
+    if hasButtons then
+        -- Lay the buttons out first so the text knows what width is left.
+        taken = drawButtons(frame, row, 0)
+    else
+        -- A row without buttons must still clear any stale ones.
+        if frame.btn ~= nil then
+            frame.btn:Hide()
+            frame.btn.action = nil
+        end
+        if frame.btn2 ~= nil then
+            frame.btn2:Hide()
+            frame.btn2.action = nil
+        end
+    end
+    local rightOff = 4
+    local ownLine = false
+    if hasButtons then
+        local space = avail - taken - 8
+        if space < 60 then
+            -- Buttons drop to their own line under the text rather than
+            -- squeeze the text below a readable width.
+            ownLine = true
+        else
+            avail = space
+            rightOff = taken + 8
+        end
+    end
     styleTexts(frame, row.style)
     if type(row.mid) == "string" then
         frame.mid:SetText(row.mid)
@@ -273,7 +389,11 @@ local function drawRow(pane, frame, row, width, y)
             leftWidth = measure(left, "GetStringWidth", 0)
         end
         height = drawPlainLeft(frame, row, xLeft, avail, topOff, leftWidth)
-        height = drawPlainRight(frame, row, avail, topOff, height)
+        height = drawPlainRight(frame, row, avail, topOff, height, rightOff)
+    end
+    if ownLine then
+        drawButtons(frame, row, height)
+        height = height + 24
     end
     if left:GetText() ~= "" then
         left:Show()
@@ -288,6 +408,10 @@ local function drawRow(pane, frame, row, width, y)
     -- The rule line costs 4 extra pixels of height on top of the text.
     if type(row.check) == "table" and height < 20 then
         height = 20
+    end
+    -- A row carrying buttons keeps room for the 20 px button.
+    if hasButtons and height < 22 then
+        height = 22
     end
     if showRule then
         height = height + 4
