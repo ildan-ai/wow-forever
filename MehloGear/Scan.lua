@@ -596,8 +596,8 @@ function Scan.UpdateCharacter(db, api, parts)
         -- real string or number replaces what is saved, so a read that
         -- cannot answer never wipes the saved race.
         if type(api.UnitRace) == "function" then
-            local raceName, raceFile, raceID = api.UnitRace("player")
-            if type(raceName) == "string" and raceName ~= "" then
+            local ok, raceName, raceFile, raceID = pcall(api.UnitRace, "player")
+            if ok and type(raceName) == "string" and raceName ~= "" then
                 record.raceName = raceName
             end
             if type(raceFile) == "string" and raceFile ~= "" then
@@ -610,8 +610,8 @@ function Scan.UpdateCharacter(db, api, parts)
         -- The sex is only ever 2 or 3; anything else (an older client or a
         -- half loaded one) leaves the saved value alone.
         if type(api.UnitSex) == "function" then
-            local sex = api.UnitSex("player")
-            if sex == 2 or sex == 3 then
+            local ok, sex = pcall(api.UnitSex, "player")
+            if ok and (sex == 2 or sex == 3) then
                 record.sex = sex
             end
         end

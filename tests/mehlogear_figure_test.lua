@@ -981,7 +981,7 @@ function tests.ReselectingACharacterAsksTheAccountAgain(_, assert_eq)
     end)
 end
 
--- 27. A race or sex read that raises does not stop the scan: the level is
+-- 19. A race or sex read that raises does not stop the scan: the level is
 -- still saved and the earlier race and sex fields are left alone.
 function tests.ScanSurvivesARaisingRaceOrSexCall(_, assert_eq)
     eq = assert_eq
