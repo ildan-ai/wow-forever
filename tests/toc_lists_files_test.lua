@@ -23,7 +23,7 @@ local function tocLines(path)
     return set
 end
 
-local addons = { "MehloBags", "MehloGear", "MehloMarket", "MehloQuests", "MehloSkills" }
+local addons = { "MehloBags", "MehloGear", "MehloMarket", "MehloQuests", "MehloSkills", "MehloThanks" }
 for _, name in ipairs(addons) do
     tests["toc_lists_every_file_" .. name] = function(ns, assert_eq)
         local listed = tocLines(name .. "/" .. name .. ".toc")
