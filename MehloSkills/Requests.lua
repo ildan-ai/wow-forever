@@ -117,11 +117,14 @@ function Requests.MailName(ctx, guid, uniqueNames)
 	if string.find(full, "[|%c]") then return nil end
 	local hasSurname
 	if isTable(ctx) and isNonEmptyString(guid) then
+		-- FullName already took the surname from either db, so a surname
+		-- exists exactly when full differs from the plain name of the
+		-- first record that has a name at all.
 		for _, db in ipairs({ ctx.skillsDB, ctx.bagsDB }) do
 			local chars = isTable(db) and db.characters or nil
 			local r = isTable(chars) and chars[guid] or nil
 			if isTable(r) and isNonEmptyString(r.name) then
-				hasSurname = isNonEmptyString(r.surname)
+				hasSurname = (full ~= r.name)
 				break
 			end
 		end
@@ -197,6 +200,13 @@ function Requests.All(db)
 			else
 				r.sent = nil
 			end
+			-- got is the lifetime mailed total; sanitize it just like sent.
+			if isTable(r.got) then
+				r.got = copyMaterials(r.got)
+				if #r.got == 0 then r.got = nil end
+			else
+				r.got = nil
+			end
 			if (r.state == "open" or r.state == "accepted") and #r.items == 0 and #r.crafts == 0 then
 				-- An active request with nothing to deliver is dead weight.
 			else
@@ -223,22 +233,25 @@ function Requests.Find(db, asker, helper)
 end
 
 -- True when the request already covers everything the caller wants to add.
+-- Goods already mailed (r.got) count toward the ask so they are not asked twice.
 function Requests.Covers(request, spec)
 	if not Requests.IsActive(request) or not isTable(spec) then return false end
 	local hasAny = false
 	local items = isTable(spec.items) and spec.items or nil
+	local itemCount, gotCount = {}, {}
+	for _, ri in ipairs(request.items or {}) do
+		if isTable(ri) then itemCount[ri.id] = (itemCount[ri.id] or 0) + (ri.count or 0) end
+	end
+	for _, g in ipairs(request.got or {}) do
+		if isTable(g) then gotCount[g.id] = (gotCount[g.id] or 0) + (g.count or 0) end
+	end
 	if items then
 		for _, si in ipairs(items) do
 			if isTable(si) then
 				hasAny = true
-				local ok = false
-				for _, ri in ipairs(request.items or {}) do
-					if ri.id == si.id and ri.count >= si.count then
-						ok = true
-						break
-					end
-				end
-				if not ok then return false end
+				-- An id in neither list is not covered; both lists pool per id.
+				local have = (itemCount[si.id] or 0) + (gotCount[si.id] or 0)
+				if have < (si.count or 0) then return false end
 			end
 		end
 	end
@@ -248,10 +261,22 @@ function Requests.Covers(request, spec)
 			if isTable(sc) then
 				hasAny = true
 				local ok = false
-				for _, rc in ipairs(request.crafts or {}) do
-					if rc.recipeID == sc.recipeID and rc.count >= sc.count then
-						ok = true
-						break
+				if isPositiveInt(sc.out) then
+					-- A craft with an output is covered when the spec item
+					-- of the same output id is already covered.
+					for _, si in ipairs(items or {}) do
+						if isTable(si) and si.id == sc.out then
+							local have = (itemCount[si.id] or 0) + (gotCount[si.id] or 0)
+							if have >= (si.count or 0) then ok = true end
+							break
+						end
+					end
+				else
+					for _, rc in ipairs(request.crafts or {}) do
+						if rc.recipeID == sc.recipeID and rc.count >= sc.count then
+							ok = true
+							break
+						end
 					end
 				end
 				if not ok then return false end
@@ -273,32 +298,60 @@ function Requests.Ask(db, asker, helper, spec, now)
 	local existing, index = Requests.Find(db, asker, helper)
 	if existing and Requests.IsActive(existing) then
 		local wasCovered = Requests.Covers(existing, spec)
+		-- Goods already mailed against this request shrink what is asked.
+		local gotCount = {}
+		for _, g in ipairs(existing.got or {}) do
+			if isTable(g) then gotCount[g.id] = (gotCount[g.id] or 0) + (g.count or 0) end
+		end
 		for _, it in ipairs(newItems) do
+			local count = it.count - (gotCount[it.id] or 0)
 			local found
 			for _, ri in ipairs(existing.items) do
 				if ri.id == it.id then found = ri break end
 			end
-			if found then
-				found.count = it.count
+			if count <= 0 then
+				-- All of it already arrived; drop the line instead of re-asking.
+				if found then
+					local pos
+					for i, ri in ipairs(existing.items) do
+						if ri == found then pos = i break end
+					end
+					table.remove(existing.items, pos)
+				end
+			elseif found then
+				found.count = count
 				found.src = it.src
 			else
-				existing.items[#existing.items + 1] = it
+				existing.items[#existing.items + 1] = { id = it.id, count = count, src = it.src }
 			end
 		end
 		for _, c in ipairs(newCrafts) do
-			local found
-			for _, rc in ipairs(existing.crafts) do
-				if rc.recipeID == c.recipeID then found = rc break end
-			end
-			if found then
-				-- Replace the whole craft so stale fields cannot survive.
-				local pos
-				for i, rc in ipairs(existing.crafts) do
-					if rc == found then pos = i break end
+			-- A craft whose output is fully mailed already is not asked again.
+			local needed = true
+			if isPositiveInt(c.out) then
+				needed = false
+				for _, ri in ipairs(existing.items) do
+					if ri.id == c.out then needed = true break end
 				end
-				existing.crafts[pos] = c
+			end
+			if not needed then
+				-- Skip both the replace and the append; Steps will not
+				-- ask for crafts whose output is already satisfied.
 			else
-				existing.crafts[#existing.crafts + 1] = c
+				local found
+				for _, rc in ipairs(existing.crafts) do
+					if rc.recipeID == c.recipeID then found = rc break end
+				end
+				if found then
+					-- Replace the whole craft so stale fields cannot survive.
+					local pos
+					for i, rc in ipairs(existing.crafts) do
+						if rc == found then pos = i break end
+					end
+					existing.crafts[pos] = c
+				else
+					existing.crafts[#existing.crafts + 1] = c
+				end
 			end
 		end
 		if not wasCovered then
@@ -385,6 +438,17 @@ local function nameOf(itemName, id)
 	return "item " .. tostring(id)
 end
 
+-- Fold one delivered amount into a cumulative { id, count } list.
+local function addDelivered(list, id, take)
+	for _, s in ipairs(list) do
+		if s.id == id then
+			s.count = s.count + take
+			return
+		end
+	end
+	list[#list + 1] = { id = id, count = take }
+end
+
 -- Fold the attachment list of a confirmed mail into matching open requests,
 -- shrinking items (and the crafts that would have made them) as they arrive.
 function Requests.Sent(db, helper, recipient, attached, ctx, uniqueNames)
@@ -395,10 +459,11 @@ function Requests.Sent(db, helper, recipient, attached, ctx, uniqueNames)
 	-- The To box is free text; compare trimmed and case-insensitively.
 	local want = string.lower(string.match(recipient, "^%s*(.-)%s*$") or "")
 	if want == "" then return false end
-	local remaining = {}
+	local remaining, attachedIds = {}, {}
 	for _, a in ipairs(attached) do
 		if isTable(a) and isPositiveInt(a.id) and isValidCount(a.count) then
 			remaining[a.id] = (remaining[a.id] or 0) + a.count
+			attachedIds[a.id] = true
 		end
 	end
 	local changed = false
@@ -412,28 +477,21 @@ function Requests.Sent(db, helper, recipient, attached, ctx, uniqueNames)
 					if take > 0 then
 						item.count = item.count - take
 						remaining[item.id] = have - take
+						-- sent feeds the one-shot notice; got is the
+						-- lifetime mailed total and survives Notices.
 						local sent = isTable(r.sent) and r.sent or nil
 						if not sent then
 							sent = {}
 							r.sent = sent
 						end
-						local entry
-						for _, s in ipairs(sent) do
-							if s.id == item.id then entry = s break end
+						addDelivered(sent, item.id, take)
+						local got = isTable(r.got) and r.got or nil
+						if not got then
+							got = {}
+							r.got = got
 						end
-						if entry then
-							entry.count = entry.count + take
-						else
-							sent[#sent + 1] = { id = item.id, count = take }
-						end
+						addDelivered(got, item.id, take)
 						changed = true
-						-- Delivered goods satisfy the crafts that needed them as output.
-						for _, craft in ipairs(r.crafts) do
-							if craft.out == item.id then
-								local makes = (type(craft.makes) == "number" and craft.makes >= 1) and craft.makes or 1
-								craft.count = craft.count - math.ceil(take / makes)
-							end
-						end
 					end
 				end
 				-- Drop fully delivered lines so stale rows cannot linger.
@@ -442,6 +500,26 @@ function Requests.Sent(db, helper, recipient, attached, ctx, uniqueNames)
 					if item.count > 0 then items[#items + 1] = item end
 				end
 				r.items = items
+				-- Shrink each craft to what is still missing after this
+				-- mail; reagent counts scale with the new run count.
+				for _, craft in ipairs(r.crafts) do
+					if isPositiveInt(craft.out) and attachedIds[craft.out] and craft.count > 0 then
+						local makes = (type(craft.makes) == "number" and craft.makes >= 1) and craft.makes or 1
+						local left = 0
+						for _, item in ipairs(r.items) do
+							if item.id == craft.out then left = item.count break end
+						end
+						local newCount = math.min(craft.count, math.ceil(left / makes))
+						if newCount < craft.count then
+							for _, re in ipairs(isTable(craft.r) and craft.r or {}) do
+								if isTable(re) then
+									re.count = math.ceil(re.count * newCount / craft.count)
+								end
+							end
+							craft.count = newCount
+						end
+					end
+				end
 				local crafts = {}
 				for _, craft in ipairs(r.crafts) do
 					if craft.count > 0 then crafts[#crafts + 1] = craft end
@@ -558,11 +636,6 @@ function Requests.Steps(request, live, bank, itemName, bankAge)
 	local lv = isTable(live) and live or {}
 	local bk = isTable(bank) and bank or {}
 	local crafts = isTable(request.crafts) and request.crafts or {}
-	-- Anything a craft produces is covered by crafting, not by gathering.
-	local made = {}
-	for _, craft in ipairs(crafts) do
-		if isTable(craft) and isPositiveInt(craft.out) then made[craft.out] = true end
-	end
 	local need, order = {}, {}
 	local function needFor(id, count)
 		if not isPositiveInt(id) or not isValidCount(count) then return end
@@ -572,38 +645,60 @@ function Requests.Steps(request, live, bank, itemName, bankAge)
 		end
 		need[id] = need[id] + count
 	end
+	-- Demand starts from the requested items, then grows by reagent
+	-- counts of the crafts that are actually still needed.
 	for _, item in ipairs(isTable(request.items) and request.items or {}) do
-		if isTable(item) and not made[item.id] then
+		if isTable(item) then
 			needFor(item.id, item.count)
 		end
 	end
-	for _, craft in ipairs(crafts) do
-		if isTable(craft) then
+	-- Feeder crafts come first in the list, so the final crafts are
+	-- handled first and their reagent demand feeds the earlier crafts.
+	local runs = {}
+	for i = #crafts, 1, -1 do
+		local craft = crafts[i]
+		if isTable(craft) and isValidCount(craft.count) and craft.count > 0 then
+			local makes = (type(craft.makes) == "number" and craft.makes >= 1) and craft.makes or 1
+			local run
+			if isPositiveInt(craft.out) then
+				local want = need[craft.out] or 0
+				local have = (type(lv[craft.out]) == "number" and lv[craft.out] or 0)
+					+ (type(bk[craft.out]) == "number" and bk[craft.out] or 0)
+				local lacking = math.max(want - have, 0)
+				run = math.min(craft.count, math.ceil(lacking / makes))
+			else
+				-- No output id, so the caller wants the craft as asked.
+				run = craft.count
+			end
+			runs[craft] = run
 			for _, re in ipairs(isTable(craft.r) and craft.r or {}) do
-				if isTable(re) and not made[re.id] then
-					needFor(re.id, re.count)
+				if isTable(re) then
+					needFor(re.id, math.ceil(re.count * run / craft.count))
 				end
 			end
+		end
+	end
+	-- Output a craft still has to produce, per id.
+	local madeBy = {}
+	for _, craft in ipairs(crafts) do
+		if isTable(craft) and isPositiveInt(craft.out) then
+			local makes = (type(craft.makes) == "number" and craft.makes >= 1) and craft.makes or 1
+			madeBy[craft.out] = (madeBy[craft.out] or 0) + (runs[craft] or 0) * makes
 		end
 	end
 	local fromBank, shortAll = {}, {}
 	local anyBank = false
 	for _, id in ipairs(order) do
+		local want = need[id] or 0
 		local have = type(lv[id]) == "number" and lv[id] or 0
 		local inBank = type(bk[id]) == "number" and bk[id] or 0
-		local want = need[id] - have
-		if want > 0 then
-			fromBank[id] = math.min(want, inBank)
-			if fromBank[id] > 0 then anyBank = true end
-			local short = want - fromBank[id]
-			if short > 0 then shortAll[id] = short end
-		else
-			fromBank[id] = 0
-		end
+		fromBank[id] = math.min(math.max(want - have, 0), inBank)
+		if fromBank[id] > 0 then anyBank = true end
+		local short = want - have - fromBank[id] - (madeBy[id] or 0)
+		if short > 0 then shortAll[id] = short end
 	end
-	local hasBankOrCraft = false
+	local hasBankOrCraft = anyBank
 	if anyBank then
-		hasBankOrCraft = true
 		local parts = {}
 		for _, id in ipairs(order) do
 			if fromBank[id] > 0 then
@@ -613,7 +708,7 @@ function Requests.Steps(request, live, bank, itemName, bankAge)
 		out[#out + 1] = { left = "From your bank: " .. table.concat(parts, ", "), right = bankAge }
 	end
 	for _, craft in ipairs(crafts) do
-		if isTable(craft) and isValidCount(craft.count) then
+		if isTable(craft) and isValidCount(craft.count) and (runs[craft] or 0) > 0 then
 			hasBankOrCraft = true
 			local makes = (type(craft.makes) == "number" and craft.makes >= 1) and craft.makes or 1
 			local name
@@ -623,7 +718,7 @@ function Requests.Steps(request, live, bank, itemName, bankAge)
 				name = Requests.Esc(craft.recipe or "")
 			end
 			local prof = type(craft.profession) == "string" and Requests.Esc(craft.profession) or nil
-			out[#out + 1] = { left = "Craft " .. (craft.count * makes) .. " " .. name, right = prof }
+			out[#out + 1] = { left = "Craft " .. ((runs[craft] or 0) * makes) .. " " .. name, right = prof }
 		end
 	end
 	local items = isTable(request.items) and request.items or {}
@@ -1150,7 +1245,9 @@ function Requests.RecipeAsks(ctx, recipe, asker, excluded)
 	if recipeOut and not isBoundItem(ctx, recipeOut) then
 		for _, guid in ipairs(cands) do
 			local rec, profName = findRecipe(ctx.skillsDB, guid, recipe.recipeID)
-			if isTable(rec) then
+			-- A candidate who merely appears in the db has not learned
+			-- the recipe, so only a learned record may craft it.
+			if isTable(rec) and rec.learned == true then
 				local makes = (type(recipe.makes) == "number" and recipe.makes >= 1
 					and recipe.makes < math.huge) and recipe.makes or 1
 				local r = {}
