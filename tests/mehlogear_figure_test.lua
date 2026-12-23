@@ -981,4 +981,44 @@ function tests.ReselectingACharacterAsksTheAccountAgain(_, assert_eq)
     end)
 end
 
+-- 27. A race or sex read that raises does not stop the scan: the level is
+-- still saved and the earlier race and sex fields are left alone.
+function tests.ScanSurvivesARaisingRaceOrSexCall(_, assert_eq)
+    eq = assert_eq
+    withEnv({ characters = {} }, function(e)
+        local db = {
+            characters = {
+                g = {
+                    guid = "g",
+                    name = "Mehl",
+                    raceFile = "Orc",
+                    raceName = "Orc",
+                    raceID = 2,
+                    sex = 2,
+                    slots = {},
+                },
+            },
+        }
+        local api = {
+            UnitGUID = function() return "g" end,
+            UnitName = function() return "Mehl", "Om" end,
+            UnitRace = function() error("boom") end,
+            UnitSex = function() error("boom") end,
+            UnitLevel = function() return 12 end,
+            time = function() return 5 end,
+        }
+        e.ns.Scan.UpdateCharacter(db, api, { identity = true })
+        assert_eq(db.characters.g.level, 12,
+            "the scan carries on past a raising race call")
+        assert_eq(db.characters.g.raceFile, "Orc",
+            "a raising race read keeps the saved race file")
+        assert_eq(db.characters.g.raceName, "Orc",
+            "a raising race read keeps the saved race name")
+        assert_eq(db.characters.g.raceID, 2,
+            "a raising race read keeps the saved race id")
+        assert_eq(db.characters.g.sex, 2,
+            "a raising sex read keeps the saved sex")
+    end)
+end
+
 return tests
