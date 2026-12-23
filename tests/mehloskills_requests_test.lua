@@ -315,4 +315,25 @@ function tests.a_surname_from_the_bags_record_is_enough_to_mail(_, assert_eq)
 		"the bags record supplies the missing surname")
 end
 
+function tests.a_feeder_craft_stays_asked_and_covered(_, assert_eq)
+	local R = load().Requests
+	local db = makeDB()
+	local spec = {
+		items = { { id = 6338, count = 1, src = "plan" } },
+		crafts = {
+			{ recipeID = 1, recipe = "Silver Bar", count = 1, out = 2842, makes = 1, src = "plan", r = {} },
+			{ recipeID = 7818, recipe = "Silver Rod", count = 1, out = 6338, makes = 1, src = "plan",
+				r = { { id = 2842, count = 1 } } },
+		},
+	}
+	R.Ask(db, OW, OM, spec, 100)
+	assert_eq(R.Covers(R.Find(db, OW, OM), spec), true, "a request covers its own feeder craft")
+	R.Ask(db, OW, OM, spec, 200)
+	assert_eq(#R.Find(db, OW, OM).crafts, 2, "asking again keeps both crafts")
+	db = makeDB()
+	R.Ask(db, OW, OM, { items = spec.items }, 100)
+	R.Ask(db, OW, OM, spec, 200)
+	assert_eq(#R.Find(db, OW, OM).crafts, 2, "a merge adds the feeder craft too")
+end
+
 return tests
