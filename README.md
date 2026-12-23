@@ -2,7 +2,7 @@
 
 Mellow addons for World of Warcraft: Forever, by Mehl.
 
-- Download on CurseForge: [Mehlo Bags](https://www.curseforge.com/wow/addons/mehlo-bags), [Mehlo Gear](https://www.curseforge.com/wow/addons/mehlo-gear), [Mehlo Market](https://www.curseforge.com/wow/addons/mehlo-market), [Mehlo Quests](https://www.curseforge.com/wow/addons/mehlo-quests), [Mehlo Skills](https://www.curseforge.com/wow/addons/mehlo-skills)
+- Download on CurseForge: [Mehlo Bags](https://www.curseforge.com/wow/addons/mehlo-bags), [Mehlo Fishing](https://www.curseforge.com/wow/addons/mehlo-fishing), [Mehlo Gear](https://www.curseforge.com/wow/addons/mehlo-gear), [Mehlo Market](https://www.curseforge.com/wow/addons/mehlo-market), [Mehlo Quests](https://www.curseforge.com/wow/addons/mehlo-quests), [Mehlo Skills](https://www.curseforge.com/wow/addons/mehlo-skills)
 - Discord: https://discord.gg/UnXAyBVdT9
 - Source: https://github.com/ildan-ai/wow-forever
 - Report a problem: https://github.com/ildan-ai/wow-forever/issues
