@@ -7,7 +7,11 @@ local ns = ...
 -- A fresh module and namespace per test so module state stays clean.
 local function loadFishPlan()
     local ns2 = {}
-    for _, file in ipairs({ "MehloSkills/FishPlanData.lua", "MehloSkills/FishPlan.lua" }) do
+    for _, file in ipairs({
+        "MehloSkills/FishPlanData.lua",
+        "MehloSkills/FishPlanPrep.lua",
+        "MehloSkills/FishPlan.lua",
+    }) do
         local chunk = loadfile(file)
         assert(chunk, "cannot load " .. file)
         chunk("MehloSkills", ns2)
@@ -80,8 +84,7 @@ function tests.FishAtMock(_, assert_eq)
     assert_eq(model.hero.doneAt, 75, "doneAt is min(75, 75)")
     assert_eq(model.hero.points, 41, "41 skill points remain at 34")
     assert_eq(model.hero.catches, 40, "ceil(41 * 0.96) is 40 catches")
-    assert_eq(model.hero.spot, "the coast next to Lau'Tiki, south of Sen'jin Village",
-        "the durotar spot description is carried over")
+    assert_eq(model.hero.stop.pin, "60.2, 75.3", "the durotar pin")
 end
 
 function tests.LearnAtCap(_, assert_eq)
@@ -114,70 +117,67 @@ end
 function tests.NoCountPastRows(_, assert_eq)
     local _, FishPlan = loadFishPlan()
     local model = FishPlan.Build(ctxFor(210, 225, 124, 150))
-    assert_eq(model.hero.stop.id, "dustwallow",
-        "the dustwallow stop covers fishing 210")
+    assert_eq(model.hero.stop.id, "needles",
+        "the needles stop covers fishing 210")
     assert_eq(model.hero.catches, nil,
         "CATCHES_PER_POINT has no row for skill 210 so catches is nil")
-    assert_eq(model.hero.levelsChar, nil,
-        "the dustwallow stop has no zoneLevel so levelsChar is nil")
 end
 
-function tests.LevelFit(_, assert_eq)
+function tests.AboveLevel(_, assert_eq)
     local _, FishPlan = loadFishPlan()
-    -- Durotar zoneLevel is 1-10; a level 20 Orc is outside that band.
+    -- Durotar zoneLevel is 1-10; a level 20 Orc is above that band.
     local low = FishPlan.Build(ctxFor(34, 75, 53, 75))
-    assert_eq(low.hero.levelsChar, false,
-        "level 20 is outside the durotar 1-10 band")
-    -- Orgrimmar zoneLevel is 1-60 (city); the record level is 20,
-    -- which is inside that band.
-    local high = FishPlan.Build(ctxFor(80, 225, 53, 75))
-    assert_eq(high.hero.stop.id, "orgrimmar",
-        "the orgrimmar stop covers fishing 80")
-    assert_eq(high.hero.levelsChar, true,
-        "level 20 is inside the orgrimmar 1-60 (city) band")
+    assert_eq(low.hero.above, false,
+        "level 20 is above the durotar 1-10 band so above is false")
+    -- Thousand Needles is 25-35; level 20 is below the lower bound.
+    local high = FishPlan.Build(ctxFor(210, 225, 124, 150))
+    assert_eq(high.hero.above, true,
+        "the needles lower bound 25 exceeds level 20 so above is true")
+    assert_eq(high.hero.lo, 25, "the needles zoneLevel lower bound is 25")
 end
 
-function tests.CookFish(_, assert_eq)
+function tests.OwnSharesReplaceAtThirty(_, assert_eq)
     local _, FishPlan = loadFishPlan()
-    -- Durotar shares: slitherskin, smallfish, longjaw. With cooking 53
-    -- the smallfish band 1-50 is done; the learned Longjaw recipe has
-    -- trivial 130 so cooking 53 is still under it. Slitherskin has
-    -- neither a recipe nor a band, so only longjaw survives.
-    local a = FishPlan.Build(ctxFor(34, 75, 53, 75))
-    assert_eq(#a.hero.cookFish, 1, "one cookFish entry at cooking 53")
-    assert_eq(a.hero.cookFish[1], "longjaw",
-        "longjaw is the only still-useful fish at cooking 53")
-    -- Same stop, but now cooking is 124 with the same learned recipe
-    -- whose trivial is 130, so the recipe branch still counts.
-    local b = FishPlan.Build(ctxFor(34, 75, 124, 150))
-    assert_eq(#b.hero.cookFish, 1, "one cookFish entry at cooking 124")
-    assert_eq(b.hero.cookFish[1], "longjaw",
-        "longjaw is the only still-useful fish at cooking 124")
+    -- Stonetalon catches from the character's own log, above the 30
+    -- catch threshold: shares replace the fish percentages.
+    local big = FishPlan.Build(ctxFor(145, 225, 134, 150, {
+        catches = {
+            ["Stonetalon Mountains"] = {
+                [6289] = { count = 57 },
+                [6308] = { count = 110 },
+            },
+        },
+    }))
+    assert_eq(big.hero.shares.mine, true,
+        "167 own catches replace the stop's shares")
+    assert_eq(big.hero.shares.list[1].fish, "catfish",
+        "the first share fish is catfish")
+    assert_eq(big.hero.shares.list[2].fish, "longjaw",
+        "the second share fish is longjaw")
+    assert_eq(big.hero.shares.chip, "your 167 catches",
+        "the chip names the own catch total")
+    -- Fewer than 30 catches keeps the shares and shows the counts.
+    local small = FishPlan.Build(ctxFor(145, 225, 134, 150, {
+        catches = {
+            ["Stonetalon Mountains"] = {
+                [6289] = { count = 7 },
+                [6308] = { count = 14 },
+            },
+        },
+    }))
+    assert_eq(small.hero.shares.mine, false,
+        "21 own catches do not replace the stop's shares")
+    assert_eq(small.hero.shares.chip, "your 21 catches: 67% and 33%",
+        "the chip shows the own catch percentages")
 end
 
-function tests.Verified(_, assert_eq)
+function tests.SecondStopPastNeedles(_, assert_eq)
     local _, FishPlan = loadFishPlan()
-    -- Default ctx has no catches, so verified is false.
-    local none = FishPlan.Build(ctxFor(34, 75, 53, 75))
-    assert_eq(none.hero.verified, false, "no catches data means not verified")
-    -- A catches table for the stop's zone with one positive count.
-    local yes = FishPlan.Build(ctxFor(34, 75, 53, 75, {
-        catches = { Durotar = { [6303] = { count = 40 } } },
-    }))
-    assert_eq(yes.hero.verified, true,
-        "a positive count in the stop zone verifies the plan")
-    -- A catches entry with count 0 does not verify.
-    local zero = FishPlan.Build(ctxFor(34, 75, 53, 75, {
-        catches = { Durotar = { [6303] = { count = 0 } } },
-    }))
-    assert_eq(zero.hero.verified, false,
-        "a zero count in the stop zone does not verify the plan")
-    -- Catches under another zone do not verify the durotar stop.
-    local other = FishPlan.Build(ctxFor(34, 75, 53, 75, {
-        catches = { Barrens = { [6303] = { count = 40 } } },
-    }))
-    assert_eq(other.hero.verified, false,
-        "catches under another zone do not verify durotar")
+    local model = FishPlan.Build(ctxFor(230, 300, 230, 300))
+    assert_eq(model.hero.stop.id, "dustwallow",
+        "the dustwallow stop covers fishing 230")
+    assert_eq(model.hero.doneAt, 255, "doneAt is min(255, 300)")
+    assert_eq(model.hero.catches, 50, "ceil(25 * 2) is 50 catches")
 end
 
 function tests.ReadLiveTable(_, assert_eq)

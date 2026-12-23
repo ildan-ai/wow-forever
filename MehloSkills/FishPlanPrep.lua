@@ -2,97 +2,20 @@ local _, ns = ...
 local FishPlanPrep = {}
 ns.FishPlanPrep = FishPlanPrep
 
--- Strip leading "Raw " from a fish name for display.
-local function plainName(fish)
-    return (fish.name:gsub("^Raw ", ""))
-end
-
--- Check if the player has learned a recipe for the given fish.
-local function recipeLearned(ctx, fish)
-    local record = ctx.record
-    if type(record) ~= "table" or type(record.professions) ~= "table" then
-        return false
-    end
-    local cooking = record.professions.Cooking
-    if type(cooking) ~= "table" or type(cooking.recipes) ~= "table" then
-        return false
-    end
-    for _, entry in ipairs(cooking.recipes) do
-        if type(entry) == "table"
-            and entry.learned == true
-            and entry.out == fish.cooked then
-            return true
-        end
-    end
-    return false
-end
-
--- Find the cooking band that covers the given skill level.
-local function bandFor(skill)
-    local D = ns.FishPlanData
-    for _, row in ipairs(D.COOK_BANDS) do
-        if row.from <= skill and skill < row.to then
-            return row
-        end
-    end
-    return nil
-end
-
--- Find a rank entry by its max skill value.
-local function rankFor(list, max)
-    for _, entry in ipairs(list) do
-        if entry.max == max then
-            return entry
-        end
-    end
-    return nil
-end
-
--- Ceiling with epsilon subtraction to absorb float error.
-local function ceilEps(x)
-    return math.ceil(x - 1e-9)
-end
-
--- Sum the numeric count of each catch entry in a zone so the player's own
--- total decides whether their data is large enough to replace the guide's.
-local function sumCatches(catches, zone)
-    if type(catches) ~= "table" or type(catches[zone]) ~= "table" then
-        return 0
-    end
-    local total = 0
-    for _, entry in pairs(catches[zone]) do
-        if type(entry) == "table" and type(entry.count) == "number" then
-            total = total + entry.count
-        end
-    end
-    return total
-end
-
--- Turn a zone's raw catches into share percentages, mapping each item id
--- back to its fish key and skipping ids with no known fish so they stay
--- in the total but add no share row.
+-- Share list from the player's own zone catches, mapped back to fish keys.
 local function ownShares(zoneCatches, total)
-    local result = {}
-    if type(zoneCatches) ~= "table" then
-        return result
-    end
     local D = ns.FishPlanData
+    local result = {}
     for itemID, entry in pairs(zoneCatches) do
         if type(entry) == "table" and type(entry.count) == "number" then
-            local key = nil
-            for k, fish in pairs(D.FISH) do
+            for key, fish in pairs(D.FISH) do
                 if fish.raw == itemID then
-                    key = k
+                    result[#result + 1] = { fish = key, pct = entry.count / total * 100 }
                     break
                 end
             end
-            if key then
-                result[#result + 1] = { fish = key, pct = entry.count / total * 100 }
-            end
         end
     end
-    -- Largest share first; equal shares ordered by fish key so the result
-    -- is deterministic.
     table.sort(result, function(a, b)
         if a.pct ~= b.pct then
             return a.pct > b.pct
@@ -102,199 +25,206 @@ local function ownShares(zoneCatches, total)
     return result
 end
 
--- Build one row per guide stop, labelling each with a verification status
--- and choosing between the player's own shares and the guide's share data.
-local function stopRows(ctx)
+function FishPlanPrep.Shares(ctx, stop)
     local D = ns.FishPlanData
-    local rows = {}
-    for _, stop in ipairs(D.STOPS) do
-        local row = {
-            id = stop.id,
-            name = stop.name,
-            zone = stop.zone,
-            zoneLevel = stop.zoneLevel,
-            spot = stop.spot,
-            needs = stop.needs,
-            candidate = stop.candidate,
-            alternateOf = stop.alternateOf,
-        }
-        local total = sumCatches(ctx.catches, stop.zone)
-        if total > 0 then
-            row.status = "verified by your catches"
-        elseif stop.candidate then
-            row.status = "candidate, not verified"
-        elseif stop.alternateOf then
-            row.status = "alternate stop"
-        else
-            row.status = "guide stop"
-        end
-        if total >= D.MIN_SAMPLE then
-            row.shares = ownShares(ctx.catches[stop.zone], total)
-            row.sharesTag = D.TAGS.yours
-        elseif stop.shares then
-            row.shares = stop.shares
-            row.sharesTag = D.TAGS.share
-        else
-            row.shares = nil
-            row.sharesTag = D.TAGS.unknown
-        end
-        rows[#rows + 1] = row
+    local catches = ctx and ctx.catches
+    local zone = nil
+    if type(catches) == "table" and type(stop) == "table" then
+        zone = catches[stop.zone]
     end
-    return rows
-end
-
--- Build cooking preparation steps and additional model fields.
-function FishPlanPrep.Build(ctx, model)
-    local D = ns.FishPlanData
-    local cooking = model.cooking
-    local prep = nil
-    local more = { stops = stopRows(ctx), after = {}, afterRich = {} }
-
-    -- Build prep only when cooking data exists.
-    if cooking ~= nil then
-        prep = {
-            steps = {},
-            rich = {},
-            whereCooks = "Where " .. model.name .. " cooks (a fire or an inn) is not stated by any source here: unknown"
-        }
-
-        -- At or above cooking cap: show cap message and stop.
-        if cooking.skill >= cooking.max then
-            local rank = rankFor(D.COOK_RANKS, cooking.max)
-            if rank then
-                prep.steps[1] = "Cooking is at its cap of " .. cooking.max .. ": learn " .. rank.learn .. " (needs " .. rank.needs .. ")."
-                prep.rich[1] = {
-                    text = "Cooking is at its cap of " .. cooking.max .. ": learn " .. rank.learn .. ".",
-                    tags = {
-                        { text = "cap " .. cooking.max, kind = "yours" },
-                        { text = "needs " .. rank.needs, kind = "guide" },
-                    }
-                }
-            else
-                prep.steps[1] = "Cooking is at its cap of " .. cooking.max .. ": the next rank is unknown."
-                prep.rich[1] = {
-                    text = "Cooking is at its cap of " .. cooking.max .. ": the next rank is",
-                    tags = {
-                        { text = "unknown", kind = "unknown" },
-                    }
-                }
+    local total = 0
+    if type(zone) == "table" then
+        for _, entry in pairs(zone) do
+            if type(entry) == "table" and type(entry.count) == "number" then
+                total = total + entry.count
             end
-        else
-            -- Find the cooking band for current skill.
-            local band = bandFor(cooking.skill)
-            if not band then
-                prep.steps[1] = "No cooking route in the guide data for Cooking " .. cooking.skill .. ": unknown."
-                prep.rich[1] = {
-                    text = "No cooking route in the guide data for Cooking " .. cooking.skill .. ":",
-                    tags = {
-                        { text = "unknown", kind = "unknown" },
-                    }
-                }
-            else
-                local fish = D.FISH[band.fish]
-                -- Check if recipe needs to be bought.
-                local recipe = D.RECIPES[band.fish]
-                if recipe and not recipeLearned(ctx, fish) then
-                    prep.steps[#prep.steps + 1] = "Buy the " .. plainName(fish) .. " recipe from " .. recipe.sellers .. "."
-                    prep.rich[#prep.rich + 1] = {
-                        text = "Buy the " .. plainName(fish) .. " recipe from " .. recipe.sellers .. ".",
-                        tags = {
-                            { text = "recipe not learned", kind = "yours" },
-                            { text = "seller", kind = "guide" },
-                        }
-                    }
-                end
-                -- Check fish counts in bags.
-                if type(ctx.counts) ~= "function" then
-                    prep.steps[#prep.steps + 1] = "Bags are not recorded for this character, so the fish on hand are unknown."
-                    prep.rich[#prep.rich + 1] = {
-                        text = "Bags are not recorded for this character, so the fish on hand are",
-                        tags = {
-                            { text = "unknown", kind = "unknown" },
-                        }
-                    }
-                else
-                    local have = tonumber(ctx.counts(fish.raw)) or 0
-                    if have <= 0 then
-                        prep.steps[#prep.steps + 1] = "No " .. fish.name .. " in the bags: fish first."
-                        prep.rich[#prep.rich + 1] = {
-                            text = "No " .. fish.name .. " in the bags: fish first.",
-                            tags = {
-                                { text = "your data", kind = "yours" },
-                            }
-                        }
-                    else
-                        -- Cook only as many fish as the remaining points need.
-                        local cap = math.min(band.to, cooking.max) - cooking.skill
-                        local need = ceilEps(cap * D.RATE)
-                        local cookCount = math.min(have, need)
-                        local points = math.min(cap, math.floor(cookCount / D.RATE))
-                        prep.steps[#prep.steps + 1] = "Cook " .. cookCount .. " " .. fish.name .. " from the bags: about " .. points .. " points, Cooking about " .. (cooking.skill + points) .. " (estimate, not promised)."
-                        prep.rich[#prep.rich + 1] = {
-                            text = "Cook " .. cookCount .. " " .. fish.name .. " from the bags: about " .. points .. " points, Cooking about " .. (cooking.skill + points) .. " (estimate, not promised).",
-                            tags = {
-                                { text = "55 crafts for 50 points", kind = "guide" },
-                            }
-                        }
+        end
+    end
+    local list = nil
+    if type(stop) == "table" then
+        list = stop.fish
+    end
+    if total >= D.MIN_SAMPLE then
+        local own = ownShares(zone, total)
+        if #own > 0 then
+            return { list = own, mine = true, chip = "your " .. total .. " catches" }
+        end
+    elseif total > 0 then
+        local parts = {}
+        for _, row in ipairs(list or {}) do
+            local count = 0
+            if type(zone) == "table" and type(row) == "table" then
+                local f = D.FISH[row.fish]
+                if type(f) == "table" then
+                    local e = zone[f.raw]
+                    if type(e) == "table" and type(e.count) == "number" then
+                        count = e.count
                     end
                 end
-                -- Show next rank to learn before hitting cap.
-                local rank = rankFor(D.COOK_RANKS, cooking.max)
-                if rank then
-                    prep.steps[#prep.steps + 1] = "Learn " .. rank.learn .. " before Cooking reaches " .. cooking.max .. " (needs " .. rank.needs .. ")."
-                    prep.rich[#prep.rich + 1] = {
-                        text = "Learn " .. rank.learn .. " before Cooking reaches " .. cooking.max .. ".",
-                        tags = {
-                            { text = "cap " .. cooking.max, kind = "yours" },
-                            { text = "needs " .. rank.needs, kind = "guide" },
-                        }
-                    }
-                end
             end
+            parts[#parts + 1] = math.floor(count / total * 100 + 0.5) .. "%"
+        end
+        local joined = ""
+        if #parts == 1 then
+            joined = parts[1]
+        elseif #parts == 2 then
+            joined = parts[1] .. " and " .. parts[2]
+        elseif #parts > 2 then
+            joined = table.concat(parts, ", ", 1, #parts - 1) .. " and " .. parts[#parts]
+        end
+        return {
+            list = list,
+            mine = false,
+            chip = "your " .. total .. (total == 1 and " catch: " or " catches: ") .. joined,
+        }
+    end
+    return { list = list, mine = false }
+end
+
+local function bandFor(D, x)
+    for _, row in ipairs(D.COOK_BANDS) do
+        if row.from <= x and x < row.to then
+            return row
+        end
+    end
+    return nil
+end
+
+local function rankFor(D, cap)
+    for _, entry in ipairs(D.COOK_RANKS) do
+        if entry.max == cap then
+            return entry
+        end
+    end
+    return nil
+end
+
+local function learned(ctx, key)
+    local D = ns.FishPlanData
+    local fish = D.FISH[key]
+    if type(fish) ~= "table" then
+        return nil
+    end
+    local record = ctx and ctx.record
+    if type(record) ~= "table" or type(record.professions) ~= "table" then
+        return nil
+    end
+    local cooking = record.professions.Cooking
+    if type(cooking) ~= "table" then
+        return nil
+    end
+    local recipes = cooking.recipes
+    if type(recipes) ~= "table" then
+        return nil
+    end
+    for _, entry in pairs(recipes) do
+        if type(entry) == "table" and entry.out == fish.cooked and entry.learned == true then
+            return true
+        end
+    end
+    return false
+end
+
+function FishPlanPrep.Cooking(ctx, model)
+    local D = ns.FishPlanData
+    if type(model) ~= "table" then
+        return {}
+    end
+    local cooking = model.cooking
+    if type(cooking) ~= "table" or type(cooking.skill) ~= "number"
+        or type(cooking.max) ~= "number" or cooking.skill >= 300 then
+        return {}
+    end
+    local s = math.max(cooking.skill, 1)
+    local cap = cooking.max
+    local b = bandFor(D, s)
+    if not b then
+        return {}
+    end
+    local rank = rankFor(D, cap)
+    local short = D.FISH[b.fish].short
+
+    local rankText
+    if rank then
+        local what = rank.act .. (rank.detail or "")
+        local lower = what
+        if type(what) == "string" and #what > 0 then
+            lower = what:sub(1, 1):lower() .. what:sub(2)
+        end
+        if rank.level and type(model.level) == "number" and model.level < rank.level then
+            rankText = "Cooking stops at " .. cap .. " until level " .. rank.level
+                .. ". Then " .. lower .. "."
+        elseif cooking.skill < rank.skill then
+            if rank.detail == "" then
+                rankText = what .. " at Cooking " .. rank.skill
+                    .. ". Without it Cooking stops at " .. cap .. "."
+            else
+                rankText = "At Cooking " .. rank.skill .. ", " .. lower
+                    .. ". Without it Cooking stops at " .. cap .. "."
+            end
+        else
+            rankText = what .. ". You have the skill for it now. Without it Cooking stops at " .. cap .. "."
         end
     end
 
-    -- Build after list: fishing ranks above current fishing skill.
-    if model.fishing then
-        for _, entry in ipairs(D.RANKS) do
-            if entry.max >= model.fishing.max then
-                more.after[#more.after + 1] = "After Fishing " .. entry.max .. ": learn " .. entry.learn .. " (needs " .. entry.needs .. ")."
-                more.afterRich[#more.afterRich + 1] = {
-                    text = "After Fishing " .. entry.max .. ": learn " .. entry.learn .. ".",
-                    tags = {
-                        { text = "needs " .. entry.needs, kind = "guide" },
-                    }
-                }
-            end
+    local steps = {}
+    local atCap = cooking.skill >= cap
+    if atCap and rank == nil then
+        return {}
+    end
+    local target
+    if atCap then
+        steps[#steps + 1] = rankText
+        target = math.min(b.to, cap + 75)
+    else
+        target = math.min(b.to, cap)
+    end
+    local have = learned(ctx, b.fish)
+    local recipe = D.RECIPES[b.fish]
+    if have == false and recipe then
+        steps[#steps + 1] = "Buy the " .. short .. " recipe from " .. recipe.sellers .. "."
+    end
+    local rankFirst = not atCap and rank ~= nil and cooking.skill < rank.skill and rank.skill < target
+    if rankFirst then
+        steps[#steps + 1] = rankText
+    end
+    local cook = "Cook " .. short .. " to " .. target .. ". About "
+        .. math.ceil((target - s) * D.RATE - 1e-9) .. " fish. Any campfire works."
+    if have == false and not recipe then
+        cook = cook .. " You do not have that recipe yet."
+    end
+    steps[#steps + 1] = cook
+    if not atCap and rank and not rankFirst then
+        steps[#steps + 1] = rankText
+    end
+    local n = nil
+    for _, row in ipairs(D.COOK_BANDS) do
+        if row.from == b.to then
+            n = row
+            break
         end
     end
-
-    -- Build cost estimate when cooking data exists and not at cap.
-    if cooking and cooking.skill < cooking.max then
-        local band = bandFor(cooking.skill)
-        if band then
-            local points = math.min(band.to, cooking.max) - cooking.skill
-            local crafts = ceilEps(points * D.RATE)
-            local unit = nil
-            if type(ctx.price) == "function" then
-                local ok, result = pcall(ctx.price, D.FISH[band.fish].raw)
-                if ok and type(result) == "number" then
-                    unit = result
-                end
-            end
-            local total = unit and crafts * unit or nil
-            more.cost = {
-                fish = band.fish,
-                from = cooking.skill,
-                to = math.min(band.to, cooking.max),
-                crafts = crafts,
-                unit = unit,
-                total = total
-            }
-        end
+    local nshort = nil
+    if n then
+        nshort = D.FISH[n.fish].short
     end
-
-    return prep, more
+    local text = nil
+    if b.to > target then
+        if n then
+            text = "Keep cooking " .. short .. " to " .. b.to .. ", then " .. nshort .. " to " .. n.to .. "."
+        else
+            text = "Keep cooking " .. short .. " to " .. b.to .. "."
+        end
+    elseif n then
+        text = "Then " .. nshort .. " to " .. n.to .. "."
+    end
+    if text and n and learned(ctx, n.fish) == false and D.RECIPES[n.fish] then
+        text = text .. " " .. D.RECIPES[n.fish].sellers .. " sells that recipe."
+    end
+    if text then
+        steps[#steps + 1] = text
+    end
+    return steps
 end
 
 return FishPlanPrep

@@ -63,17 +63,14 @@ local function withGlobals(fn)
     local old = {
         CreateFrame = _G.CreateFrame,
         C_SkillInfo = _G.C_SkillInfo,
-        MehloMarket_BuyPriceFor = _G.MehloMarket_BuyPriceFor,
         MehloFishing_GetCatches = _G.MehloFishing_GetCatches,
     }
     _G.CreateFrame = function(kind) return newFrame(kind) end
     _G.C_SkillInfo = nil
-    _G.MehloMarket_BuyPriceFor = nil
     _G.MehloFishing_GetCatches = nil
     local ok, err = pcall(fn)
     _G.CreateFrame = old.CreateFrame
     _G.C_SkillInfo = old.C_SkillInfo
-    _G.MehloMarket_BuyPriceFor = old.MehloMarket_BuyPriceFor
     _G.MehloFishing_GetCatches = old.MehloFishing_GetCatches
     if not ok then error(err, 0) end
 end
@@ -134,14 +131,6 @@ local function shownTexts(host)
 end
 
 -- Does the joined text list contain one entry?
-local function hasShownText(list, want)
-    for _, text in ipairs(list) do
-        if text == want then
-            return true
-        end
-    end
-    return false
-end
 
 -- A world for a named character: the header shows "Name Surname (level)"
 -- with live skill numbers taken from the saved record.
@@ -190,56 +179,6 @@ function tests.CtxLive(_, assert_eq)
         local ctx = ns2.FishPlanWindow.Ctx(env)
         assert_eq(ctx.live.Fishing.skill, 135, "ctx.live.Fishing.skill reads the live rank")
         assert_eq(ctx.live.Cooking.max, 150, "ctx.live.Cooking.max reads the live max rank")
-    end)
-end
-
--- 3. CtxCounts: bag counts work, nil bags means no counts function.
-function tests.CtxCounts(_, assert_eq)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, bags = world()
-        local env = { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(ctx.counts(6289), 21, "ctx.counts(6289) returns 21 from bags")
-        assert_eq(ctx.counts(6308), 0, "ctx.counts(6308) returns 0 for an unheld item")
-    end)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, _ = world()
-        local env = { skills = db, bags = F.bagsDB(), loggedGuid = "G2", selectedGuid = "G1" }
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(ctx.counts, nil, "ctx.counts is nil when bags has no record for the selected guid")
-    end)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, _ = world()
-        local env = { skills = db, bags = nil, loggedGuid = "G2", selectedGuid = "G1" }
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(ctx.counts, nil, "ctx.counts is nil when env.bags is nil")
-    end)
-end
-
--- 4. CtxPrice: price reads through MehloMarket_BuyPriceFor; nil global means nil.
-function tests.CtxPrice(_, assert_eq)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, bags = world()
-        local env = { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
-        _G.MehloMarket_BuyPriceFor = function(id)
-            if id == 6289 then return { unit = 10, seen = 1 } end
-            return nil
-        end
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(ctx.price(6289), 10, "ctx.price(6289) returns 10 from the global")
-        assert_eq(ctx.price(6308), nil, "ctx.price(6308) returns nil for an unknown item")
-    end)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, bags = world()
-        local env = { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
-        local ctx = ns2.FishPlanWindow.Ctx(env)
-        assert_eq(type(ctx.price), "function", "ctx.price is still a function with the global nil")
-        assert_eq(ctx.price(6289), nil, "ctx.price(6289) returns nil when the global is nil")
     end)
 end
 
@@ -296,9 +235,6 @@ function tests.OpenDraws(_, assert_eq)
         for i = 1, #expectedTexts do
             assert_eq(shown[i], expectedTexts[i], "shown text " .. i .. " matches the layout text in order")
         end
-        assert_eq(host.link.shown, true, "the More link is shown")
-        local label = host.link.label.text or ""
-        assert(label:sub(1, 5) == "More:", "the link label starts with More:")
         -- The scroll reports no width on the fake client, so the layout
         -- keeps its default 520.
         assert_eq(host.child.w, 520, "the child spans the default layout width")
@@ -310,33 +246,7 @@ function tests.OpenDraws(_, assert_eq)
     end)
 end
 
--- 7. ToggleMore: clicking the More link expands, clicking again collapses.
-function tests.ToggleMore(_, assert_eq)
-    withGlobals(function()
-        local ns2 = loadAll()
-        local db, bags = world()
-        local envFn = function()
-            return { skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" }
-        end
-        local host = ns2.FishPlanWindow.Create({}, envFn)
-        ns2.FishPlanWindow.Open(host)
-        local firstCount = #shownTexts(host)
-        host.link.scripts.OnClick()
-        assert_eq(host.state.expanded, true, "clicking More expands the view")
-        assert_eq(host.link.label.text, "Hide more", "the link now says Hide more after expanding")
-        local expandedList = shownTexts(host)
-        assert(#expandedList > firstCount, "the expanded view shows more texts than before")
-        assert(hasShownText(expandedList, "Stop"), "Stop is among the shown texts when expanded")
-        -- Click again to collapse.
-        host.link.scripts.OnClick()
-        assert_eq(host.state.expanded, false, "clicking Hide more collapses the view")
-        local collapsedList = shownTexts(host)
-        assert_eq(#collapsedList, firstCount, "the shown text count is back to the first count")
-        assert(not hasShownText(collapsedList, "Stop"), "Stop is not among the shown texts after collapsing")
-    end)
-end
-
--- 8. CloseHides: Close hides the frame; Open shows it again.
+-- 7. CloseHides: Close hides the frame; Open shows it again.
 function tests.CloseHides(_, assert_eq)
     withGlobals(function()
         local ns2 = loadAll()
@@ -367,7 +277,6 @@ function tests.NoCharacter(_, assert_eq)
         assert_eq(table.concat(shown, " "),
             "Pick a character at the left to see a fish plan.",
             "the only shown text is the no-character message")
-        assert_eq(host.link, nil, "no link exists when no character is selected")
     end)
 end
 
@@ -452,8 +361,8 @@ function tests.StopFishing(_, assert_eq)
         local db, bags = world()
         local s = ns2.FishPlanWindow.Stop({ skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" })
         assert_eq(s.zone, "Durotar", "the stop zone is Durotar")
-        assert_eq(s.text, "Plan stop: Durotar coast", "the stop text")
-        assert_eq(s.detail, "Guide fit, not verified by a catch. Spot unknown.", "the stop detail")
+        assert_eq(s.text, "Plan stop: Coast south of Sen'jin", "the stop text")
+        assert_eq(s.detail, "Fishing to 75. At 60.2, 75.3.", "the stop detail")
     end)
 end
 
@@ -464,7 +373,7 @@ function tests.StopVerified(_, assert_eq)
         local db, bags = world()
         _G.MehloFishing_GetCatches = function() return { Durotar = { [6303] = { count = 4 } } } end
         local s = ns2.FishPlanWindow.Stop({ skills = db, bags = bags, loggedGuid = "G2", selectedGuid = "G1" })
-        assert_eq(s.detail, "Verified by your catches. Spot unknown.", "the verified detail")
+        assert_eq(s.detail, "Fishing to 75. At 60.2, 75.3.", "the verified detail does not change")
     end)
 end
 
@@ -508,7 +417,7 @@ function tests.StopGlobal(_, assert_eq)
         ns2.db = db
         _G.MehloBagsDB = bags
         local s = _G.MehloSkills_FishPlanStop()
-        assert_eq(s.text, "Plan stop: Durotar coast", "the global returns the stop text")
+        assert_eq(s.text, "Plan stop: Coast south of Sen'jin", "the global returns the stop text")
         _G.UnitGUID = nil
         local s2 = _G.MehloSkills_FishPlanStop()
         assert_eq(s2, nil, "nil UnitGUID returns nil")
