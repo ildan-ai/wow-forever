@@ -72,166 +72,123 @@ local function skillOf(ctx, prof)
     return nil
 end
 
--- Parse a zoneLevel string like "1-10" or "1-60 (city)" into low, high.
--- Returns nil when the pattern does not match.
-local function parseZoneLevel(zoneLevel)
-    if type(zoneLevel) ~= "string" then
+-- Live zone level range for a stop: read the map API only when the
+-- zone name from the API matches the stop's zone. Returns lo, hi.
+function FishPlan.ZoneLevel(map, stop)
+    if type(stop) == "table" and stop.city then
         return nil
     end
-    local a, b = zoneLevel:match("^(%d+)%-(%d+)")
-    if not a or not b then
-        return nil
-    end
-    return tonumber(a), tonumber(b)
-end
-
--- Check whether a fish is still useful to cook at the current cooking
--- skill. A learned recipe whose trivial is above cooking skill means the
--- fish still levels cooking. Otherwise a COOK_BANDS row matching the
--- fish whose range covers cooking skill means the fish is the cheapest
--- way to cook at that skill. Returns a boolean.
-local function usefulNow(ctx, model, fishKey)
-    local cooking = model.cooking
-    if cooking == nil then
-        return false
-    end
-    local fish = D.FISH[fishKey]
-    if type(fish) ~= "table" then
-        return false
-    end
-    -- Check for a learned recipe that produces this fish's cooked form.
-    local record = ctx.record
-    if type(record) == "table"
-        and type(record.professions) == "table"
-        and type(record.professions.Cooking) == "table"
+    if type(map) == "table"
+        and type(map.GetMapInfo) == "function"
+        and type(map.GetMapLevels) == "function"
     then
-        local recipes = record.professions.Cooking.recipes
-        if type(recipes) == "table" then
-            for _, entry in ipairs(recipes) do
-                if type(entry) == "table"
-                    and entry.learned == true
-                    and entry.out == fish.cooked
-                    and type(entry.trivial) == "number"
-                then
-                    if cooking.skill < entry.trivial then
-                        return true
-                    end
-                end
+        local id = stop and stop.uiMapID
+        local ok, info = pcall(map.GetMapInfo, id)
+        if ok and type(info) == "table" and info.name == stop.zone then
+            local ok2, lo, hi = pcall(map.GetMapLevels, id)
+            if ok2 and type(lo) == "number" and type(hi) == "number"
+                and lo > 0 and hi > 0
+            then
+                return lo, hi
             end
         end
     end
-    -- Fall back to the generic cooking band table.
-    for _, row in ipairs(D.COOK_BANDS) do
-        if row.fish == fishKey then
-            return row.from <= cooking.skill and cooking.skill < row.to
-        end
+    if type(stop) ~= "table" or type(stop.levels) ~= "table" then
+        return nil
     end
-    return false
+    return stop.levels[1], stop.levels[2]
 end
 
--- Sum the numeric count fields in catches[zone] where every entry is a
--- table. Returns 0 when the zone is missing or empty.
-local function sumCatches(catches, zone)
-    if type(catches) ~= "table" or type(catches[zone]) ~= "table" then
-        return 0
+-- Pick the stop covering a fishing skill: plain stops first, then any
+-- stop including alternates. Returns nil when none applies.
+local function stopAt(skill)
+    local s = math.max(skill, 1)
+    if type(D.STOPS) ~= "table" then
+        return nil
     end
-    local total = 0
-    for _, entry in pairs(catches[zone]) do
-        if type(entry) == "table" and type(entry.count) == "number" then
-            total = total + entry.count
+    for _, stop in ipairs(D.STOPS) do
+        if not stop.alternateOf
+            and stop.from <= s and s < stop.to
+        then
+            return stop
         end
     end
-    return total
+    for _, stop in ipairs(D.STOPS) do
+        if stop.from <= s and s < stop.to then
+            return stop
+        end
+    end
+    return nil
+end
+
+-- Whether a zone's lower level bound is above the character level.
+local function above(level, lo)
+    return (type(level) == "number"
+        and type(lo) == "number"
+        and lo > level)
 end
 
 -- Determine the hero section: the next fishing stop to level toward.
--- Returns a table with mode, stop, spot, doneAt, points, catches,
--- levelsChar, cookFish, and verified.
+-- Returns a table with mode, stop, doneAt, points, catches, and the
+-- next stop/rank fields where they apply.
 local function hero(ctx, model)
-    local fishing = model.fishing
-    local skill = fishing.skill
-
-    -- At or above the skill cap: learn mode with the rank entry.
-    if skill >= fishing.max then
-        local rank = nil
+    local skill, max = model.fishing.skill, model.fishing.max
+    local rank = nil
+    if type(D.RANKS) == "table" then
         for _, entry in ipairs(D.RANKS) do
-            if entry.max == fishing.max then
+            if entry.max == max then
                 rank = entry
                 break
             end
         end
-        return { mode = "learn", rank = rank }
     end
 
-    -- Find the first eligible stop: no candidate flag, no alternateOf,
-    -- has a from bound, and skill falls in [from, to).
-    local stop = nil
-    for _, candidate in ipairs(D.STOPS) do
-        if not candidate.candidate
-            and not candidate.alternateOf
-            and type(candidate.from) == "number"
-            and candidate.from <= skill
-            and skill < candidate.to
-        then
-            stop = candidate
-            break
+    -- At or above the cap (or past the guide's 300 range): learn mode.
+    if skill >= max or skill >= 300 then
+        if rank then
+            local locked = (model.level ~= nil and model.level < rank.level)
+            return { mode = "learn", rank = rank, locked = locked }
         end
+        return { mode = "done" }
     end
 
+    local stop = stopAt(skill)
     if not stop then
-        return { mode = "fish", stop = nil }
+        return { mode = "none" }
     end
 
-    local h = { mode = "fish", stop = stop, spot = stop.spot }
-
-    -- doneAt is the lower of the stop upper bound and the skill cap.
-    h.doneAt = math.min(stop.to, fishing.max)
+    local h = { mode = "fish", stop = stop, doneAt = math.min(stop.to, max) }
     h.points = h.doneAt - skill
 
-    -- Catches estimate from the per-point table, using epsilon subtraction
-    -- to absorb floating point rounding before ceil.
-    local row = nil
-    for _, r in ipairs(D.CATCHES_PER_POINT) do
-        if r.from <= skill and skill < r.to then
-            row = r
+    -- Catches estimate from the per-point table, with epsilon rounding.
+    for _, row in ipairs(D.CATCHES_PER_POINT) do
+        if row.from <= skill and skill < row.to and h.doneAt <= row.to then
+            h.catches = math.ceil(h.points * row.perPoint - 1e-9)
             break
         end
     end
-    if row then
-        h.catches = math.ceil(h.points * row.perPoint - 1e-9)
-    end
 
-    -- Character level fit for this stop's zone.
-    local a, b = parseZoneLevel(stop.zoneLevel)
-    if a and b then
-        local recordLevel = ctx.record and ctx.record.level
-        if type(recordLevel) == "number" then
-            if recordLevel >= a and recordLevel <= b then
-                h.levelsChar = true
-            else
-                h.levelsChar = false
-            end
+    -- What comes after this stop: a rank to learn, or the next stop.
+    if h.doneAt >= max and h.doneAt < 300 then
+        h.nextRank = rank
+    elseif h.doneAt < 300 then
+        local n = stopAt(h.doneAt)
+        if n then
+            h.nextStop = n
+            local lo, hi = FishPlan.ZoneLevel(ctx.map, n)
+            h.nextLo, h.nextHi = lo, hi
+            h.nextAbove = above(model.level, lo)
         end
     end
 
-    -- Fish that are still worth cooking at the current cooking skill.
-    h.cookFish = {}
-    local shares = stop.shares or {}
-    for _, share in ipairs(shares) do
-        if usefulNow(ctx, model, share.fish) then
-            h.cookFish[#h.cookFish + 1] = share.fish
-        end
-    end
-
-    -- Whether the player has caught fish in this zone before.
-    h.verified = sumCatches(ctx.catches, stop.zone) > 0
-
+    h.lo, h.hi = FishPlan.ZoneLevel(ctx.map, stop)
+    h.above = above(model.level, h.lo)
+    h.shares = ns.FishPlanPrep.Shares(ctx, stop)
     return h
 end
 
 -- Build the full plan model from a context table. Returns a table with
--- status, name, level, zone, fishing, cooking, hero, and optionally prep
--- and more from FishPlanPrep.
+-- status, name, level, zone, fishing, cooking, hero, rows, and cook.
 function FishPlan.Build(ctx)
     -- Late-bound data reference so the module loads without FishPlanData.
     if not D then
@@ -244,7 +201,10 @@ function FishPlan.Build(ctx)
 
     local record = ctx.record
 
-    local displayName = record.name
+    local displayName = "This character"
+    if type(record.name) == "string" and record.name ~= "" then
+        displayName = record.name
+    end
     if type(record.surname) == "string" and record.surname ~= "" then
         displayName = displayName .. " " .. record.surname
     end
@@ -257,9 +217,13 @@ function FishPlan.Build(ctx)
         status = "ok",
         name = displayName,
         class = record.class,
-        level = record.level,
-        zone = record.zone,
     }
+    if type(record.level) == "number" then
+        model.level = record.level
+    end
+    if type(record.zone) == "string" then
+        model.zone = record.zone
+    end
 
     model.fishing = skillOf(ctx, "Fishing")
     model.cooking = skillOf(ctx, "Cooking")
@@ -271,15 +235,24 @@ function FishPlan.Build(ctx)
 
     model.hero = hero(ctx, model)
 
-    -- FishPlanPrep may add preparation steps and extras. Wrapped in
-    -- pcall so a failure in the prep module does not break the hero.
-    if type(ns.FishPlanPrep) == "table" and type(ns.FishPlanPrep.Build) == "function" then
-        local ok, prep, more = pcall(ns.FishPlanPrep.Build, ctx, model)
-        if ok then
-            model.prep = prep
-            model.more = more
-        end
+    -- One row per guide stop, in data order.
+    model.rows = {}
+    for _, stop in ipairs(D.STOPS) do
+        local lo, hi = FishPlan.ZoneLevel(ctx.map, stop)
+        model.rows[#model.rows + 1] = {
+            stop = stop,
+            lo = lo,
+            hi = hi,
+            above = above(model.level, lo),
+            current = (model.hero.stop == stop),
+            shares = ns.FishPlanPrep.Shares(ctx, stop),
+        }
     end
+
+    -- Cooking preparation steps, wrapped in pcall so a failure in the
+    -- prep module does not break the hero.
+    local ok, steps = pcall(ns.FishPlanPrep.Cooking, ctx, model)
+    model.cook = ok and steps or {}
 
     return model
 end
